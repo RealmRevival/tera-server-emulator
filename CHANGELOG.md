@@ -57,6 +57,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Monsters far below your level give less experience and drop less: from seven levels below on no experience and no gold. In a party the highest level nearby counts, the experience goes to the members near the monster, and a full party of five gets twice as much in all.
 - You talk to people from up to 180 units away instead of 350, and the windows of shops, camps and flight masters close once you are 200 units from where you opened them.
 - Nobody rides where it is forbidden, as in many dungeons and battlegrounds.
+- A hit throws you off your mount, and slows hold the mount as well.
 
 ### Fixed
 - Trainers open the window for learning skills.

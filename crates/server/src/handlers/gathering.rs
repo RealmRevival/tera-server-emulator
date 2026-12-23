@@ -450,7 +450,7 @@ fn is_disturbed(visit: &Visit) -> bool {
     visit.vitals().hp <= 0
         || visit.combat.active_skill_id().is_some()
         || visit.mount_id != 0
-        || visit.flying()
+        || visit.airborne()
         || visit.reacting().is_some()
 }
 

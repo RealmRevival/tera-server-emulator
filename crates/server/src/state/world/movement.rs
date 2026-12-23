@@ -147,6 +147,7 @@ impl Visit {
         let mut frames = crate::fishing::stop(self)?;
         // The client loads the map on foot.
         frames.extend(self.set_mount(0, 0)?);
+        self.stand();
         frames.extend(self.cancel_abnormalities(CancelCondition::Teleported)?);
         // The journey ends the running skill, and what lasts as long as it.
         if let Some(skill) = self.combat.active_skill_id() {
@@ -189,7 +190,7 @@ impl Visit {
 
     /// Mounts `vehicle_id`, or gets off with 0.
     pub fn set_mount(&mut self, vehicle_id: u32, skill_id: u32) -> io::Result<Vec<Vec<u8>>> {
-        if self.mount_id == vehicle_id {
+        if self.mount_id == vehicle_id && (vehicle_id == 0 || self.mount_skill == skill_id) {
             return Ok(Vec::new());
         }
         // A run-speed change: the speed check measures the window at the old speed first.
@@ -344,6 +345,18 @@ const FALL_DAMAGE_RATE: f64 = 0.03;
 /// Move types whose destination keeps its height (skipping ground snapping).
 const UNSNAPPED_MOVE_TYPES: [i32; 2] = [8, 9];
 
+/// The HP a fall from `height` costs.
+pub(super) fn fall_cost(height: f32, max_hp: i64) -> i64 {
+    let units = ((height - FALL_DAMAGE_HEIGHT) / FALL_DAMAGE_UNIT).floor();
+    let share = f64::from(units.max(0.0)) * FALL_DAMAGE_RATE;
+    (max_hp as f64 * share).ceil() as i64
+}
+
+/// Whether a report of this kind comes from somebody who falls.
+pub(super) fn is_fall(move_type: i32) -> bool {
+    FALL_MOVE_TYPES.contains(&move_type)
+}
+
 fn horizontal(a: [f32; 3], b: [f32; 3]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
@@ -491,12 +504,10 @@ impl Visit {
             return Ok(Vec::new());
         };
         let mut vitals = self.vitals();
-        let units = ((top - z - FALL_DAMAGE_HEIGHT) / FALL_DAMAGE_UNIT).floor();
-        if units < 1.0 || vitals.hp <= 0 {
+        let damage = fall_cost(top - z, vitals.max_hp);
+        if damage <= 0 || vitals.hp <= 0 {
             return Ok(Vec::new());
         }
-        let share = f64::from(units) * FALL_DAMAGE_RATE;
-        let damage = (vitals.max_hp as f64 * share).ceil() as i64;
         let damage = self.damage_guard.limit(damage, vitals.hp);
         if damage <= 0 {
             return Ok(Vec::new());

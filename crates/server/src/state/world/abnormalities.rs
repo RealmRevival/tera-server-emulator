@@ -1289,6 +1289,7 @@ impl Visit {
         // The dead lie on the ground, whatever carried them.
         self.set_action_position(self.ground_place(), self.state.heading);
         let mut frames = self.set_mount(0, 0)?;
+        self.stand();
         frames.extend(self.end_abnormalities_on_death()?);
         let (_, [x, y, z]) = self.location();
         let life = S_CREATURE_LIFE {

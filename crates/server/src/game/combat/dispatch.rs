@@ -176,10 +176,10 @@ pub async fn dispatch(
                 if !known {
                     return Ok(Vec::new());
                 }
-                if visit.mount_id != vehicle_id && !visit.may_ride() {
+                if !visit.rides(raw_skill_id) && !visit.may_ride() {
                     return crate::world::wings::riding_forbidden();
                 }
-                let target_mount = if visit.mount_id == vehicle_id {
+                let target_mount = if visit.rides(raw_skill_id) {
                     0
                 } else {
                     vehicle_id

@@ -713,7 +713,7 @@ async fn look(
         return Ok(Vec::new());
     };
     visit.outing.looks_at = Some(now + LOOK);
-    if visit.vitals().hp <= 0 || visit.flying() || is_tired(&actor) {
+    if visit.vitals().hp <= 0 || visit.airborne() || is_tired(&actor) {
         call_back(visit);
         return Ok(Vec::new());
     }

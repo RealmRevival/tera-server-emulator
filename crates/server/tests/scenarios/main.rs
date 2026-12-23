@@ -162,12 +162,27 @@ async fn host_test_world_reporting(
     common::simulate_time();
     db.lock().write_carelessly().unwrap();
     let mut config = ServerConfig::new(db, catalog).unwrap();
-    config.name = "Test".into();
     config.solo_zones.extend(solo_zone);
     config.scenario_connections = Some(connections);
     config.fallback_path = fallback_report;
     // Scenarios place their player with jumps no runner could make.
     config.movement_checks = false;
+    host(config).await
+}
+
+/// The same with the checks of movement that players have.
+async fn host_checked_world(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    connections: usize,
+) -> std::net::SocketAddr {
+    let mut config = ServerConfig::new(db, catalog).unwrap();
+    config.scenario_connections = Some(connections);
+    host(config).await.0
+}
+
+async fn host(mut config: ServerConfig) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    config.name = "Test".into();
     let server = spawn_server(config).await.unwrap();
     let address = server.game_addr;
     let task = tokio::spawn(async move { server.run_until(std::future::pending()).await.unwrap() });

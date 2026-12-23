@@ -9,9 +9,17 @@ const HORSE: u32 = 111_110;
 const WINGS: u32 = 117_003;
 const SOARING: u32 = 3_000_012;
 
-/// A world with both books and one villager far off. The winged mount has energy for a second and
-/// a half.
+/// A world with both books and one villager far off, and with the movement checks players have.
+/// The winged mount has energy for a second and a half.
 async fn stable(dir: &tempfile::TempDir, level: i32) -> (Database, std::net::SocketAddr) {
+    stable_with(dir, level, 150.0).await
+}
+
+async fn stable_with(
+    dir: &tempfile::TempDir,
+    level: i32,
+    energy: f32,
+) -> (Database, std::net::SocketAddr) {
     let path = dir.path().join("test.db");
     let db = test_store(&path);
     rusqlite::Connection::open(&path)
@@ -28,7 +36,7 @@ async fn stable(dir: &tempfile::TempDir, level: i32) -> (Database, std::net::Soc
             r#"[{{"TemplateId":{HORSE_BOOK},"Category":"skillbook","LinkSkillId":{HORSE},"VehicleId":1,
                 "Mount":{{"Speed":250}},"RequiredLevel":11}},
             {{"TemplateId":{WINGS_BOOK},"Category":"skillbook","LinkSkillId":{WINGS},"VehicleId":206,
-                "Mount":{{"Speed":270,"Effect":{SOARING},"Wings":{{"Energy":150.0,"Recovery":1000.0,
+                "Mount":{{"Speed":270,"Effect":{SOARING},"Wings":{{"Energy":{energy:?},"Recovery":1000.0,
                 "Cost":100.0,"BoostCost":100.0,"DescentCost":10.0,"Speed":500.0}}}},"RequiredLevel":11}}]"#
         ),
     )
@@ -51,8 +59,28 @@ async fn stable(dir: &tempfile::TempDir, level: i32) -> (Database, std::net::Soc
     )
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
-    let (address, _) = host_test_world(db.clone(), catalog, None, 3).await;
+    let address = host_checked_world(db.clone(), catalog, 3).await;
     (db, address)
+}
+
+/// Flies at 500 a second to `to`, away from `from`, with ten reports a second.
+async fn fly_to(client: &mut TestClient, from: [f32; 3], to: [f32; 3]) {
+    let way = (0..3).map(|axis| (to[axis] - from[axis]).powi(2));
+    let steps = (way.sum::<f32>().sqrt() / 50.0).ceil();
+    for step in 1..=steps as i32 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let part = step as f32 / steps;
+        let [x, y, z] = [0, 1, 2].map(|axis| from[axis] + (to[axis] - from[axis]) * part);
+        client
+            .send(C_PLAYER_FLYING_LOCATION {
+                Type: 4,
+                X: x,
+                Y: y,
+                Z: z,
+                ..Default::default()
+            })
+            .await;
+    }
 }
 
 /// The same with two players beside each other.
@@ -187,21 +215,14 @@ async fn a_mount_flies_until_its_energy_is_spent_and_then_only_glides_down() {
 #[tokio::test]
 async fn who_leaves_the_saddle_in_the_air_falls_and_a_journey_ends_the_flight() {
     let dir = tempfile::tempdir().unwrap();
-    let (_db, mut alice, mut boris) = riders(&dir, 11).await;
+    let (_db, address) = stable_with(&dir, 11, 100_000.0).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
     let [x, y, z] = [alice.entry.X, alice.entry.Y, alice.entry.Z];
-    let fly = |step: f32| C_PLAYER_FLYING_LOCATION {
-        Type: 2,
-        X: x,
-        Y: y,
-        Z: z + 390.0 * step,
-        ..Default::default()
-    };
+    let high = [x, y, z + 1_950.0];
     read(&mut alice, WINGS_BOOK).await;
     ride(&mut alice, WINGS).await;
-    for step in 1..=5 {
-        alice.send(fly(step as f32)).await;
-        boris.receive_next::<S_USER_FLYING_LOCATION>().await;
-    }
+    fly_to(&mut alice, [x, y, z], high).await;
     alice
         .send(C_CHAT {
             Message: "/@teleport 5 16260 1253 -4410".into(),
@@ -218,10 +239,7 @@ async fn who_leaves_the_saddle_in_the_air_falls_and_a_journey_ends_the_flight() 
     // Up again, and out of the saddle at 1,950: far more than the 400 that are free.
     ride(&mut alice, WINGS).await;
     boris.receive_next::<S_MOUNT_VEHICLE>().await;
-    for step in 1..=5 {
-        alice.send(fly(step as f32)).await;
-        boris.receive_next::<S_USER_FLYING_LOCATION>().await;
-    }
+    fly_to(&mut alice, [x, y, z], high).await;
     ride(&mut alice, WINGS).await;
     for (kind, height) in [(2, z + 1_950.0), (2, z + 100.0), (7, z)] {
         alice
@@ -273,24 +291,14 @@ async fn whoever_comes_near_sees_the_mount_and_the_flight() {
 #[tokio::test]
 async fn the_world_comes_into_view_on_the_way_through_the_air() {
     let dir = tempfile::tempdir().unwrap();
-    let (_db, address) = stable(&dir, 11).await;
+    let (_db, address) = stable_with(&dir, 11, 100_000.0).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let [x, y, z] = [alice.entry.X, alice.entry.Y, alice.entry.Z];
     read(&mut alice, WINGS_BOOK).await;
     ride(&mut alice, WINGS).await;
     let far = |frame: &Vec<u8>| field_u16(frame, 2).unwrap() == opcode::S_SPAWN_NPC;
     assert!(!alice.frames_so_far().await.iter().any(far));
-    for step in 1..=9 {
-        alice
-            .send(C_PLAYER_FLYING_LOCATION {
-                Type: 2,
-                X: x + 390.0 * step as f32,
-                Y: y,
-                Z: z + 100.0,
-                ..Default::default()
-            })
-            .await;
-    }
+    fly_to(&mut alice, [x, y, z], [x + 2_000.0, y, z + 100.0]).await;
     let villager = alice.receive_next::<S_SPAWN_NPC>().await;
     assert_eq!((villager.TemplateId, villager.X), (92, 19_800.0));
 }
@@ -338,4 +346,33 @@ async fn nobody_rides_where_it_is_forbidden() {
         let mounts = |frame: &Vec<u8>| field_u16(frame, 2).unwrap() == opcode::S_MOUNT_VEHICLE;
         assert!(!frames.iter().any(mounts));
     }
+}
+
+#[tokio::test]
+async fn whoever_loses_hp_in_the_saddle_is_thrown_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, address) = stable(&dir, 11).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let [x, y, z] = [alice.entry.X, alice.entry.Y, alice.entry.Z];
+    read(&mut alice, HORSE_BOOK).await;
+    ride(&mut alice, HORSE).await;
+    alice.receive_next::<S_MOUNT_VEHICLE>().await;
+    // A fall of 700: a third of its HP.
+    for (kind, height) in [(2, z + 700.0), (7, z)] {
+        alice
+            .send(C_PLAYER_LOCATION {
+                X: x,
+                Y: y,
+                Z: height,
+                DestX: x,
+                DestY: y,
+                DestZ: height,
+                MoveType: kind,
+                ..Default::default()
+            })
+            .await;
+    }
+    let hp = alice.receive_next::<S_CREATURE_CHANGE_HP>().await;
+    assert!(hp.Diff < 0 && hp.CurHp > 0, "{} left", hp.CurHp);
+    until(&mut alice, opcode::S_UNMOUNT_VEHICLE).await;
 }

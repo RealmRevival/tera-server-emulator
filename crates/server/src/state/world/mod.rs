@@ -526,7 +526,9 @@ impl Visit {
         if self.phase != VisitPhase::Selected {
             self.inbox.close();
             if self.entered() {
+                let max_hp = self.vitals().max_hp;
                 self.unpublish();
+                self.state.character.Hp = self.hp_after_fall(self.state.character.Hp, max_hp);
             }
             self.parties.lock().disconnect(id);
         } else {
@@ -1133,7 +1135,7 @@ impl Visit {
                     .all(|value| value.is_finite() && value.abs() <= 1_000_000.0)
                 {
                     let in_shuttle = request.InShuttle != 0;
-                    self.touch_ground();
+                    self.go_by_ground(xyz, movement::is_fall(request.MoveType));
                     let reaction = self
                         .reaction_report
                         .swap(false, std::sync::atomic::Ordering::Relaxed);
@@ -1244,10 +1246,13 @@ impl Visit {
             opcode::C_PLAYER_FLYING_LOCATION if self.entered() => {
                 let request = C_PLAYER_FLYING_LOCATION::decode(packet)?;
                 let xyz = [request.X, request.Y, request.Z];
-                if xyz
-                    .iter()
-                    .any(|value| !value.is_finite() || value.abs() > 1_000_000.0)
-                {
+                let others = [
+                    [request.DestX, request.DestY, request.DestZ],
+                    [request.ControlX, request.ControlY, request.ControlZ],
+                    [request.DirX, request.DirY, request.DirZ],
+                ];
+                let mut values = xyz.iter().chain(others.iter().flatten());
+                if values.any(|value| !value.is_finite() || value.abs() > 1_000_000.0) {
                     return Ok(Vec::new());
                 }
                 let heading =
@@ -1257,8 +1262,7 @@ impl Visit {
                     return Ok(frames);
                 }
                 self.set_action_position(xyz, heading);
-                // The way through the air is no run and no fall.
-                self.restart_speed_check()?;
+                // The way through the air is no fall.
                 self.fall_recall_at = None;
                 self.fall_last = None;
                 let flight = S_USER_FLYING_LOCATION {

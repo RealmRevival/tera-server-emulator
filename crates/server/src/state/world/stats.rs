@@ -675,7 +675,9 @@ impl Visit {
         };
         let mut speed = sheet.get(Stat::RunSpeed) + sheet.get(status) - base;
         if let Some(mount) = self.mount_speed() {
-            speed = f64::from(mount) - base;
+            // What slows or holds the rider holds its mount, too.
+            let share = (sheet.get(Stat::RunSpeed) / base.max(1.0)).clamp(0.0, 1.0);
+            speed = f64::from(mount) * share - base;
         }
         if let Some(multiplier) = self.combat.gm_run_speed {
             speed = (base + speed) * f64::from(multiplier) - base;

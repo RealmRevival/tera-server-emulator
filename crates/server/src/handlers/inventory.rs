@@ -75,7 +75,7 @@ impl Wearer {
             level: character
                 .Level
                 .max(if character.Class == 8 { 50 } else { 1 }),
-            away: visit.vitals().hp <= 0 || visit.flying(),
+            away: visit.vitals().hp <= 0 || visit.airborne(),
             gathering: visit.gathering.in_progress(),
             fighting: visit.combat.in_combat(),
         }

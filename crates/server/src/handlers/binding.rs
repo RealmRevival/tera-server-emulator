@@ -119,7 +119,7 @@ pub async fn dispatch(
 
 /// Whether the player can be asked now. Moving later does not take the question back.
 fn may_ask(visit: &Visit) -> bool {
-    may_work(visit) && !visit.moving() && visit.reacting().is_none() && !visit.flying()
+    may_work(visit) && !visit.moving() && visit.reacting().is_none() && !visit.airborne()
 }
 
 async fn request_binding(

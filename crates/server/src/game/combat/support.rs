@@ -224,7 +224,7 @@ pub(super) fn tick(
             .active_skill
             .as_ref()
             .is_some_and(|active| active.action_id == pending.action_id);
-        if !running || visit.vitals().hp <= 0 || visit.flying() {
+        if !running || visit.vitals().hp <= 0 || visit.airborne() {
             continue;
         }
         let Some(skill) = catalog

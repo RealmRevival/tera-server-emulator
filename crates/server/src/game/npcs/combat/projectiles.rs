@@ -372,7 +372,7 @@ impl NpcRegistry {
             .within(npc.space)
             .filter(|player| {
                 let at = [player.x, player.y, player.z];
-                player.targetable()
+                npc.can_reach(player)
                     && player.visible_npcs.contains(&npc.game_id)
                     && dist_sq_3d(launched.xyz, at) <= within * within
                     && condition.is_none_or(|condition| {

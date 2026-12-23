@@ -80,7 +80,7 @@ pub(in crate::game::combat) fn tick_flying(
         let skill = catalog
             .combat
             .player_skill(visit.template_id(), flying.skill_id);
-        let Some(skill) = skill.filter(|_| visit.vitals().hp > 0 && !visit.flying()) else {
+        let Some(skill) = skill.filter(|_| visit.vitals().hp > 0 && !visit.airborne()) else {
             continue;
         };
         while flying.flown_ms < flying.lasts_ms && flying.deadline() <= now {

@@ -100,7 +100,7 @@ impl Candidate {
         let player = &self.player;
         !self.confined
             && player.hp > 0
-            && !player.flying
+            && !player.off_ground()
             && player.duel.is_none()
             && tera_assets::dungeon_place(player.zone).is_none()
     }
@@ -475,7 +475,7 @@ async fn enter(ctx: &ServerContext, visit: &mut Visit, dungeon: i32) -> Frames {
     };
     let myself = ctx.players.lock().players.get(&me).cloned();
     let dueling = myself.as_ref().is_some_and(|me| me.duel.is_some());
-    if visit.vitals().hp <= 0 || visit.flying() || dueling || visit.combat.in_combat() {
+    if visit.vitals().hp <= 0 || visit.airborne() || dueling || visit.combat.in_combat() {
         return later(system_message(
             "SMT_CANT_DUNGEONMATCHING_CURRENT_SITUATION",
             &[],

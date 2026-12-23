@@ -26,6 +26,8 @@ const DISCONNECT_DISTANCE: f64 = 10_000.0;
 #[derive(Default)]
 pub(crate) struct SpeedCheck {
     samples: Vec<([f32; 3], Instant)>,
+    /// The samples at which a flight ended: the way to them, and its time, is no run.
+    landings: Vec<usize>,
     /// Running totals: distance the run speed allows, distance moved, time (ms).
     expected: f64,
     distance: f64,
@@ -62,7 +64,7 @@ impl SpeedCheck {
             && now.saturating_duration_since(last) >= IDLE
         {
             verdict = if self.samples.len() < 3 {
-                self.samples.clear();
+                self.clear();
                 Verdict::Fine
             } else {
                 self.measure(run_speed())
@@ -81,31 +83,46 @@ impl SpeedCheck {
         verdict
     }
 
+    /// Goes on at `xyz` after a flight. The window stays, so nobody runs too fast between many
+    /// short ones.
+    pub(crate) fn land(&mut self, xyz: [f32; 3], now: Instant) {
+        self.landings.push(self.samples.len());
+        self.samples.push((xyz, now));
+    }
+
     /// Measures and clears the window (teleports, skill starts and speed changes do this).
     pub(crate) fn flush(&mut self, run_speed: impl FnOnce() -> f64) -> Verdict {
         if self.samples.len() < 3 {
-            self.samples.clear();
+            self.clear();
             return Verdict::Fine;
         }
         self.measure(run_speed())
     }
 
+    fn clear(&mut self) {
+        self.samples.clear();
+        self.landings.clear();
+    }
+
     fn measure(&mut self, run_speed: f64) -> Verdict {
         let samples = std::mem::take(&mut self.samples);
-        let (Some(&(start, first)), Some(&(_, last))) = (samples.first(), samples.last()) else {
+        let landings = std::mem::take(&mut self.landings);
+        let Some(&(start, _)) = samples.first() else {
             return Verdict::Fine;
         };
         if run_speed <= 0.0 {
             return Verdict::Fine;
         }
-        let window_ms = (last.saturating_duration_since(first).as_millis() as f64).max(1.0);
-        let moved: f64 = samples
-            .windows(2)
-            .map(|pair| {
-                let (a, b) = (pair[0].0, pair[1].0);
-                f64::from((b[0] - a[0]).hypot(b[1] - a[1]))
-            })
-            .sum();
+        let (mut moved, mut window_ms) = (0.0, 0.0);
+        for (index, pair) in samples.windows(2).enumerate() {
+            if landings.contains(&(index + 1)) {
+                continue;
+            }
+            let ((a, left), (b, came)) = (pair[0], pair[1]);
+            moved += f64::from((b[0] - a[0]).hypot(b[1] - a[1]));
+            window_ms += came.saturating_duration_since(left).as_secs_f64() * 1_000.0;
+        }
+        let window_ms = window_ms.max(1.0);
         self.expected += window_ms * run_speed / 1_000.0;
         self.distance += moved;
         self.time_ms += window_ms;
@@ -209,5 +226,45 @@ mod tests {
         });
         assert_eq!(late, Verdict::Fine);
         assert_eq!(check.samples.len(), 1);
+    }
+
+    #[test]
+    fn short_flights_between_the_steps_hide_no_run() {
+        for (speed, punished) in [(1_500.0, true), (150.0, false)] {
+            let mut check = SpeedCheck::default();
+            let start = Instant::now();
+            let (mut x, mut verdict) = (0.0, Verdict::Fine);
+            for step in 0..200 {
+                let now = start + Duration::from_millis(step * 200);
+                x += speed * 0.2;
+                verdict = check.sample([x, 0.0, 0.0], now, || 170.0);
+                if matches!(verdict, Verdict::Punish { .. }) {
+                    break;
+                }
+                // Up and down again at the same place.
+                check.land([x, 0.0, 0.0], now);
+            }
+            assert_eq!(
+                matches!(verdict, Verdict::Punish { .. }),
+                punished,
+                "{speed}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_way_and_the_time_of_a_flight_are_no_run() {
+        let mut check = SpeedCheck::default();
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        for round in 0..20 {
+            let x = round as f32 * 20_000.0;
+            for step in 0..3 {
+                let place = [x + 150.0 * step as f32, 0.0, 0.0];
+                let verdict = check.sample(place, at(round * 40 + step), || 170.0);
+                assert_eq!(verdict, Verdict::Fine, "round {round}");
+            }
+            check.land([x + 20_000.0, 0.0, 0.0], at(round * 40 + 39));
+        }
     }
 }

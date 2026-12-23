@@ -443,7 +443,7 @@ pub(super) async fn tick(
                     }
                 }
                 Beat::Support(index) => {
-                    if visit.vitals().hp > 0 && !visit.flying() {
+                    if visit.vitals().hp > 0 && !visit.airborne() {
                         let once = skill.friendly[index].targeting_id > 0;
                         let center = Center {
                             xyz: there,

@@ -318,6 +318,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 | online::WorkEvent::BarrierBroken
                                 | online::WorkEvent::WoreOff
                                 | online::WorkEvent::Struck(_)
+                                | online::WorkEvent::Unseated
                                 | online::WorkEvent::Reacted) => {
                                     // The hit frames were queued before this event: send them
                                     // first so what the hit causes follows it.
@@ -332,6 +333,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                                 &categories,
                                             )?,
                                         online::WorkEvent::Reacted => combat::reacted(active)?,
+                                        online::WorkEvent::Unseated => active.set_mount(0, 0)?,
                                         online::WorkEvent::BlockedHit => {
                                             combat::settle_block(&ctx.catalog, active)?
                                         }

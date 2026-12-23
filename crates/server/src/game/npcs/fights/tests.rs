@@ -219,6 +219,37 @@ fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
     assert_eq!(registry.npcs[&guard].hp, 1);
 }
 
+/// The raider chases a player who flies low, and lets go of one it cannot strike.
+#[test]
+fn a_monster_lets_go_of_a_flier_only_beyond_its_reach() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    for (up, held) in [(20.0, true), (3_000.0, false)] {
+        let mut registry = NpcRegistry::default();
+        registry.attach_catalog(catalog.clone());
+        registry.ensure_space(space, &catalog);
+        let raider = find(&registry, RAIDER);
+        let (players, _inbox) = watcher(&registry);
+        registry.apply_damage(space, raider, 1, 1).unwrap();
+        {
+            let mut online = players.lock();
+            let player = online.players.get_mut(&1).unwrap();
+            let [x, y, z] = registry.npcs[&raider].xyz;
+            (player.x, player.y, player.z) = (x, y, z + up);
+            player.soaring = Some(Vec::new());
+            assert!(player.targetable() && player.off_ground());
+            assert_eq!(registry.npcs[&raider].can_reach(player), held);
+        }
+        let usage = crate::fallbacks::Usage::default();
+        for _ in 0..20 {
+            registry.tick(&players, &usage, None);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let target = registry.npcs[&raider].aggro_target;
+        assert_eq!(target.is_some(), held, "{up} above");
+    }
+}
+
 /// The client crashes on an attack its data does not have.
 #[test]
 fn a_monster_without_attack_skills_takes_hits_but_never_attacks() {

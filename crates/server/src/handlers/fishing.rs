@@ -159,7 +159,7 @@ fn is_hindered(visit: &Visit) -> bool {
         || visit.combat.in_combat()
         || visit.combat.active_skill_id().is_some()
         || visit.reacting().is_some()
-        || visit.flying()
+        || visit.airborne()
         || visit.mount_id != 0
         || visit.gathering.in_progress()
         || visit.contracts.any_open()

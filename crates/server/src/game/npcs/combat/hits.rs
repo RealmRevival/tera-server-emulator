@@ -49,7 +49,7 @@ pub(super) fn resolve_attack_hit(
         .filter_map(|target| {
             let at = [target.x, target.y, target.z];
             let sees = target.visible_npcs.contains(&npc_gid);
-            let exposed = target.targetable()
+            let exposed = npc.can_reach(target)
                 && (sees || npc.out_of_view(at))
                 && !target
                     .skill_hit_invincibility
