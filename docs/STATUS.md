@@ -4,21 +4,11 @@
 
 `the_main_story_can_be_played` (ignored, needs a local GF catalog) plays the 147 quests of the main story, 59901 to 5002 and the Reapers' own 8701 to 8709, through the server's own handlers and lets the dungeon scripts run on a clock of its own. `TERA_STORY_CLASS`, `TERA_STORY_QUESTS`, `TERA_STORY_STRETCH` and `TERA_STORY_REPORT` choose the class, the quests, how many one walker plays and a file for the report. It fails as long as a place is left where a player stops. It wins every fight with one blow, and in the open a monster stands up at once. It does not check ways on foot; a map needs a teleporter, a flight or a door. Emotes go to the quest engine without a request, and a stretch that skips quests gets their items as they are.
 
-- Twelve classes stop at the same 22 places; Reapers begin at 8701 and meet the last eight of them. No quest of the chain has a condition on race, and only 8701 and 8709 one on class.
+- Twelve classes play the same quests; Reapers begin at 8701 and join them at 17216. No quest of the chain has a condition on race, and only 8701 and 8709 one on class.
 - Reapers are made at level 50 on map 7087 with the 99 earlier missions finished. GF ships the class, level and map of their quests, the movie and the story groups; the exact place and the task of 8708 that lets them leave are curated. Scrolls, atlases, saved places, teleport offers and the matching window are held back until then. The rule that a Reaper needs a character of level 40 on the account is not applied. Reapers made earlier stay as they are.
 - Before, there were 70 places, and 27 on the way of a Reaper. What made five of them go (2503 tasks 9, 10 and 12, 17216 task 15, 17217 task 2) was not separated: a rule or a better walker.
-- What is left, all of it in the scripts of dungeons:
-
-| Quest and task | Level | Map | What is missing |
-| --- | --- | --- | --- |
-| 59910, 10 and 13 | 9 | 9829 | The tasks 7, 10, 11, 12 and 13 start nothing: the Argon Predator and Dougal do not come |
-| 5602, 8 | 54 | 9074 | Kelsaik gets another AI at 99.75% HP (`npcAi`), and only that one stuns the player |
-| 17216, 13 | 60 | 9503 | The tasks 13, 14 and 15 start nothing: nobody to fight |
-| 19110, 2 to 6 | 64 | 9821 | Task 2 starts nothing: the map stays empty. Only with the dungeon branch, which no longer opens the map with everybody in it |
-| 19112, 3 to 7 | 64 | 9826 | The tasks 2, 3 and 4 start nothing |
-
-- The event table lacks 123 triggers of this kind (`questProgress`) in 24 maps. With eleven of them added for a try, only 5602 and the last scene of 19112 were left.
-- 48701, 2003, 904, 2501, 3901, 401, 49301, 3705, 3702, 17216 (task 10), 18211 and 4802 stop as well, 14 places, as long as no script starts when a map opens; the dungeon branch brings that.
+- One place is left, for the twelve classes: 5602, task 8 (level 54, map 9074). Kelsaik gets another AI at 99.75% HP (`npcAi`), and only that one stuns the player.
+- The quest triggers of 24 dungeons (`questProgress`, 122 events) and the scripts that run when a map opens ended the other stops.
 - Confirmed by GF data: conditions of quests, `즉시수주`, items of hunts, recipes, festival groups, the text that names both new teleporters, and that object NPCs repeat a skill. Curated, as GF leaves the values out: which skill and how often, starting items, the places both teleporters lead to. Inferred: that quests whose giver stands only in a dungeon also begin by themselves, one as the missing amount, that abnormality tasks wait for the player to be marked (the text of 6370 asks to take damage), and that non-villagers answer.
 - Unknown: whether both teleporters serve only players on their quest (they serve everybody), and the lower bound `초과레벨` of 153 quests. 6370 cannot be finished: its mark comes from a card. An abandoned quest that begins by itself comes back at the next login, not before.
 - Encrypted scenarios cover levels, classes, races, alternatives and festivals in the menu of an NPC, a quest that begins with a new level, documents, scrolls and quest items, a delivery that has to be made, a device that marks the player, an NPC only an active visit shows, the first login of a Reaper, and scrolls that lead away only once its story allows it. Unverified on desktop.
