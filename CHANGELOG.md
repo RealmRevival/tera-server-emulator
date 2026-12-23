@@ -14,6 +14,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The server and the launcher warn when others can reach the server, and connections are limited.
 - The launcher builds terrain, walls and the paths of monsters in the background, so nobody walks through walls any more.
 - Parties of monsters and bosses of dungeon events appear, and shared dungeons start over once everybody has left.
+- Timers of dungeon events run and are shown.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

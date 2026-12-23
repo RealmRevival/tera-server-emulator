@@ -11,6 +11,7 @@ mod death;
 mod gauges;
 mod tasks;
 mod territory;
+mod timers;
 mod visits;
 mod waves;
 pub(super) use waves::PartyKey;
@@ -50,7 +51,9 @@ pub(super) struct EventRuntime {
     /// Non-repeating events that already ran in a space.
     fired: HashSet<(WorldSpace, usize)>,
     flags: HashMap<(WorldSpace, String), i32>,
-    timers: HashMap<(WorldSpace, String), Instant>,
+    timers: HashMap<(WorldSpace, String), timers::Timer>,
+    /// The timer players see, and who has been told.
+    shown_timers: HashMap<WorldSpace, (String, HashSet<i32>)>,
     disabled_groups: HashSet<(WorldSpace, u32)>,
     pending: Vec<(WorldSpace, usize)>,
     /// Territories that lost their last living NPC since the last spawn step.
@@ -92,6 +95,7 @@ impl EventRuntime {
         self.fired.retain(|(space, _)| !gone(*space));
         self.flags.retain(|(space, _), _| !gone(*space));
         self.timers.retain(|(space, _), _| !gone(*space));
+        self.shown_timers.retain(|space, _| !gone(*space));
         self.disabled_groups.retain(|(space, _)| !gone(*space));
         self.pending.retain(|(space, _)| !gone(*space));
         self.cleared.retain(|(space, _)| !gone(*space));
@@ -209,21 +213,7 @@ impl NpcRegistry {
                 let _ = player.work_mailbox.try_send(event);
             }
         }
-        let mut due_timers = Vec::new();
-        self.events.timers.retain(|(space, name), &mut due| {
-            if now >= due {
-                due_timers.push((*space, name.clone()));
-                false
-            } else {
-                true
-            }
-        });
-        for (space, name) in due_timers {
-            self.queue_matching(
-                space,
-                |trigger| matches!(trigger, DungeonEventTrigger::Timer(t) if *t == name),
-            );
-        }
+        self.run_timers(online, now);
         let events = catalog.combat.dungeon_events();
         let mut starts = 0;
         loop {

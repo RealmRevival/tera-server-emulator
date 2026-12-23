@@ -79,6 +79,14 @@ packet S_DUNGEON_EVENT_GAGE {
     int32 Value;
 }
 
+# The timer of a dungeon on the screen. Direction: 1 counts up, 2 counts down, 3 stands still.
+packet S_CONTENTS_TIMER {
+    bool Shown;
+    int32 Total;
+    int32 Seconds;
+    int32 Direction;
+}
+
 packet S_DUNGEON_EVENT_MESSAGE {
     string Message;
     uint32 Type = 42;

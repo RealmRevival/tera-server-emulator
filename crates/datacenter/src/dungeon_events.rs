@@ -55,8 +55,8 @@ pub enum DungeonEventTrigger {
     /// Started each time the last living NPC of this event territory dies
     /// (`eliminateRepeatly`).
     EliminateRepeatedly(u32),
-    /// Started when a named `timer` task expires.
-    Timer(String),
+    /// Started when a named timer passes a second.
+    Timer(EventTimerPoint),
     /// Started when the matching NPC leaves combat and resets.
     NpcReset(EventNpc),
     /// Started once when the world space initializes.
@@ -204,7 +204,7 @@ pub enum DungeonEventAction {
     KillNpc(EventNpc),
     ActionScript(EventActionScript),
     Flag(EventFlag),
-    /// Starts a named timer that triggers matching `DungeonEventTrigger::Timer` groups.
+    /// Starts, stops or sets a named timer (`DungeonEventTrigger::Timer`).
     Timer(EventTimer),
     /// Enables or disables a group ID in this world space.
     EventState(EventStateToggle),
@@ -341,8 +341,39 @@ pub struct EventFlag {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventTimer {
+    /// The timer without a name is the empty name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
-    pub duration_ms: u32,
+    pub action: EventTimerAction,
+    /// Counts up (`direction="forward"`) or down from now on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward: Option<bool>,
+    /// The second it is set to; without one it keeps what it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i32>,
+    /// The players do not see it (`timerUiOff`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EventTimerAction {
+    Start,
+    Stop,
+    /// Sets the second and leaves it running or stopped.
+    Change,
+    /// Adds seconds, or takes them off.
+    Add,
+}
+
+/// A second of a named timer (`timerName`, `value`).
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventTimerPoint {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    pub value: u32,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -656,7 +687,7 @@ impl DungeonEvents {
                     DungeonEventTrigger::Flag(names) => {
                         names.split(',').all(|name| named.contains(name.trim()))
                     }
-                    DungeonEventTrigger::Timer(name) => named.contains(name.trim()),
+                    DungeonEventTrigger::Timer(point) => named.contains(point.name.trim()),
                     DungeonEventTrigger::QuestProgress(_)
                     | DungeonEventTrigger::EnterTerritory { quest: Some(_), .. } => false,
                     _ => true,
@@ -673,7 +704,9 @@ impl DungeonEvents {
                     DungeonEventAction::Flag(EventFlag { name, value }) if *value != 0 => {
                         named.insert(name.trim());
                     }
-                    DungeonEventAction::Timer(EventTimer { name, .. }) => {
+                    DungeonEventAction::Timer(EventTimer { name, action, .. })
+                        if *action != EventTimerAction::Stop =>
+                    {
                         named.insert(name.trim());
                     }
                     _ => {}

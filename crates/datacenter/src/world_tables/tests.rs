@@ -235,3 +235,31 @@ fn event_steps_name_their_alternatives_and_the_territories_they_wait_for() {
     }
     assert!(waits > 100 && choices > 300, "{waits} {choices}");
 }
+
+#[test]
+fn event_timers_that_groups_wait_for_are_started() {
+    let (events, _) = dungeon_events();
+    let mut started = std::collections::HashSet::new();
+    for event in &events {
+        for task in &event.tasks {
+            if let crate::DungeonEventAction::Timer(timer) = &task.action {
+                let starts = timer.action == crate::EventTimerAction::Start;
+                assert!(!starts || timer.forward.is_some() || timer.value.is_none());
+                if starts {
+                    started.insert((event.zone_id, timer.name.as_str()));
+                }
+            }
+        }
+    }
+    let waits = events.iter().filter_map(|event| match &event.trigger {
+        crate::DungeonEventTrigger::Timer(point) => Some((event.zone_id, point.name.as_str())),
+        _ => None,
+    });
+    let (known, lost): (Vec<_>, Vec<_>) = waits.partition(|timer| started.contains(timer));
+    assert!(known.len() > 800, "{}", known.len());
+    // Nothing starts those of 9029, 9068 and 9768; in 3034 and 9935 a broken part does, which is
+    // no trigger yet.
+    let unknown = [3034, 9029, 9068, 9768, 9935];
+    let known_gap = |(zone, _): &(i32, &str)| unknown.contains(zone);
+    assert!(lost.iter().all(known_gap), "{lost:?}");
+}
