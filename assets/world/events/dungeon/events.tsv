@@ -3809,8 +3809,8 @@ chances	repeat	tasks[]	trigger	trigger.eliminate	trigger.eliminateAll	trigger.el
 		22											"46901_6,1네임드입장"																								9069
 	true	16											"46901_7"																								9069
 	true	1							56900093																												9069
-	true	6											"1네임드준비,1네임드입장"																								9069
-		56											"46901_8"																								9069
+	true	8											"1네임드준비,1네임드입장"																								9069
+		58											"46901_8"																								9069
 		43											"46901_9"																								9069
 		40											"46901_10"																								9069
 		22											"46901_11"																								9069
@@ -3896,7 +3896,7 @@ chances	repeat	tasks[]	trigger	trigger.eliminate	trigger.eliminateAll	trigger.el
 	true	1																569	1000	40.0																	9069
 	true	1																569	1000	10.0																	9069
 	true	7																			569	1000															9069
-	true	4																					569	1000	"combat"												9069
+	true	5																					569	1000	"combat"												9069
 	true	6																569	1001	0.0																	9069
 		1							46900249																												9069
 	true	1																					569	2000	"combat"												9069
@@ -4004,7 +4004,7 @@ chances	repeat	tasks[]	trigger	trigger.eliminate	trigger.eliminateAll	trigger.el
 		5							47400013																												9074
 		2																474	5006	50.0																	9074
 		4																474	5006	0.0																	9074
-		1																474	5009	99.75																	9074
+		2																474	5009	99.75																	9074
 		7	"initialize"																																		9075
 		1							47500030																												9075
 		10							47500021																												9075
@@ -7558,11 +7558,11 @@ chances	repeat	tasks[]	trigger	trigger.eliminate	trigger.eliminateAll	trigger.el
 	true	4																					810	3001	"combat"												9810
 	true	2																					810	3003	"combat"												9810
 	true	2																810	3001	90.0																	9810
-	true	12												90																							9810
+	true	16												90																							9810
 	true	2																810	3001	75.0																	9810
-	true	12												70																							9810
+	true	16												70																							9810
 	true	2																810	3001	60.0																	9810
-	true	12												50																							9810
+	true	16												50																							9810
 	true	2																810	3001	45.0																	9810
 	true	6												1																							9810
 	true	1																810	3003	90.0																	9810
@@ -10107,6 +10107,7 @@ chances	repeat	tasks[]	trigger	trigger.eliminate	trigger.eliminateAll	trigger.el
 		2																								4602	4										9012
 		2																								4602	3										9012
 		3																								4602	5										9012
+		1																								4602	9										9012
 		14																								4902	6										9013
 		2																								4802	6										9014
 		6																								903	12										9023

@@ -163,6 +163,18 @@ impl NpcRegistry {
                     npc.combat_ai.change_pattern_list(change.list);
                 }
             }
+            DungeonEventAction::NpcAi(change) => {
+                let Some(ai) = catalog.combat.npc_ai(change.npc.key(), change.ai) else {
+                    return;
+                };
+                for npc in self
+                    .npcs
+                    .within_mut(space)
+                    .filter(|npc| npc.matches(space, change.npc))
+                {
+                    npc.take_ai(ai);
+                }
+            }
             DungeonEventAction::Wait => {}
         }
     }
@@ -292,6 +304,20 @@ impl NpcRegistry {
             for frame in frames {
                 npc.broadcast(online, &frame);
             }
+        }
+    }
+}
+
+impl SpawnedNpc {
+    /// Goes on with another AI, whose patterns begin anew; the attack under way ends as it would.
+    /// An AI without attacks is a monster that does not fight.
+    fn take_ai(&mut self, ai: Option<&tera_datacenter::NpcCombatAi>) {
+        self.template.behavior.combat_ai = ai.cloned();
+        self.combat_ai.change_ai();
+        self.ai_off = ai.is_some_and(|ai| ai.attacks.is_empty());
+        if self.ai_off {
+            self.drop_attack();
+            self.next_attack_at = None;
         }
     }
 }

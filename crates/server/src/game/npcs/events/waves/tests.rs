@@ -43,8 +43,13 @@ pub(in crate::game::npcs::events) fn flag(name: &str) -> String {
 
 impl Scene {
     pub fn new(events: &[String], territories: &[String]) -> Self {
+        Self::with(events, territories, "")
+    }
+
+    /// [`Self::new`] with more sections of world content.
+    fn with(events: &[String], territories: &[String], more: &str) -> Self {
         let world = format!(
-            r#"{{"dungeonEvents": [{}], "eventTerritories": [{}]}}"#,
+            r#"{{"dungeonEvents": [{}], "eventTerritories": [{}]{more}}}"#,
             events.join(","),
             territories.join(",")
         );
@@ -787,4 +792,56 @@ fn players_see_the_timer_unless_it_is_hidden() {
     assert!(shown(&mut scene).is_empty());
     scene.pass(2_000);
     assert!(scene.flag("over"));
+}
+
+#[test]
+fn an_event_switches_the_ai_of_a_monster_and_back() {
+    let to = |ai: u32| {
+        format!(
+            r#"{{"action": {{"npcAi": {{"npc": {{"huntingZoneId": 88, "templateId": 5000}},
+                 "ai": {ai}}}}}}}"#
+        )
+    };
+    let ai = |number: &str, attacks: &str| {
+        format!(
+            r#"{{"npc": {{"huntingZoneId": 88, "templateId": 5000{number}}}, "flee": null,
+                 "attacks": [{attacks}]}}"#
+        )
+    };
+    let work = |id: u32| {
+        format!(
+            r#"{{"id": {id}, "action": {{"skill": 1301}}, "probability": 1.0,
+                 "distanceRate": 1.0, "cooldownMs": 0, "conditions": []}}"#
+        )
+    };
+    let ais = [
+        ai("", &work(1)),
+        ai(r#", "ai": 9"#, &work(300)),
+        ai(r#", "ai": 107"#, ""),
+    ];
+    let mut scene = Scene::with(
+        &[
+            event(r#"{"flag": "angry"}"#, &to(9)),
+            event(r#"{"flag": "calm"}"#, &to(107)),
+            event(r#"{"flag": "own"}"#, &to(0)),
+            event(r#"{"flag": "unknown"}"#, &to(5)),
+        ],
+        &[territory(1, "", &[npc(5000, 100, "")])],
+        &format!(r#", "npcCombatAi": [{}]"#, ais.join(",")),
+    );
+    scene.spawn(1);
+    let id = scene.living(1)[0];
+    for (flag, works, off) in [
+        ("angry", vec![300], false),
+        ("calm", vec![], true),
+        ("unknown", vec![], true),
+        ("own", vec![1], false),
+    ] {
+        scene.registry.set_event_flag(SPACE, flag, 1);
+        scene.pass(10);
+        let boss = &scene.registry.npcs[&id];
+        let ai = boss.template.behavior.combat_ai.as_ref().unwrap();
+        let ids: Vec<u32> = ai.attacks.iter().map(|attack| attack.id).collect();
+        assert_eq!((ids, boss.ai_off), (works, off), "{flag}");
+    }
 }

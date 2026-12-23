@@ -57,7 +57,7 @@ pub use combat_ai::{
 pub use dungeon_events::{
     DungeonEvent, DungeonEventAction, DungeonEventTask, DungeonEventTrigger, DungeonEvents,
     EventAbnormality, EventActionScript, EventFlag, EventGaugeChange, EventKillCount, EventMessage,
-    EventMove, EventNpc, EventNpcState, EventPatternList, EventSound, EventStateToggle,
+    EventMove, EventNpc, EventNpcAi, EventNpcState, EventPatternList, EventSound, EventStateToggle,
     EventTerritory, EventTerritoryKill, EventTerritoryNpc, EventTerritoryToggle, EventTimer,
     EventTimerAction, EventTimerPoint, EventTurnAi, GaugeAction, GaugeCompare, NpcHpTrigger,
     QuestStep, gauge_key,

@@ -304,3 +304,30 @@ fn quest_tasks_start_the_events_of_their_dungeons() {
         );
     }
 }
+
+#[test]
+fn every_ai_an_event_switches_to_is_known() {
+    let (events, _) = dungeon_events();
+    let world = embedded().unwrap();
+    let known = |npc: crate::QuestNpc, ai: u32| {
+        let mut rows = world["npcCombatAi"].as_array().unwrap().iter();
+        rows.any(|row| {
+            let key = &row["npc"];
+            key["huntingZoneId"] == npc.hunting_zone_id
+                && key["templateId"] == npc.template_id
+                && key["ai"].as_u64().unwrap_or(0) == u64::from(ai)
+        })
+    };
+    let steps = events.iter().flat_map(|event| &event.tasks);
+    let switches: Vec<_> = steps
+        .filter_map(|task| match &task.action {
+            crate::DungeonEventAction::NpcAi(change) => Some((change.npc.key(), change.ai)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(switches.len(), 19);
+    for (npc, ai) in switches {
+        let name = (npc.hunting_zone_id, npc.template_id, ai);
+        assert!(ai == 0 || known(npc, ai), "{name:?}");
+    }
+}
