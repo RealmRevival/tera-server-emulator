@@ -439,6 +439,7 @@ fn a_monster_comes_as_near_as_the_works_of_its_pattern_need() {
         max_health: 1.0,
         works,
         triggers: Vec::new(),
+        rage: None,
     };
     let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
     ai.phases = vec![
@@ -603,4 +604,65 @@ fn a_work_can_take_the_place_of_the_linked_one() {
         ai.cuts = vec![cut(3, None, vec![after(1, expected), after(3, false)])];
         assert_eq!(fight.chain(1, 1, 3), chain);
     }
+}
+
+/// Work 1 is for a calm wolf, 2 for an enraged one and 3 for both, but only once.
+fn moody(first: NpcAiAttack) -> Fight {
+    let mut once = work(3, &[]);
+    once.cooldown_ms = 60_000;
+    let mut fight = Fight::new(vec![first, work(2, &[]), once], Vec::new());
+    let weights = |works: &[u32]| -> Vec<_> {
+        let works = works.iter();
+        works
+            .map(|&work| tera_datacenter::NpcAiWeight {
+                work,
+                probability: 1.0,
+                distance_rate: 1.0,
+            })
+            .collect()
+    };
+    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    ai.phases = vec![tera_datacenter::NpcAiPhase {
+        list: 1,
+        default: true,
+        min_health: 0.0,
+        max_health: 1.0,
+        works: weights(&[3, 1]),
+        triggers: Vec::new(),
+        rage: Some(Box::new(tera_datacenter::NpcAiRage {
+            works: Some(weights(&[3, 2])),
+            triggers: None,
+        })),
+    }];
+    fight.npc().template.anger_gauge = 1_000;
+    fight
+}
+
+#[test]
+fn an_enraged_monster_has_a_pattern_of_its_own_and_the_same_cooldowns() {
+    let mut fight = moody(work(1, &[]));
+    fight.npc().add_aggro(1, 100.0);
+    assert_eq!(fight.begun(3), [3, 1, 1]);
+    assert!(fight.npc().start_anger(Instant::now()));
+    assert_eq!(fight.begun(3), [2, 2, 2], "3 still rests");
+    fight.npc().end_anger();
+    assert_eq!(fight.begun(2), [1, 1]);
+}
+
+#[test]
+fn rage_cuts_neither_the_attack_nor_its_chain() {
+    let mut fight = moody(work(1, &[]));
+    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    let mut long = work(LONG, &[(1, 1.0, false)]);
+    long.probability = 1.0;
+    ai.attacks.push(long);
+    ai.phases[0].works[0].work = LONG;
+    fight.npc().add_aggro(1, 100.0);
+    assert_eq!(fight.begun(1), [LONG]);
+    assert!(fight.npc().start_anger(Instant::now()));
+    assert_eq!(fight.ended(), None);
+    // The attack is over: first the linked work, then the pattern of the rage.
+    fight.npc().active_attack = None;
+    fight.npc().combat_ai.finish_work();
+    assert_eq!(fight.begun(3), [1, 3, 2]);
 }

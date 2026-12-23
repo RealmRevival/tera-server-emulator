@@ -636,7 +636,8 @@ impl SpawnedNpc {
         let phase = profile.phase_index(self.combat_ai.pattern_list, self.health_ratio());
         let phase = phase.and_then(|index| profile.phases.get(index));
         let known = |id| self.attack_skills.iter().any(|skill| skill.skill_id == id);
-        let works = profile.works_in(phase).into_iter();
+        let enraged = self.is_enraged(Instant::now());
+        let works = profile.works_in(phase, enraged).into_iter();
         works
             .filter(|(_, weight)| weight.probability > 0.0)
             .filter_map(|(work, weight)| match work.action {
@@ -872,7 +873,7 @@ impl SpawnedNpc {
         }
         if selected.is_none() {
             aimed = None;
-            let works = profile.works_in(phase);
+            let works = profile.works_in(phase, enraged);
             let drawn = works.iter().find(|(work, weight)| {
                 let action = work.action_for(enraged);
                 let range = match action {
@@ -1040,7 +1041,7 @@ impl SpawnedNpc {
             category_asked: Cell::new(false),
             selected: Cell::new(None),
         };
-        let triggers = profile.triggers_in(phase);
+        let triggers = profile.triggers_in(phase, enraged);
         let drawn = triggers.iter().find(|(trigger, probability)| {
             self.combat_ai
                 .trigger_ready

@@ -111,6 +111,34 @@ pub struct NpcAiPhase {
     /// `(trigger, probability)` of the pattern's short-term tension, incline applied.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triggers: Vec<NpcAiTriggerWeight>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rage: Option<Box<NpcAiRage>>,
+}
+
+/// `Pattern/AngerMode`: what an enraged NPC chooses from instead. `None` where it is the same as
+/// in the calm pattern.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiRage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub works: Option<Vec<NpcAiWeight>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triggers: Option<Vec<NpcAiTriggerWeight>>,
+}
+
+impl NpcAiPhase {
+    /// The works to choose from, calm or enraged, in their order.
+    fn works(&self, enraged: bool) -> &[NpcAiWeight] {
+        let rage = self.rage.as_ref().filter(|_| enraged);
+        rage.and_then(|rage| rage.works.as_ref())
+            .unwrap_or(&self.works)
+    }
+
+    fn triggers(&self, enraged: bool) -> &[NpcAiTriggerWeight] {
+        let rage = self.rage.as_ref().filter(|_| enraged);
+        rage.and_then(|rage| rage.triggers.as_ref())
+            .unwrap_or(&self.triggers)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -731,6 +759,14 @@ impl NpcCombatAi {
             phase
                 .triggers
                 .retain(|weight| triggers.contains(&weight.trigger));
+            if let Some(rage) = &mut phase.rage {
+                if let Some(own) = &mut rage.works {
+                    own.retain(|weight| works.contains(&weight.work));
+                }
+                if let Some(own) = &mut rage.triggers {
+                    own.retain(|weight| triggers.contains(&weight.trigger));
+                }
+            }
         }
         ai
     }
@@ -739,12 +775,16 @@ impl NpcCombatAi {
         self.attacks.iter().find(|attack| attack.id == id)
     }
 
-    /// The works tried in `phase` with their weights. The first one that can run and whose
-    /// chance comes up is taken, so the order counts: that of the pattern.
-    pub fn works_in(&self, phase: Option<&NpcAiPhase>) -> Vec<(&NpcAiAttack, NpcAiWeight)> {
+    /// The works tried in `phase` with their weights, calm or enraged. The first one that can run
+    /// and whose chance comes up is taken, so the order counts: that of the pattern.
+    pub fn works_in(
+        &self,
+        phase: Option<&NpcAiPhase>,
+        enraged: bool,
+    ) -> Vec<(&NpcAiAttack, NpcAiWeight)> {
         match phase {
             Some(phase) => {
-                let works = phase.works.iter();
+                let works = phase.works(enraged).iter();
                 works
                     .filter_map(|&weight| Some((self.attack(weight.work)?, weight)))
                     .collect()
@@ -761,11 +801,15 @@ impl NpcCombatAi {
     }
 
     /// The triggers tried in `phase` with their chances, in the order of the pattern.
-    pub fn triggers_in(&self, phase: Option<&NpcAiPhase>) -> Vec<(&NpcAiTrigger, f32)> {
+    pub fn triggers_in(
+        &self,
+        phase: Option<&NpcAiPhase>,
+        enraged: bool,
+    ) -> Vec<(&NpcAiTrigger, f32)> {
         let own = self.triggers.iter();
         match phase {
             Some(phase) => {
-                let triggers = phase.triggers.iter();
+                let triggers = phase.triggers(enraged).iter();
                 triggers
                     .filter_map(|weight| {
                         let trigger = own.clone().find(|own| own.id == weight.trigger)?;
@@ -915,6 +959,8 @@ mod tests {
               "phases": [{"list": 1, "works": [
                   {"work": 1, "probability": 1.0, "distanceRate": 1.0},
                   {"work": 3, "probability": 1.0, "distanceRate": 1.0}],
+                "rage": {"works": [{"work": 3, "probability": 1.0, "distanceRate": 1.0},
+                    {"work": 2, "probability": 0.5, "distanceRate": 1.0}]},
                 "triggers": [{"trigger": 1, "probability": 1.0},
                     {"trigger": 2, "probability": 1.0}]}]}"#,
         )
@@ -950,5 +996,12 @@ mod tests {
         assert_eq!((new_target.near, new_target.far), (Some(1), None));
         assert_eq!(ai.cuts.iter().map(|cut| cut.work).collect::<Vec<_>>(), [2]);
         assert_eq!(ai.phases[0].triggers.len(), 1);
+        let chosen = |enraged| {
+            let works = ai.works_in(ai.phases.first(), enraged).into_iter();
+            works.map(|(work, _)| work.id).collect::<Vec<_>>()
+        };
+        assert_eq!((chosen(false), chosen(true)), (vec![1], vec![2]));
+        // Nothing is said of the triggers of its rage.
+        assert_eq!(ai.triggers_in(ai.phases.first(), true).len(), 1);
     }
 }

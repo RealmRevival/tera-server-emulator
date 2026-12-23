@@ -176,7 +176,9 @@ impl SpawnedNpc {
     /// One run step of a scripted move toward `dest`; returns whether the move is over: the NPC
     /// arrived, or something stops it.
     pub(super) fn step_to(&mut self, online: &Online, dest: [f32; 3]) -> bool {
-        if self.is_rooted() {
+        // Some stand still while they rage. A step is over then, or they would do nothing else
+        // until they calm down.
+        if self.is_rooted() || self.own_run_speed(Instant::now()) <= 0 {
             return true;
         }
         if self.is_bound(online) {
@@ -828,6 +830,22 @@ mod tests {
             npc.chase(&players.lock(), [300.0, 0.0, 120.0], 80.0);
         }
         assert!(!npc.returning && npc.xyz[0] > 250.0 && npc.xyz[2] == 0.0);
+    }
+
+    #[test]
+    fn a_monster_that_stands_still_in_its_rage_is_done_with_a_step() {
+        let (mut registry, players, id) = monster([0.0; 3]);
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        // It rages on the spot for 72 seconds.
+        npc.template.key = tera_datacenter::QuestNpc {
+            hunting_zone_id: 726,
+            template_id: 300,
+        };
+        let online = players.lock();
+        assert!(!npc.step_to(&online, [200.0, 0.0, 0.0]) && npc.xyz[0] > 0.0);
+        let place = npc.xyz;
+        npc.enraged_until = Some(Instant::now() + std::time::Duration::from_secs(72));
+        assert!(npc.step_to(&online, [200.0, 0.0, 0.0]) && npc.xyz == place);
     }
 
     #[test]

@@ -2006,6 +2006,7 @@ fn hp_patterns_and_pattern_list_changes_pick_the_work_weights() {
             distance_rate: 1.0,
         }],
         triggers: Vec::new(),
+        rage: None,
     };
     npc.template.behavior.combat_ai = Some(NpcCombatAi {
         ignores_new_target: false,

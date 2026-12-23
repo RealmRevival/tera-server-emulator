@@ -21,6 +21,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Kaia's Soul, Mahtnan and Frost Flower gear counts with its real strength for the item level. The gear from the level 65 quest "The Well-meaning Barakas" now opens dungeons and Vanguard requests.
 - Hits no longer arrive late while the server is busy saving.
 - Villagers with nothing to say no longer open an empty window, and untranslated names are no longer shown.
+- Enraged monsters fight with patterns of their own: other attacks, other chances, and some call helpers.
 
 ## [0.6.0-alpha] - 2026-12-23
 

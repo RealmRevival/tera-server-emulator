@@ -380,9 +380,8 @@ impl SpawnedNpc {
             self.combat_ai.taunted |= self.aggro_target != Some(char_id);
             self.threat.insert(char_id, taunted);
             self.retarget_by_aggro();
-            if !self.is_enraged(now) {
-                self.start_anger(now);
-            }
+            // One that rages already does so for its whole time again.
+            self.start_anger(now);
         }
         if effect.top_aggro_ms > 0 && self.threat.contains_key(&char_id) {
             self.forced_top = Some((

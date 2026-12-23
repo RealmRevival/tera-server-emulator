@@ -245,6 +245,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Passivities of masterwork gear, once items carry them.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
 - [ ] Changes of a monster's maximum HP (type 1; no boss of GF uses them), and dungeon events of monster skills that only spawn, kill or move something (57).
+- [x] Patterns of their own for enraged monsters.
+- [ ] Gestures of monsters at the start and the end of their rage and at a change of target; abnormalities that end with either (six, Bahaar).
 - [ ] Lift `held_back` from the immunity of Kartunan (47701000) once his helper has its territory (42700019).
 - [ ] Leaps of monsters that are as long as the way to the target (`adjustAnimToTarget`) and those that do not end at it (`pushtarget`).
 - [ ] Rest of the monster AI: the last work of a pattern when none can run, the counter of monsters after a block of their own (414:8000), works of several monsters together, and moves toward a target.
