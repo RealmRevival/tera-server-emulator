@@ -796,6 +796,17 @@ pub(crate) fn insert_parcel(
     Ok(Some(id as u32))
 }
 
+/// Mails from the system to `owner` with something still inside. They never expire.
+pub(crate) fn waiting_parcels(connection: &Connection, owner: i32) -> Result<u32> {
+    connection
+        .prepare_cached(
+            "SELECT COUNT(*) FROM character_parcels
+             WHERE character_id=?1 AND sender_id=0 AND status<2
+               AND (money>0 OR EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id))",
+        )?
+        .query_row([owner], |row| row.get(0))
+}
+
 /// Mails new copies of `items`, as `(item, amount)`, in as many parcels like `letter` as they
 /// need. `false` when one of them is no item.
 pub(crate) fn mail_copies(

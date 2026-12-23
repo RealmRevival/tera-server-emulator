@@ -153,8 +153,13 @@ fn store_products(catalog: &RuntimeCatalog) -> Vec<StoreProduct> {
             continue;
         };
         // The store charges nothing, so a token from here would make the shop that takes it
-        // free as well (Legacy Essence, 206854, buys licences).
-        if item_id <= 0 || catalog.items.is_token(item.template_id) {
+        // free as well (Legacy Essence, 206854, buys licences). So would a box with tokens
+        // (Fashion Coupons in 182470).
+        let is_token = |item| catalog.items.is_token(item);
+        if item_id <= 0
+            || is_token(item.template_id)
+            || catalog.box_may_give(item.template_id, is_token)
+        {
             continue;
         }
         let category_id = category_id_for(&item.shop_category);
@@ -417,5 +422,43 @@ pub async fn dispatch(
             ))
         }
         _ => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_store_gives_no_tokens_away_not_even_in_boxes() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = |name: &str, text: &str| {
+            std::fs::write(directory.path().join(name), text).unwrap();
+        };
+        let product = |id: u32| {
+            format!(
+                r#"{{"TemplateId":{id},"Name":"","ShopCategory":"Consumables","RawCategory":"",
+                    "Source":"","Price":1,"Amount":1,"RareGrade":0,"Icon":"","Tooltip":""}}"#
+            )
+        };
+        file(
+            "shop_items.json",
+            &format!("[{}]", [1, 2, 3, 4].map(product).join(",")),
+        );
+        file(
+            "item_use.json",
+            r#"[{"TemplateId":1,"Name":"","Category":"","CombatItemType":"MEDAL_USEABLE",
+                "LinkSkillId":0,"VehicleId":0,"Abnormalities":[]}]"#,
+        );
+        file(
+            "boxes.json",
+            r#"[{"Id":2,"Kind":"Window","Fixed":[[[1,0,0],[[1,300]]]]},
+                {"Id":3,"Kind":"Window","Fixed":[[[0,0,0],[[4,1]]]]}]"#,
+        );
+        let catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+        let products = store_products(&catalog);
+        let ids: Vec<_> = products.iter().map(|product| product.item_id).collect();
+        assert_eq!(ids, [3, 4]);
+        assert!(find_by_item(&catalog, 2).is_none());
     }
 }

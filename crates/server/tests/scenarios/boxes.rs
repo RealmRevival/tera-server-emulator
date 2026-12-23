@@ -16,6 +16,8 @@ const RIDDLE: u32 = 702;
 const CHOICE: u32 = 703;
 /// Naga Guard's Belongings: opens at once and gives one of three sets.
 const BELONGINGS: u32 = 203_981;
+/// Consumables Boon Box: opens at once, and the next one has to wait half an hour here.
+const BOON_BOX: u32 = 97_010;
 const LOCKED: u32 = 704;
 const KEY: u32 = 705;
 const POTION: u32 = 800;
@@ -27,8 +29,8 @@ fn rules(directory: &Path) -> Arc<RuntimeCatalog> {
     let file = |name: &str, text: &str| std::fs::write(directory.join(name), text).unwrap();
     file(
         "item_metadata.json",
-        r#"{"equipment":{},"categories":{},"cooldowns":{},
-            "max_stacks":{"700":100,"557":100,"701":100,"702":100,"703":100,"704":100,"705":100,
+        r#"{"equipment":{},"categories":{},"cooldowns":{"97010":1800},
+            "max_stacks":{"97010":100,"88997":100,"700":100,"557":100,"701":100,"702":100,"703":100,"704":100,"705":100,
                 "203981":100,"800":10,"560":100,"369":100,"368":100,"367":100,"200999":100,
                 "359":100,"337":100,"338":100,"339":100}}"#,
     );
@@ -44,6 +46,7 @@ fn rules(directory: &Path) -> Arc<RuntimeCatalog> {
              "Random":[[[0,0,0],[[801,1,1],[802,1,1]]]]},
             {"Id":703,"Kind":"Choice"},
             {"Id":704,"Kind":"Locked","Fixed":[[[0,0,0],[[800,1]]]],"Keys":[705]},
+            {"Id":97010,"Kind":"Direct"},
             {"Id":203981,"Kind":"Direct","Sets":[2,2,1]}]"#,
     );
     Arc::new(RuntimeCatalog::from_cache(directory).unwrap())
@@ -276,6 +279,59 @@ async fn goods_without_room_come_by_mail() {
     let body = message("SMT_GACHA_REWARD_SEND_PARCEL_MSG", &[name]);
     assert_eq!((&parcels[0].title, &parcels[0].body), (&title, &body));
     assert_eq!((scene.held(CRATE), scene.held(POTION)), (1, 9));
+
+    // A hundred mails wait: the next box stays shut, and so does the window.
+    let sql = rusqlite::Connection::open(scene._temp.path().join("test.db")).unwrap();
+    sql.execute_batch(
+        "WITH RECURSIVE mails(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM mails WHERE n<99)
+         INSERT INTO character_parcels
+             (character_id,recipient,sender,title,body,money,sent_at)
+         SELECT 1,'Alice','System','','',1,unixepoch() FROM mails;",
+    )
+    .unwrap();
+    scene.ask(contract).await;
+    scene.refused("SMT_CANNOT_CONVERT_EVENT_SEED").await;
+    scene.closed(contract).await;
+    assert_eq!((scene.held(CRATE), scene.held(POTION)), (1, 9));
+    scene.end().await;
+}
+
+#[tokio::test]
+async fn a_box_without_a_window_starts_its_cooldown() {
+    let mut scene = Scene::new(&[(BOON_BOX, 3), (CHOICE, 1)], 1).await;
+    scene.use_box(BOON_BOX).await;
+    let cooldown = scene.client.receive_next::<S_START_COOLTIME_ITEM>().await;
+    assert_eq!((cooldown.ItemId, cooldown.Cooldown), (BOON_BOX, 1_800));
+    let coins = scene.held(200_999);
+    assert!((10..=20).contains(&coins), "{coins}");
+    let opened = scene.client.receive_next::<S_SYSTEM_MESSAGE>().await;
+    let name = ("ItemName", "@item:97010");
+    let good = ("ItemName1", "@item:200999");
+    let count = coins.to_string();
+    assert_eq!(
+        opened.Message,
+        message(
+            "SMT_CONVERT_EVENT_SEED_SUCCESS",
+            &[name, good, ("ItemCount", &count)]
+        )
+    );
+    scene.use_box(BOON_BOX).await;
+    scene.unanswered().await;
+    assert_eq!((scene.held(BOON_BOX), scene.held(200_999)), (2, coins));
+    scene.end().await;
+}
+
+#[tokio::test]
+async fn a_full_bag_does_not_let_players_choose_the_draw() {
+    // The third set has room on its stack, the others have none.
+    let mut items = vec![(BELONGINGS, 2), (88_997, 1)];
+    items.extend(std::iter::repeat_n((SWORD, 1), 200));
+    let mut scene = Scene::new(&items, 1).await;
+    for _ in 0..12 {
+        scene.use_box(BELONGINGS).await;
+        scene.refused("SMT_CANNOT_CONVERT_EVENT_SEED").await;
+    }
+    assert_eq!((scene.held(BELONGINGS), scene.held(88_997)), (2, 1));
     scene.end().await;
 }
 

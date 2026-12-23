@@ -15,7 +15,10 @@ use tera_database::{Container, NewParcel, OpenedBox};
 use tera_datacenter::{BoxContents, BoxDraw, BoxKind, GoodRange, Opener, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, sysmsg, wire::Packet};
 
-use super::enchanting::{cancelled, opened};
+use super::{
+    enchanting::{cancelled, may_work, opened},
+    travel::scrolls,
+};
 use crate::{
     damage::{Roll, SplitMix},
     inventory,
@@ -26,6 +29,8 @@ use crate::{
 
 pub(super) const CONTRACT: i32 = 53;
 static NEXT_ID: AtomicI32 = AtomicI32::new(90_000);
+/// Mails of the system that may wait in the mailbox before boxes send no more (emulator choice).
+const MOST_MAILS: u32 = 100;
 
 /// The box window and the boxes it opens.
 #[derive(Clone, Copy, Debug)]
@@ -82,6 +87,36 @@ fn draw(draws: &[BoxDraw], roll: f64) -> Option<&BoxDraw> {
     found.or(draws.last())
 }
 
+/// All that may come out of a box, each at its most.
+fn outcomes(fixed: &[GoodRange], draws: &[BoxDraw]) -> Vec<Vec<(u32, u32)>> {
+    let most = |goods: &[GoodRange]| -> Vec<(u32, u32)> {
+        goods.iter().map(|&(item, _, max)| (item, max)).collect()
+    };
+    if draws.is_empty() {
+        return vec![most(fixed)];
+    }
+    let with = |draw: &BoxDraw| [most(fixed), most(&draw.goods)].concat();
+    draws.iter().map(with).collect()
+}
+
+/// Whether a trade has boxes of this kind, or what opens them, on offer. Opening takes from any
+/// stack of a kind.
+fn on_offer(catalog: &RuntimeCatalog, visit: &Visit, item: u32) -> bool {
+    let keys = catalog.item_box(item).map_or(&[][..], |known| &known.keys);
+    let (owner, players) = (visit.character().Id, visit.online().lock());
+    let mut kinds = keys.iter().chain([&item]);
+    kinds.any(|&kind| players.offers(owner, StackRef::new(0, kind)))
+}
+
+/// Whether the character is free for the motion of a box that opens at once. It would end a skill
+/// or a stagger.
+fn is_free(visit: &Visit) -> bool {
+    may_work(visit)
+        && visit.reacting().is_none()
+        && !visit.gathering.in_progress()
+        && visit.mount_id == 0
+}
+
 fn contents(catalog: &RuntimeCatalog, visit: &Visit, item: u32) -> BoxContents {
     let character = visit.character();
     let opener = Opener {
@@ -119,11 +154,17 @@ pub(crate) async fn use_item(
     if visit.vitals().hp <= 0 {
         return Ok(Some(Vec::new()));
     }
+    let at_once = kind == BoxKind::Direct;
+    if at_once && !scrolls::ready(&catalog, visit, item) {
+        return Ok(Some(Vec::new()));
+    }
     // An open window gives way to the next box.
     let older = visit.contracts.boxes.take();
     let stack = StackRef::new(instance.unwrap_or(0), item);
-    let refusal = if visit.contracts.holds(stack) {
+    let refusal = if visit.contracts.holds(stack) || on_offer(&catalog, visit, item) {
         Some("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT")
+    } else if at_once && !is_free(visit) {
+        Some("SMT_BATTLE_CANT_USE_ITEM_THIS_STATUS")
     } else if let Some(refusal) = inventory::use_refusal(visit, catalog.items.wearers(item)) {
         Some(refusal)
     } else {
@@ -139,7 +180,7 @@ pub(crate) async fn use_item(
     }
     if let Some(refusal) = refusal {
         frames.extend(system_message(refusal, &[])?);
-    } else if kind == BoxKind::Direct {
+    } else if at_once {
         frames.extend(open_at_once(db, catalog, visit, item, instance).await?);
     } else if holds(db, visit.character().Id, item, instance).await? {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
@@ -212,6 +253,7 @@ async fn open(
     let mut rng = SplitMix(getrandom::u64().unwrap_or_default());
     let haul = Haul::new(&fixed, &draws, &mut rng);
     let goods = haul.goods();
+    let outcomes = outcomes(&fixed, &draws);
     let known = catalog.item_box(item);
     let keys = known.map_or_else(Vec::new, |known| known.keys.clone());
     let owner = visit.character().Id;
@@ -225,9 +267,9 @@ async fn open(
             item_id: 0,
             item_amount: 0,
         };
-        let letter = by_mail.then_some(&letter);
+        let letter = by_mail.then_some((&letter, MOST_MAILS));
         store
-            .open_box(owner, (item, instance), &keys, &goods, letter)
+            .open_box(owner, (item, instance), &keys, &goods, &outcomes, letter)
             .map_err(io::Error::other)
     })
     .await?;
@@ -242,6 +284,11 @@ async fn open_in_window(
 ) -> io::Result<Vec<Vec<u8>>> {
     if visit.vitals().hp <= 0 {
         return close(visit, window.id);
+    }
+    if on_offer(&catalog, visit, window.item) {
+        let mut frames = system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[])?;
+        frames.extend(close(visit, window.id)?);
+        return Ok(frames);
     }
     let used = (window.item, window.instance);
     let (haul, by_mail) = match open(db.clone(), &catalog, visit, used, true).await? {
@@ -258,12 +305,18 @@ async fn open_in_window(
                     let name = format!("@item:{item}");
                     system_message("SMT_GACHA_NO_MORE_ITEM_SHORT", &[("ItemName", &name)])?
                 }
+                None if matches!(other, Some((_, OpenedBox::Full))) => {
+                    system_message("SMT_CANNOT_CONVERT_EVENT_SEED", &[])?
+                }
                 None => system_message("SMT_CANT_USE_ITEM_NOW", &[])?,
             };
             frames.extend(close(visit, window.id)?);
             return Ok(frames);
         }
     };
+    visit
+        .achievement_events
+        .push(crate::achievements::Event::ItemUsed(window.item));
     // The client counts the boxes that are left when the result comes, so the bag goes first.
     let mut frames = used_up(db.clone(), catalog, visit, window.item).await?;
     let mut entries = haul.goods().into_iter().zip(&by_mail);
@@ -294,7 +347,7 @@ async fn open_in_window(
     Ok(frames)
 }
 
-/// Opens a box without a window. It needs room for all of its goods.
+/// Opens a box without a window. It needs room for whatever may come out of it.
 async fn open_at_once(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -312,6 +365,7 @@ async fn open_at_once(
     if let Some(motion) = motion.and_then(|skill| u32::try_from(skill).ok()) {
         frames.extend(crate::combat::play_item_skill(visit, motion)?);
     }
+    frames.extend(scrolls::used(&catalog, visit, item)?);
     frames.extend(used_up(db, catalog, visit, item).await?);
     let name = format!("@item:{item}");
     frames.extend(match haul.goods()[..] {
@@ -328,7 +382,7 @@ async fn open_at_once(
     Ok(frames)
 }
 
-/// The bag after a box was opened, and what its use counts for.
+/// The bag after a box was opened, and the quests its use counts for.
 async fn used_up(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -336,9 +390,6 @@ async fn used_up(
     item: u32,
 ) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = inventory::initial(db.clone(), catalog.clone(), visit).await?;
-    visit
-        .achievement_events
-        .push(crate::achievements::Event::ItemUsed(item));
     frames.extend(
         crate::quests::credit_objectives(db, catalog, visit, move |_, task| {
             task.condition_item_credits(item)
@@ -369,6 +420,18 @@ mod tests {
         // The chances add up to 0.999, and the last roll still gives something.
         assert_eq!(item(0.999_999), 4);
         assert_eq!(draw(&[], 0.5), None);
+    }
+
+    #[test]
+    fn every_draw_counts_at_its_most() {
+        let all = outcomes(&[(9, 1, 2)], &draws());
+        let sets = [
+            vec![(9, 2), (1, 1)],
+            vec![(9, 2), (2, 2), (3, 1)],
+            vec![(9, 2), (4, 5)],
+        ];
+        assert_eq!(all, sets);
+        assert_eq!(outcomes(&[(9, 1, 2)], &[]), [vec![(9, 2)]]);
     }
 
     #[test]

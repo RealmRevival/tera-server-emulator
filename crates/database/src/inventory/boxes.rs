@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Opening a box: it goes and its goods come, in one transaction.
-use super::changes::{add_item, consume_inventory_item, max_stack, remove_items};
+use super::changes::{WriteScope, add_item, consume_inventory_item, max_stack, remove_items};
 use crate::{
     Store,
-    parcels::{NewParcel, mail_copies},
+    parcels::{NewParcel, mail_copies, waiting_parcels},
 };
 use rusqlite::{Result, TransactionBehavior};
 
@@ -13,25 +13,53 @@ pub enum OpenedBox {
     Missing,
     /// The bag does not hold the key.
     NoKey,
-    /// The goods find no room, and there is no letter to send them with.
+    /// Something the box may give finds no room, and no mail takes it.
     Full,
     /// The goods came; for each whether some of it went by mail.
     Opened(Vec<bool>),
 }
 
+/// Items and amounts.
+type Goods = Vec<(u32, u32)>;
+
+/// Puts `goods` into the bag. Returns what finds no room, and for each whether that is so.
+fn put(tx: &impl WriteScope, owner: i32, goods: &[(u32, u32)]) -> Result<(Goods, Vec<bool>)> {
+    let (mut over, mut parted) = (Vec::new(), Vec::with_capacity(goods.len()));
+    for &(good, amount) in goods {
+        let most = max_stack(tx, good)?;
+        let (mut left, mut short) = (amount, false);
+        while left > 0 {
+            let stack = left.min(most);
+            if !add_item(tx, owner, good, stack)? {
+                // The rest finds no room either.
+                over.push((good, left));
+                short = true;
+                break;
+            }
+            left -= stack;
+        }
+        parted.push(short);
+    }
+    Ok((over, parted))
+}
+
 impl Store {
     /// Takes one box `item` out of the bag, `instance` if that is still one, and one of `keys`
     /// unless there are none. Then puts `goods`, as item and amount, into the bag. What finds no
-    /// room goes by mail like `letter`. Anything but [`OpenedBox::Opened`] changes nothing.
+    /// room goes by mail like `letter`, while fewer mails of the system than its number wait for
+    /// the character. Without mail each of `outcomes`, all that the box may give at most, has to
+    /// fit: a refusal must not tell what was drawn, or players would try until they like it.
+    /// Anything but [`OpenedBox::Opened`] changes nothing.
     pub fn open_box(
         &mut self,
         owner: i32,
         (item, instance): (u32, Option<i64>),
         keys: &[u32],
         goods: &[(u32, u32)],
-        letter: Option<&NewParcel<'_>>,
+        outcomes: &[Goods],
+        letter: Option<(&NewParcel<'_>, u32)>,
     ) -> Result<OpenedBox> {
-        let tx = self
+        let mut tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !consume_inventory_item(&tx, owner, item, instance)?
@@ -46,27 +74,25 @@ impl Store {
         if !unlocked {
             return Ok(OpenedBox::NoKey);
         }
-        let (mut mailed, mut by_mail) = (Vec::new(), Vec::with_capacity(goods.len()));
-        for &(good, amount) in goods {
-            let most = max_stack(&tx, good)?;
-            let (mut left, mut sent) = (amount, false);
-            while left > 0 {
-                let stack = left.min(most);
-                if !add_item(&tx, owner, good, stack)? {
-                    // The rest finds no room either.
-                    mailed.push((good, left));
-                    sent = true;
-                    break;
+        let letter = match letter {
+            Some((letter, most)) if waiting_parcels(&tx, owner)? < most => Some(letter),
+            _ => None,
+        };
+        if letter.is_none() {
+            for outcome in outcomes {
+                // It rolls back when it is dropped.
+                let trial = tx.savepoint()?;
+                if !put(&trial, owner, outcome)?.0.is_empty() {
+                    return Ok(OpenedBox::Full);
                 }
-                left -= stack;
             }
-            by_mail.push(sent);
         }
-        if !mailed.is_empty() {
+        let (over, by_mail) = put(&tx, owner, goods)?;
+        if !over.is_empty() {
             let Some(letter) = letter else {
                 return Ok(OpenedBox::Full);
             };
-            if !mail_copies(&tx, owner, letter, &mailed)? {
+            if !mail_copies(&tx, owner, letter, &over)? {
                 return Ok(OpenedBox::Full);
             }
         }
@@ -123,7 +149,7 @@ mod tests {
     fn a_box_turns_into_its_goods() {
         let (mut db, owner) = store();
         let goods = [(POTION, 25), (SWORD, 2)];
-        let opened = db.open_box(owner, (BOX, None), &[], &goods, None);
+        let opened = db.open_box(owner, (BOX, None), &[], &goods, &[], None);
         assert_eq!(opened.unwrap(), OpenedBox::Opened(vec![false, false]));
         let held = |item| held(&db, owner, item);
         assert_eq!((held(BOX), held(POTION), held(SWORD)), (2, 25, 2));
@@ -132,10 +158,10 @@ mod tests {
     #[test]
     fn an_instance_that_is_used_up_gives_way_to_another_stack() {
         let (mut db, owner) = store();
-        let gone = db.open_box(owner, (BOX, Some(9_999)), &[], &[(POTION, 1)], None);
+        let gone = db.open_box(owner, (BOX, Some(9_999)), &[], &[(POTION, 1)], &[], None);
         assert_eq!(gone.unwrap(), OpenedBox::Opened(vec![false]));
         assert_eq!(held(&db, owner, BOX), 2);
-        let none = db.open_box(owner, (BOX + 9, None), &[], &[(POTION, 1)], None);
+        let none = db.open_box(owner, (BOX + 9, None), &[], &[(POTION, 1)], &[], None);
         assert_eq!(none.unwrap(), OpenedBox::Missing);
     }
 
@@ -143,7 +169,14 @@ mod tests {
     fn a_locked_box_takes_a_key() {
         let (mut db, owner) = store();
         let open = |db: &mut Store| {
-            let opened = db.open_box(owner, (BOX, None), &[KEY - 9, KEY], &[(POTION, 1)], None);
+            let opened = db.open_box(
+                owner,
+                (BOX, None),
+                &[KEY - 9, KEY],
+                &[(POTION, 1)],
+                &[],
+                None,
+            );
             opened.unwrap()
         };
         assert_eq!(open(&mut db), OpenedBox::NoKey);
@@ -166,16 +199,74 @@ mod tests {
         );
         let before = held(&db, owner, SWORD);
         let goods = [(POTION, 25), (SWORD, 1), (POTION, 3)];
-        let refused = db.open_box(owner, (BOX, None), &[], &goods, None);
+        let refused = db.open_box(owner, (BOX, None), &[], &goods, &[], None);
         assert_eq!(refused.unwrap(), OpenedBox::Full);
         assert_eq!((held(&db, owner, BOX), held(&db, owner, POTION)), (3, 0));
 
-        let opened = db.open_box(owner, (BOX, None), &[], &goods, Some(&LETTER));
+        let opened = db.open_box(owner, (BOX, None), &[], &goods, &[], Some((&LETTER, 1)));
         assert_eq!(opened.unwrap(), OpenedBox::Opened(vec![true, true, true]));
         assert_eq!((held(&db, owner, BOX), held(&db, owner, POTION)), (2, 10));
         assert_eq!(held(&db, owner, SWORD), before);
         let mail = db.list_parcels(owner).unwrap();
         let items: Vec<_> = mail[0].items.iter().map(|i| (i.item, i.amount)).collect();
         assert_eq!(items, [(POTION, 10), (POTION, 5), (SWORD, 1), (POTION, 3)]);
+    }
+
+    /// Fills every slot that is left with swords.
+    fn fill(db: &mut Store) {
+        while give(db, SWORD, 1) {}
+    }
+
+    #[test]
+    fn a_refusal_does_not_depend_on_the_draw() {
+        let (mut db, owner) = store();
+        // Nine potions leave room for one more, and for nothing else.
+        assert!(give(&mut db, POTION, 9));
+        fill(&mut db);
+        let outcomes = [vec![(POTION, 1)], vec![(SWORD, 1)]];
+        let mut open = |outcomes: &[Goods]| {
+            let drawn = [(POTION, 1)];
+            let opened = db.open_box(owner, (BOX, None), &[], &drawn, outcomes, None);
+            (
+                opened.unwrap(),
+                held(&db, owner, BOX),
+                held(&db, owner, POTION),
+            )
+        };
+        // The potion that was drawn has room, the sword that may come instead has none.
+        assert_eq!(open(&outcomes), (OpenedBox::Full, 3, 9));
+        // Trying what fits leaves nothing behind.
+        let opened = OpenedBox::Opened(vec![false]);
+        assert_eq!(open(&outcomes[..1]), (opened, 2, 10));
+    }
+
+    #[test]
+    fn a_mailbox_that_is_full_ends_the_mail_from_boxes() {
+        let (mut db, owner) = store();
+        assert!(give(&mut db, POTION, 9));
+        fill(&mut db);
+        let outcomes = [vec![(POTION, 1)], vec![(SWORD, 1)]];
+        let open = |db: &mut Store, drawn: &[(u32, u32)]| {
+            let letter = Some((&LETTER, 1));
+            let opened = db.open_box(owner, (BOX, None), &[], drawn, &outcomes, letter);
+            opened.unwrap()
+        };
+        let mailed = OpenedBox::Opened(vec![true]);
+        assert_eq!(open(&mut db, &[(SWORD, 1)]), mailed);
+        // One mail waits now. Whatever is drawn, the box stays.
+        for drawn in [(POTION, 1), (SWORD, 1)] {
+            assert_eq!(open(&mut db, &[drawn]), OpenedBox::Full);
+        }
+        assert_eq!(held(&db, owner, BOX), 2);
+        assert_eq!(db.list_parcels(owner).unwrap().len(), 1);
+        // An emptied mail does not count.
+        let mail = db.list_parcels(owner).unwrap()[0].id;
+        let bag = db.items(owner, Container::Inventory).unwrap();
+        let sword = bag.iter().find(|held| held.template == SWORD).unwrap();
+        let slot = sword.position.slot;
+        assert!(db.remove_inventory_amount(owner, slot, 1).unwrap());
+        let taken = db.claim_parcel(owner, mail).unwrap();
+        assert!(matches!(taken, crate::TakeParcel::Taken { .. }));
+        assert_eq!(open(&mut db, &[(SWORD, 1)]), mailed);
     }
 }
