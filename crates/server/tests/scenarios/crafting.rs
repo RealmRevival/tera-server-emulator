@@ -306,6 +306,14 @@ async fn a_proficiency_test_opens_the_next_grade_until_it_is_given_up() {
         Profession: 24,
         Grade: 1,
     };
+    // Kind 0 is crafting; nothing answers to others.
+    alice
+        .send(C_PROMOTION_START {
+            Kind: 1,
+            ..start.clone()
+        })
+        .await;
+    assert!(alice.frames_so_far().await.is_empty());
     alice.send(start).await;
     let running = cooking(&mut alice).await;
     assert_eq!((running.Test, running.TestPoints), (3, 0));
@@ -317,6 +325,26 @@ async fn a_proficiency_test_opens_the_next_grade_until_it_is_given_up() {
         .map(|one| (one.Id, one.Points))
         .collect();
     assert_eq!(parts, [(1, 0), (2, 0), (3, 0), (4, 0)]);
+
+    for other in [
+        C_PROMOTION_CANCEL {
+            Kind: 1,
+            Profession: 24,
+            Grade: 1,
+        }
+        .encode(),
+        C_PROMOTION_INFO {
+            Kind: 1,
+            Profession: 24,
+            Grade: 1,
+        }
+        .encode(),
+    ] {
+        alice.write(other.unwrap()).await;
+    }
+    assert!(alice.frames_so_far().await.is_empty());
+    let running = db.lock().profession_grades(1).unwrap();
+    assert_eq!(running.test_points(24), Some(0));
 
     // All but one of the dishes are done.
     let nearly = "UPDATE character_profession_tests SET points=10-(part_id=1)";
@@ -347,15 +375,21 @@ async fn a_proficiency_test_opens_the_next_grade_until_it_is_given_up() {
         Profession: 24,
         Grade: 1,
     };
+    let mistaken = C_PROMOTION_RESET {
+        Kind: 1,
+        ..reset.clone()
+    };
+    alice.send(mistaken).await;
+    assert!(alice.frames_so_far().await.is_empty());
     alice.send(reset.clone()).await;
     let again = cooking(&mut alice).await;
     assert_eq!((again.Grade, again.Proficiency, again.Test), (0, 500, 2));
     alice.frames_so_far().await;
     let known = db.lock().recipes(1).unwrap();
     assert_eq!(known.iter().map(|one| one.id).collect::<Vec<_>>(), [WATER]);
-    // There is nothing left to give up.
+    // There is nothing left to give up: the window is told what is so.
     alice.send(reset).await;
-    assert!(alice.frames_so_far().await.is_empty());
+    assert_eq!(cooking(&mut alice).await, again);
     drop(alice);
     server.await.unwrap();
 }
@@ -421,6 +455,77 @@ async fn a_craft_shop_without_a_title_sells_its_designs() {
     alice.send(commit).await;
     alice.frames_so_far().await;
     assert_eq!(db.lock().money(1).unwrap(), 0);
+    let using = C_USE_ITEM {
+        ItemId: DESIGN,
+        ..Default::default()
+    };
+    alice.send(using).await;
+    alice.receive_next::<S_ARTISAN_RECIPE_LIST>().await;
+    assert_eq!(db.lock().recipes(1).unwrap()[0].id, DESIGN as i32);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_merchant_without_a_title_sells_the_design_for_the_alchemy_test() {
+    /// Design of an Alchemy Reagent, which the test for Alchemy asks for.
+    const DESIGN: u32 = 204_150;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    sql.execute("UPDATE characters SET money=1000000000", [])
+        .unwrap();
+    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    file(
+        "crafting_recipes.json",
+        r#"[{"Id":204150,"CategoryId":1003,"ResultItemId":5271,"ResultCount":1,
+            "CriticalItemId":5272,"CriticalCount":1,"RequiredSkillId":6,
+            "RequiredProficiency":0,"Grade":0,"MostProficiency":500,"ProficiencyGain":2,
+            "ProductionPoints":50,"DesignItemId":204150,"Materials":[]}]"#,
+    );
+    file(
+        "gameplay.json",
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":183,"TemplateId":2012},"Name":"Gharol",
+            "Level":1,"MaxHp":5000,"Exp":0,"IsVillager":true,
+            "Spawns":[{"ZoneId":5,"X":16290.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let gharol = alice.receive_next::<S_SPAWN_NPC>().await;
+    assert_eq!(gharol.TemplateId, 2012);
+    let contact = C_NPC_CONTACT {
+        GameId: gharol.GameId,
+    };
+    alice.send(contact).await;
+    let menu = alice.receive_next::<S_DIALOG>().await;
+    let entry = menu.Buttons.iter().find(|entry| entry.Text == "Open Shop");
+    let answer = C_DIALOG {
+        Id: menu.Id,
+        Index: entry.expect("he sells something").Index,
+        ..Default::default()
+    };
+    alice.send(answer).await;
+    let shop = alice.receive_next::<S_STORE_SELL_LIST>().await;
+    let goods = shop.Tabs.iter().flat_map(|tab| &tab.Items);
+    assert!(goods.into_iter().any(|good| good.ItemId == DESIGN));
+    let basket = C_STORE_BUY_ADD_BASKET {
+        GameId: player_game_id(1),
+        ContractId: shop.ContractId,
+        ItemId: DESIGN,
+        Amount: 1,
+    };
+    alice.send(basket).await;
+    let commit = C_STORE_COMMIT {
+        GameId: player_game_id(1),
+        ContractId: shop.ContractId,
+    };
+    alice.send(commit).await;
+    alice.frames_so_far().await;
     let using = C_USE_ITEM {
         ItemId: DESIGN,
         ..Default::default()

@@ -98,6 +98,7 @@ RealmRevival now hosts the project and shared libraries. Keep the old GitHub nam
     | Grade 2 | 420 | 105 | 1,075 | 3,500 | 780 |
 
     - **Confirmed by the client data:** the tests, their recipes and points, the proficiency by grade, the one place for each grade, the item and what it takes away, and the packets. **Inferred:** that a master may have another profession of grade 1, because places count by the exact grade. **Unknown:** GF's text says that the most production points grow with the grades of an account, but the data has only one number (4,000), so they do not grow here.
+    - The designs for Alchemy and jewels are sold by Gharol and Jojeren (183:2012, 183:2013) in Highwatch, who stood nowhere before. **Confirmed:** GF's `TerritoryData` lets them live there. **Inferred:** the exact spot inside its fence. An ignored test finds, for every part of every test, a design that a merchant in the world offers in its menu.
     - Unit tests cover parts, places, quitting and giving up; an encrypted scenario takes the test for Cooking, passes it, learns a design of grade 1, logs in again and gives the grade up. Unverified on desktop.
   - Experience of the first 1,500 production points of an account, for a character of level 1. The values stay as they are; `production_points_first` in `combat/constants.tsv` limits them.
 

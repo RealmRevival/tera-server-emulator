@@ -199,7 +199,8 @@ async fn reset(
     })
     .await?;
     match reset {
-        GradeReset::Refused => Ok(Vec::new()),
+        // The window of the client shows something else than what is so.
+        GradeReset::Refused => lists(db, &catalog, visit).await,
         GradeReset::MissingItem => {
             let name = format!("@item:{item}");
             system_message("SMT_CANNOT_ARTISAN_RESET_GRADE", &[("Item_Name", &name)])
@@ -220,25 +221,40 @@ pub(super) async fn dispatch(
     code: u16,
     packet: &[u8],
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
-    let frames = match code {
+    // All four are alike: the kind, 0 for crafting, a profession and a grade.
+    let (kind, profession, grade) = match code {
         opcode::C_PROMOTION_START => {
-            let request = C_PROMOTION_START::decode(packet)?;
-            let test = test_for(request.Profession, request.Grade);
-            match test.filter(|_| request.Kind == 0) {
-                Some(test) => begin(db, &catalog, visit, test).await?,
-                None => Vec::new(),
-            }
+            let asked = C_PROMOTION_START::decode(packet)?;
+            (asked.Kind, asked.Profession, asked.Grade)
         }
         opcode::C_PROMOTION_INFO => {
-            let request = C_PROMOTION_INFO::decode(packet)?;
-            window(db, visit, request.Profession).await?
+            let asked = C_PROMOTION_INFO::decode(packet)?;
+            (asked.Kind, asked.Profession, asked.Grade)
         }
         opcode::C_PROMOTION_CANCEL => {
-            let request = C_PROMOTION_CANCEL::decode(packet)?;
+            let asked = C_PROMOTION_CANCEL::decode(packet)?;
+            (asked.Kind, asked.Profession, asked.Grade)
+        }
+        opcode::C_PROMOTION_RESET => {
+            let asked = C_PROMOTION_RESET::decode(packet)?;
+            (asked.Kind, asked.Profession, asked.Grade)
+        }
+        _ => return Ok(None),
+    };
+    if kind != 0 {
+        return Ok(Some(Vec::new()));
+    }
+    let frames = match code {
+        opcode::C_PROMOTION_START => match test_for(profession, grade) {
+            Some(test) => begin(db, &catalog, visit, test).await?,
+            None => Vec::new(),
+        },
+        opcode::C_PROMOTION_INFO => window(db, visit, profession).await?,
+        opcode::C_PROMOTION_CANCEL => {
             let owner = visit.character().Id;
             let ended = with_database(db.clone(), move |store| {
                 store
-                    .cancel_test(owner, request.Profession)
+                    .cancel_test(owner, profession)
                     .map_err(io::Error::other)
             });
             if ended.await? {
@@ -247,11 +263,50 @@ pub(super) async fn dispatch(
                 Vec::new()
             }
         }
-        opcode::C_PROMOTION_RESET => {
-            let request = C_PROMOTION_RESET::decode(packet)?;
-            reset(db, catalog, visit, (request.Profession, request.Grade)).await?
-        }
-        _ => return Ok(None),
+        _ => reset(db, catalog, visit, (profession, grade)).await?,
     };
     Ok(Some(frames))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    /// Nobody begins a proficiency test that cannot be passed: for every part some merchant in
+    /// the world offers a design in its menu, for gold, points or tokens.
+    #[test]
+    #[ignore = "reads the runtime catalog of the client"]
+    fn every_part_of_a_proficiency_test_has_a_design_on_sale() {
+        let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+        let path = path.unwrap_or_else(|| "../../data/game_data".into());
+        let mut catalog = RuntimeCatalog::load(&path).unwrap();
+        catalog.load_embedded_world_content().unwrap();
+        let mut on_sale = HashSet::new();
+        for (_, spawn) in catalog.combat.all_spawns() {
+            on_sale.extend(crate::dialog::sold_by(&catalog, spawn.npc).unwrap_or_default());
+            let shop = tera_assets::merchant_shop(spawn.npc.hunting_zone_id, spawn.npc.template_id);
+            let goods = shop.iter().flat_map(|shop| &shop.tabs);
+            on_sale.extend(goods.flat_map(|tab| tab.goods.iter().map(|good| good.0)));
+        }
+        let mut shut = Vec::new();
+        for test in proficiency_tests() {
+            for part in &test.parts {
+                let recipes = part.recipes.iter().map(|&id| catalog.recipe(id).unwrap());
+                let recipes: Vec<_> = recipes.collect();
+                for recipe in &recipes {
+                    assert_eq!(recipe.profession, test.profession);
+                    assert!(recipe.grade < test.grade, "{}", recipe.id);
+                }
+                let mut designs = recipes.iter().map(|recipe| recipe.design_item_id);
+                if !designs.any(|design| on_sale.contains(&design)) {
+                    shut.push((test.profession, test.grade, part.id, &part.recipes));
+                }
+            }
+        }
+        assert!(
+            shut.is_empty(),
+            "profession, grade, part, recipes: {shut:?}"
+        );
+    }
 }

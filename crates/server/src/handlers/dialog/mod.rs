@@ -13,6 +13,8 @@ use menu::{
     build_choices, button, can_offer, quest_button, safe_title,
 };
 mod services;
+#[cfg(test)]
+pub(crate) use services::sold_by;
 use services::{push_source_entries, source_dialog_text_id};
 
 use crate::quests::effects::task_item_changes;
