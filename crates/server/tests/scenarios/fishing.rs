@@ -9,6 +9,10 @@ const TOKEN: u32 = 204_051;
 const BAIT_ON: u32 = 70_271;
 const ROD_OUT: u32 = 70_330;
 const STONE: u32 = 5_000;
+/// The bait of a quest: its fish bites for certain.
+const LURE: u32 = 206_834;
+const LURE_ON: u32 = 70_289;
+const MUSHFISH: u32 = 206_835;
 /// Wants two fish, and then a word with somebody.
 const QUEST: i32 = 61_901;
 /// In Vexatus Swamp, with water all around, and the height of the water.
@@ -25,7 +29,8 @@ struct Scene {
     _temp: tempfile::TempDir,
 }
 
-/// Alice stands in the swamp with a rod, three pieces of bait and a quest for two fish. A bite takes the share `bite`
+/// Alice stands in the swamp with a rod, three pieces of bait, the bait of a quest and a quest for
+/// two fish. A bite takes the share `bite`
 /// of its time, and the catch without the minigame the share `caught`.
 async fn scene((bite, caught): (f32, f32), wolf: bool, connections: usize) -> Scene {
     let temp = tempfile::tempdir().unwrap();
@@ -41,7 +46,9 @@ async fn scene((bite, caught): (f32, f32), wolf: bool, connections: usize) -> Sc
         "item_use.json",
         &format!(
             r#"[{{"TemplateId":{BAIT},"Name":"Bait I","Category":"fishing","VehicleId":0,
-                "CombatItemType":"DISPOSAL","LinkSkillId":61905040,"Abnormalities":[{BAIT_ON}]}}]"#
+                "CombatItemType":"DISPOSAL","LinkSkillId":61905040,"Abnormalities":[{BAIT_ON}]}},
+                {{"TemplateId":{LURE},"Name":"Lure","Category":"fishing","VehicleId":0,
+                "CombatItemType":"DISPOSAL","LinkSkillId":61905040,"Abnormalities":[{LURE_ON}]}}]"#
         ),
     );
     write(
@@ -50,6 +57,8 @@ async fn scene((bite, caught): (f32, f32), wolf: bool, connections: usize) -> Sc
             r#"[{{"Id":{BAIT_ON},"DurationMs":2147483647,"IsBuff":true,"Infinite":true,"TooltipValues":[
                     {{"EffectType":362,"Value":{BAIT}.0}},{{"EffectType":360,"Value":{bite}}},
                     {{"EffectType":359,"Value":{caught}}}]}},
+                {{"Id":{LURE_ON},"DurationMs":2147483647,"IsBuff":true,"Infinite":true,"TooltipValues":[
+                    {{"EffectType":362,"Value":{LURE}.0}}]}},
                 {{"Id":{ROD_OUT},"DurationMs":2147483647,"IsBuff":true,"Infinite":true}}]"#
         ),
     );
@@ -98,7 +107,7 @@ async fn scene((bite, caught): (f32, f32), wolf: bool, connections: usize) -> Sc
         .unwrap();
     let hosted = host_test_world(db.clone(), Arc::new(catalog), None, connections);
     let (address, server) = hosted.await;
-    for (item, amount) in [(ROD, 1), (BAIT, 3)] {
+    for (item, amount) in [(ROD, 1), (BAIT, 3), (LURE, 1)] {
         let granted = db.lock().grant_loot(1, item, amount, 0).unwrap();
         assert!(granted.is_some());
     }
@@ -160,7 +169,7 @@ impl Scene {
     fn catch(&self) -> Vec<(u32, u32)> {
         let bag = self.db.lock().items(1, Container::Inventory).unwrap();
         let of = bag.iter().map(|held| (held.template, held.amount));
-        of.filter(|(item, _)| ![ROD, BAIT, STONE].contains(item))
+        of.filter(|(item, _)| ![ROD, BAIT, LURE, STONE].contains(item))
             .collect()
     }
 
@@ -236,6 +245,18 @@ impl Scene {
 
     async fn end_game(&mut self, won: bool) {
         self.alice.send(C_END_FISHING_MINIGAME { Won: won }).await;
+    }
+
+    /// Wins as fast as the game allows.
+    async fn win(&mut self, game: &S_START_FISHING_MINIGAME) {
+        let least = tera_assets::fishing_least_games()[game.Level as usize];
+        tokio::time::sleep(Duration::from_millis(least + 50)).await;
+        self.end_game(true).await;
+    }
+
+    async fn turn_lure_on(&mut self) {
+        self.alice.send(uses(LURE)).await;
+        while self.alice.receive_next::<S_ABNORMALITY_BEGIN>().await.Id != LURE_ON {}
     }
 
     async fn end(self) {
@@ -314,6 +335,8 @@ async fn the_minigame_decides_and_nobody_wins_it_at_once() {
     scene.alice.send(scene.throw(0)).await;
     scene.bitten().await;
     scene.play().await;
+    // Less than the easiest game takes.
+    tokio::time::sleep(Duration::from_millis(2_100)).await;
     scene.end_game(true).await;
     scene.alice.receive_next::<S_FISHING_STOP>().await;
     assert_eq!((scene.held(BAIT), scene.catch().len()), (1, 0));
@@ -322,9 +345,8 @@ async fn the_minigame_decides_and_nobody_wins_it_at_once() {
     scene.charge().await;
     scene.alice.send(scene.throw(0)).await;
     scene.bitten().await;
-    scene.play().await;
-    tokio::time::sleep(Duration::from_millis(2_100)).await;
-    scene.end_game(true).await;
+    let game = scene.play().await;
+    scene.win(&game).await;
     scene.alice.receive_next::<S_FISHING_CATCH>().await;
     let catch = scene.catch();
     assert!(!catch.is_empty());
@@ -332,6 +354,73 @@ async fn the_minigame_decides_and_nobody_wins_it_at_once() {
     scene.end_game(true).await;
     scene.alice.frames_so_far().await;
     assert_eq!((scene.catch(), scene.quest()), (catch, (1, 1)));
+    scene.end().await;
+}
+
+#[tokio::test]
+async fn better_bait_after_the_bite_changes_nothing() {
+    // The fish comes 1.8 seconds after the bite.
+    let mut scene = scene((0.0, 0.01), false, 1).await;
+    for by_hand in [true, false] {
+        // This takes the lure off again.
+        scene.cast().await;
+        scene.bitten().await;
+        scene.turn_lure_on().await;
+        if by_hand {
+            let game = scene.play().await;
+            scene.win(&game).await;
+        }
+        scene.alice.receive_next::<S_FISHING_CATCH>().await;
+        assert_eq!((scene.held(MUSHFISH), scene.held(LURE)), (0, 1));
+    }
+    assert_eq!(scene.held(BAIT), 1);
+    scene.end().await;
+}
+
+#[tokio::test]
+async fn other_bait_before_the_bite_ends_it() {
+    let mut scene = scene((0.05, 1.0), false, 1).await;
+    scene.cast().await;
+    scene.turn_lure_on().await;
+    scene.alice.receive_next::<S_FISHING_STOP>().await;
+    assert_eq!((scene.held(BAIT), scene.held(LURE)), (3, 1));
+    scene.end().await;
+}
+
+#[tokio::test]
+async fn a_duel_ends_it_and_nobody_casts_while_walking() {
+    const NOT_NOW: &str = "SMT_BATTLE_CANT_USE_ITEM_THIS_STATUS";
+    let mut scene = scene((1.0, 1.0), false, 2).await;
+    let mut boris = TestClient::connect(scene.address, "second", 2).await;
+    go(&mut boris, SWAMP).await;
+
+    scene.turn_bait_on().await;
+    scene.charge().await;
+    let [x, y, z] = SWAMP.1;
+    let step = C_PLAYER_LOCATION {
+        X: x + 10.0,
+        Y: y,
+        Z: z,
+        DestX: x + 20.0,
+        DestY: y,
+        DestZ: z,
+        ..Default::default()
+    };
+    scene.alice.send(step).await;
+    scene.alice.send(scene.throw(0)).await;
+    assert!(!scene.alice.receive_next::<S_CAST_FISHING_ROD>().await.Cast);
+    told(&mut scene.alice, NOT_NOW).await;
+
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    scene.charge().await;
+    scene.alice.send(scene.throw(0)).await;
+    assert!(scene.alice.receive_next::<S_CAST_FISHING_ROD>().await.Cast);
+    duels::begin(&mut scene.alice, &mut boris).await;
+    // Somebody who still fished would hear nothing.
+    scene.alice.send(uses(ROD)).await;
+    told(&mut scene.alice, NOT_NOW).await;
+    assert_eq!((scene.held(BAIT), scene.catch().len()), (3, 0));
+    drop(boris);
     scene.end().await;
 }
 

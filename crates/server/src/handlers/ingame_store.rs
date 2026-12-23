@@ -154,11 +154,12 @@ fn store_products(catalog: &RuntimeCatalog) -> Vec<StoreProduct> {
         };
         // The store charges nothing, so a token from here would make the shop that takes it
         // free as well (Legacy Essence, 206854, buys licences). So would a box with tokens
-        // (Fashion Coupons in 182470).
-        let is_token = |item| catalog.items.is_token(item);
+        // (Fashion Coupons in 182470). Bait brings tokens and experience.
+        let is_kept =
+            |item| catalog.items.is_token(item) || crate::handlers::fishing::is_bait(catalog, item);
         if item_id <= 0
-            || is_token(item.template_id)
-            || catalog.box_may_give(item.template_id, is_token)
+            || is_kept(item.template_id)
+            || catalog.box_may_give(item.template_id, is_kept)
         {
             continue;
         }
@@ -430,7 +431,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_store_gives_no_tokens_away_not_even_in_boxes() {
+    fn the_store_gives_no_tokens_and_no_bait_away_not_even_in_boxes() {
         let directory = tempfile::tempdir().unwrap();
         let file = |name: &str, text: &str| {
             std::fs::write(directory.path().join(name), text).unwrap();
@@ -443,12 +444,18 @@ mod tests {
         };
         file(
             "shop_items.json",
-            &format!("[{}]", [1, 2, 3, 4].map(product).join(",")),
+            &format!("[{}]", [1, 2, 3, 4, 5].map(product).join(",")),
         );
         file(
             "item_use.json",
             r#"[{"TemplateId":1,"Name":"","Category":"","CombatItemType":"MEDAL_USEABLE",
-                "LinkSkillId":0,"VehicleId":0,"Abnormalities":[]}]"#,
+                "LinkSkillId":0,"VehicleId":0,"Abnormalities":[]},
+                {"TemplateId":5,"Name":"","Category":"fishing","CombatItemType":"DISPOSAL",
+                "LinkSkillId":0,"VehicleId":0,"Abnormalities":[70285]}]"#,
+        );
+        file(
+            "abnormalities.json",
+            r#"[{"Id":70285,"DurationMs":1000,"TooltipValues":[{"EffectType":362,"Value":5.0}]}]"#,
         );
         file(
             "boxes.json",

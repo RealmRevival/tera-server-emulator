@@ -9,7 +9,10 @@
 
 use std::{io, sync::Arc, time::Duration};
 
-use tera_assets::{FishingCatch, FishingRod, constant, fishing_area, fishing_draws, fishing_rod};
+use tera_assets::{
+    FishingCatch, FishingRod, constant, fishing_area, fishing_draws, fishing_least_games,
+    fishing_rod,
+};
 use tera_database::{Container, Landed, NewParcel};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, sysmsg, wire::Packet};
@@ -55,17 +58,13 @@ enum Stage {
     /// The player holds the button.
     Charging,
     /// The bait lies in the water of these rewards.
-    Waiting {
-        bites: Instant,
-        reward: u32,
-    },
+    Waiting { bites: Instant, reward: u32 },
     /// A fish has bitten and is caught at this time, unless the player plays.
-    Bitten {
-        caught: Instant,
-        reward: u32,
-    },
+    Bitten { caught: Instant, reward: u32 },
     Playing {
         since: Instant,
+        /// The shortest time a game of this level can be won in.
+        least: Duration,
         bite: Bite,
     },
 }
@@ -77,8 +76,11 @@ struct Session {
     rod: FishingRod,
     /// Where the player stands.
     place: [f32; 3],
-    /// The abnormality of the bait, once the last of it is gone.
-    used_up: Option<u32>,
+    /// The abnormality of the bait on the hook, from the cast on. What bites is drawn with it,
+    /// whatever the player turns on meanwhile.
+    bait: Option<u32>,
+    /// Whether that was the last of it.
+    used_up: bool,
     stage: Stage,
 }
 
@@ -116,6 +118,27 @@ fn active(visit: &Visit) -> Vec<u32> {
     running.map(|(id, _)| id).collect()
 }
 
+/// The abnormalities that count for a fish: those running now, but of all bait only the one on
+/// the hook.
+fn counting(catalog: &RuntimeCatalog, visit: &Visit) -> Vec<u32> {
+    let mut all = active(visit);
+    all.retain(|&id| values(catalog, &[id], BAIT).is_empty());
+    let session = visit.fishing.0.as_ref();
+    all.extend(session.and_then(|session| session.bait));
+    all
+}
+
+/// Whether `item` is bait.
+pub(crate) fn is_bait(catalog: &RuntimeCatalog, item: u32) -> bool {
+    bait_abnormality(catalog, item).is_some()
+}
+
+/// The abnormality of the bait that is turned on.
+fn bait_on(catalog: &RuntimeCatalog, visit: &Visit) -> Option<u32> {
+    let mut running = active(visit).into_iter();
+    running.find(|&id| !values(catalog, &[id], BAIT).is_empty())
+}
+
 /// The bait that is turned on.
 fn bait(catalog: &RuntimeCatalog, visit: &Visit) -> Option<u32> {
     let baits = values(catalog, &active(visit), BAIT);
@@ -141,7 +164,14 @@ fn is_hindered(visit: &Visit) -> bool {
         || visit.gathering.in_progress()
         || visit.contracts.any_open()
         || visit.contracts.pending_recipe.is_some()
-        || visit.online().lock().is_trading(visit.character().Id)
+        || is_busy_with_others(visit)
+}
+
+/// Whether the player trades or duels.
+fn is_busy_with_others(visit: &Visit) -> bool {
+    let (me, online) = (visit.character().Id, visit.online().lock());
+    let player = online.players.get(&me);
+    online.is_trading(me) || player.is_some_and(|player| player.duel.is_some())
 }
 
 /// One of `all` by its weight.
@@ -290,7 +320,8 @@ pub(crate) async fn use_rod(
         instance,
         rod,
         place: visit.location().1,
-        used_up: None,
+        bait: None,
+        used_up: false,
         stage: Stage::Charging,
     });
     let charge = S_START_FISHING_CHARGE {
@@ -374,7 +405,7 @@ async fn cast(
     let charge = request.Charge.clamp(0, MOST_CHARGE);
     let mut bait = landing(place, visit.heading(), charge);
     let area = fishing_area(zone, bait);
-    let refusal = if is_hindered(visit) {
+    let refusal = if is_hindered(visit) || visit.moving() {
         Some("SMT_BATTLE_CANT_USE_ITEM_THIS_STATUS")
     } else if let Some(area) = area {
         bait[2] = area.floor;
@@ -405,6 +436,7 @@ async fn cast(
     let wait = constant("fishing_bite_sec") + (dice().unit() * 2.0 - 1.0) * spread;
     let faster: f64 = values(catalog, &active(visit), BITE_WAIT).iter().product();
     session.place = place;
+    session.bait = bait_on(catalog, visit);
     session.stage = Stage::Waiting {
         bites: Instant::now() + Duration::from_secs_f64((wait * faster).max(0.0)),
         reward: area.reward,
@@ -418,7 +450,7 @@ async fn cast(
 
 /// The player plays for the fish that has bitten.
 fn play(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    let running = active(visit);
+    let running = counting(catalog, visit);
     let user = visit.game_id();
     let Some(session) = &mut visit.fishing.0 else {
         return Ok(Vec::new());
@@ -429,15 +461,19 @@ fn play(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>>
     let Some(bite) = draw(reward, session.rod, &running, true, &mut dice()) else {
         return Ok(Vec::new());
     };
+    let easier: f64 = values(catalog, &running, MINIGAME_LEVEL).iter().product();
+    let games = fishing_least_games();
+    let level = (f64::from(bite.catch.minigame_level) * easier) as usize;
+    let level = level.min(games.len() - 1);
     session.stage = Stage::Playing {
         since: Instant::now(),
+        least: Duration::from_millis(games[level]),
         bite,
     };
-    let easier: f64 = values(catalog, &running, MINIGAME_LEVEL).iter().product();
     let game = S_START_FISHING_MINIGAME {
         Rod: session.item,
         GameId: user,
-        Level: (f64::from(bite.catch.minigame_level) * easier) as i32,
+        Level: level as i32,
         Script: bite.catch.script,
         Shape: bite.catch.shape,
     }
@@ -453,13 +489,13 @@ async fn finish(
     visit: &mut Visit,
     won: bool,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let Some(Stage::Playing { since, bite }) = visit.fishing.0.as_ref().map(|it| &it.stage) else {
+    let stage = visit.fishing.0.as_ref().map(|session| &session.stage);
+    let Some(&Stage::Playing { since, least, bite }) = stage else {
         return Ok(Vec::new());
     };
-    let (played, bite) = (since.elapsed(), *bite);
     if !won {
         fail(visit)
-    } else if played < seconds("fishing_game_least_sec") {
+    } else if since.elapsed() < least {
         stop(visit)
     } else {
         land(db, catalog, visit, bite).await
@@ -476,7 +512,7 @@ pub async fn tick(
     if visit.fishing.deadline().is_none_or(|at| at > now) {
         return Ok(Vec::new());
     }
-    let running = active(visit);
+    let running = counting(&catalog, visit);
     let Some(session) = &visit.fishing.0 else {
         return Ok(Vec::new());
     };
@@ -503,6 +539,10 @@ async fn bite(
     let (Some(session), Some(bait)) = (&visit.fishing.0, bait) else {
         return stop(visit);
     };
+    // Other bait than hangs on the hook.
+    if session.bait != bait_on(&catalog, visit) {
+        return stop(visit);
+    }
     let (owner, item, rod) = (
         visit.character().Id,
         session.item,
@@ -514,12 +554,11 @@ async fn bite(
     let Some(more) = taken.await? else {
         return stop(visit);
     };
-    let used_up = bait_abnormality(&catalog, bait).filter(|_| !more);
     let shorter = values(&catalog, &active(visit), AUTOMATIC_WAIT);
     let shorter: f64 = shorter.iter().map(|value| 1.0 - value).sum();
     let wait = seconds("fishing_automatic_sec").mul_f64((1.0 - shorter).max(0.0));
     if let Some(session) = &mut visit.fishing.0 {
-        session.used_up = used_up;
+        session.used_up = !more;
         session.stage = Stage::Bitten {
             caught: Instant::now() + wait,
             reward,
@@ -637,7 +676,8 @@ async fn land(
     }
     frames.extend(clear(visit)?);
     let factor = tera_assets::fishing_experience(visit.character().Level);
-    let experience = (bite.catch.experience as f64 * factor) as i64;
+    let rate = constant("fishing_experience_rate");
+    let experience = (bite.catch.experience as f64 * factor * rate) as i64;
     let source = ("fishing", visit.location().0 as u16, i64::from(goods[0].0));
     let earned =
         crate::progression::earn(db.clone(), catalog.clone(), visit, source, experience).await?;
@@ -686,7 +726,7 @@ fn clear(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let Some(session) = visit.fishing.0.take() else {
         return Ok(Vec::new());
     };
-    let used_up = session.used_up;
+    let used_up = session.bait.filter(|_| session.used_up);
     visit.end_abnormalities(|id| id == session.rod.abnormality || Some(id) == used_up)
 }
 

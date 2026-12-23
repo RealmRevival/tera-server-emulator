@@ -185,6 +185,16 @@ pub fn fishing_bonuses(abnormality: u32) -> &'static [FishingBonus] {
     table.get(&abnormality).map_or(&[], Vec::as_slice)
 }
 
+/// The shortest time in milliseconds that a minigame of each level can be won in
+/// (`fishing/minigame.tsv`): how long the fish has to stay in the box.
+pub fn fishing_least_games() -> &'static [u64] {
+    static TABLE: OnceLock<Vec<u64>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::FISHING_MINIGAME);
+        rows.map(|row| row.get(1)).collect()
+    })
+}
+
 /// What the experience of a catch is multiplied by at `level` (`fishing/experience.tsv`).
 pub fn fishing_experience(level: i32) -> f64 {
     static TABLE: OnceLock<HashMap<i32, f64>> = OnceLock::new();
@@ -249,5 +259,7 @@ mod tests {
         assert!(fishing_bonuses(1).is_empty());
         assert_eq!(fishing_experience(70), 7_621.832);
         assert_eq!(fishing_experience(71), 0.0);
+        let games = fishing_least_games();
+        assert_eq!((games.len(), games[0], games[11]), (12, 2_500, 6_000));
     }
 }

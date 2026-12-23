@@ -25,6 +25,7 @@ tables! {
     FISHING_AREAS => "fishing/areas.tsv",
     FISHING_CHANCE_BONUSES => "fishing/chance_bonuses.tsv",
     FISHING_EXPERIENCE => "fishing/experience.tsv",
+    FISHING_MINIGAME => "fishing/minigame.tsv",
     FISHING_REWARDS => "fishing/rewards.tsv",
     FISHING_RODS => "fishing/rods.tsv",
     ABNORMALITY_CATEGORIES => "combat/abnormality_categories.tsv",
