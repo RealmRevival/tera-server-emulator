@@ -184,7 +184,24 @@ pub struct NpcParty {
 #[serde(rename_all = "camelCase")]
 pub struct NpcAiSpawn {
     pub id: u32,
+    #[serde(default)]
     pub members: Vec<NpcAiSpawnMember>,
+    /// Event territories of its dungeon whose NPCs come.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub territories: Vec<NpcAiSpawnTerritory>,
+}
+
+/// An event territory a work fills. Its flags are those of [`NpcAiSpawnMember`].
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiSpawnTerritory {
+    pub id: u32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub despawn_with_owner: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub stays_on_reset: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub despawn_on_owner_reset: bool,
 }
 
 /// One summoned NPC. `x, y, z` are (forward, side, up) from the anchor: placement

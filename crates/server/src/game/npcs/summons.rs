@@ -8,7 +8,7 @@
 use super::*;
 use crate::online::WorkEvent;
 use tera_assets::{CallFacing, CallPlace, CalledMember, SkillCall};
-use tera_datacenter::{NpcAiSpawnMember, NpcSpawn};
+use tera_datacenter::{NpcAiSpawnMember, NpcAiSpawnTerritory, NpcSpawn};
 
 /// Who summoned an NPC.
 #[derive(Clone, Copy, Default)]
@@ -159,10 +159,14 @@ impl NpcRegistry {
             return;
         };
         let members: Vec<_> = spawn.members.iter().map(called).collect();
+        let territories = spawn.territories.clone();
         if !self.call(online, summoner, &members, None, now)
             && let Some(npc) = self.npcs.get_mut(&summoner)
         {
             npc.combat_ai.summons_refused();
+        }
+        for territory in territories {
+            self.bring_territory(online, summoner, territory, now);
         }
     }
 
@@ -180,20 +184,30 @@ impl NpcRegistry {
         {
             npc.combat_ai.summons_called();
         }
-        for &territory in &call.territories {
+        for &id in &call.territories {
+            let territory = NpcAiSpawnTerritory {
+                id,
+                ..Default::default()
+            };
             self.bring_territory(online, caller, territory, now);
         }
     }
 
-    /// Fills the territory `id` for `caller`. Who comes hates the target of the caller as much as
-    /// the caller does, and leaves with the end of its own fight.
-    fn bring_territory(&mut self, online: &Online, caller: u64, id: u32, now: Instant) {
+    /// Fills `territory` for `caller`. Who comes hates the target of the caller as much as the
+    /// caller does, and leaves when the data says so: usually with the end of its own fight.
+    fn bring_territory(
+        &mut self,
+        online: &Online,
+        caller: u64,
+        territory: NpcAiSpawnTerritory,
+        now: Instant,
+    ) {
         let (Some(npc), Some(catalog)) = (self.npcs.get(&caller), self.catalog.clone()) else {
             return;
         };
         let (space, target, hated) = (npc.space, npc.aggro_target, npc.threat.clone());
         let there: HashSet<u64> = self.npcs.within(space).map(|npc| npc.game_id).collect();
-        self.spawn_territory(online, &catalog, space, id);
+        self.spawn_territory(online, &catalog, space, territory.id);
         for npc in self.npcs.within_mut(space) {
             if there.contains(&npc.game_id) {
                 continue;
@@ -202,7 +216,9 @@ impl NpcRegistry {
                 id: caller,
                 // It stands in no party of its caller's.
                 first: npc.game_id,
-                leaves_on_reset: true,
+                leaves_with_owner: territory.despawn_with_owner,
+                leaves_on_reset: !territory.stays_on_reset,
+                leaves_on_owner_reset: territory.despawn_on_owner_reset,
                 with_territory: true,
                 came_at: Some(now),
                 ..Default::default()
