@@ -11,6 +11,7 @@ async fn next_quest_snapshot(client: &mut TestClient) -> S_QUEST_INFO {
 
 mod branches;
 mod dialogue;
+mod dungeon_script;
 mod gathering;
 mod rescue;
 mod rewards;

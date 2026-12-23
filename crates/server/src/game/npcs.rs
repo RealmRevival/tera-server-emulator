@@ -641,6 +641,18 @@ impl NpcRegistry {
         self.forget_spaces(|space| matches!(space, WorldSpace::Party(_, known) if known == copy));
     }
 
+    /// The player loads the map of `space`: forgets its copies of all other maps, and tells
+    /// whether this one is a copy of its own that nobody has been in yet.
+    pub(crate) fn enter_copy(&mut self, space: WorldSpace, char_id: i32) -> bool {
+        let left = |other: WorldSpace| {
+            other != space && matches!(other, WorldSpace::Solo(_, owner) if owner == char_id)
+        };
+        if self.initialized_spaces.iter().any(|other| left(*other)) {
+            self.forget_spaces(left);
+        }
+        matches!(space, WorldSpace::Solo(..)) && !self.initialized_spaces.contains(&space)
+    }
+
     pub fn cleanup_solo(&mut self, char_id: i32) {
         self.forget_spaces(|space| matches!(space, WorldSpace::Solo(_, owner) if owner == char_id));
         self.geo.forget_owner(char_id);

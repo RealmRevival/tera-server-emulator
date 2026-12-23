@@ -32,6 +32,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Quests come at the level and for the class they are meant for, and those without a giver begin by themselves. Items from hunts, documents, scrolls and recipes count for their tasks, and a lost quest item comes back.
 - New Reapers begin at level 50 on their own map with their own story. Reapers made before stay as they are.
 - The main story can be played past level 9. In 0.5.0-alpha the boss of "For the Children" never came, which stopped every class but the Reaper there; the dungeons of "Never Let Go", "The Reckoning" and two more stayed empty later on. Their scripts start now.
+- Who dies, leaves or logs out in a dungeon of the main story can come back and play it on: the quest returns to the task that starts the scene, and everybody has a copy of the 59 dungeons made for one player.
 
 ## [0.5.1-alpha] - 2026-12-23
 

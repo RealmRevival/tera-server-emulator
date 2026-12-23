@@ -98,7 +98,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/guild_joining.tsv` | The most accounts and characters in a guild, and the hours a character waits after leaving one |
 | `services/guild_managers.tsv` | World NPCs whose menu founds a guild |
 | `services/travel_menus.tsv` | NPCs that offer a teleport list, a camp list or Pegasus flights, and which one. NPCs whose list is unknown are left out |
-| `services/dungeon_places.tsv` | Where a dungeon begins (position, direction in degrees) and where it lets players out. GF ships only some directions of the exits. Three directions (9021, 9506, 9750) were authored in the 65,536 units of the client and are converted (inferred). `-`: unknown; the matching window leaves out dungeons without a known beginning |
+| `services/dungeon_places.tsv` | Where a dungeon begins (position, direction in degrees) and where it lets players out. GF ships only some directions of the exits. Three directions (9021, 9506, 9750) were authored in the 65,536 units of the client and are converted (inferred). `-`: unknown; the matching window leaves out dungeons without a known beginning. `private`: made for one player, so that everybody has a copy of its own |
 | `services/teleport_lists.tsv` | Destinations of the NPC teleport lists with position and direction in degrees (`-`: unknown, refused with a message). Names and conditions come from the client |
 | `services/pegasus_routes.tsv` | Pegasus routes per menu: flight path, fee, least level, region names of both ends, and whether the flight starts without the map. The Village Atlas lists their destinations |
 | `services/reusable_travel_items.tsv` | Teleport scrolls and Village Atlases that stay in the bag when used |
@@ -118,6 +118,10 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/creation.tsv` | Level, map, place and direction (degrees) of new characters that do not begin at level 1 on Stepstone Isle |
 | `area/class_confinement.tsv` | The quest task after which scrolls, saved places, offers and the matching window lead a class away from the map its story begins on |
 | `quest/starting_items.tsv` | Items a quest hands out when it begins. GF does not ship them. Those no task needs and players could pass on come once per character |
+| `area/class_confinement.tsv` | The quest task after which scrolls and atlases lead a class away from the map its story begins on |
+| `quest/dungeon_quests.tsv` | The quests that go back when their player leaves a dungeon (`RestoreTargetQuest` of the client) |
+| `quest/return_tasks.tsv` | The task each task of these quests goes back to, the same one if it only starts over. Three rows that would skip a task are left out |
+| `quest/starting_items.tsv` | Items a quest hands out when it begins. GF does not ship them. |
 | `quest/social_tasks.tsv` | The emote of the social tasks whose `소셜ID` the client data leaves out |
 | `quest/recovery_items.tsv` | Items the quest journal hands out again while their task is active, and how many the task needs. The client marks them (`QuestTaskItemIcon@backupItem`); the amounts are curated or, where the task differs, what the client's own task asks for. Gear that draws options is listed but never handed out again. Marked entries without a known amount, or whose task the catalog does not have, are left out |
 | `quest/jump_groups.tsv` | Quests that "Skip this for now" finishes together (`QuestJumpGroup`), in the order they follow each other |

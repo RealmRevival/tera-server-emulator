@@ -178,3 +178,29 @@ fn the_death_of_its_boss_clears_a_dungeon() {
     registry.note_clear(space, CLEAR);
     assert!(cleared(&registry));
 }
+
+#[test]
+fn a_private_copy_is_new_after_every_time_outside() {
+    let placed = format!(
+        r#"{{"id": 1, "placedIn": [{ZONE}], "npcs": [{}]}}"#,
+        npc(6000, 100, "")
+    );
+    let mut scene = Scene::new(&[], &[placed]);
+    let catalog = scene.registry.catalog.clone().unwrap();
+    let registry = &mut scene.registry;
+    let [alice, bob] = [1, 2].map(|owner| WorldSpace::Solo(ZONE, owner));
+    let living = |registry: &NpcRegistry, space: WorldSpace| {
+        let npcs = registry.npcs.values();
+        npcs.filter(|npc| npc.space == space && npc.alive).count()
+    };
+    assert!(registry.enter_copy(alice, 1));
+    registry.ensure_space(alice, &catalog);
+    assert!(registry.enter_copy(bob, 2), "everybody has one");
+    registry.ensure_space(bob, &catalog);
+    assert!(!registry.enter_copy(alice, 1), "a teleport inside");
+    // Alice goes out: hers is gone, Bob's is not.
+    assert!(!registry.enter_copy(WorldSpace::Shared(ZONE + 1), 1));
+    assert_eq!(living(registry, alice), 0);
+    assert!(living(registry, bob) > 0);
+    assert!(registry.enter_copy(alice, 1));
+}

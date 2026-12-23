@@ -628,7 +628,7 @@ async fn a_request_for_a_monster_that_clears_nothing_costs_a_run_each_time() {
 }
 
 #[tokio::test]
-async fn a_relog_after_the_clear_costs_nothing_and_throws_nobody_out() {
+async fn a_relog_after_the_clear_costs_nothing() {
     let world = World::with(60, &[(ARENA, CHAMPION)], 1, 2).await;
     let mut alice = world.alice().await;
     go(&mut alice, ARENA, DOOR).await;
@@ -640,30 +640,17 @@ async fn a_relog_after_the_clear_costs_nothing_and_throws_nobody_out() {
     assert_eq!(world.db.lock().dungeon_clears(1).unwrap(), [(ARENA, 1)]);
     drop(alice);
 
-    // Too poor for another run, but still inside.
+    // Its copy of the arena is gone: it comes out at the exit, and nothing is taken.
     let mut alice = world.alice().await;
     let frames = alice.frames_so_far().await;
     assert!(all::<S_PLAYER_LACK_OF_ACTPOINT>(&frames).is_empty());
     assert!(all::<S_LOAD_TOPO>(&frames).is_empty());
+    assert_eq!(alice.entry.Zone, ARENA_EXIT);
     assert_eq!((world.coins(), world.entries()), (20, 1));
-    // Who came while the monster lay dead sees it again once it has moved.
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let [x, y, z] = DOOR;
-    for step in [1.0, 0.0] {
-        alice
-            .send(C_PLAYER_LOCATION {
-                X: x + step,
-                Y: y,
-                Z: z,
-                DestX: x + step,
-                DestY: y,
-                DestZ: z,
-                ..Default::default()
-            })
-            .await;
-    }
-    let frames = swing_until(&mut alice, opcode::S_PLAYER_LACK_OF_ACTPOINT).await;
-    assert_eq!(all::<S_LOAD_TOPO>(&frames)[0].Zone, ARENA_EXIT);
+    // Too poor for another run.
+    go(&mut alice, ARENA, DOOR).await;
+    alice.receive_next::<S_PLAYER_LACK_OF_ACTPOINT>().await;
+    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, ARENA_EXIT);
     drop(alice);
     world.server.await.unwrap();
 }

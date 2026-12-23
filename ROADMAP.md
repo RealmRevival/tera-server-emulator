@@ -24,7 +24,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Work object 76 (60416) spawns nothing: its distances are negative.
 
 - [ ] Walk the chain on the desktop, first of all the mission dungeons 9823, 9822, 9818, 9821 and 9826: their entrances, the escorts and the timed hunts (17206, 17207, 18115, 4801).
-- [ ] The client shows no remaining time for a timed task; the server only says so in chat. The field that carries it is unknown. A missed limit restarts the task instead of going back to an earlier one, because GF does not name that task.
+- [ ] The client shows no remaining time for a timed task; the server only says so in chat. The field that carries it is unknown. A missed limit restarts the task instead of going back to an earlier one; `quest/return_tasks.tsv` names it for the quests of dungeons, but the script there has run already.
 - [ ] Markers stay above NPCs already visited in a round of visits; the quest tracker drops them.
 - [ ] The missions still stopped: class trainings and introductions without a giver (1301 to 1384, the start of older characters), 6367 to 6369 and 50540, then the event and fishing missions.
 

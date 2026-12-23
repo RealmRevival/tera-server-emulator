@@ -761,3 +761,21 @@ fn only_reapers_begin_elsewhere_and_stay_until_their_story_lets_them_go() {
     assert_eq!(class_confinement(0, 7087), None);
     assert_eq!(class_confinement(8, 5), None);
 }
+
+#[test]
+fn dungeons_know_their_exit_and_the_quests_they_send_back() {
+    let shrine = dungeon_place(9829).unwrap();
+    assert_eq!((shrine.private, shrine.exit.unwrap().0), (true, 5));
+    // Five may enter the Bastion of Lok, one the Secret Base of the story.
+    assert!(!dungeon_place(9087).unwrap().private && dungeon_place(3001).unwrap().private);
+    assert_eq!(private_dungeons().count(), 59);
+    for dungeon in private_dungeons() {
+        let exit = dungeon_place(dungeon).unwrap().exit.unwrap();
+        assert_ne!(exit.0, dungeon, "leads outside");
+    }
+    assert_eq!(quest_dungeons(59_910), [9829]);
+    assert!(quest_dungeons(59_911).is_empty());
+    // The talk before the boss brings him; after his death the way goes on from the device.
+    let back = [9, 10, 11, 13, 15].map(|task| return_task(59_910, task));
+    assert_eq!(back, [Some(7), Some(7), Some(11), Some(11), None]);
+}
