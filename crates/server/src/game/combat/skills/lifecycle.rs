@@ -281,7 +281,10 @@ pub fn settle_block(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<V
 }
 
 /// Ends the running action where the caster stands, with `S_ACTION_END` of `end_type`.
-fn stop_action(visit: &mut Visit, end_type: u32) -> io::Result<Vec<Vec<u8>>> {
+pub(in crate::game::combat) fn stop_action(
+    visit: &mut Visit,
+    end_type: u32,
+) -> io::Result<Vec<Vec<u8>>> {
     follow(visit, tokio::time::Instant::now());
     let Some(active) = visit.take_action() else {
         return Ok(Vec::new());

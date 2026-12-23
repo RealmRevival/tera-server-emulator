@@ -795,6 +795,17 @@ impl RuntimeCatalog {
         (self.passive_skill_heal_scale(passivities, categories) + received - 1.0).max(0.0)
     }
 
+    /// The share of the healing by anybody's skill that passivities add for the healed character
+    /// (110): `1 + Σ (value − 1)`. None of them names a skill.
+    pub fn passive_healing_received(&self, passivities: &[i32]) -> f64 {
+        self.summed_shares(110, Some(15), passivities, &[])
+    }
+
+    /// Multiplier of the heal power for skills with `categories` (169).
+    pub fn passive_heal_power_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        self.summed_shares(169, Some(25), passivities, categories)
+    }
+
     /// `1 + Σ (value − 1)` of the method 3 passivities of one type for a skill: shares of the
     /// same effect add up instead of multiplying.
     fn summed_shares(

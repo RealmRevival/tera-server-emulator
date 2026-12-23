@@ -800,6 +800,17 @@ async fn heal_among(
     count: i32,
     prepare: impl Fn(&mut online::Player),
 ) -> (std::collections::BTreeMap<i32, i64>, f64) {
+    let circle = r#"{"Side":"Allies","OthersOnly":true,"Area":{"Radius":125.0,"MaxTargets":5,
+        "HpChange":{"Points":100.0}}}"#;
+    support_among(circle, count, prepare).await
+}
+
+/// [`heal_among`] with another friendly area.
+async fn support_among(
+    friendly: &str,
+    count: i32,
+    prepare: impl Fn(&mut online::Player),
+) -> (std::collections::BTreeMap<i32, i64>, f64) {
     let dir = tempfile::tempdir().unwrap();
     let db = Arc::new(Mutex::new(
         Store::open(&dir.path().join("test.db")).unwrap(),
@@ -816,9 +827,10 @@ async fn heal_among(
         .unwrap();
     std::fs::write(
         dir.path().join("player_skills.json"),
-        r#"[{"TemplateId":10107,"SkillId":30730,"SparesEnemies":true,"StageDurationsMs":[300],
-             "Friendly":[{"Side":"Allies","OthersOnly":true,"Area":{"Radius":125.0,"MaxTargets":5,
-                "HpChange":{"Points":100.0}}}]}]"#,
+        format!(
+            r#"[{{"TemplateId":10107,"SkillId":30730,"SparesEnemies":true,"StageDurationsMs":[300],
+                 "Friendly":[{friendly}]}}]"#
+        ),
     )
     .unwrap();
     std::fs::write(
@@ -840,6 +852,7 @@ async fn heal_among(
     let npcs = crate::npcs::WorldNpcs::default();
     npcs.lock().ensure_space(visit.world_space(), &catalog);
     npcs.lock().provoke_all(2, 1.0);
+    visit.visible_npcs = npcs.lock().ids();
     let own_id = visit.character().Id;
     {
         let mut online = visit.online().lock();
@@ -873,9 +886,12 @@ async fn heal_among(
     )
     .await
     .unwrap();
-    crate::combat::tick(db, catalog, npcs.clone(), &mut visit, None)
-        .await
-        .unwrap();
+    // What follows a strike comes with the next tick.
+    for _ in 0..2 {
+        crate::combat::tick(db.clone(), catalog.clone(), npcs.clone(), &mut visit, None)
+            .await
+            .unwrap();
+    }
     let online = visit.online().lock();
     let gained = online
         .players
@@ -910,8 +926,196 @@ async fn a_heal_reaches_only_living_allies_in_the_same_place() {
             .take(1)
             .all(|&gained| [100, 150].contains(&gained))
     );
-    // Half of what the one it hates gained.
-    assert!([50.0, 75.0].contains(&hatred), "{hatred}");
+    // Healing Circle VII has a fixed amount for each it reaches, and the monster hates one of
+    // them. It turns to the healer, which adds 99.
+    assert_eq!(hatred, 12_163.0 + 99.0);
+}
+
+#[tokio::test]
+async fn a_heal_after_a_hit_needs_an_enemy_and_lies_around_it() {
+    let after = |offset: f32| {
+        format!(
+            r#"{{"TargetingId":1,"AfterHit":1,"Side":"Allies","OthersOnly":true,
+                "Area":{{"Radius":50.0,"MaxTargets":5,"HpChange":{{"Points":100.0}}}},
+                "Strikes":[{{"Area":{{"Radius":60.0,"Offset":{offset},"MaxTargets":1}}}}]}}"#
+        )
+    };
+    let aside = |player: &mut online::Player| {
+        if player.id == 3 {
+            player.x += 90.0;
+        }
+    };
+    let (gained, _) = support_among(&after(0.0), 2, aside).await;
+    assert_eq!(gained.keys().copied().collect::<Vec<_>>(), [2]);
+    let (gained, _) = support_among(&after(300.0), 2, aside).await;
+    assert!(gained.is_empty(), "{gained:?}");
+}
+
+#[tokio::test]
+async fn passivities_of_healer_and_healed_count_in_heals() {
+    // 110 of the healed adds half, 50 points or 75 of a critical heal.
+    let (gained, _) = heal_among(1, |player| player.incoming_stats.healing_share = 0.5).await;
+    assert!([150, 225].contains(&gained[&2]), "{gained:?}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let grant = |id: i32| {
+        format!(r#"{{"SkillId":{id},"RequiredLevel":1,"IsActive":false,"Race":-1,"Gender":-1}}"#)
+    };
+    let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+    write(
+        "class_skills.json",
+        &format!(r#"{{"0":[{}]}}"#, [1, 2, 3].map(grant).join(",")),
+    );
+    write(
+        "passivities.json",
+        r#"[{"Id":1,"Type":168,"Method":2,"Value":1000.0,"Condition":0},
+            {"Id":2,"Type":169,"Method":3,"Value":1.2,"Condition":25,"SkillCategory":31},
+            {"Id":3,"Type":110,"Method":3,"Value":1.5,"Condition":15}]"#,
+    );
+    let (_, mut visit) = entered_with(
+        &dir,
+        &Default::default(),
+        r#"[{"Id":4,"DurationMs":5000,"IsBuff":true,
+             "Ticks":[{"Resource":"Hp","IntervalMs":1000,"Value":10.0,"Percent":false}]}]"#,
+    )
+    .await;
+    // 169 raises the heal power of the skills it names.
+    let powers = [&[31][..], &[7]].map(|categories| visit.healer(categories).heal_power);
+    assert!((powers[0] - 1_200.0).abs() < 0.01 && (powers[1] - 1_000.0).abs() < 0.01);
+    assert!((visit.incoming_stats().healing_share - 0.5).abs() < 1e-6);
+    // The same share counts in what an ally's skill heals over time.
+    let own = visit.character().Id;
+    let potency = Default::default();
+    visit
+        .receive_support(4, 5_000, Vec::new(), potency)
+        .unwrap();
+    visit.online().lock().players.get_mut(&own).unwrap().hp = 1;
+    for due in visit.abnormalities.ticks.values_mut() {
+        *due = tokio::time::Instant::now();
+    }
+    visit.expire_abnormalities().unwrap();
+    assert_eq!(visit.vitals().hp, 1 + 15);
+}
+
+#[tokio::test]
+async fn healing_over_time_grows_with_its_healer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut visit) = entered_with(
+        &dir,
+        &Default::default(),
+        r#"[{"Id":801400,"DurationMs":5000,"IsBuff":true,
+             "Ticks":[{"Resource":"Hp","IntervalMs":1000,"Value":10.0,"Percent":false,
+                       "Limits":[0.0,180.0]}],
+             "Companions":[{"AbnormalityId":2,"EndsWithOwner":true}]},
+            {"Id":2,"DurationMs":5000,"IsBuff":true,
+             "Ticks":[{"Resource":"Hp","IntervalMs":1000,"Value":1.0,"Percent":false}]}]"#,
+    )
+    .await;
+    let mut gains = |factor: Option<f64>| {
+        match factor {
+            Some(healer) => {
+                let potency = crate::world::Potency {
+                    healer,
+                    ..Default::default()
+                };
+                visit.receive_support(801_400, 5_000, Vec::new(), potency)
+            }
+            None => visit.apply_abnormality(801_400, 5_000),
+        }
+        .unwrap();
+        let own = visit.character().Id;
+        visit.online().lock().players.get_mut(&own).unwrap().hp = 1;
+        for due in visit.abnormalities.ticks.values_mut() {
+            *due = tokio::time::Instant::now();
+        }
+        visit.expire_abnormalities().unwrap();
+        visit.vitals().hp - 1
+    };
+    // Its companion keeps its own value.
+    assert_eq!(gains(Some(2.6)), 26 + 1);
+    // No healer goes beyond the limit.
+    assert_eq!(gains(Some(30.0)), 180 + 1);
+    // Whoever gave it last counts.
+    assert_eq!(gains(None), 10 + 1);
+}
+
+#[tokio::test]
+async fn help_is_hated_even_when_it_heals_nothing_but_not_from_afar() {
+    let (gained, hatred) = heal_among(1, |player| player.hp = player.max_hp).await;
+    // Only the test's own count from 100 HP shows here.
+    assert!(gained[&2] > 100);
+    assert_eq!(hatred, 12_163.0 + 99.0);
+
+    let dir = tempfile::tempdir().unwrap();
+    let rules = dir.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":501},"MaxHp":1000,"Spawns":[
+            {"ZoneId":5,"X":0,"Y":0,"Z":0}]}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let mut npcs = crate::npcs::NpcRegistry::default();
+    let space = crate::npcs::WorldSpace::Shared(5);
+    npcs.ensure_space(space, &Arc::new(catalog));
+    npcs.provoke_all(2, 1_000.0);
+    // The helped player is too far away, then somebody the monster does not know.
+    npcs.record_support_aggro(space, 1, (2, [1_501.0, 0.0, 0.0]), 100.0);
+    npcs.record_support_aggro(space, 1, (3, [0.0; 3]), 100.0);
+    assert_eq!(npcs.hatred(1), 0.0);
+    npcs.record_support_aggro(space, 1, (2, [1_499.0, 0.0, 0.0]), 100.0);
+    assert_eq!(npcs.hatred(1), 100.0);
+}
+
+#[tokio::test]
+async fn a_blocked_recovery_keeps_gains_away_but_no_losses() {
+    let dir = tempfile::tempdir().unwrap();
+    let players = online::Players::default();
+    let (_, mut visit) = entered_with(
+        &dir,
+        &players,
+        r#"[{"Id":1,"DurationMs":60000,"SkillEffects":[{"Type":202,"Method":1,"Value":0.0}]},
+            {"Id":2,"DurationMs":60000,"SkillEffects":[{"Type":202,"Method":2,"Value":0.0}]},
+            {"Id":3,"DurationMs":60000,"IsBuff":true,"Ticks":[
+              {"Resource":"Hp","IntervalMs":100,"Value":30.0,"Percent":false}]},
+            {"Id":4,"DurationMs":60000,"Ticks":[
+              {"Resource":"Hp","IntervalMs":100,"Value":-10.0,"Percent":false}]}]"#,
+    )
+    .await;
+    let set = |hp: i64, mp: i32| {
+        let mut online = players.lock();
+        let player = online.players.get_mut(&1).unwrap();
+        (player.hp, player.mp) = (hp, mp);
+    };
+    let give = |vitals: &mut crate::vitals::Vitals| {
+        vitals.hp += 50;
+        vitals.mp += 20;
+    };
+    visit.apply_abnormality(1, 60_000).unwrap();
+    set(100, 10);
+    visit.change_vitals(give).unwrap();
+    assert_eq!((visit.vitals().hp, visit.vitals().mp), (100, 30));
+    let restored = players.lock().players.get_mut(&1).unwrap().restore(50, 20);
+    assert_eq!(restored, (0, 20));
+    visit.apply_abnormality(2, 60_000).unwrap();
+    set(100, 10);
+    visit.change_vitals(give).unwrap();
+    assert_eq!((visit.vitals().hp, visit.vitals().mp), (100, 10));
+    visit.change_vitals(|vitals| vitals.hp -= 30).unwrap();
+    assert_eq!(visit.vitals().hp, 70);
+    // A gain does not make up for a loss at the same time.
+    visit.apply_abnormality(3, 60_000).unwrap();
+    visit.apply_abnormality(4, 60_000).unwrap();
+    set(100, 10);
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    visit.expire_abnormalities().unwrap();
+    let hp = visit.vitals().hp;
+    assert!(hp < 100 && hp % 10 == 0, "{hp}");
+    visit.end_abnormalities(|_| true).unwrap();
+    set(70, 10);
+    visit.change_vitals(give).unwrap();
+    assert_eq!((visit.vitals().hp, visit.vitals().mp), (120, 30));
 }
 
 #[tokio::test]

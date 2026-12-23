@@ -160,7 +160,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), a roll for air reactions, and glyphs that add a knockdown (passivity 190).
 - [ ] Remaining per-skill abnormality conditions.
 - [ ] Links of 22 abnormalities to a stat of the caster in periodic damage and healing, shields (227, 228) and damage multipliers (162); list in `docs/GF_115_DIFFERENCES.md`. The stats of a caster still around should count at every change of the holder's stats.
-- [ ] Healing by player skills beyond normal and lock-on skills: buffs on allies, heals that follow a hit, projectiles, charged heals, allied NPCs and summons.
+- [ ] Healing by player skills: charged heals, allied NPCs and summons; skills that take harmful effects off, raise the dead or give the party an aura.
 - [ ] Abnormalities monsters put on themselves (shields, moods): the AI asks for them, and the works that depend on them never come.
 - [ ] AI works with several possible next works (454 works of 222 monsters): the tables hold one next work only, so these chains end.
 - [ ] AI data for the bosses that have none (3047:1000, 3055:1000, Kelsaik, Lumikan): they rotate through their avoidable attacks.
@@ -183,7 +183,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] Critical rates of whole skills, for monsters and in duels, and critical power against monsters (36).
 - [ ] Item options, randomly drawn enchant effects and masterwork gear: the state per item exists, but nothing fills, sends or grants it. `WornItem` (stat inputs) and `ItemDetails` (item packets) are the places to add them. Mail refuses items with such state.
 - [ ] Binding of gear runs headless; confirm the question and the bar on desktop. Missing: unbinding (contract 75), and companion gear, for which the client asks for the same contract before `C_EQUIP_SERVANT_ITEM`.
-- [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 51, 52 (regeneration), 105, 106, 169, 201, 208, 224 and 225, and 102 with condition 18 (critical hits taken), and crystal fusion (contract 70).
+- [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 51, 52 (regeneration), 105, 106, 201, 208, 224 and 225, and 102 with condition 18 (critical hits taken), and crystal fusion (contract 70).
 - [ ] The passivities of crystals, item options, randomly drawn enchant effects and masterwork gear, once items carry them. Crystals also need the rule that only the first passivity of a kind works.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
 - [x] Abnormalities on the attack, defence, critical stats, run and attack speed of monsters.
@@ -194,7 +194,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] After #96: the 22 of 40 abnormalities that scale with a stat of the caster and are not in yet (periodic damage, healing, shields, damage multipliers). After #94: attacks with several possible successors (454, the tables hold one).
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
 - [ ] Passivity conditions 11 and 21 on the kind of reaction (stagger, knockdown), abnormalities of the target, value 7 of the knockdown triggers (208), and the triggers 106, 107 (hits taken) and 206 (resurrection). Passivities of cards and EP.
-- [ ] Healing spells (at once, and for others) with heal power (168) and its multiplier (169). Only what skills heal over time on their caster works.
 - [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 
 ## Quests and world content

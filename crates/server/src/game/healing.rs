@@ -16,7 +16,7 @@ use tera_assets::constant;
 /// What a healer brings to every heal of one skill.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Healer {
-    /// Heal power from passivities and abnormalities (type 168).
+    /// Heal power from passivities and abnormalities (type 168), with its multiplier (169).
     pub heal_power: f64,
     pub magical_attack: f64,
     /// Critical factor, with that of the class.
@@ -25,9 +25,7 @@ pub struct Healer {
     pub critical_power: f64,
     /// Shares of the class in its heal power and its magical attack.
     pub shares: (f64, f64),
-    /// Added to the healing: passivity 165 of the healer. The share a healed player receives
-    /// more (110) belongs into the same sum, and the multiplier of the heal power (169) into
-    /// [`heal_power`](Self::heal_power).
+    /// Added to the healing: passivity 165 of the healer and 110 of the healed.
     pub bonus: f64,
 }
 
@@ -40,6 +38,12 @@ impl Healer {
             1.0
         };
         1.0 + (self.heal_power + self.magical_attack * critical * magical) * share
+    }
+
+    /// What the healer makes of the points an abnormality of its skill restores each time,
+    /// without `bonus`.
+    pub fn over_time(&self) -> f64 {
+        self.factor(false)
     }
 
     /// Chance of a critical heal for a targeting with `rate`. The target has no part in it.

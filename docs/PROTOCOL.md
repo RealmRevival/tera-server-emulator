@@ -182,6 +182,7 @@ The steps for **To Soothe a Crying Child** grant the damaged doll and sewing kit
 ## Healing by skills (2026-12-22)
 
 - `S_EACH_SKILL_RESULT` with `Type` 2 shows the whole heal to healer, healed and viewers, with `Crit`; `Type` 3 shows MP. `S_CREATURE_CHANGE_HP` with `Type` 8 follows when the target gained HP, and only the target gets `S_PLAYER_CHANGE_MP`. The GF client draws a floating number from `S_CREATURE_CHANGE_HP` only for types 1 to 4, so the number of a heal comes from `S_EACH_SKILL_RESULT` alone. GF does not name type 8, which stands for heals by skills.
+- `S_ACTION_END` with `Type` 13 ends a skill whose next targeting its caster cannot pay.
 
 ## Fixed changes of HP (2026-12-22)
 

@@ -75,6 +75,7 @@ tables! {
     SKILL_EVADE_REDIRECTS => "combat/skills/evade_redirects.tsv",
     SKILL_HIT_INVINCIBILITY => "combat/skills/hit_invincibility.tsv",
     LOCKED_SKILL_CATEGORIES => "combat/skills/locked_categories.tsv",
+    SKILL_SUPPORT_AGGRO => "combat/skills/support_aggro.tsv",
     COMMON_SWITCHES => "combat/skills/common_switches.tsv",
     SKILL_FRIENDLY_AREAS => "combat/skills/friendly_areas.tsv",
     SKILL_MULTI_HIT_LANDING => "combat/skills/multi_hit_landing.tsv",

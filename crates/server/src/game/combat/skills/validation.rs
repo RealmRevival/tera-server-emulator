@@ -8,6 +8,8 @@ pub(super) struct PreparedCast {
     pub(super) skill_info: Option<tera_datacenter::PlayerSkill>,
     pub(super) evasive: bool,
     pub(super) stamina_recovery_delay_ms: u32,
+    /// A glyph let this cast go without its MP.
+    pub(super) free_mp: bool,
 }
 /// Resolve the connection and check costs and cooldowns before committing resources.
 pub(super) fn prepare_cast(
@@ -318,6 +320,7 @@ pub(super) fn prepare_cast(
         skill_info,
         evasive,
         stamina_recovery_delay_ms,
+        free_mp,
     }))
 }
 

@@ -67,6 +67,8 @@ pub enum AbnormalityEffectType {
     DamageDealtMultiplier = 162,
     /// Critical chance of the holder's hits: `method` 2 adds, 3 is a share.
     CritChance = 167,
+    /// No recovery of HP (method 1) or MP (method 2).
+    RecoveryBlock = 202,
     /// Multiplies the cooldown of the skills in the abnormality's `bySkillCategory`.
     SkillCooldown = 208,
     /// Unlocks the locked skill categories the abnormality names.
@@ -158,6 +160,7 @@ impl AbnormalityEffectType {
         Self::BlockValue,
         Self::DamageDealtMultiplier,
         Self::CritChance,
+        Self::RecoveryBlock,
         Self::SkillCooldown,
         Self::SkillUnlock,
         Self::Restraint,
@@ -222,6 +225,7 @@ impl AbnormalityEffectType {
             113 => Some(Self::BlockValue),
             162 => Some(Self::DamageDealtMultiplier),
             167 => Some(Self::CritChance),
+            202 => Some(Self::RecoveryBlock),
             208 => Some(Self::SkillCooldown),
             209 => Some(Self::SkillUnlock),
             210 => Some(Self::Restraint),
@@ -292,6 +296,7 @@ impl AbnormalityEffectType {
             Self::BlockValue => "BlockValue",
             Self::DamageDealtMultiplier => "DamageDealtMultiplier",
             Self::CritChance => "CritChance",
+            Self::RecoveryBlock => "RecoveryBlock",
             Self::SkillCooldown => "SkillCooldown",
             Self::SkillUnlock => "SkillUnlock",
             Self::Restraint => "Restraint",
@@ -345,6 +350,7 @@ impl AbnormalityEffectType {
                 | Self::AttackSpeedCut
                 | Self::DamageTaken
                 | Self::HealReceived
+                | Self::RecoveryBlock
                 | Self::BlockValue
                 | Self::DamageDealtMultiplier
                 | Self::CritChance
@@ -447,9 +453,13 @@ pub enum PassivityEffectType {
     SkillThreatScale = 164,
     /// Multiplies heal output of matching skill categories.
     SkillHealScale = 165,
+    /// MP that skills give.
+    SkillMpGiven = 166,
     /// Flat critical power bonus under a condition (e.g. Focused/Bitter/Savage crystals).
     ConditionalCritPower = 167,
     HealPower = 168,
+    /// Heal power of the skills it names.
+    HealPowerScale = 169,
     PvpAttack = 176,
     AirTargetCritMultiplier = 179,
     /// Milliseconds each struck target takes off another skill's cooldown.
@@ -532,8 +542,10 @@ impl PassivityEffectType {
         Self::AppliedDuration,
         Self::SkillThreatScale,
         Self::SkillHealScale,
+        Self::SkillMpGiven,
         Self::ConditionalCritPower,
         Self::HealPower,
+        Self::HealPowerScale,
         Self::PvpAttack,
         Self::AirTargetCritMultiplier,
         Self::CooldownCut,
@@ -607,8 +619,10 @@ impl PassivityEffectType {
             163 => Some(Self::AppliedDuration),
             164 => Some(Self::SkillThreatScale),
             165 => Some(Self::SkillHealScale),
+            166 => Some(Self::SkillMpGiven),
             167 => Some(Self::ConditionalCritPower),
             168 => Some(Self::HealPower),
+            169 => Some(Self::HealPowerScale),
             176 => Some(Self::PvpAttack),
             179 => Some(Self::AirTargetCritMultiplier),
             182 => Some(Self::CooldownCut),
@@ -688,8 +702,10 @@ impl PassivityEffectType {
             Self::AppliedDuration => "AppliedDuration",
             Self::SkillThreatScale => "SkillThreatScale",
             Self::SkillHealScale => "SkillHealScale",
+            Self::SkillMpGiven => "SkillMpGiven",
             Self::ConditionalCritPower => "ConditionalCritPower",
             Self::HealPower => "HealPower",
+            Self::HealPowerScale => "HealPowerScale",
             Self::PvpAttack => "PvpAttack",
             Self::AirTargetCritMultiplier => "AirTargetCritMultiplier",
             Self::CooldownCut => "CooldownCut",
@@ -748,6 +764,8 @@ impl PassivityEffectType {
                 | Self::PvpDamage
                 | Self::AppliedDuration
                 | Self::SkillThreatScale
+                | Self::SkillMpGiven
+                | Self::HealPowerScale
                 | Self::SkillHealScale
                 | Self::ConditionalCritPower
                 | Self::HealPower

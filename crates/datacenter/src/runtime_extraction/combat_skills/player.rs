@@ -222,9 +222,15 @@ pub(super) fn player(
         } else {
             Vec::new()
         },
+        targeting_costs: if is_projectile {
+            Vec::new()
+        } else {
+            targeting_costs(doc, skill, rate)?
+        },
         opens: opened_skills(doc, skill)?,
         leads_to: leads_to(doc, skill, attrs, template_id, skill_id)?,
         locks_on: locks_on(doc, skill)?,
+        lock_mp: lock_mp(doc, skill)?,
     })
 }
 
@@ -262,6 +268,51 @@ fn opened_skills(doc: &Document, skill: Element<'_>) -> io::Result<Vec<u32>> {
     opened.sort_unstable();
     opened.dedup();
     Ok(opened)
+}
+
+/// The MP costs of the targetings. One that collects targets is paid when they are fired at
+/// ([`lock_mp`]), and a `second_hit` belongs to the hit before it.
+pub(super) fn targeting_costs(
+    doc: &Document,
+    skill: Element<'_>,
+    rate: f32,
+) -> io::Result<Vec<crate::combat::TargetingCost>> {
+    let mut costs = Vec::new();
+    let Some(targetings) = targeting_list(doc, skill)? else {
+        return Ok(costs);
+    };
+    for targeting in doc.children(targetings)? {
+        let timing = fields(doc, Some(targeting))?;
+        let collects = matches!(timing.text("method"), "lockOn" | "AutoLockOn");
+        if collects || timing.text("type") == "second_hit" {
+            continue;
+        }
+        let mp = fields(doc, first_child(doc, Some(targeting), "Cost")?)?.integer("mp", 0);
+        if mp > 0 {
+            let (interval_ms, until_ms) = repetition(&timing, rate);
+            costs.push(crate::combat::TargetingCost {
+                mp,
+                delay_ms: round_ms(timing.integer("time", 0) as f32 / rate).clamp(0, 30_000),
+                interval_ms,
+                until_ms,
+            });
+        }
+    }
+    Ok(costs)
+}
+
+/// The MP cost of the targeting that collects targets for the next skill.
+pub(super) fn lock_mp(doc: &Document, skill: Element<'_>) -> io::Result<i32> {
+    let Some(targetings) = targeting_list(doc, skill)? else {
+        return Ok(0);
+    };
+    let mut mp = 0;
+    for targeting in doc.children(targetings)? {
+        if fields(doc, Some(targeting))?.text("method") == "lockOn" {
+            mp += fields(doc, first_child(doc, Some(targeting), "Cost")?)?.integer("mp", 0);
+        }
+    }
+    Ok(mp.max(0))
 }
 
 /// Whether a targeting of the skill collects targets for the next one.

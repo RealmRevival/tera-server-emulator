@@ -370,7 +370,8 @@ impl Visit {
         Ok((damage, frame))
     }
 
-    /// Applies the due changes of periodic effects, each with its stacks, in one vitals update.
+    /// Applies the due changes of periodic effects, each with its stacks and the factor of its
+    /// healer, in one vitals update.
     fn apply_ticks(
         &mut self,
         ticks: &[(tera_datacenter::AbnormalityTick, u32, Potency)],
@@ -380,6 +381,8 @@ impl Visit {
             return Ok(Vec::new());
         }
         let heal_received = self.healing_received();
+        // What is lost at the same time is lost all the same.
+        let (no_hp, no_mp) = self.recovery_blocked();
         let unharmed = self.immunity().blocks_periodic_damage();
         let (_, max_stamina) = self.stamina();
         let before = (vitals.hp, vitals.mp);
@@ -390,11 +393,19 @@ impl Visit {
             let tick = tick.strengthened(potency.strength);
             match tick.resource {
                 tera_datacenter::TickResource::Hp => {
+                    // The healer strengthens points, not shares of the maximum.
+                    let tick = if tick.percent || tick.value <= 0.0 {
+                        tick
+                    } else {
+                        tick.strengthened(potency.healer)
+                    };
                     let mut change = tick.amount(vitals.max_hp, stacks);
                     if self.flying() {
                         change = change.max(0);
                     }
-                    if change > 0 {
+                    if change > 0 && no_hp {
+                        continue;
+                    } else if change > 0 {
                         let healed =
                             (change as f64 * heal_received * potency.healing).round() as i64;
                         vitals.hp = vitals.hp.saturating_add(healed).min(vitals.max_hp);
@@ -411,7 +422,10 @@ impl Visit {
                     }
                 }
                 tera_datacenter::TickResource::Mp => {
-                    let change = tick.amount(i64::from(vitals.max_mp), stacks);
+                    let mut change = tick.amount(i64::from(vitals.max_mp), stacks);
+                    if no_mp {
+                        change = change.min(0);
+                    }
                     vitals.mp = i64::from(vitals.mp)
                         .saturating_add(change)
                         .clamp(0, i64::from(vitals.max_mp)) as i32;
@@ -884,6 +898,7 @@ impl Visit {
             .collect();
         let mut vitals = self.vitals();
         let before_hp = vitals.hp;
+        let (no_hp, _) = self.recovery_blocked();
         for (change, stacks) in changes {
             if vitals.hp <= 0 {
                 break;
@@ -896,7 +911,7 @@ impl Visit {
                     self.reduce_abnormality_damage(change.saturating_neg(), vitals.hp)?;
                 frames.extend(absorbed);
                 vitals.hp -= if harmless { 0 } else { damage };
-            } else if change > 0 {
+            } else if change > 0 && !no_hp {
                 vitals.hp = vitals.hp.saturating_add(change).min(vitals.max_hp);
             }
         }

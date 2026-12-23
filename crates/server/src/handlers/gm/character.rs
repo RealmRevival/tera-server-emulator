@@ -64,10 +64,16 @@ pub(super) async fn run(
                 }
                 _ => vitals.mp = vitals.max_mp,
             }
-            let (hp, mp) = (vitals.hp, vitals.mp);
-            save_vitals(ctx, owner, hp, mp).await?;
+            let wanted = (vitals.hp, vitals.mp);
             let frames = visit.apply_vitals(vitals)?;
-            Ok(Outcome::done(format!("HP {hp}, MP {mp}."), frames))
+            let (hp, mp) = (visit.vitals().hp, visit.vitals().mp);
+            save_vitals(ctx, owner, hp, mp).await?;
+            let blocked = if (hp, mp) == wanted {
+                ""
+            } else {
+                " An abnormality blocks the recovery."
+            };
+            Ok(Outcome::done(format!("HP {hp}, MP {mp}.{blocked}"), frames))
         }
         "invincible" | "itisagooddaytodie" | "nodie" => {
             let guard = if name == "nodie" {
@@ -108,14 +114,20 @@ pub(super) async fn run(
                 max_hp: vitals.max_hp,
                 max_mp: vitals.max_mp,
             };
-            save_vitals(ctx, owner, full.hp, full.mp).await?;
             visit.combat.clear_skill_connection();
             let mut frames = visit.apply_vitals(full)?;
+            let now = visit.vitals();
+            save_vitals(ctx, owner, now.hp, now.mp).await?;
             if dead {
                 frames.push(alive_again(visit)?);
             }
             frames.push(visit.build_stat_update().encode()?);
-            Ok(Outcome::done("Resurrected with full HP and MP.", frames))
+            let result = if (now.hp, now.mp) == (full.hp, full.mp) {
+                "Resurrected with full HP and MP."
+            } else {
+                "An abnormality blocks the recovery."
+            };
+            Ok(Outcome::done(result, frames))
         }
         "show_user_status" => {
             let character = visit.character();

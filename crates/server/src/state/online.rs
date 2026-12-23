@@ -294,6 +294,15 @@ pub enum WorkEvent {
         /// What passivities of who applied it make of its effects.
         strength: f64,
     },
+    /// A player's skill gives its ally an abnormality. The server found the ally in its area;
+    /// `space` is where. The rest is as in [`Self::Abnormality`].
+    Support {
+        space: crate::npcs::WorldSpace,
+        id: u32,
+        duration_ms: u64,
+        links: Vec<crate::stat_sheet::LinkedStat>,
+        potency: crate::world::Potency,
+    },
     /// A scripted event killed an NPC this player fought or saw: credit the kill as if the
     /// player had landed the final hit.
     NpcKilled {
@@ -397,6 +406,8 @@ impl Player {
 
     /// Gives a living player HP and MP up to its maxima; returns what it really gained.
     pub fn restore(&mut self, hp: i64, mp: i32) -> (i64, i32) {
+        let (no_hp, no_mp) = self.incoming_stats.recovery_blocked();
+        let (hp, mp) = (if no_hp { 0 } else { hp }, if no_mp { 0 } else { mp });
         let gained_hp = hp.min(self.max_hp - self.hp).max(0);
         let gained_mp = mp.min(self.max_mp - self.mp).max(0);
         self.mana

@@ -157,6 +157,8 @@ pub(crate) struct Potency {
     pub strength: f64,
     /// Multiplier of the HP it gives over time (110, 165).
     pub healing: f64,
+    /// What the healer who gave it makes of the points it heals each time.
+    pub healer: f64,
 }
 
 impl Default for Potency {
@@ -164,6 +166,7 @@ impl Default for Potency {
         Self {
             strength: 1.0,
             healing: 1.0,
+            healer: 1.0,
         }
     }
 }

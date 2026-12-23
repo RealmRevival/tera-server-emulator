@@ -221,6 +221,12 @@ impl Visit {
             - 1.0
     }
 
+    /// Multiplier of the heal power for skills with `categories` (passivity 169).
+    pub(crate) fn heal_power_scale(&self, categories: &[i32]) -> f64 {
+        self.catalog
+            .passive_heal_power_scale(&self.active_passivity_ids(), categories)
+    }
+
     /// Multiplier of the MP that skills with `categories` give (passivity 166).
     pub(crate) fn given_mp_scale(&self, categories: &[i32]) -> f64 {
         self.catalog
@@ -395,6 +401,7 @@ impl Visit {
                 .received_abnormalities(&passivities, 3)
                 .collect(),
             reflections: self.catalog.passive_reflections(&passivities),
+            healing_share: self.catalog.passive_healing_received(&passivities) - 1.0,
             skill_resistance: self.catalog.passive_skill_resistance(&passivities) - 1.0,
             block_damage_reduction: self.catalog.passive_block_damage_reduction(&passivities),
             block_scales: self
@@ -632,7 +639,9 @@ impl Visit {
     /// use [`Self::change_vitals`]: other actors change the live values at any time.
     pub fn apply_vitals(&mut self, vitals: Vitals) -> io::Result<Vec<Vec<u8>>> {
         let previous = self.vitals();
+        let mut vitals = vitals;
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            Self::hold_back(player, &mut vitals);
             Self::write_vitals(player, &vitals);
         }
         if vitals.hp > 0 {
@@ -681,10 +690,31 @@ impl Visit {
             };
             let mut vitals = previous;
             change(&mut vitals);
+            Self::hold_back(player, &mut vitals);
             Self::write_vitals(player, &vitals);
             (previous, vitals)
         };
         self.publish_vitals(previous, vitals).map(Some)
+    }
+
+    /// Whether an abnormality keeps the character from regaining HP, and MP (202).
+    pub(super) fn recovery_blocked(&self) -> (bool, bool) {
+        let online = self.online.lock();
+        let player = online.players.get(&self.character().Id);
+        player.map_or((false, false), |player| {
+            player.incoming_stats.recovery_blocked()
+        })
+    }
+
+    /// Takes back what a living player gained although an abnormality blocks its recovery.
+    fn hold_back(player: &Player, vitals: &mut Vitals) {
+        let (no_hp, no_mp) = player.incoming_stats.recovery_blocked();
+        if player.hp > 0 && no_hp {
+            vitals.hp = vitals.hp.min(player.hp);
+        }
+        if player.hp > 0 && no_mp {
+            vitals.mp = vitals.mp.min(player.mp);
+        }
     }
 
     fn write_vitals(player: &mut Player, vitals: &Vitals) {

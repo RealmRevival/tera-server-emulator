@@ -137,6 +137,7 @@ impl Visit {
         let potency = Potency {
             strength: catalog.passive_applied_strength(&passivities, categories, id),
             healing: catalog.passive_own_healing(&passivities, categories),
+            healer: self.healer(categories).over_time(),
         };
         let mut time = catalog.passive_applied_duration(&passivities, categories, id);
         if catalog.abnormality_is_buff(id) {
@@ -148,6 +149,49 @@ impl Visit {
             self.stat_sheet()
         });
         self.receive_abnormality(id, duration_ms, potency, links)
+    }
+
+    /// Puts abnormality `id` of an ally's skill on the character, whose own passivities add to its
+    /// healing (110).
+    pub(crate) fn receive_support(
+        &mut self,
+        id: u32,
+        duration_ms: u64,
+        links: Vec<crate::stat_sheet::LinkedStat>,
+        mut potency: Potency,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let received = self
+            .catalog
+            .passive_healing_received(&self.active_passivity_ids());
+        potency.healing = (potency.healing + received - 1.0).max(0.0);
+        self.receive_abnormality(id, duration_ms, potency, links)
+    }
+
+    /// What an own skill with `categories` makes of abnormality `id` for an ally: how long it
+    /// runs, what it draws from the character's stats, and its strength without what the ally
+    /// adds.
+    pub(crate) fn support_for_ally(
+        &self,
+        id: u32,
+        categories: &[i32],
+    ) -> Option<(u64, Vec<crate::stat_sheet::LinkedStat>, Potency)> {
+        let catalog = &self.catalog;
+        let passivities = self.active_passivity_ids();
+        let mut time = catalog.passive_applied_duration(&passivities, categories, id);
+        if catalog.abnormality_is_buff(id) {
+            time = time.max(1.0);
+        }
+        let links = linked_stats(catalog.abnormality_stat_effects(id), || self.stat_sheet());
+        let potency = Potency {
+            strength: catalog.passive_applied_strength(&passivities, categories, id),
+            healing: catalog.passive_skill_heal_scale(&passivities, categories),
+            healer: self.healer(categories).over_time(),
+        };
+        Some((
+            stretched(catalog.abnormality_duration(id)?, time),
+            links,
+            potency,
+        ))
     }
 
     /// Puts abnormality `id` of an own passivity on the character. A debuff has to land like

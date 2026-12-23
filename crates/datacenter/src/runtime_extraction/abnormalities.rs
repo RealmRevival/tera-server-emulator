@@ -313,9 +313,12 @@ impl Abnormality {
     fn accumulate(&mut self, kind: i32, method: i32, value: f32, interval: i32) {
         // Effects read per skill or hit. The three multipliers mean the same under any method.
         let skill_effect = match Effect::from_id(kind) {
-            Some(Effect::DamageTaken | Effect::HealReceived | Effect::DamageDealtMultiplier) => {
-                true
-            }
+            Some(
+                Effect::DamageTaken
+                | Effect::HealReceived
+                | Effect::DamageDealtMultiplier
+                | Effect::RecoveryBlock,
+            ) => true,
             Some(Effect::CritChance) => matches!(method, 2 | 3),
             Some(Effect::SkillMpCost) => true,
             _ => false,

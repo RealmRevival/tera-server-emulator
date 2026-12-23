@@ -4,7 +4,8 @@
 //!
 //! The server chooses the targets. An ally is every player in the same space who is no duel
 //! opponent; party areas reach the party alone. Lock-on skills work only on the targets the
-//! server accepted, and only while they stand in the area.
+//! server accepted, and only while they stand in the area. Areas of `second_hit` targetings
+//! follow around whom another one struck or helped, and projectiles bring theirs along.
 
 use super::*;
 use crate::{
@@ -15,10 +16,13 @@ use crate::{
         hp_change::FixedChange,
         skill_effects,
     },
-    online::Player,
+    online::{Player, WorkEvent},
 };
 use tera_assets::FriendlyOrder;
-use tera_datacenter::{FriendlyArea, FriendlySide, PlayerSkill};
+use tera_datacenter::{FriendlyArea, FriendlySide, FriendlyStrike, PlayerSkill, SelfAbnormality};
+
+mod flying;
+pub(super) use flying::{Flying, tick_flying};
 
 /// `S_EACH_SKILL_RESULT` types of a hit that restores HP or MP.
 const HEALED: i16 = 2;
@@ -26,23 +30,85 @@ const REFRESHED: i16 = 3;
 /// `S_CREATURE_CHANGE_HP` type of healing by a skill.
 const BY_HEAL: u32 = 8;
 
-/// A friendly area of a running skill waiting for its time.
+/// Pause between two gifts of an area that only gives abnormalities (emulator choice): the data
+/// asks for one every 50 ms, far more often than the effects run out.
+pub(super) const GIFT_PERIOD_MS: i32 = 500;
+
+/// Something a running skill does for its caster's side, waiting for its time.
 pub(super) struct PendingSupport {
     pub(super) due_at: tokio::time::Instant,
     action_id: u32,
     skill_id: u64,
-    /// Place in [`PlayerSkill::friendly`].
-    index: usize,
+    step: Step,
+}
+
+#[derive(Clone, Copy)]
+enum Step {
+    /// Place in [`PlayerSkill::friendly`], and the target it follows if it is not laid out
+    /// around the caster.
+    Area(usize, Option<Center>),
+    /// The area with this place follows around the enemies that this one of its strikes finds.
+    Strike(usize, usize),
+}
+
+/// A place and a facing.
+#[derive(Clone, Copy)]
+pub(super) struct Center {
+    pub(super) xyz: [f32; 3],
+    pub(super) heading: i16,
 }
 
 /// Where an area is laid out.
 #[derive(Clone, Copy)]
-struct Center {
-    xyz: [f32; 3],
-    heading: i16,
+pub(super) enum Spot {
+    /// Around the caster itself.
+    Caster(Center),
+    At(Center),
+    /// All along the way from the first place to the second.
+    Path([f32; 3], Center),
 }
 
-/// Puts the friendly areas of a skill that starts at `now` on their time.
+impl Spot {
+    fn center(self) -> Center {
+        let (Self::Caster(center) | Self::At(center) | Self::Path(_, center)) = self;
+        center
+    }
+
+    /// The center nearest to `body`.
+    fn nearest(self, body: [f32; 3]) -> Center {
+        let Self::Path(from, center) = self else {
+            return self.center();
+        };
+        let to = center.xyz;
+        let way = [to[0] - from[0], to[1] - from[1]];
+        let length = way[0] * way[0] + way[1] * way[1];
+        let share = if length > 0.0 {
+            (((body[0] - from[0]) * way[0] + (body[1] - from[1]) * way[1]) / length).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        Center {
+            xyz: std::array::from_fn(|axis| from[axis] + (to[axis] - from[axis]) * share),
+            ..center
+        }
+    }
+}
+
+/// Whom each area of a projectile has reached: its place in [`PlayerSkill::friendly`] and the
+/// player.
+pub(super) type Reached = HashSet<(usize, i32)>;
+
+/// Pause between two uses of a repeating area.
+pub(super) fn pause_ms(area: &FriendlyArea) -> i32 {
+    let restores = area.area.hp_change.is_some() || area.mp > 0;
+    if restores || area.interval_ms <= 0 {
+        area.interval_ms
+    } else {
+        area.interval_ms.max(GIFT_PERIOD_MS)
+    }
+}
+
+/// Puts what a skill that starts at `now` does for its caster's side on its time.
 pub(super) fn schedule(
     visit: &mut Visit,
     skill: &PlayerSkill,
@@ -50,29 +116,43 @@ pub(super) fn schedule(
     now: tokio::time::Instant,
     speed: f32,
 ) {
-    // Projectiles and second hits work where they strike, and the areas of a charge belong to
-    // its stages.
-    if skill.life_ms.is_some() || skill.is_held {
+    // Projectiles work where they are, and the areas of a charge belong to its stages.
+    if skill.life_ms.is_some() || skill.is_held || skill.friendly.is_empty() {
         return;
     }
-    let areas = skill.friendly.iter().enumerate();
+    let areas = skill
+        .friendly
+        .iter()
+        .enumerate()
+        .filter(|(_, area)| area.after_hit.is_none())
+        .flat_map(|(index, area)| {
+            // One with a positive ID reaches everybody once.
+            let interval = if area.targeting_id > 0 {
+                0
+            } else {
+                pause_ms(area)
+            };
+            let end = area.until_ms.max(area.delay_ms) + 1;
+            placed::times(area.delay_ms, interval, area.until_ms, None, end)
+                .into_iter()
+                .map(move |time| (time, Step::Area(index, None)))
+        });
+    let strikes = skill.friendly.iter().enumerate().flat_map(|(index, area)| {
+        let strikes = area.strikes.iter().enumerate();
+        strikes.map(move |(place, strike)| (strike.delay_ms, Step::Strike(index, place)))
+    });
     visit
         .combat
         .pending_support
-        .extend(
-            areas
-                .filter(|(_, area)| area.after_hit.is_none())
-                .map(|(index, area)| PendingSupport {
-                    due_at: now
-                        + Duration::from_millis(scale_ms(area.delay_ms, speed).max(0) as u64),
-                    action_id,
-                    skill_id,
-                    index,
-                }),
-        );
+        .extend(areas.chain(strikes).map(|(time, step)| PendingSupport {
+            due_at: now + Duration::from_millis(scale_ms(time, speed).max(0) as u64),
+            action_id,
+            skill_id,
+            step,
+        }));
 }
 
-/// Runs the areas that are due. A cut action does not reach its targeting time.
+/// Runs what is due. A cut action does not reach its targeting time.
 pub(super) fn tick(
     catalog: &RuntimeCatalog,
     npcs: &WorldNpcs,
@@ -108,44 +188,227 @@ pub(super) fn tick(
             continue;
         };
         follow(visit, pending.due_at);
-        let center = Center {
+        let own = Center {
             xyz: visit.location().1,
             heading: visit.heading(),
         };
-        let area = &skill.friendly[pending.index];
-        support(
-            npcs,
-            visit,
-            (skill, area),
-            (pending.action_id, pending.skill_id),
-            center,
-            &mut frames,
-        )?;
+        match pending.step {
+            Step::Strike(index, place) => {
+                let area = &skill.friendly[index];
+                let struck = struck(
+                    catalog,
+                    npcs,
+                    visit,
+                    (skill, pending.action_id),
+                    &area.strikes[place],
+                    own,
+                );
+                follow_up(visit, skill, &pending, index, &struck);
+            }
+            Step::Area(index, at) => {
+                let helped = support(
+                    npcs,
+                    visit,
+                    (skill, index, Some(pending.action_id)),
+                    at.map_or(Spot::Caster(own), Spot::At),
+                    None,
+                    &mut frames,
+                )?;
+                let first = &skill.friendly[index];
+                if first.after_hit.is_none() {
+                    for (index, area) in skill.friendly.iter().enumerate() {
+                        if area.after_hit == Some(first.targeting_id) {
+                            follow_up(visit, skill, &pending, index, &helped);
+                        }
+                    }
+                }
+            }
+        }
     }
     Ok(frames)
 }
 
-/// Gives what `area` holds to those it reaches.
-fn support(
+/// Puts the area with place `index` around each of `centers`, its own delay after `first`.
+fn follow_up(
+    visit: &mut Visit,
+    skill: &PlayerSkill,
+    first: &PendingSupport,
+    index: usize,
+    centers: &[Center],
+) {
+    let speed = visit.attack_speed_multiplier(&skill.categories);
+    let delay = scale_ms(skill.friendly[index].delay_ms, speed).max(0) as u64;
+    let steps = centers.iter().map(|&center| PendingSupport {
+        due_at: first.due_at + Duration::from_millis(delay),
+        action_id: first.action_id,
+        skill_id: first.skill_id,
+        step: Step::Area(index, Some(center)),
+    });
+    visit.combat.pending_support.extend(steps);
+}
+
+/// Where the enemies stand that `strike` finds around `own`.
+fn struck(
+    catalog: &RuntimeCatalog,
+    npcs: &WorldNpcs,
+    visit: &Visit,
+    (skill, action_id): (&PlayerSkill, u32),
+    strike: &FriendlyStrike,
+    own: Center,
+) -> Vec<Center> {
+    let scale = catalog.passive_skill_range_scale(&visit.active_passivity_ids(), &skill.categories);
+    let found = if strike.locked {
+        locked_enemies(npcs, visit, action_id, own.xyz, strike.area.radius * scale)
+    } else {
+        let reach = Reach::authored(&[strike.area], scale);
+        placed::touched(npcs, visit, &reach, (own.xyz, own.heading))
+    };
+    found
+        .into_iter()
+        .map(|(xyz, heading)| Center { xyz, heading })
+        .collect()
+}
+
+/// The enemies the server let the caster lock on, as far as they are within `range`.
+fn locked_enemies(
+    npcs: &WorldNpcs,
+    visit: &Visit,
+    action_id: u32,
+    from: [f32; 3],
+    range: f32,
+) -> Vec<([f32; 3], i16)> {
+    let locks = &visit.combat.fired_locks;
+    let locked = |target| locks.holds(Some(action_id), target);
+    let space = visit.world_space();
+    let mut found: Vec<_> = {
+        let registry = npcs.lock();
+        let held = locks.targets.iter().filter(|&&id| locked(id));
+        let bodies = held.filter_map(|&id| registry.npc_body(space, id));
+        bodies
+            .map(|(at, facing, radius)| ((at, facing), radius))
+            .collect()
+    };
+    let online = visit.online().lock();
+    found.extend(
+        online
+            .duel_opponent(visit.character().Id)
+            .filter(|opponent| opponent.targetable() && locked(opponent.game_id()))
+            .map(|opponent| {
+                let at = opponent.place(Instant::now());
+                ((at, opponent.heading), crate::npcs::PLAYER_BODY.0)
+            }),
+    );
+    found
+        .into_iter()
+        .filter(|&((at, _), radius)| (at[0] - from[0]).hypot(at[1] - from[1]) <= range + radius)
+        .map(|(place, _)| place)
+        .collect()
+}
+
+/// Gives what an area of `skill` holds to those it reaches; returns where they stand. With
+/// `before`, nobody gets it twice from one with a positive ID.
+pub(super) fn support(
     npcs: &WorldNpcs,
     visit: &mut Visit,
+    (skill, index, action_id): (&PlayerSkill, usize, Option<u32>),
+    spot: Spot,
+    before: Option<&mut Reached>,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<Vec<Center>> {
+    let area = &skill.friendly[index];
+    let order = tera_assets::friendly_rule(skill.template_id, skill.skill_id).order;
+    let mut targets = reached(visit, action_id, area, order, spot);
+    let mut most = area.area.max_targets.max(0) as usize;
+    if let Some(before) = before {
+        // Its number of targets counts for the whole life of the projectile.
+        let used = before.iter().filter(|&&(area, _)| area == index).count();
+        targets.retain(|target| !before.contains(&(index, target.id)));
+        if most > 0 {
+            targets.truncate(most.saturating_sub(used));
+        }
+        before.extend(targets.iter().map(|target| (index, target.id)));
+        most = 0;
+    }
+    if most > 0 {
+        targets.truncate(most);
+    }
+    let ids: Vec<i32> = targets.iter().map(|target| target.id).collect();
+    if !ids.is_empty() && (area.area.hp_change.is_some() || area.mp > 0) {
+        restore(npcs, visit, (skill, area), &ids, frames)?;
+    }
+    bless(visit, (skill, area), &ids, frames)?;
+    if let Some(amount) = tera_assets::support_aggro(skill.template_id, skill.skill_id) {
+        let amount = amount * visit.stat_sheet().get(crate::stat_sheet::Stat::Threat);
+        let (own_id, space) = (visit.character().Id, visit.world_space());
+        for target in &targets {
+            let helped = (target.id, target.body.center);
+            npcs.lock()
+                .record_support_aggro(space, own_id, helped, amount);
+        }
+    }
+    Ok(targets
+        .into_iter()
+        .map(|target| Center {
+            xyz: target.body.center,
+            heading: target.heading,
+        })
+        .collect())
+}
+
+/// Gives the abnormalities of `area` to `targets`.
+fn bless(
+    visit: &mut Visit,
     (skill, area): (&PlayerSkill, &FriendlyArea),
-    (action_id, skill_id): (u32, u64),
-    center: Center,
+    targets: &[i32],
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
-    let order = tera_assets::friendly_rule(skill.template_id, skill.skill_id).order;
-    let targets = reached(visit, action_id, area, order, center);
     if targets.is_empty() {
         return Ok(());
     }
+    let (own_id, space) = (visit.character().Id, visit.world_space());
+    for &id in &area.abnormalities {
+        let Some((duration_ms, links, potency)) = visit.support_for_ally(id, &skill.categories)
+        else {
+            continue;
+        };
+        for &target in targets {
+            if target == own_id {
+                // Its own area may give the caster the same.
+                let has = |own: &SelfAbnormality| own.abnormality_id == id;
+                if !skill.self_abnormalities.iter().any(has) {
+                    frames.extend(visit.receive_from_skill(id, &skill.categories)?);
+                }
+            } else if let Some(target) = visit.online().lock().players.get(&target) {
+                let _ = target.work_mailbox.try_send(WorkEvent::Support {
+                    space,
+                    id,
+                    duration_ms,
+                    links: links.clone(),
+                    potency,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Restores the HP and MP of `area` to `targets`.
+fn restore(
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+    (skill, area): (&PlayerSkill, &FriendlyArea),
+    targets: &[i32],
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<()> {
+    let skill_id = encode_action_skill_id(skill.skill_id);
     let healer = visit.healer(&skill.categories);
     let critical = visit.critical_heal(skill, area, &healer);
     let (own_id, own_gid, space) = (visit.character().Id, visit.game_id(), visit.world_space());
     let template_id = visit.template_id();
     let mp = (f64::from(area.mp) * visit.given_mp_scale(&skill.categories)) as i32;
+    let fixed_aggro = tera_assets::support_aggro(skill.template_id, skill.skill_id);
     let mut threat = Vec::new();
-    for id in targets {
+    for &id in targets {
         visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1).max(1);
         let hit_id = visit.combat.next_hit_id;
         let mut roll = SplitMix((u64::from(hit_id) << 32) ^ own_gid ^ skill_id);
@@ -160,6 +423,11 @@ fn support(
         };
         let points = FixedChange::of([&area.area], 1).exact(target.max_hp);
         let received = target.incoming_stats.healing_received();
+        // The healed player's passivities (110) count in the same sum as the healer's.
+        let healer = Healer {
+            bonus: healer.bonus + target.incoming_stats.healing_share,
+            ..healer
+        };
         let healed = if points > 0.0 {
             healer.heal(points, critical, received)
         } else {
@@ -244,7 +512,8 @@ fn support(
         if gained_hp > 0 || gained_mp > 0 {
             visit.show_party_vitals(id, &vitals)?;
         }
-        if gained_hp > 0 {
+        // Most skills have a fixed amount instead.
+        if gained_hp > 0 && fixed_aggro.is_none() {
             threat.push((id, gained_hp));
         }
     }
@@ -256,18 +525,17 @@ fn support(
     Ok(())
 }
 
-/// The players `area` reaches, in the order it takes them.
+/// The players `area` reaches, in the order it takes them. Their number is not limited yet.
 fn reached(
     visit: &Visit,
-    action_id: u32,
+    action_id: Option<u32>,
     area: &FriendlyArea,
     order: FriendlyOrder,
-    center: Center,
-) -> Vec<i32> {
+    spot: Spot,
+) -> Vec<Candidate> {
     let own_id = visit.character().Id;
-    if area.side == FriendlySide::Caster {
-        return vec![own_id];
-    }
+    let itself = area.side == FriendlySide::Caster;
+    let center = spot.center();
     let party = visit.party_members();
     let (space, now) = (visit.world_space(), Instant::now());
     let mut found: Vec<Candidate> = {
@@ -280,38 +548,38 @@ fn reached(
                 player.targetable()
                     && space.contains_player(player.id, player.zone)
                     && Some(player.id) != opponent
-                    && if player.id == own_id {
-                        !area.others_only
+                    && if itself || player.id == own_id {
+                        player.id == own_id && !area.others_only
                     } else {
                         area.side == FriendlySide::Allies || party.contains(&player.id)
                     }
-                    && (!area.locked
-                        || visit
-                            .combat
-                            .fired_locks
-                            .holds(Some(action_id), player.game_id()))
+                    && (!area.locked || visit.combat.fired_locks.holds(action_id, player.game_id()))
             })
             .map(|player| Candidate::new(player, center, party.contains(&player.id), now))
             .collect()
     };
     let zone = space.zone_id();
-    found.retain(|candidate| reaches(zone, area, center, candidate.body));
+    // Around the caster its own area always holds it.
+    if !(itself && matches!(spot, Spot::Caster(_))) {
+        found.retain(|candidate| {
+            let body = candidate.body;
+            reaches(zone, area, spot.nearest(body.center), body)
+        });
+    }
     found.sort_by(|a, b| {
         // With too many allies the own party comes first.
         b.in_party
             .cmp(&a.in_party)
             .then_with(|| a.key(order).total_cmp(&b.key(order)))
     });
-    if area.area.max_targets > 0 {
-        found.truncate(area.area.max_targets as usize);
-    }
-    found.into_iter().map(|candidate| candidate.id).collect()
+    found
 }
 
 /// A player an area may reach.
 struct Candidate {
     id: i32,
     body: Body,
+    heading: i16,
     in_party: bool,
     distance: f32,
     /// Angle away from the facing of the caster, in 16-bit turn units.
@@ -330,6 +598,7 @@ impl Candidate {
                 radius,
                 height,
             },
+            heading: player.heading,
             in_party,
             distance: dist_sq(at, center.xyz),
             aside: crate::damage::turn_to(center.xyz, center.heading, at).unsigned_abs(),
@@ -349,7 +618,11 @@ impl Candidate {
 /// Whether `body` stands in the area around `center`.
 fn reaches(zone: i32, area: &FriendlyArea, center: Center, body: Body) -> bool {
     let facing = hit_area::facing(center.heading);
-    let shape = area.area;
+    let mut shape = area.area;
+    if area.locked && shape.angle == 0.0 {
+        // The lock already named the target; only the range is left to check.
+        (shape.angle, shape.height) = (360.0, None);
+    }
     let inside = if shape.on_ground {
         let level = tera_datacenter::SkillArea {
             height: None,
@@ -368,12 +641,12 @@ fn reaches(zone: i32, area: &FriendlyArea, center: Center, body: Body) -> bool {
 
 impl Visit {
     /// What the character brings to the heals of a skill with `categories`.
-    fn healer(&self, categories: &[i32]) -> Healer {
+    pub(crate) fn healer(&self, categories: &[i32]) -> Healer {
         use crate::stat_sheet::Stat;
         let sheet = self.stat_sheet();
         let class = self.character().Class;
         Healer {
-            heal_power: sheet.get(Stat::HealPower),
+            heal_power: sheet.get(Stat::HealPower) * self.heal_power_scale(categories),
             magical_attack: sheet.get(Stat::MagicalAttack),
             critical_factor: sheet.get(Stat::CritFactor),
             critical_power: sheet.get(Stat::MagicalCritPower),

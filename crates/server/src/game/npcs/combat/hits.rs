@@ -481,8 +481,7 @@ pub(super) fn resolve_attack_hit(
             && let Some(target) = online.players.get_mut(&player_id)
         {
             let gain = (fixed as f64 * target.incoming_stats.healing_received()) as i64;
-            let healed = target.hp.saturating_add(gain).min(target.max_hp) - target.hp;
-            target.hp += healed;
+            let (healed, _) = target.restore(gain, 0);
             let result = S_EACH_SKILL_RESULT {
                 Source: npc_gid,
                 Target: target_gid,

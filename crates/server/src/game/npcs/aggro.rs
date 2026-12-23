@@ -450,6 +450,10 @@ impl super::NpcRegistry {
         }
     }
 
+    pub(crate) fn ids(&self) -> std::collections::HashSet<u64> {
+        self.npcs.keys().copied().collect()
+    }
+
     /// What all NPCs together feel for player `char_id`.
     pub(crate) fn hatred(&self, char_id: i32) -> f64 {
         let hates = self
@@ -460,7 +464,35 @@ impl super::NpcRegistry {
     }
 }
 
+/// How far from the helped player monsters notice the help.
+const SUPPORT_NOTICE: f32 = 1_500.0;
+
 impl super::NpcRegistry {
+    /// Records that `helper_id` helped `helped_id`, who stands at `xyz`: every monster near
+    /// enough that hates the helped player hates the helper by `amount` more.
+    pub fn record_support_aggro(
+        &mut self,
+        space: super::WorldSpace,
+        helper_id: i32,
+        (helped_id, xyz): (i32, [f32; 3]),
+        amount: f64,
+    ) {
+        for npc in self.npcs.values_mut() {
+            if npc.alive
+                && npc.space == space
+                && !npc.template.is_villager
+                && !npc.returning
+                && npc.threat.contains_key(&helped_id)
+                && (0..3)
+                    .map(|axis| (npc.xyz[axis] - xyz[axis]).powi(2))
+                    .sum::<f32>()
+                    < SUPPORT_NOTICE * SUPPORT_NOTICE
+            {
+                npc.add_aggro(helper_id, amount);
+            }
+        }
+    }
+
     /// Records aggro from healing `healed_id` in `space`: every living engaged monster whose hate
     /// list already includes `healed_id` adds `0.5 * amount` threat for `healer_id`.
     pub fn record_heal_aggro(

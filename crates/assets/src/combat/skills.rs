@@ -200,6 +200,27 @@ pub fn crest_connection(template_id: u32, skill_id: u32) -> Option<(i32, u32)> {
         .copied()
 }
 
+/// What monsters that hate somebody feel for a caster who helps them with `skill_id`, whatever
+/// the help was worth (`combat/skills/support_aggro.tsv`).
+pub fn support_aggro(template_id: u32, skill_id: u32) -> Option<f64> {
+    static TABLE: OnceLock<HashMap<(i32, u32), f64>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table = HashMap::new();
+            for row in rows(crate::tables::SKILL_SUPPORT_AGGRO) {
+                let (class, amount) = (row.get(0), row.get(1));
+                let skills = row.text(2).split(',').map(|id| {
+                    id.parse()
+                        .unwrap_or_else(|_| panic!("{}:{}: invalid skill", row.name, row.line))
+                });
+                table.extend(skills.map(|skill| ((class, skill), amount)));
+            }
+            table
+        })
+        .get(&(class_of(template_id), skill_id))
+        .copied()
+}
+
 /// The skill that turns off what the common skill `skill_id` turned on: the catalog holds no
 /// common skills, and a skill book teaches only the first of the two.
 pub fn common_switch(skill_id: u32) -> Option<u32> {
@@ -369,6 +390,9 @@ pub struct UserProjectile {
     pub detach_distance: f32,
     pub detach_height: f32,
     pub piercing: bool,
+    /// It turns around when its second targeting begins and flies back to its caster, through
+    /// everybody again.
+    pub returns: bool,
 }
 
 /// Server-spawned flying projectile launched by `skill_id` for `class`, when authored.
@@ -388,6 +412,7 @@ pub fn user_projectile(class: i32, skill_id: u32) -> Option<UserProjectile> {
                         detach_distance: row.get(7),
                         detach_height: row.get(8),
                         piercing: row.get::<u8>(9) != 0,
+                        returns: row.get::<u8>(9) == 2,
                     },
                 )
             })

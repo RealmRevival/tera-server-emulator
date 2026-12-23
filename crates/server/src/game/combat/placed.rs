@@ -3,12 +3,9 @@
 //! arrows, smoke and late blasts. They stay where they are put, run their own targetings and
 //! outlive the action that made them.
 
+use super::support::{Center, Reached, Spot};
 use super::*;
 use crate::game::npcs::TargetQuery;
-
-/// Pause between two gifts to an owner standing in a projectile's area (emulator choice): the
-/// data asks for one every 50 ms, far more often than the effects run out.
-const GIFT_PERIOD_MS: i32 = 500;
 
 /// A projectile waiting for its targeting time.
 pub(super) struct Placement {
@@ -51,19 +48,29 @@ pub(super) struct Placed {
     /// Its remaining targetings, by time.
     beats: VecDeque<(tokio::time::Instant, Beat)>,
     ends_at: tokio::time::Instant,
+    /// Whom its friendly areas have reached.
+    reached: Reached,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Beat {
     /// Index into the skill's impacts.
     Strike(usize),
-    /// Index into the skill's ally abnormalities.
+    /// Index into the skill's friendly areas.
+    Support(usize),
+    /// Index into the skill's ally abnormalities: those for its owner alone.
     Gift(usize),
 }
 
 /// When a targeting that starts at `delay` strikes: once, or at each interval until the next
 /// targeting begins, its own end or the end of the projectile.
-fn times(delay: i32, interval: i32, until: i32, next: Option<i32>, life: i32) -> Vec<i32> {
+pub(super) fn times(
+    delay: i32,
+    interval: i32,
+    until: i32,
+    next: Option<i32>,
+    life: i32,
+) -> Vec<i32> {
     if interval <= 0 {
         return if delay <= life {
             vec![delay]
@@ -105,9 +112,34 @@ fn timeline(skill: &tera_datacenter::PlayerSkill) -> Vec<(i32, Beat)> {
             .map(|time| (time, Beat::Strike(index))),
         );
     }
+    for (index, area) in skill.friendly.iter().enumerate() {
+        if area.after_hit.is_some() {
+            continue;
+        }
+        let next = skill
+            .friendly
+            .iter()
+            .map(|other| other.delay_ms)
+            .filter(|&delay| delay > area.delay_ms)
+            .min();
+        let pause = support::pause_ms(area);
+        beats.extend(
+            times(area.delay_ms, pause, area.until_ms, next, life)
+                .into_iter()
+                .map(|time| (time, Beat::Support(index))),
+        );
+    }
     for (index, gift) in skill.ally_abnormalities.iter().enumerate() {
+        // Friendly areas have those for allies.
+        if skill
+            .friendly
+            .iter()
+            .any(|area| area.abnormalities.contains(&gift.abnormality_id))
+        {
+            continue;
+        }
         let interval = if gift.interval_ms > 0 {
-            gift.interval_ms.max(GIFT_PERIOD_MS)
+            gift.interval_ms.max(support::GIFT_PERIOD_MS)
         } else {
             0
         };
@@ -227,6 +259,7 @@ fn put_down(
             .map(|(time, beat)| (after(time), beat))
             .collect(),
         ends_at: after(life_ms as i32),
+        reached: Reached::new(),
     });
     Ok(())
 }
@@ -329,6 +362,23 @@ pub(super) async fn tick(
                         spent = vanishes;
                     }
                 }
+                Beat::Support(index) => {
+                    if visit.vitals().hp > 0 && !visit.flying() {
+                        let once = skill.friendly[index].targeting_id > 0;
+                        let center = Center {
+                            xyz: placed.xyz,
+                            heading: placed.heading,
+                        };
+                        support::support(
+                            npcs,
+                            visit,
+                            (skill, index, None),
+                            Spot::At(center),
+                            once.then_some(&mut placed.reached),
+                            &mut frames,
+                        )?;
+                    }
+                }
                 Beat::Gift(index) => {
                     let gift = skill.ally_abnormalities[index];
                     let away = dist_sq(visit.location().1, placed.xyz).sqrt();
@@ -373,19 +423,13 @@ pub(super) async fn tick(
     Ok(frames)
 }
 
-/// One targeting of a projectile; `true` when it touched an enemy. The `second_hit`s follow
-/// around each touched enemy.
-async fn strike(
-    db: &Database,
-    catalog: &Arc<RuntimeCatalog>,
+/// Where the enemies stand that an area laid out at `at` touches, and their facing.
+pub(super) fn touched(
     npcs: &WorldNpcs,
-    visit: &mut Visit,
-    (placed, skill, index): (&Placed, &tera_datacenter::PlayerSkill, usize),
-    frames: &mut Vec<Vec<u8>>,
-) -> io::Result<bool> {
-    let first = &skill.impacts[index];
-    let scale = catalog.passive_skill_range_scale(&visit.active_passivity_ids(), &skill.categories);
-    let reach = Reach::authored(&first.areas, scale);
+    visit: &Visit,
+    reach: &Reach,
+    (xyz, heading): ([f32; 3], i16),
+) -> Vec<([f32; 3], i16)> {
     let mut touched: Vec<([f32; 3], i16)> = {
         let space = visit.world_space();
         let registry = npcs.lock();
@@ -394,8 +438,8 @@ async fn strike(
                 space,
                 &visit.visible_npcs,
                 TargetQuery {
-                    origin: placed.xyz,
-                    heading: placed.heading,
+                    origin: xyz,
+                    heading,
                     areas: &reach.areas,
                     range: reach.range,
                     angle_deg: reach.angle,
@@ -410,12 +454,24 @@ async fn strike(
             .map(|(at, facing, _)| (at, facing))
             .collect()
     };
-    touched.extend(duels::opponent_in_areas(
-        visit,
-        &reach,
-        placed.xyz,
-        placed.heading,
-    ));
+    touched.extend(duels::opponent_in_areas(visit, reach, xyz, heading));
+    touched
+}
+
+/// One targeting of a projectile; `true` when it touched an enemy. The `second_hit`s follow
+/// around each touched enemy.
+async fn strike(
+    db: &Database,
+    catalog: &Arc<RuntimeCatalog>,
+    npcs: &WorldNpcs,
+    visit: &mut Visit,
+    (placed, skill, index): (&Placed, &tera_datacenter::PlayerSkill, usize),
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<bool> {
+    let first = &skill.impacts[index];
+    let scale = catalog.passive_skill_range_scale(&visit.active_passivity_ids(), &skill.categories);
+    let reach = Reach::authored(&first.areas, scale);
+    let touched = touched(npcs, visit, &reach, (placed.xyz, placed.heading));
     if touched.is_empty() {
         return Ok(false);
     }

@@ -10,6 +10,7 @@ use target_bars::TargetBars;
 mod dispatch;
 pub use dispatch::dispatch;
 pub use skills::{Reading, play_item_skill, read_scroll, settle_block};
+mod costs;
 mod effects;
 mod reactions;
 use effects::{compute_hp_level, dist_sq, encode_action_skill_id, is_valid_coord, stage_delay_ms};
@@ -79,6 +80,11 @@ pub struct CombatState {
     last_cast: Option<LastCast>,
     pending_hits: Vec<PendingHit>,
     pending_support: Vec<support::PendingSupport>,
+    pending_costs: Vec<costs::PendingCost>,
+    /// What the targets that the running lock-on skill picks will cost.
+    lock_mp: i32,
+    /// Projectiles in the air that help the caster's side.
+    flying: Vec<support::Flying>,
     flights: Vec<Flight>,
     /// Projectiles waiting to be put down, and those lying in the world.
     placements: Vec<Placement>,
@@ -522,6 +528,8 @@ impl CombatState {
         });
         let hit = self.pending_hits.iter().map(|h| h.due_at).min();
         let support = self.pending_support.iter().map(|it| it.due_at).min();
+        let cost = self.pending_costs.iter().map(|it| it.due_at).min();
+        let flying = self.flying.iter().map(support::Flying::deadline).min();
         let stance = if self.in_combat && self.active_skill.is_none() {
             self.last_combat_at.map(|t| t + COMBAT_PEACE_GRACE)
         } else {
@@ -531,6 +539,8 @@ impl CombatState {
             action,
             hit,
             support,
+            cost,
+            flying,
             self.flights.iter().map(Flight::deadline).min(),
             stance,
             self.placed_deadline(),

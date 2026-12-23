@@ -137,6 +137,8 @@ pub(crate) struct IncomingStats {
     pub received: Vec<tera_datacenter::ReceivedAbnormality>,
     /// What its passivities throw back of the damage it takes (203).
     pub reflections: Vec<tera_datacenter::Reflection>,
+    /// What its passivities add to the healing by skills (110), as a share.
+    pub healing_share: f64,
     /// Share added to the resistance against reactions while a skill runs (passivity 74).
     pub skill_resistance: f64,
     /// Flat damage absorbed by a held block (`DamageReduction`, passivity 109).
@@ -156,6 +158,13 @@ pub(crate) struct BlockScale {
 }
 
 impl IncomingStats {
+    /// Whether the player can regain no HP, and no MP.
+    pub fn recovery_blocked(&self) -> (bool, bool) {
+        let now = tokio::time::Instant::now();
+        let running = self.skill_effects.iter().filter(|(until, _)| *until > now);
+        skill_effects::recovery_blocked(running.map(|(_, running)| running))
+    }
+
     /// Multiplier of the healing the player receives.
     pub fn healing_received(&self) -> f64 {
         let now = tokio::time::Instant::now();

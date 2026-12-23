@@ -69,6 +69,21 @@ pub struct SkillPlacement {
     pub at_end: bool,
 }
 
+/// `Targeting/Cost@mp` of a player skill.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct TargetingCost {
+    pub mp: i32,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub delay_ms: i32,
+    /// It is due again each time this many milliseconds pass, until `until_ms` or the end of
+    /// the action.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub interval_ms: i32,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub until_ms: i32,
+}
+
 /// Whom of the caster's side an area reaches (`Area@type`). A raid counts as a party: there are
 /// no larger groups.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -87,6 +102,9 @@ pub enum FriendlySide {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct FriendlyArea {
+    /// `Targeting@id`: a positive one reaches everybody only once, however often it repeats.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub targeting_id: i32,
     #[serde(skip_serializing_if = "is_zero_i32")]
     pub delay_ms: i32,
     /// It works again each time this many milliseconds pass, until `until_ms`.
@@ -109,9 +127,24 @@ pub struct FriendlyArea {
     /// `Targeting@method="useCollected"`: only the targets the caster locked on.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
-    /// It works around each target that the targeting with this ID struck.
+    /// It works around each target that the targeting with this ID struck or helped.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after_hit: Option<i32>,
+    /// The areas of that targeting that look for enemies.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub strikes: Vec<FriendlyStrike>,
+}
+
+/// An area whose struck enemies are the centers of a [`FriendlyArea`].
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct FriendlyStrike {
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub delay_ms: i32,
+    /// Only the targets the caster locked on.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
+    pub area: SkillArea,
 }
 
 /// An abnormality a projectile gives to the players of its owner's side around it.
@@ -574,6 +607,9 @@ pub struct PlayerSkill {
     /// What the skill does for its caster's side.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub friendly: Vec<FriendlyArea>,
+    /// MP its targetings cost besides `mp_cost`, each time they work.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub targeting_costs: Vec<TargetingCost>,
     /// Skills it opens: all its connections, also those whose condition the client data lacks,
     /// the shots of a charge, the way back of a drain, and what its keys, a missed dash or its
     /// continuation start.
@@ -583,6 +619,9 @@ pub struct PlayerSkill {
     /// `next_skill_id`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locks_on: bool,
+    /// MP the targets it picked cost, however many they are, when it goes over into that skill.
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub lock_mp: i32,
 }
 
 /// `Targeting@method` of a summon order.

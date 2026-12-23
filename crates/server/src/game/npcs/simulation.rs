@@ -21,6 +21,8 @@ impl NpcRegistry {
             }
             let gid = player.game_id();
             let (hp_off, mp_off) = recovery_off(player.id);
+            let (no_hp, no_mp) = player.incoming_stats.recovery_blocked();
+            let (hp_off, mp_off) = (hp_off || no_hp, mp_off || no_mp);
             if hp && !hp_off && player.hp < player.max_hp && !aggroed_players.contains(&player.id) {
                 let gain = ((player.max_hp as f64) * constant("hp_recovery_rate"))
                     .round_ties_even()

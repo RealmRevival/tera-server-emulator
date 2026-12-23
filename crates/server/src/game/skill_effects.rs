@@ -108,6 +108,17 @@ pub fn damage_taken<'a>(
         .max(0.0)
 }
 
+/// Whether the holder of `effects` can regain no HP, and no MP (type 202). Losses stay.
+pub fn recovery_blocked<'a>(effects: impl IntoIterator<Item = &'a RunningEffect>) -> (bool, bool) {
+    effects
+        .into_iter()
+        .filter(|running| running.effect.kind == 202)
+        .fold((false, false), |(hp, mp), running| {
+            let method = running.effect.method;
+            (hp || method == 1, mp || method == 2)
+        })
+}
+
 /// Multiplier of the healing the holder of `effects` receives.
 pub fn healing_received<'a>(
     effects: impl IntoIterator<Item = &'a RunningEffect>,

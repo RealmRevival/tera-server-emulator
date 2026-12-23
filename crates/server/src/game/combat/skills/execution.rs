@@ -205,23 +205,14 @@ fn build_stage_plan(
     }
 }
 
-/// Applies immediate abnormalities and schedules delayed self buffs, connection effects, and
-/// passivity triggers for a newly started skill cast.
-fn apply_cast_abnormalities(
-    catalog: &RuntimeCatalog,
+/// Ends the abnormalities that the start of a cast uses up or cancels.
+fn end_abnormalities_by_cast(
     visit: &mut Visit,
-    cast: Cast<'_>,
-    action_id: u32,
-    (now_stage, consumed_abnormality): (tokio::time::Instant, Option<u32>),
+    skill_info: Option<&tera_datacenter::PlayerSkill>,
+    consumed: Option<u32>,
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<()> {
-    let Cast {
-        player_skill_id,
-        skill_info,
-        speed,
-        ..
-    } = cast;
-    if let Some(consumed) = consumed_abnormality {
+    if let Some(consumed) = consumed {
         frames.extend(visit.end_abnormalities(|active| active == consumed)?);
     }
     if let Some(skill) = skill_info {
@@ -230,6 +221,25 @@ fn apply_cast_abnormalities(
             &skill.categories,
         )?);
     }
+    Ok(())
+}
+
+/// Applies immediate abnormalities and schedules delayed self buffs, connection effects, and
+/// passivity triggers for a newly started skill cast.
+fn apply_cast_abnormalities(
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    cast: Cast<'_>,
+    action_id: u32,
+    now_stage: tokio::time::Instant,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<()> {
+    let Cast {
+        player_skill_id,
+        skill_info,
+        speed,
+        ..
+    } = cast;
     let categories = skill_info.map_or(&[][..], |skill| skill.categories.as_slice());
     for buff in skill_info
         .map_or(&[][..], |s| s.self_abnormalities.as_slice())
@@ -502,7 +512,18 @@ fn schedule_user_slug(
         .flat_map(|impact| &impact.areas)
         .find_map(|area| area.reaction);
     let max_targets = if slug.piercing { 20 } else { 1 };
-    let path = (slug.range, slug.radius + PROJECTILE_BODY_ALLOWANCE);
+    // A boomerang turns when its second targeting begins.
+    let turns_ms = slug_info
+        .iter()
+        .filter(|_| slug.returns)
+        .flat_map(|slug| &slug.impacts)
+        .map(|impact| impact.delay_ms.max(0) as u64)
+        .filter(|&delay| delay > 0)
+        .min();
+    let range = turns_ms.map_or(slug.range, |turn| {
+        (slug.speed * turn as f32 / 1000.0).min(slug.range)
+    });
+    let path = (range, slug.radius + PROJECTILE_BODY_ALLOWANCE);
     let mut targets = npcs.lock().projectile_targets(
         visit.world_space(),
         &visit.visible_npcs,
@@ -513,6 +534,18 @@ fn schedule_user_slug(
     targets.extend(duels::opponent_in_path(visit, (start, dir), path));
     targets.sort_by(|(_, a), (_, b)| a.total_cmp(b));
     targets.truncate(max_targets);
+    let helps = slug_info
+        .as_ref()
+        .is_some_and(|slug| !slug.friendly.is_empty());
+    // Holy Burst passes its enemies unharmed; only what bursts at its end hurts them.
+    if helps
+        && slug_info
+            .iter()
+            .flat_map(|slug| &slug.impacts)
+            .all(|impact| impact.power <= 0.0)
+    {
+        targets.clear();
+    }
     let mut end_delay_ms = (slug.range / slug.speed.max(1.0) * 1000.0) as u64;
     let mut end_target = 0;
     let mut scheduled = Vec::with_capacity(targets.len());
@@ -530,7 +563,7 @@ fn schedule_user_slug(
                 travel_ms,
             ));
         }
-        scheduled.push(PendingHit {
+        let hit = PendingHit {
             due_at: launch_at + Duration::from_millis(travel_ms),
             action_id,
             skill_id: encode_action_skill_id(slug.slug_skill_id),
@@ -546,7 +579,31 @@ fn schedule_user_slug(
             origin: Some(start),
             heading: None,
             launched_at: Some(launch_at),
-        });
+        };
+        let Some(turn) = turns_ms else {
+            scheduled.push(hit);
+            continue;
+        };
+        // Out and back again, each way with the strength of its own targeting.
+        let back_ms = turn + turn.saturating_sub(travel_ms);
+        let impacts = slug_info.iter().flat_map(|slug| &slug.impacts);
+        for (place, impact) in impacts.enumerate().filter(|(_, it)| !it.second_hit) {
+            let returning = impact.delay_ms > 0;
+            let at = if returning { back_ms } else { travel_ms };
+            let mut spec = HitSpec {
+                power: impact.power,
+                targeting_ms: impact.delay_ms.max(0) as u32,
+                targeting_id: impact.targeting_id,
+                ..hit_spec
+            }
+            .with_targeting(impact.targeting_index.map_or(place, |index| index as usize));
+            spec.reaction = impact.areas.iter().find_map(|area| area.reaction);
+            scheduled.push(PendingHit {
+                due_at: launch_at + Duration::from_millis(at),
+                spec,
+                ..hit.clone()
+            });
+        }
     }
     let end_frame = S_END_USER_PROJECTILE {
         Id: proj_id,
@@ -569,6 +626,20 @@ fn schedule_user_slug(
             impacts: scheduled,
         })
     };
+    if helps {
+        visit.combat.flying.push(support::Flying {
+            skill_id: slug.slug_skill_id,
+            action: Some(action_id),
+            launch_at,
+            lasts_ms: end_delay_ms,
+            turns_ms,
+            xyz: start,
+            dir,
+            speed: slug.speed,
+            flown_ms: 0,
+            reached: Default::default(),
+        });
+    }
     // An arrow that turns into a trap where it lands (Snare).
     landings.push((
         ahead_of(start, dir, end_delay_ms as f32 / 1000.0 * slug.speed),
@@ -578,7 +649,8 @@ fn schedule_user_slug(
     visit.combat.placements.extend(
         children
             .filter(|child| {
-                child.at_end && tera_assets::projectile_vanishes(template_id, child.skill_id)
+                child.at_end
+                    && (helps || tera_assets::projectile_vanishes(template_id, child.skill_id))
             })
             .flat_map(|child| landings.iter().map(move |landing| (child, landing)))
             .map(|(child, &(at, travel_ms))| {
@@ -607,6 +679,17 @@ pub(in crate::game::combat) async fn play_skill(
 ) -> io::Result<Vec<Vec<u8>>> {
     let requested_skill_id = cast.skill_id;
     let mut frames = Vec::new();
+    let is_shot = catalog
+        .combat
+        .is_lock_on_shot(visit.template_id(), skill_template(cast.skill_id));
+    if is_shot && costs::cannot_pay_locks(visit) {
+        frames.extend(costs::stop_unpaid(visit)?);
+        let refused = S_CANNOT_START_SKILL {
+            SkillId: cast.skill_id,
+        };
+        frames.push(refused.encode()?);
+        return Ok(frames);
+    }
     let Some(PreparedCast {
         player_skill_id,
         button_id,
@@ -614,10 +697,18 @@ pub(in crate::game::combat) async fn play_skill(
         skill_info,
         evasive,
         stamina_recovery_delay_ms,
+        free_mp,
     }) = prepare_cast(&catalog, visit, &mut cast, &mut frames)?
     else {
         return Ok(frames);
     };
+    if is_shot {
+        frames.extend(costs::pay_locks(visit)?);
+    }
+    visit.combat.lock_mp = skill_info
+        .as_ref()
+        .filter(|_| !free_mp)
+        .map_or(0, |skill| skill.lock_mp);
     // Measure the speed check window first, so the
     // skill's own movement never counts.
     visit.flush_speed_check()?;
@@ -867,12 +958,36 @@ pub(in crate::game::combat) async fn play_skill(
         frames.push(dash);
         visit.set_action_position(rush.end, rush.heading);
     }
+    end_abnormalities_by_cast(
+        visit,
+        skill_info.as_ref(),
+        consumed_abnormality,
+        &mut frames,
+    )?;
+    // What the skill does at once has to be paid first. The stages of a charge have costs of
+    // their own.
+    if !free_mp
+        && let Some(skill) = skill_info
+            .as_ref()
+            .filter(|skill| !(cast.held_input && skill.hit_on_release))
+    {
+        costs::schedule(visit, skill, action_id, now_stage, speed);
+        frames.extend(costs::tick(visit, now_stage)?);
+        if visit
+            .combat
+            .active_skill
+            .as_ref()
+            .is_none_or(|active| active.action_id != action_id)
+        {
+            return Ok(frames);
+        }
+    }
     apply_cast_abnormalities(
         &catalog,
         visit,
         cast_facts,
         action_id,
-        (now_stage, consumed_abnormality),
+        now_stage,
         &mut frames,
     )?;
     // Command skills (`spiritAttack`, `spiritFollow`, ...) order the caster's summons.
@@ -929,7 +1044,6 @@ pub(in crate::game::combat) async fn play_skill(
     {
         support::schedule(visit, skill, (action_id, cast.skill_id), now_stage, speed);
     }
-
     // Held press inputs (block stances and charge-ups) never deal damage on press.
     let non_damaging =
         self_buff_only || cast.held_input || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);

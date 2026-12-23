@@ -8,6 +8,7 @@ pub(super) use validation::{shorten_cooldowns, start_cooldown};
 mod lifecycle;
 pub(super) use lifecycle::{
     handle_action_location, handle_cancel_skill, handle_lockon, handle_release_press_skill,
+    stop_action,
 };
 mod connections;
 use connections::chains_from_previous;

@@ -142,6 +142,43 @@ pub(super) fn skill_placements(
     Ok(placements)
 }
 
+/// The areas of a player skill that strike enemies, by the ID of their targeting.
+fn first_strikes(
+    doc: &Document,
+    targetings: Element<'_>,
+    rate: f32,
+) -> io::Result<HashMap<i32, Vec<crate::combat::FriendlyStrike>>> {
+    let mut strikes = HashMap::<_, Vec<_>>::new();
+    for targeting in doc.children(targetings)? {
+        let timing = fields(doc, Some(targeting))?;
+        if doc.name(targeting)? != "Targeting" || timing.text("type") == "second_hit" {
+            continue;
+        }
+        let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
+            continue;
+        };
+        for area in doc.children(areas)? {
+            let attrs = fields(doc, Some(area))?;
+            let radius = attrs.float("maxRadius", 0.0);
+            let kind = attrs.text("type");
+            if doc.name(area)? != "Area"
+                || !(kind.is_empty() || strikes_enemies(kind))
+                || !valid_radius(radius)
+            {
+                continue;
+            }
+            strikes.entry(timing.integer("id", 0)).or_default().push(
+                crate::combat::FriendlyStrike {
+                    delay_ms: round_ms(timing.integer("time", 0) as f32 / rate).clamp(0, 30_000),
+                    locked: timing.text("method") == "useCollected",
+                    area: super::impacts::shape(&attrs, radius),
+                },
+            );
+        }
+    }
+    Ok(strikes)
+}
+
 /// The areas of a player skill for its caster's side that do something for it.
 pub(super) fn friendly_areas(
     doc: &Document,
@@ -160,6 +197,7 @@ pub(super) fn friendly_areas(
         split: false,
         ..Default::default()
     };
+    let strikes = first_strikes(doc, targetings, rate)?;
     let mut index = 0;
     for targeting in doc.children(targetings)? {
         if doc.name(targeting)? != "Targeting" {
@@ -206,7 +244,9 @@ pub(super) fn friendly_areas(
             if gains.is_none() && mp <= 0.0 && abnormalities.is_empty() {
                 continue;
             }
+            let after_hit = (timing.text("type") == "second_hit").then(|| timing.integer("id", 0));
             found.push(FriendlyArea {
+                targeting_id: timing.integer("id", 0),
                 delay_ms: round_ms(timing.integer("time", 0) as f32 / rate).clamp(0, 30_000),
                 interval_ms,
                 until_ms,
@@ -221,7 +261,10 @@ pub(super) fn friendly_areas(
                 mp: mp.max(0.0) as i32,
                 abnormalities,
                 locked: timing.text("method") == "useCollected",
-                after_hit: (timing.text("type") == "second_hit").then(|| timing.integer("id", 0)),
+                after_hit,
+                strikes: after_hit
+                    .and_then(|id| strikes.get(&id).cloned())
+                    .unwrap_or_default(),
             });
         }
     }

@@ -229,6 +229,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     let potency = world::Potency { strength, ..Default::default() };
                                     active.receive_abnormality(id, duration_ms, potency, links)?
                                 }
+                                online::WorkEvent::Support { space, id, duration_ms, links, potency }
+                                    if active.vitals().hp > 0 && !active.flying() && active.world_space() == space =>
+                                {
+                                    active.receive_support(id, duration_ms, links, potency)?
+                                }
                                 online::WorkEvent::TerritoryAbnormality { id, duration_ms }
                                     if active.vitals().hp > 0 =>
                                 {

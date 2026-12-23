@@ -181,6 +181,15 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Catalog format 68 adds the fixed enchant effects (`EquipmentEnchantData`, categories of one passivity) and equipment sets (`EquipmentSetData`). A worn item grants its effects from their enchant level on, a set those of every piece count reached; all of them add up. Steps that draw from several passivities are left out, because the drawn one belongs to the item instance. Unit tests cover thresholds, piece counts, equal passivities and the fixed/random split; an encrypted scenario enchants, equips and unequips and checks `S_PLAYER_STAT_UPDATE`. Unverified on desktop, including how the client's tooltips mark active effects. Many PvP and proc types among these passivities have no effect yet.
 
+## MP costs of targetings, hatred for help, blocked recovery (2026-12-22)
+
+- Catalog format 105 also holds the MP costs of the targetings of player skills and effect 202 of abnormalities. Unit tests cover the extraction. White-box tests cover the hatred at full HP and its range, and gains and losses under a blocked recovery. An encrypted scenario pays for a heal when it works and ends one that cannot be paid. Unverified on desktop, above all how long the MP of each class lasts in a fight.
+
+## Buffs and projectiles of healers (2026-12-22)
+
+- Catalog format 105 adds to the areas of player skills their targeting ID and the areas whose struck enemies they follow. Buffs for allies and the party, heals after a hit, and projectiles that heal work.
+- Unit tests cover the way of a boomerang, areas along a path, healing over time by its healer with its limit, and the extraction of a follow-up. White-box tests cover a heal that needs an enemy. Encrypted scenarios with two clients cover a party buff, Healing Immersion, Restorative Burst, Holy Burst and Boomerang Pulse. Unverified on desktop.
+
 ## Healing by player skills (2026-12-22)
 
 - Catalog format 96 holds the areas of player skills for the caster, allies and the party (`Friendly`), with HP, MP and abnormalities. Normal and lock-on skills restore HP and MP; the class factors come from the client; GF does not ship the rest of the formula or the order of targets.
@@ -241,7 +250,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - Catalog format 102 keeps `tickInterval`. 51 and 52 give HP and MP at that interval; all 19 of the catalog work, and 286 more on crystals and options wait for those. A unit test uses the numbers of the client's texts, an encrypted scenario checks the pace. Unverified on desktop.
 - 203 reflects damage to monsters and duellists. All 4 passivities of the catalog work, one of them against players only; 244 more, nearly all of those, are options. Unit tests use the client's 15%; encrypted scenarios cover a wolf that survives it, one that dies of it, two duellists who both reflect, and a duel decided by it. A unit test credits the kill to the player who reflected. Unverified on desktop.
 - Passivity cooldowns outlast a logout: the time left is stored and stands still while the character is away. 156 and 157 heed `judgmentOnce`, and 156 works in duels too. A test logs in twice; encrypted scenarios cover a skill that strikes twice and a debuff of PvP gear in a duel. Unverified on desktop.
-- 110 and 165 scale what the character's own skills heal over time; an encrypted scenario checks x1.286 (20% and 8.6%) and that other healing keeps its value. The 13 passivities of type 110 in the catalog work for that, 47 more are on cards and options. The 24 of type 169 do nothing until heal power (168) and healing spells exist.
+- 110 and 165 scale what the character's own skills heal over time; an encrypted scenario checks x1.286 (20% and 8.6%) and that other healing keeps its value. The 13 passivities of type 110 in the catalog work for that, 47 more are on cards and options. For heals at once and heals of others, 110 counts for whoever is healed, and the 24 of type 169 multiply the heal power; a white-box test covers both.
 - 162 and 228 (method 1) scale the effects of abnormalities, 182 shortens cooldowns and 227 strengthens summons. In the catalog 17 of 18 passivities of type 162 are read and 11 of them belong to skills whose abnormality the server applies (the others need party buffs); all 21 of 228, 19 of 182 and 12 of 227 work. The abnormality on a summon (227 method 4) exists for EP only. Unit tests use the client's 10%, 25% and 2 s; encrypted scenarios cover a stronger and longer buff, weaker poison and a shortened cooldown. Unverified on desktop.
 
 ## Blocking (2026-12-11)

@@ -78,6 +78,8 @@ pub async fn tick(
     let mut frames = Vec::new();
 
     frames.extend(reactions::tick(visit)?);
+    // A targeting is paid before anything it does.
+    frames.extend(costs::tick(visit, now)?);
     frames.extend(tick_stamina(&catalog, visit, now)?);
     frames.extend(target_bars::tick(&npcs, visit, now)?);
     if visit
@@ -217,6 +219,7 @@ pub async fn tick(
     }
 
     frames.extend(support::tick(&catalog, &npcs, visit, now)?);
+    frames.extend(support::tick_flying(&catalog, &npcs, visit, now)?);
     frames.extend(placed::tick(&db, &catalog, &npcs, visit, now).await?);
 
     // A held block spends stamina at each authored interval and breaks when the pool cannot

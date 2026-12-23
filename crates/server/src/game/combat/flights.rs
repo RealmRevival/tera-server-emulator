@@ -63,6 +63,8 @@ impl CombatState {
         self.reaction_ends = None;
         self.pending_hits.clear();
         self.pending_support.clear();
+        self.flying.clear();
+        self.pending_costs.clear();
         self.pending_self_buffs.clear();
         self.reading = None;
         self.locked_targets.clear();

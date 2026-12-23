@@ -335,3 +335,117 @@ fn learn_levels_follow_chains_but_not_projectiles() {
         assert!(level_links(kind).is_empty(), "{kind}");
     }
 }
+
+#[test]
+fn targetings_cost_mp_unless_they_collect_targets_or_follow_a_hit() {
+    let text = "lockOn\0second_hit";
+    let (int, string) = (|v: u32| (1, v), |v: u32| (3, v << 16));
+    let attribute = |name: u32, (kind, value): (u32, u32)| [name | kind << 16, value, 0];
+    // Four targetings: each costs, but the second locks on and the third follows a hit.
+    let elements = vec![
+        element(1, 0, 0, 1, 1),
+        element(2, 0, 0, 2, 4),
+        element(3, 0, 1, 6, 1),
+        element(3, 1, 1, 7, 1),
+        element(3, 2, 1, 8, 1),
+        element(3, 3, 2, 9, 1),
+        element(4, 5, 1, 0, 0),
+        element(4, 5, 1, 0, 0),
+        element(4, 5, 1, 0, 0),
+        element(4, 5, 1, 0, 0),
+    ];
+    let attributes = vec![
+        attribute(5, int(1_000)),
+        attribute(6, string(0)),
+        attribute(7, string(7)),
+        attribute(5, int(500)),
+        attribute(8, int(1_000)),
+        attribute(9, int(313)),
+    ];
+    let names = [
+        "Skill",
+        "TargetingList",
+        "Targeting",
+        "Cost",
+        "time",
+        "method",
+        "type",
+        "interval",
+        "mp",
+    ];
+    let doc = document(elements, attributes, &names, text);
+    let costs = player::targeting_costs(&doc, doc.root().unwrap(), 1.0).unwrap();
+    let costs: Vec<_> = costs
+        .iter()
+        .map(|cost| (cost.mp, cost.delay_ms, cost.interval_ms))
+        .collect();
+    assert_eq!(costs, [(313, 1_000, 0), (313, 500, 1_000)]);
+    let for_targets = player::lock_mp(&doc, doc.root().unwrap()).unwrap();
+    assert_eq!(for_targets, 313);
+}
+
+#[test]
+fn a_friendly_second_hit_knows_what_strikes_first() {
+    // A strike at 100 ms, then a buff for the others of the party around whom it struck.
+    let text = "second_hit\0raidExceptMe";
+    let raid = 11;
+    let (int, float, string) = (
+        |v: u32| (1, v),
+        |v: f32| (2, v.to_bits()),
+        |v: u32| (3, v << 16),
+    );
+    let attribute = |name: u32, (kind, value): (u32, u32)| [name | kind << 16, value, 0];
+    let elements = vec![
+        element(1, 0, 0, 1, 1),
+        element(2, 0, 0, 2, 2),
+        element(3, 0, 2, 4, 1),
+        element(3, 2, 3, 5, 1),
+        element(4, 0, 0, 6, 1),
+        element(4, 0, 0, 7, 1),
+        element(5, 5, 1, 0, 0),
+        element(5, 6, 2, 8, 1),
+        element(6, 0, 0, 9, 1),
+        element(7, 8, 1, 0, 0),
+    ];
+    let attributes = vec![
+        attribute(8, int(1)),
+        attribute(9, int(100)),
+        attribute(8, int(1)),
+        attribute(9, int(40)),
+        attribute(10, string(0)),
+        attribute(11, float(60.0)),
+        attribute(11, float(400.0)),
+        attribute(10, string(raid)),
+        attribute(8, int(801_500)),
+    ];
+    let names = [
+        "Skill",
+        "TargetingList",
+        "Targeting",
+        "AreaList",
+        "Area",
+        "Effect",
+        "AbnormalityOnCommon",
+        "id",
+        "time",
+        "type",
+        "maxRadius",
+    ];
+    let doc = document(elements, attributes, &names, text);
+    let areas = friendly_areas(&doc, doc.root().unwrap(), 1.0, (10_107, 350_110)).unwrap();
+    let [area] = &areas[..] else {
+        panic!("{areas:?}")
+    };
+    assert_eq!(
+        (area.targeting_id, area.after_hit, area.delay_ms),
+        (1, Some(1), 40)
+    );
+    assert!(area.others_only && area.side == FriendlySide::Party);
+    assert_eq!(area.abnormalities, [801_500]);
+    let strikes: Vec<_> = area
+        .strikes
+        .iter()
+        .map(|strike| (strike.delay_ms, strike.locked, strike.area.radius))
+        .collect();
+    assert_eq!(strikes, [(100, false, 60.0)]);
+}
