@@ -232,6 +232,8 @@ pub struct Contracts {
     /// The Pegasus menu whose map the client is opening, and where it was chosen.
     pub(crate) pegasus_map: Option<(i32, [f32; 3])>,
     pub ingame_store: Option<i32>,
+    /// The client may leave the dressing room without a word, so it never counts as taken.
+    pub(crate) dressing_room: Option<i32>,
     pub merchant: Option<Merchant>,
     pub(crate) currency_shop: Option<crate::handlers::currency_shop::OpenShop>,
     pub(crate) broker: Option<crate::handlers::broker::Window>,

@@ -26,6 +26,9 @@ pub struct Reputation {
 pub struct ReputationGood {
     pub price: i32,
     pub grade: i32,
+    /// Whether the dressing room shows it (`StyleShopItemList`).
+    #[serde(default)]
+    pub dressing_room: bool,
 }
 
 impl RuntimeCatalog {
@@ -61,6 +64,24 @@ mod tests {
                 (13, 5, 100_000, 18),
                 (11, 5, 100_000, 19)
             ]
+        );
+        // The dressing room has costumes for half a year, at three prices.
+        let vanguard = catalog.reputation(catalog.vanguard().reputation).unwrap();
+        let mut costumes = BTreeMap::new();
+        for (&item, good) in &vanguard.goods {
+            if good.dressing_room {
+                let kind = catalog.items.category(item).unwrap();
+                assert!(kind.starts_with("style_"), "{item}: {kind}");
+                assert!(!catalog.items.is_event_item(item), "{item}");
+                assert_eq!(catalog.items.lifetime(item), Some(180 * 86_400), "{item}");
+                assert!(good.grade <= vanguard.grade, "{item}");
+                *costumes.entry(good.price).or_insert(0) += 1;
+            }
+        }
+        assert_eq!(costumes.values().sum::<i32>(), 341);
+        assert_eq!(
+            costumes.into_keys().collect::<Vec<_>>(),
+            [1_200, 2_800, 4_200]
         );
         for (zone, template) in [(183, 2058), (183, 2059), (2000, 60000), (2003, 6000)] {
             let shop = tera_assets::merchant_shop(zone, template).unwrap();

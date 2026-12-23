@@ -22,6 +22,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
     combat::loot_item_popup,
+    handlers::dressing_room,
     inventory,
     persistence::{Database, with_database},
     social::system_message,
@@ -29,7 +30,6 @@ use crate::{
 };
 
 pub const CONTRACT_TYPE: i32 = 63;
-pub const STYLE_SHOP_CONTRACT_TYPE: i32 = 77;
 const ROOT_CATEGORY_ID: &str = "__BHS__TCAT__";
 static NEXT_CONTRACT_ID: AtomicI32 = AtomicI32::new(63_000);
 
@@ -345,33 +345,19 @@ pub async fn dispatch(
             if contract_type == CONTRACT_TYPE {
                 return Ok(Some(open(&catalog, visit)?));
             }
-            if contract_type == STYLE_SHOP_CONTRACT_TYPE {
-                let id = NEXT_CONTRACT_ID.fetch_add(1, Ordering::Relaxed);
-                return Ok(Some(vec![
-                    S_REQUEST_CONTRACT {
-                        SenderName: visit.character().Name.clone(),
-                        SenderId: visit.game_id(),
-                        Type: STYLE_SHOP_CONTRACT_TYPE,
-                        Id: id,
-                        ..Default::default()
-                    }
-                    .encode()?,
-                ]));
+            if contract_type == dressing_room::CONTRACT_TYPE {
+                return dressing_room::open(&catalog, visit).map(Some);
             }
             Ok(None)
         }
+        opcode::C_STYLE_SHOP_BUY_REPUTATION_ITEM => {
+            let item = C_STYLE_SHOP_BUY_REPUTATION_ITEM::decode(packet)?.ItemId;
+            dressing_room::buy(db, catalog, visit, item).await.map(Some)
+        }
         opcode::C_CANCEL_CONTRACT => {
             let request = C_CANCEL_CONTRACT::decode(packet)?;
-            if request.Type == STYLE_SHOP_CONTRACT_TYPE {
-                return Ok(Some(vec![
-                    S_CANCEL_CONTRACT {
-                        SenderId: visit.game_id(),
-                        Type: STYLE_SHOP_CONTRACT_TYPE,
-                        Id: request.Id,
-                        ..Default::default()
-                    }
-                    .encode()?,
-                ]));
+            if request.Type == dressing_room::CONTRACT_TYPE {
+                return dressing_room::cancel(visit, request.Id).map(Some);
             }
             if request.Type != CONTRACT_TYPE {
                 return Ok(None);

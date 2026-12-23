@@ -353,22 +353,25 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - Merchants that take points open contract 49. Prices, the grade an item takes, the first grade and the most points come from the client data (`ReputationItem`, `ReputationSystem`; catalog format 121). Which merchant sells what is in `services/point_shops.tsv` and `services/shop_npcs.tsv`. For 22 goods the client data has a price but the tab is not known (`tab_known` is `no`): they stand in the first tab of the only shop of their reputation, or in the tab "Special" of the quartermaster. **Inferred.**
 - Shops: 609 Vanguard Initiative, glyph tokens and scrolls (183:2056, 183:2058); 6090 Vanguard Initiative, crystals (183:2057, 183:2059); 6160 Free Exodor (2000:60001, 2003:6000); 6170 Exodor Justicars (2000:60000).
 - Left out without a price in GF: 90168, 89787, 200940 to 200943 and 139096 to 139099 (609), 98681, 89739, 98676 and 206062 (616), 98681, 89738 and 98675 (617).
-- What the points of a day buy. A day is every request with full pay that the server hands out, at item level 446 or above:
+- What the points of a day buy, with the 86 requests that are handed out, all with full pay. "Alone" needs item level 446, "in dungeons" a party from the matching window, item level 512 (524 at level 70) and all adventure coins of a day (1,440):
 
-  | Level | Vanguard points | Free Exodor | Exodor Justicars |
-  | --- | ---: | ---: | ---: |
-  | 62 to 64 | 800 (16 hunts of 50) | - | - |
-  | 65 to 67 | 110 | - | - |
-  | 68, 69 | 110 | 1,000 | 1,000 |
-  | 70 | 50 | 1,750 | 1,750 |
+  | Level | Vanguard points alone | Vanguard points in dungeons | Free Exodor | Exodor Justicars |
+  | --- | ---: | ---: | ---: | ---: |
+  | 62 to 64 | 800 (16 hunts of 50) | - | - | - |
+  | 65 to 67 | 110 | 305 (2101: 30 points for 200 coins) | - | - |
+  | 68, 69 | 110 | 305 | 1,000 | 1,000 |
+  | 70 | 50 | 815 (2157: 150 points for 265 coins) | 1,750 | 1,750 |
 
-  | Goods | Points | Days at 65 to 69 | Days at 70 |
+  | Goods for Vanguard points | Points | Days at 65 to 69, alone | in dungeons | Days at 70, alone | in dungeons |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Glyph token of a class | 300 | 2.7 | 1.0 | 6 | 0.4 |
+  | Fine niveots, such as Focused or Savage | 400 | 3.6 | 1.3 | 8 | 0.5 |
+  | Vyrsks, such as Powerful or Keen | 600 | 5.5 | 2.0 | 12 | 0.7 |
+  | Mahtnan Option Change Scroll, weapon | 2,000 | 18 | 6.6 | 40 | 2.5 |
+  | Mahtnan Option Change Scroll, armour | 1,000 | 9 | 3.3 | 20 | 1.2 |
+
+  | Goods for Exodor points | Points | Days at 68, 69 | Days at 70 |
   | --- | ---: | ---: | ---: |
-  | Glyph token of a class | 300 | 2.7 | 6 |
-  | Fine niveots, such as Focused or Savage | 400 | 3.6 | 8 |
-  | Vyrsks, such as Powerful or Keen | 600 | 5.5 | 12 |
-  | Mahtnan Option Change Scroll, weapon | 2,000 | 18 | 40 |
-  | Mahtnan Option Change Scroll, armour | 1,000 | 9 | 20 |
   | Improved Dark Shard Feedstock (616, 617) | 400 | 0.4 | 0.2 |
   | Skill Advancement Scroll III (616, 617) | 49, 48 | 0.05 | 0.03 |
   | Skill Advancement Scrolls I and II (616) | 14 | 0.01 | 0.01 |
@@ -377,6 +380,20 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
   The skill scrolls are cheap: one day at level 70 pays 35 of the best. That is the price in the client data. At another reputation (611, whose shop is not here) the same scrolls cost 1,000 to 4,000 points.
 - Unit tests cover the transaction, goods that do not fit, range and the extraction. Encrypted scenarios cover a purchase with the bytes of both windows, two commits at once, the next contract, too few points, a grade that is too low, goods that are not on offer, foreign contracts and requests of the other shop type, a full bag, walking away and the button of the request window. An ignored test finds a price for everything on offer in a local GF catalog. The windows are unverified on desktop.
+
+## Costumes for Vanguard points (2026-12-23)
+
+- The dressing room (contract 77) sells the 341 weapons and costumes that `StyleShopItemList` displays and that have a price in Vanguard points (`ReputationItem`), one with each request. They last 180 days from the purchase. **Confirmed by the client:** it takes the price from the points of reputation 609 for every product with sale type 2. **Inferred:** that all 341 are for sale; the server tells the client which are, and the client data has no such list.
+- Before, the dressing room offered nothing for sale.
+
+  | Price | Goods | Days at 62 to 64 | At 65 to 69, alone | in dungeons | At 70, alone | in dungeons |
+  | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | 1,200 | 177 | 1.5 | 11 | 3.9 | 24 | 1.5 |
+  | 2,800 | 154 | 3.5 | 25 | 9.2 | 56 | 3.4 |
+  | 4,200 | 10 | 5.3 | 38 | 14 | 84 | 5.2 |
+
+- Left out: 32 costumes that the list does not display, 105 for points that are not in it (92078 and others for a week), and everything for the money of the web shop.
+- An encrypted scenario covers the bytes of the list, purchases until the points run out, a full bag, a grade that is too low, costumes that are not on offer, and requests before the opening and after the end. An ignored test checks the 341 in a local GF catalog. Unverified on desktop.
 
 ## Shops of token merchants (2026-12-23)
 

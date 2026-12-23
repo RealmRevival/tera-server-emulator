@@ -9,6 +9,7 @@ pub(crate) mod consumables;
 pub(crate) mod currency_shop;
 pub(crate) mod dialog;
 pub(crate) mod dismantling;
+pub(crate) mod dressing_room;
 pub(crate) mod duel;
 pub(crate) mod dungeons;
 pub(crate) mod enchanting;
@@ -300,6 +301,7 @@ impl Registry {
             C_REQUEST_INGAMESTORE_PRODUCT_DETAIL => C_REQUEST_INGAMESTORE_PRODUCT_DETAIL => InGameStore,
             C_BUY_INGAMESTORE_TCATPRODUCT => C_BUY_INGAMESTORE_TCATPRODUCT => InGameStore,
             C_BUY_INGAMESTORE_MONEYPRODUCT => C_BUY_INGAMESTORE_MONEYPRODUCT => InGameStore,
+            C_STYLE_SHOP_BUY_REPUTATION_ITEM => C_STYLE_SHOP_BUY_REPUTATION_ITEM => InGameStore,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Merchant,
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Merchant,
             C_STORE_BUY_ADD_BASKET => C_STORE_BUY_ADD_BASKET => Merchant,

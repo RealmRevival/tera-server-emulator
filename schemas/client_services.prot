@@ -293,13 +293,33 @@ packet C_REJECT_CONTRACT {
     int32 Id;
 }
 
-struct StyleShopMarkProduct {
-    uint32 ProductId;
-    uint32 MarkType = 0;
+# The dressing room (contract type 77): what is for sale.
+struct StyleShopProduct {
+    # Shown until the sale begins.
+    string Preview = "";
+    # A badge of the product.
+    int32 Mark = 0;
+    uint32 ItemId;
+    int64 StartsAt = 0;
+    int32 Price = 0;
+    bool Preparing = false;
+    int32 DiscountPercent = 0;
+    # 0 for the web shop with price and discount, 2 for reputation points, whose price the client
+    # knows.
+    int32 SaleType;
+    bool Unk1 = false;
 }
 
 packet S_REQUEST_STYLE_SHOP_MARK_PRODUCTLIST {
-    array<StyleShopMarkProduct> Products;
+    array<StyleShopProduct> Products;
+}
+
+packet C_STYLE_SHOP_BUY_REPUTATION_ITEM {
+    stamp Stamp;
+    uint32 ItemId;
+}
+
+packet S_SUCCESS_STYLE_SHOP_BUY_REPUTATION_ITEM {
 }
 
 # Native NPC Merchant store basket (contract type 9, GF 115.02)
