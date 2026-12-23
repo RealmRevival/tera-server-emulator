@@ -20,7 +20,7 @@ impl Walker {
     async fn ride_to(&mut self, portal: QuestNpc, place: u32) -> Result<i32, String> {
         let before = self.visit.location().0;
         // An event may have brought it, and then no list of places knows it.
-        let actor = match self.find(portal) {
+        let actor = match self.nearest(portal) {
             Some((actor, xyz)) => {
                 self.go((before, xyz)).await?;
                 actor
@@ -89,8 +89,28 @@ impl Walker {
         life.map(|(hp, most, _)| (hp, most))
     }
 
-    /// Wounds the boss `npc`, dies and comes back by `portal`: the boss is whole again.
-    async fn lose_to(&mut self, npc: QuestNpc, portal: QuestNpc, outside: i32) {
+    /// The nearest `npc` in sight. Some portals stand in several rooms.
+    fn nearest(&self, npc: QuestNpc) -> Option<(u64, [f32; 3])> {
+        let (space, here) = (self.visit.world_space(), self.visit.location().1);
+        let npcs = self.npcs.lock();
+        let seen = self.seen.iter().filter(|(_, (key, _))| *key == npc);
+        seen.filter_map(|(&id, _)| Some((id, npcs.npc_position(space, id)?)))
+            .min_by(|(_, a), (_, b)| {
+                let far = |at: &[f32; 3]| crate::npcs::dist_sq_2d(*at, here);
+                far(a).total_cmp(&far(b))
+            })
+    }
+
+    /// Whether `npc` stands within `reach` of the player.
+    fn beside(&self, npc: QuestNpc, reach: f32) -> bool {
+        let here = self.visit.location().1;
+        let near = self.nearest(npc);
+        near.is_some_and(|(_, at)| crate::npcs::dist_sq_2d(at, here) <= reach * reach)
+    }
+
+    /// Wounds the boss `npc`, dies and comes back by the ways `back`, each with its place in the
+    /// list of its portal: the boss is whole again.
+    async fn lose_to(&mut self, npc: QuestNpc, back: &[(QuestNpc, u32)], outside: i32) {
         let zone = self.visit.location().0;
         self.approach(npc).await.unwrap();
         let xyz = self.visit.location().1;
@@ -101,7 +121,9 @@ impl Walker {
         self.fall().await;
         assert_eq!(self.visit.location().0, outside, "nobody gets up beside it");
         self.pass(20).await;
-        assert_eq!(self.ride(portal).await, Ok(zone));
+        for &(portal, place) in back {
+            assert_eq!(self.ride_to(portal, place).await, Ok(zone));
+        }
         self.approach(npc).await.unwrap();
         assert_eq!(self.life(npc), Some((most, most)), "a lost fight is lost");
     }
@@ -151,7 +173,7 @@ fn the_hall_of_the_argon_queen_can_be_entered_cleared_and_left() {
         assert_eq!(walker.ride(gate).await, Ok(HALL));
         assert!(walker.find(way_out).is_none(), "she lives");
 
-        walker.lose_to(queen, gate, OUTSIDE).await;
+        walker.lose_to(queen, &[(gate, 1)], OUTSIDE).await;
         walker.kill(queen).await.unwrap();
         walker.simulate(3, |_| false).await;
         assert_eq!(walker.visit.purse.coins.amount, coins - 265, "one run");
@@ -181,12 +203,15 @@ fn the_hall_of_the_argon_queen_can_be_entered_cleared_and_left() {
     });
 }
 
-/// Both Ice Thrones: by the teleportal outside to the start, to Kethro, by the one that his death
-/// brings to Hellen, and out by the one that hers brings.
+/// Both Ice Thrones, room by room: a portal leads to Kethro and, once Kethro is dead, one from the
+/// room and one from the entrance to Hellen. Every room has a way out at any time. Lost fights, a
+/// relog between the bosses, a stay after the clear and a second run.
 #[test]
 #[ignore = "requires a local GF catalog"]
 fn the_ice_thrones_can_be_entered_cleared_and_left() {
     const OUTSIDE: i32 = 7012;
+    /// Farther than from any arrival to the portals of its room, nearer than to the next room.
+    const ROOM: f32 = 900.0;
     let catalog = load_catalog();
     let mut places = placements(&catalog);
     for throne in [3109, 3209] {
@@ -202,6 +227,8 @@ fn the_ice_thrones_can_be_entered_cleared_and_left() {
         let dir = tempfile::tempdir().unwrap();
         run(async move {
             let own = |template| npc(throne as u16, template);
+            let [kethro, hellen] = [own(1_000), own(2_000)];
+            let [out, to_kethro, to_hellen] = [own(1_501), own(1_502), own(1_503)];
             let gate = npc(34, 40_200);
             let mut walker = gear::dressed(&catalog, ways, dir.path(), (0, 70, too_low)).await;
             assert!(walker.ride_to(gate, place).await.is_err(), "{throne}");
@@ -211,30 +238,77 @@ fn the_ice_thrones_can_be_entered_cleared_and_left() {
             let start = tera_assets::dungeon_place(throne).unwrap().start.unwrap().0;
             assert_eq!(walker.visit.location().1, start);
             let coins = walker.visit.purse.coins.amount;
-
-            assert!(walker.find(own(1_501)).is_some(), "the way back");
-            walker.simulate(2, |_| false).await;
-            assert!(walker.find(own(1_503)).is_none(), "Kethro lives");
-            assert_eq!(walker.ride(own(1_502)).await, Ok(throne));
-            assert_eq!(walker.visit.location().1, [11_255.0, 159_500.0, 3_700.0]);
-            assert!(walker.find(own(1_000)).is_some(), "Kethro waits");
-            walker.kill(own(1_000)).await.unwrap();
-            walker.simulate(3, |_| false).await;
-            assert!(walker.find(own(1_502)).is_none(), "Kethro is dead");
-
-            walker.go((throne, start)).await.unwrap();
-            walker.simulate(2, |_| false).await;
-            assert_eq!(walker.ride(own(1_503)).await, Ok(throne));
-            assert_eq!(walker.visit.location().1, [6_301.0, 164_058.0, 4_243.0]);
-            walker.kill(own(2_000)).await.unwrap();
-            walker.simulate(3, |_| false).await;
             let price = catalog.adventure_coins.price(throne);
-            assert_eq!(walker.visit.purse.coins.amount, coins - price);
-            // The way out that Hellen's death brings, and not the one at the entrance.
-            let beside = walker.find(own(1_501)).expect("the way out").1;
-            assert!((beside[0] - 4_314.0).abs() < 50.0, "{beside:?}");
-            assert_eq!(walker.ride(own(1_501)).await, Ok(OUTSIDE));
+            walker.simulate(2, |_| false).await;
+            assert!(walker.beside(out, ROOM) && walker.beside(to_kethro, ROOM));
+            assert!(!walker.beside(to_hellen, ROOM), "Kethro lives");
+
+            assert_eq!(walker.ride(to_kethro).await, Ok(throne));
+            walker.simulate(1, |_| false).await;
+            assert!(walker.beside(out, ROOM), "a way out of the room");
+            assert!(!walker.beside(to_hellen, ROOM), "Kethro lives");
+            assert_eq!(walker.ride(out).await, Ok(OUTSIDE));
+            let to_room = [(gate, place), (to_kethro, 1)];
+            for (portal, place) in to_room {
+                assert_eq!(walker.ride_to(portal, place).await, Ok(throne));
+            }
+            walker.lose_to(kethro, &to_room, OUTSIDE).await;
+            walker.kill(kethro).await.unwrap();
+            walker.simulate(3, |_| false).await;
+            assert!(walker.beside(out, ROOM) && walker.beside(to_hellen, ROOM));
+
+            let mut walker = walker.relog().await;
+            assert_eq!(walker.visit.location().0, throne, "the run goes on");
+            walker.simulate(1, |_| false).await;
+            assert!(walker.life(kethro).is_none());
+            assert_eq!(walker.ride(to_hellen).await, Ok(throne));
+            walker.simulate(1, |_| false).await;
+            assert!(
+                walker.beside(out, ROOM),
+                "a way out of the hall while she lives"
+            );
+            assert_eq!(walker.ride(out).await, Ok(OUTSIDE));
+            // From the entrance straight to her: Kethro stays dead in this run.
+            let to_hall = [(gate, place), (to_hellen, 1)];
+            for (portal, place) in to_hall {
+                assert_eq!(walker.ride_to(portal, place).await, Ok(throne));
+            }
+            walker.lose_to(hellen, &to_hall, OUTSIDE).await;
+            walker.kill(hellen).await.unwrap();
+            walker.simulate(3, |_| false).await;
+            assert_eq!(walker.visit.purse.coins.amount, coins - price, "one run");
+            walker.pass(60).await;
+            assert!(walker.life(hellen).is_none(), "she stays dead");
+            assert_eq!(walker.ride(out).await, Ok(OUTSIDE));
+            // Whoever comes back to the cleared dungeon and stays is led out.
+            assert_eq!(walker.ride_to(gate, place).await, Ok(throne));
+            walker.pass(301).await;
+            assert_eq!(walker.visit.location().0, OUTSIDE);
+
+            walker.pass(5).await;
+            assert_eq!(walker.ride_to(gate, place).await, Ok(throne));
+            walker.simulate(2, |_| false).await;
+            assert!(
+                !walker.beside(to_hellen, ROOM),
+                "a new run begins with Kethro"
+            );
+            assert_eq!(walker.ride(to_kethro).await, Ok(throne));
+            walker.kill(kethro).await.unwrap();
+            walker.simulate(3, |_| false).await;
+            assert_eq!(walker.ride(to_hellen).await, Ok(throne));
+            walker.kill(hellen).await.unwrap();
+            walker.simulate(3, |_| false).await;
+            assert_eq!(walker.visit.purse.coins.amount, coins - 2 * price);
+            assert_eq!(walker.ride(out).await, Ok(OUTSIDE));
             assert_eq!(walker.blocks, [""; 0], "{throne}");
+            walker.walked(throne);
+            // One drops into Kethro's room. Without a portal nobody would get out again.
+            let room = walker.places_of(kethro)[0].1;
+            if let Some(geometry) = std::env::var_os("TERA_STORY_GEOMETRY") {
+                let geometry = std::path::Path::new(&geometry);
+                let walks = |stretch| ways::walks(geometry, &catalog, throne, stretch);
+                assert!(walks([start, room]) && !walks([room, start]));
+            }
         });
     }
 }

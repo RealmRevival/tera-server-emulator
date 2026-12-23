@@ -612,6 +612,27 @@ pub(super) fn barred(
     barred
 }
 
+/// Whether one gets from `from` to `to` on the map `zone` by walking and dropping, without jumps.
+pub(super) fn walks(
+    geometry: &Path,
+    catalog: &RuntimeCatalog,
+    zone: i32,
+    [from, to]: [[f32; 3]; 2],
+) -> bool {
+    let way = Way {
+        at: (0, 0),
+        what: String::new(),
+        from: (zone, from),
+        to: (zone, to),
+        area: None,
+        scrolls: Vec::new(),
+    };
+    let world = World::load(geometry, catalog, std::slice::from_ref(&way));
+    assert!(world.map(zone).is_some(), "no paths of map {zone}");
+    let goal = |means| world.arrive(way.from, Goal::Beside(way.to), means);
+    goal(Means::Foot).or_else(|| goal(Means::Fall)).is_some()
+}
+
 /// The report on `ways`: targets nobody reaches, those that need more than walking, and places
 /// in walls or under the floor.
 pub(super) fn judge(geometry: &Path, catalog: &RuntimeCatalog, ways: &[Way]) -> String {
