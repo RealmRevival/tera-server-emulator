@@ -32,7 +32,7 @@ async fn duelists() -> (
         format!(
             r#"[{}, {}, {{"TemplateId": 10101, "SkillId": {BLOCK}, "Defence": {{}}}},
                 {{"TemplateId": 10101, "SkillId": {LUNGE}, "IsNonDamaging": true,
-                  "RootMotionDistance": 200.0, "StageDurationsMs": [2000]}},
+                  "RootMotionDistance": 200.0, "StageDurationsMs": [10000]}},
                 {{"TemplateId": 10101, "SkillId": {RAIN}, "StageDurationsMs": [100],
                   "Impacts": [{{"DelayMs": 0, "Power": 1.0, "TargetingIndex": 12,
                     "Areas": [{{"Radius": 300.0, "Atk": 1.0}}]}}]}},
@@ -48,7 +48,7 @@ async fn duelists() -> (
     .unwrap();
     std::fs::write(
         temp.path().join("reactions.json"),
-        r#"[{"Body":10101,"Motion":2,"ReactionId":1010102,"DurationMs":2000,"FrontMs":200}]"#,
+        r#"[{"Body":10101,"Motion":2,"ReactionId":1010102,"DurationMs":5000,"FrontMs":200}]"#,
     )
     .unwrap();
     blocks::grant_block_value(&temp, 1000);
@@ -195,7 +195,8 @@ async fn a_duelist_is_thrown_down_and_cannot_strike_back_from_the_ground() {
     begin(&mut alice, &mut boris).await;
     boris.send(swing(LUNGE)).await;
     boris.receive_next::<S_ACTION_STAGE>().await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // 20 units a second, for ten seconds: late as a slow machine may be, he is on his way.
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
     alice.send(swing(THROW)).await;
     let hit = boris.receive_next::<S_EACH_SKILL_RESULT>().await;
     assert!(hit.ReactionEnable);
