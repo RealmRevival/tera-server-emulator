@@ -27,7 +27,8 @@ impl Directory {
         needed: impl Fn(Content) -> Option<Composition>,
     ) -> io::Result<bool> {
         let players: Vec<i32> = members.iter().map(|(player, _)| player.id).collect();
-        if !self.are_a_party(&players) || self.is_away(players[0]) {
+        if !self.are_a_party(&players) || self.is_away(players[0]) || !self.are_all_there(&members)
+        {
             return Ok(false);
         }
         let leader = players[0];
@@ -160,7 +161,7 @@ impl Directory {
         let id = u64::from(self.next_id) | (1 << 42);
         let players = members.iter().map(|(player, _)| player.clone());
         self.groups.insert(id, players.collect());
-        self.start_run(members, content, seats)?;
+        self.begin_run(members, content, seats)?;
         self.bind_run(id)
     }
 

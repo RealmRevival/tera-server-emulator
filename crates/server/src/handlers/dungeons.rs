@@ -197,6 +197,10 @@ pub async fn on_arrival(
         if let Some((zone, xyz, heading)) = back {
             return visit.teleport_to(zone, xyz, heading);
         }
+        // The same for one who came through a portal, with no way back stored.
+        if visit.in_party_dungeon() {
+            return leave(db, visit).await;
+        }
     }
     if let Some((copy, again)) = matched {
         // "Enter now" has looked at this already, a portal has not.

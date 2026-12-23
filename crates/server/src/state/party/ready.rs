@@ -67,7 +67,8 @@ impl Directory {
         for (index, member) in members.iter().enumerate() {
             send(member, check.progress(index != 0)?);
         }
-        Ok(())
+        // Nobody else may be there.
+        self.settle_check(id, Some(members[0].id), true)
     }
 
     /// `C_CHECK_TO_READY_PARTY_ANSWER`: one answer per member, to the running check only.
@@ -106,12 +107,11 @@ impl Directory {
                 changed = true;
             }
         }
-        if !changed {
-            return Ok(());
-        }
-        let progress = check.progress(false)?;
-        for member in members {
-            send(member, progress.clone());
+        if changed {
+            let progress = check.progress(false)?;
+            for member in members {
+                send(member, progress.clone());
+            }
         }
         if check.answers.iter().any(|(_, answer)| answer.is_none()) {
             return Ok(());
@@ -175,6 +175,19 @@ mod tests {
             .map(|frame| S_CHECK_TO_READY_PARTY_FIN::decode(&frame).unwrap())
             .map(|end| (end.Check, end.Ready))
             .collect()
+    }
+
+    #[test]
+    fn a_check_without_anybody_to_ask_ends_at_once() {
+        let mut parties = Directory::default();
+        let ((alice, mut inbox, _), (boris, _boris, _)) = (player(1), player(2));
+        parties.gm_make_party(alice, vec![boris]).unwrap();
+        parties.disconnect(2);
+        let id = parties.group(1).unwrap();
+        for number in 1..=2 {
+            parties.start_check(id).unwrap();
+            assert_eq!(ends(&mut inbox), [(number, true)]);
+        }
     }
 
     #[test]
