@@ -3,6 +3,7 @@
 //! The teleporters that stand in dungeons lead out.
 
 use super::*;
+use tera_database::Container;
 
 /// 9017 with one event, which makes it start over by itself.
 fn dungeon() -> RuntimeCatalog {
@@ -126,4 +127,123 @@ async fn the_page_of_a_request_counts_the_clears_of_its_dungeon() {
     }
     drop(alice);
     server.await.unwrap();
+}
+
+/// A teleportal outside of a dungeon for parties.
+struct Gate {
+    dungeon: i32,
+    portal: (u16, u32),
+    destination: i32,
+    /// Where the dungeon lets players out.
+    outside: i32,
+    level: i32,
+    item_level: i32,
+}
+
+const GATES: [Gate; 1] = [Gate {
+    dungeon: 9053,
+    portal: (75, 1501),
+    destination: 7_515_011,
+    outside: 7013,
+    level: 68,
+    item_level: 452,
+}];
+
+/// Takes the first way of the teleportal `gate` and loads the map.
+async fn ride(client: &mut TestClient, gate: u64) -> i32 {
+    client.send(C_NPC_CONTACT { GameId: gate }).await;
+    // Its menu, then the list of places.
+    for _ in 0..2 {
+        let page = client.receive_next::<S_DIALOG>().await;
+        let answer = C_DIALOG {
+            Id: page.Id,
+            Index: 1,
+            ..Default::default()
+        };
+        client.send(answer).await;
+    }
+    let zone = client.receive_next::<S_LOAD_TOPO>().await.Zone;
+    client
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    zone
+}
+
+/// A party stands before the teleportal and one of it does not meet the rules: the dungeon turns
+/// that one away and tells why, and the others are in it.
+#[tokio::test]
+async fn a_party_goes_in_without_the_member_that_is_too_low() {
+    for gate in GATES {
+        let Gate {
+            dungeon,
+            portal: (zone, template),
+            destination,
+            outside,
+            level,
+            item_level,
+        } = gate;
+        // The sword counts by its enchant here: 115 and five for each step.
+        for (low_level, low_enchant, reason) in [
+            (level - 1, 120, format!("needs level {level}")),
+            (level, 1, format!("needs item level {item_level}")),
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join("test.db");
+            let db = empty_inventory_fixture(&path);
+            let sql = rusqlite::Connection::open(&path).unwrap();
+            for (owner, level, enchant) in [(1, level, 120), (2, low_level, low_enchant)] {
+                sql.execute("UPDATE characters SET level=?2 WHERE id=?1", (owner, level))
+                    .unwrap();
+                sql.execute(
+                    "INSERT INTO inventory_items (character_id,item_id,container,slot,amount,enchant)
+                     VALUES (?1,30000,?2,1,1,?3)",
+                    (owner, Container::Equipment as u32, enchant),
+                )
+                .unwrap();
+            }
+            let write =
+                |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+            write("quests.json", "[]");
+            write(
+                "teleport_destinations.json",
+                &format!(
+                    r#"[{{"Id":{destination},"Continent":{dungeon},"Name":"In","Dungeon":true,
+                        "Conditions":[]}}]"#
+                ),
+            );
+            write(
+                "gameplay.json",
+                &format!(
+                    r#"{{"Npcs":[{{"Npc":{{"HuntingZoneId":{zone},"TemplateId":{template}}},
+                        "Name":"Teleportal","Level":1,"MaxHp":5000,"Exp":0,"IsVillager":true,
+                        "Spawns":[{{"ZoneId":5,"X":16270.0,"Y":1253.0,"Z":-4410.0}}]}}]}}"#
+                ),
+            );
+            let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+            catalog
+                .load_gameplay_rules(&temp.path().join("gameplay.json"))
+                .unwrap();
+            let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
+            let mut alice = TestClient::connect(address, "first", 1).await;
+            let gate = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+            let mut boris = TestClient::connect(address, "second", 2).await;
+            assert_eq!(boris.receive_next::<S_SPAWN_NPC>().await.GameId, gate);
+            form_party(&mut alice, &mut boris, "Boris").await;
+
+            assert_eq!(ride(&mut alice, gate).await, dungeon);
+            let entered = alice.receive_next::<S_ENTER_DUNGEON>().await.Id;
+            assert_eq!(entered as i32, dungeon);
+            assert_eq!(ride(&mut boris, gate).await, dungeon);
+            let told = boris.receive_next::<S_CHAT>().await.Message;
+            assert!(told.contains(&reason), "{dungeon}: {told}");
+            assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, outside);
+            // She is still in there, and both are still a party.
+            let frames = alice.frames_so_far().await;
+            let kinds = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+            let gone = [opcode::S_LOAD_TOPO, opcode::S_LEAVE_PARTY];
+            assert!(!kinds.into_iter().any(|kind| gone.contains(&kind)));
+            drop((alice, boris));
+            server.await.unwrap();
+        }
+    }
 }

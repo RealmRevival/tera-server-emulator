@@ -6,7 +6,7 @@ use tera_protocol::wire::Record;
 use super::*;
 
 /// "The Well-meaning Barakas" begins by itself and pays with boxes of gear.
-const BARAKAS: i32 = 50549;
+pub(super) const BARAKAS: i32 = 50549;
 /// One class for each kind of armour: leather, mail and robe.
 const CLASSES: [i32; 3] = [0, 1, 4];
 

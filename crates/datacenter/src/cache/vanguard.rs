@@ -302,6 +302,8 @@ mod tests {
         assert!(closed.contains(&2330), "its monsters stand nowhere");
         assert!(!closed.contains(&98351), "fish");
         assert!(!closed.contains(&98359), "shells of Exodor");
+        // Kezzel's Gorge, by its teleportal only.
+        assert!(!closed.contains(&2175) && !closed.contains(&92_175));
         // A wrong number in the table would hold back nothing, or something else.
         for (request, festival) in tera_assets::festival_requests() {
             let known = rules.request(*request).expect("a request of a festival");

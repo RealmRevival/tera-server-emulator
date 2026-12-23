@@ -297,7 +297,7 @@ impl Walker {
         frames.extend(dialog::sync_world_npcs_with(&catalog, &self.npcs, visit, &rows).unwrap());
         frames.extend(quests::escort::sync(&catalog, visit, &rows).unwrap());
         frames.extend(quests::timed::sync(&catalog, visit, &rows).unwrap());
-        if visit.arrived_by_travel {
+        if visit.arrived_by_travel || visit.first_entry {
             frames.extend(
                 crate::dungeons::on_arrival(db.clone(), catalog.clone(), &self.npcs, visit)
                     .await
