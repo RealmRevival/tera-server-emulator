@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Skill presses, connections, lock-on, cancel and the cast itself.
 
+mod cooldowns;
+pub(super) use cooldowns::{Debt, settle_debts};
+pub(crate) use cooldowns::{change_cooldowns, reset_cooldowns};
+use cooldowns::{debt_of, forgive, owed};
 mod validation;
 use validation::PreparedCast;
 use validation::prepare_cast;
+use validation::{cooldown_time, crest_message};
 pub(super) use validation::{shorten_cooldowns, start_cooldown};
 mod lifecycle;
 pub(super) use lifecycle::{
@@ -12,7 +17,7 @@ pub(super) use lifecycle::{
 };
 mod connections;
 use connections::chains_from_previous;
-pub(super) use connections::connected_cast;
+pub(super) use connections::{connected_cast, opened_by};
 mod execution;
 pub(super) use execution::{Aim, clear_range, end_cast, launch_due, play_skill, scale_ms};
 pub use execution::{Reading, ScrollEffect, play_item_skill, read_scroll};
@@ -29,6 +34,11 @@ use super::*;
 /// How long after its end an action still opens the next skill of its chain (emulator choice):
 /// the client plays the action later than the server by the way of the packets.
 const CHAIN_LATENCY: Duration = Duration::from_millis(250);
+
+/// How much longer a client may ask by name for the next step of its chain, as it does for basic
+/// attacks. In a recording of the GF client it still went on 657 ms after the end of a step, and
+/// began anew from 1,126 ms on.
+const CHAIN_MEMORY: Duration = Duration::from_secs(1);
 /// How long a held charge or press skill lasts without a release.
 const HELD_SKILL_LIMIT_MS: u64 = 8_000;
 /// Safety cap on a held block; release or an empty stamina pool ends it first.

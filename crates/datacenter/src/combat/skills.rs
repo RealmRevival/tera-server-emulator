@@ -729,6 +729,9 @@ pub struct PlayerSkill {
     pub leads_to: Vec<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection_effect: Option<SelfAbnormality>,
+    /// What the skill puts on its caster when it starts, the connection effect among it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub start_abnormalities: Vec<SelfAbnormality>,
     #[serde(default)]
     pub projectile: Option<ProjectileSpec>,
     /// Set for a shot (`type` `instance` or `combo_instance`): when it leaves the caster

@@ -212,6 +212,14 @@ pub(super) fn player(
             }
             rules
         },
+        start_abnormalities: tera_assets::start_abnormalities(template_id, skill_id)
+            .iter()
+            .map(|&(abnormality_id, delay)| SelfAbnormality {
+                abnormality_id,
+                on_hit: false,
+                delay_ms: round_ms(delay as f32 / rate).max(0) as u32,
+            })
+            .collect(),
         connection_effect: tera_assets::skill_connection_effect(
             template_id,
             skill_id,

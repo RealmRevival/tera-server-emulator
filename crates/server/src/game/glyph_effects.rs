@@ -148,8 +148,13 @@ impl Class<'_> {
                 skill.is_charge() && differs(speed, 1.0)
             })
             || self.any(|skill| {
-                let resets = catalog.abnormality_cooldown_resets(id);
-                skill.cooldown_ms > 0 && resets.iter().any(|it| skill.categories.contains(it))
+                let changed = tera_assets::abnormality_cooldowns(id).iter();
+                let changed = changed.map(|change| &change.skill_category);
+                let mut resets = catalog
+                    .abnormality_cooldown_resets(id)
+                    .iter()
+                    .chain(changed);
+                skill.cooldown_ms > 0 && resets.any(|it| skill.categories.contains(it))
             })
             || catalog.abnormality_has_effect(id, AbnormalityEffectType::SkillUnlock)
                 && self.any(covers)

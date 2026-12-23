@@ -126,7 +126,7 @@ impl Visit {
                 if resets {
                     let catalog = self.catalog.clone();
                     let categories = catalog.abnormality_cooldown_resets(trigger.abnormality);
-                    frames.extend(self.clear_cooldowns(&catalog, categories)?);
+                    crate::combat::reset_cooldowns(&catalog, self, categories, &mut frames)?;
                 }
             }
         }

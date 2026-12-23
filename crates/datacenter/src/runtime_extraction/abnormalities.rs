@@ -76,7 +76,7 @@ pub(super) struct Abnormality {
     /// The same as a share of its maximum (method 3: 1.03 gives 3%).
     #[serde(skip_serializing_if = "crate::combat::is_zero_f32")]
     stamina_share_on_begin: f32,
-    /// Skill categories whose cooldown ends when it begins (types 169 and 261, methods 0 and 3).
+    /// Skill categories whose cooldown ends when it begins (type 169, methods 0 and 3).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     cooldown_resets: Vec<i32>,
     /// Forbids the skills in `by_skill_category`, or every skill without one (type 210).
@@ -174,8 +174,7 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                         let speed = abnormality.charge_speed.unwrap_or(1.0);
                         abnormality.charge_speed = Some(speed * value);
                     }
-                    if (kind == Effect::LinkedCooldownReset.id()
-                        || kind == Effect::SkillCooldownReset.id())
+                    if kind == Effect::LinkedCooldownReset.id()
                         && matches!(method, 0 | 3)
                         && value >= 1.0
                     {

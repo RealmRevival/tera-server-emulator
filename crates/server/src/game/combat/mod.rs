@@ -16,7 +16,7 @@ mod effects;
 mod reactions;
 use effects::{compute_hp_level, dist_sq, encode_action_skill_id, is_valid_coord, stage_delay_ms};
 pub use reactions::reacted;
-pub(crate) use skills::Motion;
+pub(crate) use skills::{Motion, change_cooldowns, reset_cooldowns};
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -101,6 +101,10 @@ pub struct CombatState {
     /// A cooldown that starts when the running cast first lands: (cast skill, requested skill,
     /// skill that holds it).
     cooldown_on_hit: Option<(u32, u32, u32)>,
+    /// Cooldowns that wait for the end of a chain.
+    debts: Vec<Debt>,
+    /// An action or an abnormality ended since they were last looked through.
+    debts_changed: bool,
     /// Caster abnormalities of the active skill: (action, abnormality, due time).
     pending_self_buffs: Vec<(u32, u32, tokio::time::Instant)>,
     /// Summons of the active skill waiting for their targeting time: (action, skill, due).
@@ -179,6 +183,11 @@ impl CombatState {
     /// The skill of the running action, if any.
     pub fn active_skill_id(&self) -> Option<u64> {
         self.active_skill.as_ref().map(|active| active.skill_id)
+    }
+
+    /// An abnormality of the character is over: a chain may be as well.
+    pub(crate) fn abnormality_ended(&mut self) {
+        self.debts_changed = true;
     }
 
     /// Whether a cooldown of the skill `id` runs.
@@ -604,6 +613,7 @@ impl CombatState {
             self.reading.as_ref().map(|&(_, due, _)| due),
             self.stamina_due,
             self.stamina_changed.then(tokio::time::Instant::now),
+            (self.debts_changed && !self.debts.is_empty()).then(tokio::time::Instant::now),
             self.target_bars.deadline(),
             self.reaction_ends,
             self.edge.deadline(),
@@ -654,6 +664,8 @@ impl FiredLocks {
 
 struct SkillCast {
     skill_id: u64,
+    /// The button that a client pressed when it asked for a further step of its chain by name.
+    button: Option<u32>,
     xyz: [f32; 3],
     heading: i16,
     moving: bool,

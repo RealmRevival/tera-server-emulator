@@ -139,7 +139,7 @@ impl CombatCatalog {
         let mut change_skills = HashMap::new();
         for skill in player_skills
             .values()
-            .filter(|skill| skill.redirect_skill_id != 0 && skill.stage_durations_ms.is_empty())
+            .filter(|skill| skill.redirect_skill_id != 0)
         {
             let aliases = std::iter::once(skill.redirect_skill_id).chain(
                 skill

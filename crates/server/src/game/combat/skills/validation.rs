@@ -10,6 +10,8 @@ pub(super) struct PreparedCast {
     pub(super) stamina_recovery_delay_ms: u32,
     /// A glyph let this cast go without its MP.
     pub(super) free_mp: bool,
+    /// The cooldown that it still owes.
+    pub(super) debt: Option<Debt>,
 }
 /// Resolve the connection and check costs and cooldowns before committing resources.
 pub(super) fn prepare_cast(
@@ -25,9 +27,11 @@ pub(super) fn prepare_cast(
 
     let template_id = visit.template_id();
     let requested_skill_id = cast.skill_id;
-    let requested_template_skill = (cast.skill_id & SKILL_TEMPLATE_MASK) as u32;
+    let requested_template_skill = cast.button.unwrap_or_else(|| skill_template(cast.skill_id));
+    // The client named the step it wants, so it remembers the chain itself.
+    let memory = cast.button.map_or(Duration::ZERO, |_| CHAIN_MEMORY);
     let Some((player_skill_id, button_id, consumed_abnormality)) =
-        connected_cast(catalog, visit, requested_template_skill)
+        connected_cast(catalog, visit, requested_template_skill, memory)
     else {
         *frames = vec![
             S_CANNOT_START_SKILL {
@@ -194,6 +198,9 @@ pub(super) fn prepare_cast(
         return Ok(None);
     }
 
+    // A chain that cannot go on costs its cooldown before anything new begins.
+    frames.extend(settle_debts(catalog, visit)?);
+    let mut debt = None;
     let now = Instant::now();
     visit.combat.cooldown_on_hit = None;
     if let Some(info) = cooldown_info.as_ref().filter(|_| !visit.combat.no_cooldown) {
@@ -241,12 +248,45 @@ pub(super) fn prepare_cast(
                 return Ok(None);
             }
         }
-        let max_stacks = info.max_stacks.max(1) as usize;
-        if let Some(queue) = visit.combat.skill_cooldowns.get_mut(&info.skill_id) {
+        // The button counts as well: the end of its chain may have started its cooldown.
+        let button = [info.skill_id, requested_template_skill];
+        // But the next step of a chain comes while its marker runs, whatever the button does,
+        // unless both spend the same charges (Savage Strike).
+        let shares_charges = skill_info
+            .as_ref()
+            .is_some_and(|played| played.max_stacks > 1 && played.max_stacks == info.max_stacks);
+        let chained =
+            consumed_abnormality.is_some() && info.skill_id != player_skill_id && !shares_charges;
+        let before = owed(visit, info);
+        let owes = skill_info
+            .as_ref()
+            .and_then(|played| debt_of(info, played))
+            .filter(|_| info.max_stacks <= 1);
+        if before
+            .as_ref()
+            .is_some_and(|debt| debt.is_begun_by(owes.as_ref()))
+        {
+            *frames = vec![
+                S_CANNOT_START_SKILL {
+                    SkillId: encode_action_skill_id(player_skill_id),
+                }
+                .encode()?,
+            ];
+            return Ok(None);
+        }
+        let own = [player_skill_id; 2];
+        for id in if chained { own } else { button } {
+            let stacks = catalog
+                .combat
+                .player_skill(template_id, id)
+                .map_or(1, |skill| skill.max_stacks.max(1) as usize);
+            let Some(queue) = visit.combat.skill_cooldowns.get_mut(&id) else {
+                continue;
+            };
             while queue.front().is_some_and(|&ready| ready <= now) {
                 queue.pop_front();
             }
-            if queue.len() >= max_stacks {
+            if queue.len() >= stacks {
                 *frames = vec![
                     S_CANNOT_START_SKILL {
                         SkillId: encode_action_skill_id(player_skill_id),
@@ -266,9 +306,26 @@ pub(super) fn prepare_cast(
         } else if tera_assets::cooldown_starts_on_hit(template_id, player_skill_id) {
             visit.combat.cooldown_on_hit =
                 Some((player_skill_id, requested_template_skill, info.skill_id));
+        } else if let Some((played, owes)) = skill_info.as_ref().and_then(|played| {
+            let cooling = visit.combat.skill_cooldowns.get(&info.skill_id);
+            let cooling = cooling.is_some_and(|queue| queue.iter().any(|&ready| ready > now));
+            // Without a cooldown of its own the button cannot pay with this step.
+            let owes = if owes.is_some() || info.cooldown_ms == 0 {
+                Debt::go_on(before.clone(), owes)
+            } else {
+                None
+            };
+            let turned = played.skill_id != info.skill_id;
+            (owes.is_some() || (turned && chained && cooling)).then_some((played, owes))
+        }) {
+            debt = owes;
+            if played.skill_id != info.skill_id {
+                start_cooldown(catalog, visit, player_skill_id, played, frames)?;
+            }
         } else {
             start_cooldown(catalog, visit, requested_template_skill, info, frames)?;
         }
+        forgive(visit, info);
     }
 
     // Nothing refuses the cast any more: a rider gets off. A refusal before would have left the
@@ -289,7 +346,7 @@ pub(super) fn prepare_cast(
             }
         }
         if !reset_categories.is_empty() {
-            frames.extend(visit.clear_cooldowns(catalog, &reset_categories)?);
+            reset_cooldowns(catalog, visit, &reset_categories, frames)?;
         }
     }
 
@@ -327,11 +384,12 @@ pub(super) fn prepare_cast(
         evasive,
         stamina_recovery_delay_ms,
         free_mp,
+        debt,
     }))
 }
 
 /// The client's banner for a glyph or passive that worked on `skill_id`.
-fn crest_message(kind: u32, skill_id: u32) -> io::Result<Vec<u8>> {
+pub(super) fn crest_message(kind: u32, skill_id: u32) -> io::Result<Vec<u8>> {
     S_CREST_MESSAGE {
         Type: kind,
         SkillId: skill_id,
@@ -340,40 +398,13 @@ fn crest_message(kind: u32, skill_id: u32) -> io::Result<Vec<u8>> {
     .encode()
 }
 
-impl Visit {
-    /// Ends the cooldowns of all skills in one of `categories`, and tells the player which.
-    pub(crate) fn clear_cooldowns(
-        &mut self,
-        catalog: &RuntimeCatalog,
-        categories: &[i32],
-    ) -> io::Result<Vec<Vec<u8>>> {
-        let template = self.template_id();
-        let mut cleared = Vec::new();
-        self.combat.skill_cooldowns.retain(|&skill, queue| {
-            let covered = !queue.is_empty()
-                && catalog
-                    .combat
-                    .player_skill(template, skill)
-                    .is_some_and(|skill| skill.categories.iter().any(|c| categories.contains(c)));
-            if covered {
-                cleared.push(skill);
-            }
-            !covered
-        });
-        let mut frames = Vec::new();
-        for skill in cleared {
-            let ready = S_START_COOLTIME_SKILL {
-                SkillId: encode_action_skill_id(skill),
-                Milliseconds: 0,
-                UsedStacks: 0,
-                NextStackMilliseconds: 0,
-            };
-            frames.push(ready.encode()?);
-            // The client's banner and sound for it.
-            frames.push(crest_message(CREST_MESSAGE_COOLDOWN_RESET, skill)?);
-        }
-        Ok(frames)
-    }
+/// The cooldown of `skill` in milliseconds after glyphs and abnormalities.
+pub(super) fn cooldown_time(visit: &Visit, skill: &tera_datacenter::PlayerSkill) -> u64 {
+    (f64::from(skill.cooldown_ms)
+        * visit.skill_costs(&skill.categories).cooldown
+        * visit.abnormality_cooldown_scale(&skill.categories))
+    .round_ties_even()
+    .max(1.0) as u64
 }
 
 /// Starts the cooldown `info` holds, for a cast that came from the skill `requested`.
@@ -389,11 +420,7 @@ pub(in crate::game::combat) fn start_cooldown(
     let max_stacks = info.max_stacks.max(1) as usize;
     let base_cooldown_ms = info.cooldown_ms;
     if base_cooldown_ms > 0 {
-        let cooldown_ms = (f64::from(base_cooldown_ms)
-            * visit.skill_costs(&info.categories).cooldown
-            * visit.abnormality_cooldown_scale(&info.categories))
-        .round_ties_even()
-        .max(1.0) as i32;
+        let cooldown_ms = cooldown_time(visit, info) as i32;
         let queue = visit
             .combat
             .skill_cooldowns

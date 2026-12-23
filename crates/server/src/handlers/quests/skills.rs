@@ -52,21 +52,27 @@ pub struct Startable {
     /// The level they belong to: a new one may grant more.
     level: i32,
     /// `None` when the catalog does not know what the class learns.
-    skills: Option<HashSet<u32>>,
+    pub(crate) skills: Option<HashSet<u32>>,
+    /// The active skills the character has learned, at their current ranks.
+    pub learned: Vec<u32>,
 }
 
 impl Startable {
     fn of(catalog: &RuntimeCatalog, visit: &Visit, current: &[(u64, bool)]) -> Self {
         let character = visit.character();
         let active = current.iter().filter(|(_, active)| *active);
-        let learned = active.filter_map(|&(id, _)| u32::try_from(id).ok());
+        let learned: Vec<_> = active
+            .filter_map(|&(id, _)| u32::try_from(id).ok())
+            .collect();
         Self {
             level: character.Level,
             skills: catalog.knows_active_skills(character.Class).then(|| {
-                catalog
-                    .combat
-                    .startable_skills(visit.template_id(), learned.chain(visit.unlocked_skills()))
+                catalog.combat.startable_skills(
+                    visit.template_id(),
+                    learned.iter().copied().chain(visit.unlocked_skills()),
+                )
             }),
+            learned,
         }
     }
 }

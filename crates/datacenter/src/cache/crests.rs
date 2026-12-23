@@ -235,11 +235,11 @@ mod tests {
         for (level, points) in [(19, 0), (20, 10), (65, 55), (70, 60)] {
             assert_eq!(catalog.crest_points(&owner(level, &[])), points);
         }
-        // What the buffs of glyphs do: Thunder Strike charges faster, the cooldown of Healing
-        // Immersion ends, and one gives resource.
+        // What the buffs of glyphs do: Thunder Strike charges faster, the cooldown of a
+        // skill ends, and one gives resource.
         assert!((catalog.abnormality_charge_speed(24_130, &[4003]) - 1.3).abs() < 1e-6);
         assert!((catalog.abnormality_charge_speed(24_130, &[4010]) - 1.0).abs() < 1e-6);
-        assert_eq!(catalog.abnormality_cooldown_resets(28_133), [7037]);
+        assert_eq!(catalog.abnormality_cooldown_resets(31_130), [92_007]);
         assert_eq!(catalog.abnormality_stamina_on_begin(30_090, 1_200), 50);
         assert_eq!(catalog.abnormality_stamina_on_begin(31_050, 1_200), 36);
         // What an item teaches can be learned by its class at level 70 and is there at once.

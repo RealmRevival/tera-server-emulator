@@ -29,6 +29,7 @@ mod binding;
 mod blocks;
 mod boxes;
 mod broker;
+mod class_chains;
 mod class_mechanics;
 mod class_passives;
 mod coins;

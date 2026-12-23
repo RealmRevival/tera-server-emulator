@@ -9,7 +9,9 @@ use crate::{
     abnormality_rules::{self as rules, Admission, EndReason, MAX_CHAIN},
     stat_sheet::{LinkedStat, linked_stats},
 };
-use tera_assets::{CancelCondition, abnormality_rule, effects::AbnormalityEffectType};
+use tera_assets::{
+    CancelCondition, CooldownMoment, abnormality_rule, effects::AbnormalityEffectType,
+};
 use tera_database::SavedAbnormality;
 
 /// An abnormality that has just ended.
@@ -157,6 +159,23 @@ impl Visit {
         {
             frames.extend(self.restart_elements()?);
         }
+        frames.extend(self.change_cooldowns(id, |change| change.when == CooldownMoment::Begun)?);
+        Ok(frames)
+    }
+
+    /// Lets abnormality `id` start or reset the cooldowns it is about at this moment.
+    fn change_cooldowns(
+        &mut self,
+        id: u32,
+        now: impl Fn(&tera_assets::CooldownChange) -> bool,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = Vec::new();
+        for change in tera_assets::abnormality_cooldowns(id) {
+            if now(change) {
+                let catalog = self.catalog.clone();
+                frames.extend(crate::combat::change_cooldowns(&catalog, self, change)?);
+            }
+        }
         Ok(frames)
     }
 
@@ -185,6 +204,9 @@ impl Visit {
         let most = self.stamina().1;
         let stamina = self.catalog.abnormality_stamina_on_begin(id, most);
         frames.extend(self.change_stamina(stamina)?);
+        frames.extend(self.change_cooldowns(id, |change| {
+            change.when == CooldownMoment::Begun && !change.starts
+        })?);
         // A stack trigger may have used it up.
         let Some(&running_until) = self.abnormalities.active.get(&id) else {
             return Ok(frames);
@@ -897,6 +919,10 @@ impl Visit {
             .update_buffs(self.character().Id, &active)
     }
 
+    pub(crate) fn has_abnormality(&self, id: u32) -> bool {
+        self.abnormalities.active.contains_key(&id)
+    }
+
     /// Active abnormalities with their remaining milliseconds.
     pub fn active_abnormalities(&self) -> Vec<(u32, u64)> {
         let now = tokio::time::Instant::now();
@@ -1028,6 +1054,9 @@ impl Visit {
         }) {
             self.abnormalities.mp_cost = None;
         }
+        if !ended.is_empty() {
+            self.combat.abnormality_ended();
+        }
         let mut frames = Vec::with_capacity(ended.len());
         for Ended { id, .. } in &ended {
             let frame = S_ABNORMALITY_END {
@@ -1046,7 +1075,12 @@ impl Visit {
             frames.extend(self.refresh_stats()?);
         }
         frames.extend(self.skill_category_notices(&relocked)?);
-        for id in ended.iter().map(|ended| ended.id) {
+        for &Ended { id, reason, .. } in &ended {
+            frames.extend(self.change_cooldowns(id, |change| match change.when {
+                CooldownMoment::Begun => false,
+                CooldownMoment::Expired => reason == EndReason::Expired,
+                CooldownMoment::Ended => true,
+            })?);
             if catalog.abnormality_has_effect(id, AbnormalityEffectType::ThreeElements) {
                 frames.extend(self.restart_elements()?);
             } else if catalog.abnormality_has_effect(id, AbnormalityEffectType::ElementsReady) {

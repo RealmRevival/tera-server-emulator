@@ -928,6 +928,25 @@ impl Visit {
         Ok(frames)
     }
 
+    /// The active skills the character has learned, at their current ranks.
+    pub(crate) fn learned_skills(&self) -> &[u32] {
+        let known = self.startable.as_ref();
+        known.map_or(&[], |known| known.learned.as_slice())
+    }
+
+    /// Whether `skill` stands on its own: learned, put in place of a learned one, or not among the
+    /// skills of the client.
+    pub(crate) fn is_button(&self, catalog: &RuntimeCatalog, skill: u32) -> bool {
+        let known = self.startable.as_ref();
+        known.is_none_or(|known| known.skills.is_none())
+            || self.learned_skills().contains(&skill)
+            || self.unlocked_skills().any(|id| id == skill)
+            || catalog
+                .combat
+                .player_skill(self.template_id(), skill)
+                .is_none()
+    }
+
     /// Passive skills the character was granted or learned, at their current ranks.
     pub(crate) fn passive_skills(&self) -> Vec<u64> {
         let character = self.character();

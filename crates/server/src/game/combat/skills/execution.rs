@@ -270,14 +270,12 @@ fn apply_cast_abnormalities(
     if skill_info.is_some_and(|skill| skill.is_held) {
         frames.extend(visit.charging_started(categories)?);
     }
-    let connection_effect = skill_info
-        .and_then(|skill| skill.connection_effect)
-        .filter(|effect| {
-            catalog
-                .abnormality_duration(effect.abnormality_id)
-                .is_some()
-        });
-    if let Some(effect) = connection_effect {
+    // A catalog without start abnormalities still knows those that connections need.
+    let start = skill_info.map_or(&[][..], |skill| skill.start_abnormalities.as_slice());
+    let connection = skill_info
+        .filter(|_| start.is_empty())
+        .and_then(|skill| skill.connection_effect);
+    for effect in start.iter().copied().chain(connection) {
         if effect.delay_ms == 0 {
             frames.extend(visit.receive_from_skill(effect.abnormality_id, categories)?);
         } else {
@@ -995,6 +993,7 @@ pub(in crate::game::combat) async fn play_skill(
         evasive,
         stamina_recovery_delay_ms,
         free_mp,
+        debt,
     }) = prepare_cast(&catalog, visit, &mut cast, &mut frames)?
     else {
         return Ok(frames);
@@ -1110,6 +1109,10 @@ pub(in crate::game::combat) async fn play_skill(
     );
     visit.combat.next_action_id = visit.combat.next_action_id.wrapping_add(1).max(1);
     let action_id = visit.combat.next_action_id;
+    if let Some(mut debt) = debt {
+        debt.action_id = action_id;
+        visit.combat.debts.push(debt);
+    }
     // Locks belong to the cast that fires at them.
     if !cast.targets.is_empty() {
         visit.combat.fired_locks.action_id = action_id;
