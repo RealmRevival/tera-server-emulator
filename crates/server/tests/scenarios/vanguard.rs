@@ -539,6 +539,7 @@ async fn a_full_bag_gets_its_pay_by_mail() {
         while store.grant_loot(1, filler, 1, 0).unwrap().is_some() {
             filler += 1;
         }
+        store.set_reputation(1, VANGUARD, 19_970).unwrap();
     }
     let (mut alice, _) = world.alice().await;
     swing_until(&mut alice, 16280.0, opcode::S_COMPLETE_EVENT_MATCHING_QUEST).await;
@@ -552,8 +553,10 @@ async fn a_full_bag_gets_its_pay_by_mail() {
         (mails[0].title.as_str(), mails[0].items[0].amount),
         ("Rewards", 3)
     );
-    // The money and points do not wait for room.
-    assert_eq!(world.points(1), [(VANGUARD, 40)]);
+    // The money and points do not wait for room, but ten points are above the maximum.
+    assert_eq!(world.points(1), [(VANGUARD, 20_000)]);
+    assert_eq!(one::<S_SEND_CHANGE_REPUTATION_POINT>(&paid).Gained, 30);
+    assert!(says(&paid, "SMT_CANNOT_GAIN_REPUTATION_POINT_BY_MAXLIMIT"));
 
     let bonus = collect(&mut alice).await;
     assert!(says(

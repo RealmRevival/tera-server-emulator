@@ -69,22 +69,27 @@ pub(crate) fn cancel(visit: &mut Visit, id: i32) -> io::Result<Vec<Vec<u8>>> {
     Ok(vec![ended.encode()?])
 }
 
-/// Buys one `item` while the dressing room is open.
+/// Buys one `item` while the dressing room is open. The client does not wait for the answer, but
+/// it always gets one.
 pub(crate) async fn buy(
     db: Database,
     catalog: std::sync::Arc<RuntimeCatalog>,
     visit: &mut Visit,
     item: u32,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let refused = || system_message("SMT_STYLESHOP_BUY_ERROR", &[]);
     if visit.contracts.dressing_room.is_none() || visit.vitals().hp <= 0 {
-        return Ok(Vec::new());
+        return refused();
     }
     let Some((reputation, mut goods)) = offers(&catalog) else {
-        return Ok(Vec::new());
+        return refused();
     };
     let Some((_, good)) = goods.find(|&(offered, _)| offered == item) else {
-        return Ok(Vec::new());
+        return refused();
     };
+    if let Some(message) = inventory::not_for(&catalog, visit, item) {
+        return system_message(message, &[]);
+    }
     if reputation.grade < good.grade {
         return system_message("SMT_CANNOT_BUY_REPUTATION_ITEM", &[]);
     }

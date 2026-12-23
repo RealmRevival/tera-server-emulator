@@ -1,26 +1,27 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! Merchants that take the points of a reputation. The Vanguard quartermaster of Highwatch
-//! (183:2058) sells glyph tokens and scrolls.
+//! Merchants that take the points of a reputation. The crystal merchant of Highwatch
+//! (183:2059) sells crystals for Vanguard points.
 
 use super::*;
 use tera_database::Container;
 
 const VANGUARD: i32 = 609;
-const QUARTERMASTER: (u16, u32) = (183, 2058);
+const MERCHANT: (u16, u32) = (183, 2059);
+const MENU: i32 = 6090;
 const POINT_SHOP: i32 = 49;
 /// Stack to ten; 300 points each.
-const GLYPHS: u32 = 97000;
+const NIVEOTS: u32 = 8626;
 /// Does not stack; 2,000 points.
-const SCROLL: u32 = 4903;
+const ZYRK: u32 = 8912;
 /// Takes a higher grade than anybody has.
-const HIGH_RANK: u32 = 97001;
+const HIGH_RANK: u32 = 8633;
 /// Belongs to an event.
-const EVENT: u32 = 97002;
+const EVENT: u32 = 8127;
 /// The client data has no price for it.
-const UNPRICED: u32 = 97003;
+const UNPRICED: u32 = 8113;
 /// Nothing can use it yet.
-const HELD_BACK: u32 = 340_006;
+const HELD_BACK: u32 = 96_107;
 const DOOR: [f32; 3] = [16_260.0, 1_253.0, -4_410.0];
 
 struct World {
@@ -32,7 +33,7 @@ struct World {
 }
 
 impl World {
-    /// Alice with `points` next to the quartermaster.
+    /// Alice with `points` next to the merchant.
     async fn new(points: i32) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("test.db");
@@ -46,21 +47,21 @@ impl World {
         write(
             "item_metadata.json",
             r#"{"equipment":{},"categories":{},"cooldowns":{},
-                "max_stacks":{"97000":10},"event_items":[97002]}"#,
+                "max_stacks":{"8626":10},"event_items":[8127]}"#,
         );
         write(
             "reputations.json",
             r#"[{"Id":609,"Group":3,"Grade":6,"MostPoints":20000,"Goods":{
-                "97000":{"Price":300,"Grade":6},"97001":{"Price":300,"Grade":7},
-                "97002":{"Price":300,"Grade":6},"4903":{"Price":2000,"Grade":5},
-                "340006":{"Price":2250,"Grade":6}}}]"#,
+                "8626":{"Price":300,"Grade":6},"8633":{"Price":300,"Grade":7},
+                "8127":{"Price":300,"Grade":6},"8912":{"Price":2000,"Grade":5},
+                "96107":{"Price":2250,"Grade":6}}}]"#,
         );
-        let (zone, template) = QUARTERMASTER;
+        let (zone, template) = MERCHANT;
         write(
             "villager_services.json",
             &format!(
                 r#"[{{"HuntingZoneId":{zone},"TemplateId":{template},"Services":1,
-                    "Title":"Vanguard Initiative Quartermaster"}}]"#
+                    "Title":"Crystal Merchant"}}]"#
             ),
         );
         write(
@@ -221,28 +222,28 @@ async fn a_merchant_takes_points_and_gives_the_goods_once() {
         (field_u16(&list, 6).unwrap(), &list[8..16]),
         (37, &user[..])
     );
-    assert_eq!((at(&list, 16), at(&list, 20)), (contract.Id, 609));
+    assert_eq!((at(&list, 16), at(&list, 20)), (contract.Id, MENU));
     assert_eq!((at(&list, 24), at(&list, 28)), (3_000, 6));
     assert_eq!((list[32], at(&list, 33)), (0, VANGUARD));
     let first = field_u16(&list, 43).unwrap() as usize;
     assert_eq!(field_u16(&list, first).unwrap() as usize, first);
     assert_eq!(field_u16(&list, first + 2).unwrap() as usize, first + 30);
     let offer = [4, 8, 12].map(|offset| at(&list, first + offset));
-    assert_eq!(offer, [GLYPHS as i32, 300, 6]);
+    assert_eq!(offer, [NIVEOTS as i32, 300, 6]);
     let no_limits = [0, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0];
     assert_eq!(list[first + 16..first + 30], no_limits);
     let list = S_POINT_STORE_SELL_LIST::decode(&list).unwrap();
     let goods: Vec<_> = list.Tabs.iter().flat_map(|tab| &tab.Items).collect();
     let goods: Vec<_> = goods.iter().map(|good| (good.ItemId, good.Price)).collect();
-    assert_eq!(goods, [(GLYPHS, 300), (HIGH_RANK, 300), (SCROLL, 2_000)]);
+    assert_eq!(goods, [(NIVEOTS, 300), (HIGH_RANK, 300), (ZYRK, 2_000)]);
 
-    alice.send(add(contract.Id, GLYPHS, 3)).await;
+    alice.send(add(contract.Id, NIVEOTS, 3)).await;
     let basket = raw(&mut alice, opcode::S_POINT_STORE_BASKET).await;
     assert_eq!(basket.len(), 32 + 12);
     assert_eq!((&basket[8..16], at(&basket, 16)), (&user[..], contract.Id));
     let money = [20, 24, 28, 36, 40].map(|offset| at(&basket, offset));
-    assert_eq!(money, [3_000, 6, 900, GLYPHS as i32, 3]);
-    alice.send(add(contract.Id, SCROLL, 1)).await;
+    assert_eq!(money, [3_000, 6, 900, NIVEOTS as i32, 3]);
+    alice.send(add(contract.Id, ZYRK, 1)).await;
     raw(&mut alice, opcode::S_POINT_STORE_BASKET).await;
     assert_eq!((world.points(), world.bag()), (3_000, vec![]));
 
@@ -263,16 +264,16 @@ async fn a_merchant_takes_points_and_gives_the_goods_once() {
     );
     assert!(!all::<S_ITEMLIST>(&frames).is_empty());
     assert_eq!(world.points(), 100);
-    assert_eq!(world.bag(), [(GLYPHS, 3), (SCROLL, 1)]);
+    assert_eq!(world.bag(), [(NIVEOTS, 3), (ZYRK, 1)]);
 
     // The client asks for the next contract on the same menu. A hundred points are too few, and
     // the basket stays for another try.
-    alice.send(add(contract.Id, GLYPHS, 1)).await;
-    alice.send(ask_again(609)).await;
+    alice.send(add(contract.Id, NIVEOTS, 1)).await;
+    alice.send(ask_again(MENU)).await;
     let next = alice.receive_next::<S_POINT_STORE_SELL_LIST>().await;
     assert_ne!(next.ContractId, contract.Id);
     assert_eq!(next.Points, 100);
-    alice.send(add(next.ContractId, GLYPHS, 1)).await;
+    alice.send(add(next.ContractId, NIVEOTS, 1)).await;
     alice.send(commit(next.ContractId)).await;
     let lacks = [("NPCGuildName", "@npcguild:609")];
     let lacks = message("SMT_POINTSTORE_LACK_REPUTATION", &lacks);
@@ -282,7 +283,7 @@ async fn a_merchant_takes_points_and_gives_the_goods_once() {
     alice.send(commit(next.ContractId)).await;
     alice.receive_next::<S_ACCEPT_CONTRACT>().await;
     alice.frames_so_far().await;
-    assert_eq!((world.points(), world.bag()[0]), (0, (GLYPHS, 4)));
+    assert_eq!((world.points(), world.bag()[0]), (0, (NIVEOTS, 4)));
 
     drop(alice);
     world.server.await.unwrap();
@@ -293,8 +294,8 @@ async fn a_point_shop_gives_nothing_to_forged_requests() {
     let world = World::new(20_000).await;
     let (mut alice, merchant) = world.alice().await;
     // Nothing is open yet.
-    alice.send(ask_again(609)).await;
-    alice.send(add(80_000, GLYPHS, 1)).await;
+    alice.send(ask_again(MENU)).await;
+    alice.send(add(80_000, NIVEOTS, 1)).await;
     let (contract, list) = open(&mut alice, merchant).await;
     assert_eq!(list.ContractId, contract);
     alice.frames_so_far().await;
@@ -303,23 +304,23 @@ async fn a_point_shop_gives_nothing_to_forged_requests() {
     for item in [EVENT, UNPRICED, HELD_BACK, 98_309] {
         alice.send(add(contract, item, 1)).await;
     }
-    alice.send(add(contract + 1, GLYPHS, 1)).await;
+    alice.send(add(contract + 1, NIVEOTS, 1)).await;
     let stranger = player_game_id(2);
     alice
         .send(C_POINT_STORE_BUY_ADD_BASKET {
             GameId: stranger,
-            ..add(contract, GLYPHS, 1)
+            ..add(contract, NIVEOTS, 1)
         })
         .await;
     alice
         .send(C_MEDAL_STORE_BUY_ADD_BASKET {
             GameId: player_game_id(1),
             ContractId: contract,
-            ItemId: GLYPHS,
+            ItemId: NIVEOTS,
             Amount: 1,
         })
         .await;
-    alice.send(remove(contract, GLYPHS, 1)).await;
+    alice.send(remove(contract, NIVEOTS, 1)).await;
     alice.send(commit(contract)).await;
     let frames = alice.frames_so_far().await;
     assert!(all::<S_POINT_STORE_BASKET>(&frames).is_empty());
@@ -335,21 +336,21 @@ async fn a_point_shop_gives_nothing_to_forged_requests() {
     );
     let full = message("SMT_MERCHANT_CANNOT_INSERT_BASKET_FULL", &[]);
     for (item, amount) in [
-        (GLYPHS, 0),
-        (GLYPHS, -1),
-        (GLYPHS, 181),
-        (GLYPHS, i32::MAX),
-        (SCROLL, 2),
+        (NIVEOTS, 0),
+        (NIVEOTS, -1),
+        (NIVEOTS, 181),
+        (NIVEOTS, i32::MAX),
+        (ZYRK, 2),
     ] {
         alice.send(add(contract, item, amount)).await;
         assert_eq!(said(&alice.frames_so_far().await), full, "{item} {amount}");
     }
-    alice.send(add(contract, GLYPHS, 180)).await;
+    alice.send(add(contract, NIVEOTS, 180)).await;
     let basket = alice.receive_next::<S_POINT_STORE_BASKET>().await;
     assert_eq!((basket.Items.len(), basket.Cost), (18, 54_000));
     alice.send(commit(contract)).await;
     assert_eq!(said(&alice.frames_so_far().await).len(), 1);
-    alice.send(remove(contract, GLYPHS, 180)).await;
+    alice.send(remove(contract, NIVEOTS, 180)).await;
     let basket = alice.receive_next::<S_POINT_STORE_BASKET>().await;
     assert_eq!((basket.Items.len(), basket.Cost), (0, 0));
 
@@ -364,7 +365,7 @@ async fn a_point_shop_gives_nothing_to_forged_requests() {
                    VALUES (1,299001,0,?1,1)";
         world.sql.execute(sql, [slot]).unwrap();
     }
-    alice.send(add(contract, GLYPHS, 1)).await;
+    alice.send(add(contract, NIVEOTS, 1)).await;
     alice.send(commit(contract)).await;
     let frames = alice.frames_so_far().await;
     assert_eq!(said(&frames), message("SMT_INVEN_FULL", &[]));
@@ -398,21 +399,21 @@ async fn a_point_shop_stays_with_its_merchant() {
     // Bought from the edge of its range, the next contract is still there and not here.
     let edge = 16_290.0 - 340.0;
     alice.send(walk(edge)).await;
-    alice.send(add(contract, GLYPHS, 1)).await;
+    alice.send(add(contract, NIVEOTS, 1)).await;
     alice.send(commit(contract)).await;
     alice.receive_next::<S_ACCEPT_CONTRACT>().await;
-    alice.send(ask_again(609)).await;
+    alice.send(ask_again(MENU)).await;
     let next = alice
         .receive_next::<S_POINT_STORE_SELL_LIST>()
         .await
         .ContractId;
-    alice.send(add(next, GLYPHS, 1)).await;
+    alice.send(add(next, NIVEOTS, 1)).await;
     alice.receive_next::<S_POINT_STORE_BASKET>().await;
     alice.send(walk(edge - 20.0)).await;
     let ended = alice.receive_next::<S_CANCEL_CONTRACT>().await;
     assert_eq!((ended.Type, ended.Id), (POINT_SHOP, next));
     alice.send(commit(next)).await;
-    alice.send(ask_again(609)).await;
+    alice.send(ask_again(MENU)).await;
     let frames = alice.frames_so_far().await;
     assert!(all::<S_ACCEPT_CONTRACT>(&frames).is_empty());
     assert!(all::<S_POINT_STORE_SELL_LIST>(&frames).is_empty());

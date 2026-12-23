@@ -29,7 +29,7 @@ pub(crate) fn points(
     known.map(|known| update(visit, known, left)).transpose()
 }
 
-/// Shows a payment, or that the character cannot hold more points.
+/// Shows a payment, and that the character cannot hold more points when some are lost.
 pub(super) fn paid(
     catalog: &RuntimeCatalog,
     visit: &Visit,
@@ -38,21 +38,24 @@ pub(super) fn paid(
     let Some(reputation) = catalog.reputation(paid.reputation) else {
         return Ok(Vec::new());
     };
-    if paid.gained == 0 {
+    let mut full = Vec::new();
+    if paid.lost > 0 || paid.gained == 0 {
         let name = format!("@npcguild:{}", paid.reputation);
-        return system_message(
+        full = system_message(
             "SMT_CANNOT_GAIN_REPUTATION_POINT_BY_MAXLIMIT",
             &[("NpcGuildName", &name)],
-        );
+        )?;
+    }
+    if paid.gained == 0 {
+        return Ok(full);
     }
     let gained = S_SEND_CHANGE_REPUTATION_POINT {
         Reputation: paid.reputation,
         Gained: paid.gained,
     };
-    Ok(vec![
-        update(visit, reputation, paid.points)?,
-        gained.encode()?,
-    ])
+    let mut frames = vec![update(visit, reputation, paid.points)?, gained.encode()?];
+    frames.extend(full);
+    Ok(frames)
 }
 
 /// The reputations of the named character, who has to be online. No name is the player's own.

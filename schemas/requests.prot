@@ -153,12 +153,12 @@ packet S_UPDATE_EVENT_MATCHING_BONUS_INFO {
     int32 Index = 0;
 }
 
-# The reputation window of the named character.
 # The button of the window that leads to the merchants for points.
 packet C_REQUEST_REPUTATION_STORE_TELEPORT {
     stamp Stamp;
 }
 
+# The reputation window of the named character.
 packet C_NPCGUILD_LIST {
     string Name = "";
     int32 Unk1 = 0;
