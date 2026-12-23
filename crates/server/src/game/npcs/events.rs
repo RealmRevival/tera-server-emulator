@@ -153,17 +153,35 @@ impl NpcRegistry {
         });
     }
 
-    /// Fires `NpcReset` events when an NPC leaves combat and resets. What its HP have set off
-    /// ends, if it may happen again.
+    /// Fires `NpcReset` events when an NPC leaves combat and resets. What its lost HP have set
+    /// off ends, if it may happen again, and what they were about to set off does not begin. An
+    /// NPC that is whole again has the AI it begins with.
     pub(super) fn queue_npc_reset(&mut self, space: WorldSpace, key: tera_datacenter::QuestNpc) {
         if let Some(catalog) = self.catalog.clone() {
             let events = catalog.combat.dungeon_events();
-            let ends = |event: &tera_datacenter::DungeonEvent| {
-                matches!(event.trigger, DungeonEventTrigger::NpcHp(hp) if hp.npc.key() == key)
-                    && event.repeat
+            // A death is no wound: that of another NPC of the kind goes on.
+            let by_wounds = |index: usize| {
+                events.get(index).filter(|event| {
+                    matches!(event.trigger, DungeonEventTrigger::NpcHp(hp)
+                        if hp.npc.key() == key && hp.percent > 0.0)
+                })
             };
+            let ends = |index| by_wounds(index).is_some_and(|event| event.repeat);
             let running = &mut self.events.running;
-            running.retain(|run| run.space != space || !events.get(run.event).is_some_and(ends));
+            running.retain(|run| run.space != space || !ends(run.event));
+            let pending = &mut self.events.pending;
+            pending.retain(|&(at, index)| at != space || by_wounds(index).is_none());
+            let npcs = self.npcs.within(space).filter(|npc| {
+                npc.ai_switched && npc.template.key == key && !npc.in_fight && npc.heals()
+            });
+            for id in npcs.map(|npc| npc.game_id).collect::<Vec<_>>() {
+                if let Some(npc) = self.npcs.get_mut(&id)
+                    && let Some(own) = catalog.combat.npc_ai(key, 0)
+                {
+                    npc.take_ai(own);
+                    npc.ai_switched = false;
+                }
+            }
         }
         self.queue_matching(
             space,
@@ -246,7 +264,11 @@ impl NpcRegistry {
                     .running
                     .iter()
                     .any(|run| run.space == space && run.event == index);
-                if running || (!event.repeat && !self.events.fired.insert((space, index))) {
+                // A reset cleans up after every try, even where the data has it once: what it
+                // cleans up comes back with every try, too (emulator choice).
+                let again =
+                    event.repeat || matches!(event.trigger, DungeonEventTrigger::NpcReset(_));
+                if running || (!again && !self.events.fired.insert((space, index))) {
                     continue;
                 }
                 let choice = event.choose(self.unit_roll());

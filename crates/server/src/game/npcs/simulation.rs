@@ -170,6 +170,7 @@ impl NpcRegistry {
                     npc.last_player_attacker = None;
                     npc.hitters.clear();
                     npc.returning = false;
+                    npc.in_fight = false;
                     npc.moving_speed = None;
                     npc.state = NpcStatus::Peace;
                     if let Ok(frame) = npc.spawn_packet().encode() {
@@ -328,7 +329,7 @@ impl NpcRegistry {
                 let Some(other) = npc.npc_target else {
                     npc.combat_ai.reset();
                     // The opponent died or was dropped: leave combat instead of idling in it.
-                    if npc.state == NpcStatus::Combat && npc.active_attack.is_none() {
+                    if npc.in_fight && npc.active_attack.is_none() {
                         npc.next_attack_at = None;
                         npc.leave_combat(&online);
                         resets.push((npc.space, npc.template.key));

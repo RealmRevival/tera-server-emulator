@@ -585,13 +585,20 @@ impl Walker {
                         continue;
                     };
                     let life = catalog.combat.npc(key).map_or(1, |npc| npc.max_hp);
-                    // Scripts wait for shares of its life. It walks about in the fight.
+                    // Scripts wait for shares of its life. It walks about in the fight, and one
+                    // that has turned home cannot be hit and is whole again.
                     let space = self.visit.world_space();
-                    for _ in 0..11 {
+                    let mut blows = 0;
+                    for _ in 0..150 {
                         let Some(at) = self.npcs.lock().npc_position(space, id) else {
                             break;
                         };
-                        fought += self.strike(at, life / 10 + 1);
+                        let hit = self.strike(at, life / 10 + 1);
+                        fought += hit;
+                        blows = if hit == 0 { 0 } else { blows + 1 };
+                        if blows > 11 {
+                            break;
+                        }
                         self.simulate_ticks(1).await;
                     }
                     if self.npcs.lock().npc_position(space, id).is_none() {

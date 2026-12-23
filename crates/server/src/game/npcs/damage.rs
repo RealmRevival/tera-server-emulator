@@ -201,6 +201,7 @@ impl NpcRegistry {
             }
             // The hit reply carries the combat status itself.
             npc.state = super::NpcStatus::Combat;
+            npc.in_fight = true;
         }
         let newly_aggroed = !killed
             && engages
@@ -389,15 +390,19 @@ impl NpcRegistry {
             landed: false,
         });
         npc.heading = reaction_heading;
+        let home = (npc.spawn_xyz, npc.leash_sq());
         let (from, body, zone) = (
             npc.xyz,
             Self::npc_displacement_body(npc),
             npc.space.zone_id(),
         );
         // The landing is settled at once: the throw stops
-        // at object NPCs and walks without the falling check, so it may go over a ledge.
-        let stopped = self.stop_at_obstacles(space, Some(npc_id), body, from, dest_xyz);
-        let landing = crate::game::terrain::walk_reachable(zone, from, stopped, false).end;
+        // at object NPCs and at the leash, and walks without the falling check, so it may go over a
+        // ledge.
+        let landing = super::reactions::within_leash(home, from, dest_xyz, |to| {
+            let stopped = self.stop_at_obstacles(space, Some(npc_id), body, from, to);
+            crate::game::terrain::walk_reachable(zone, from, stopped, false).end
+        });
         if let Some(air) = self
             .npcs
             .get_mut(&npc_id)

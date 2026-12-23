@@ -85,7 +85,13 @@ impl SpawnedNpc {
                 } else {
                     0.0
                 };
-            let alert_radius = self.template.behavior.alert_radius.max(0.0);
+            // With a fight behind it that is not over yet, it takes on whom it would attack anyway
+            // but does not stop to watch anybody: it goes home first.
+            let alert_radius = if self.in_fight {
+                0.0
+            } else {
+                self.template.behavior.alert_radius.max(0.0)
+            };
             let aggro_sq = aggro_radius * aggro_radius;
             let alert_sq = alert_radius * alert_radius;
 

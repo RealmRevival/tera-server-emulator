@@ -416,9 +416,19 @@ impl CombatAiState {
     /// The NPC has another AI: nothing of the one before counts any more.
     pub(super) fn change_ai(&mut self) {
         self.reset();
+        self.forget_pattern();
+        self.queued = None;
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_pattern_list(&self) -> bool {
+        self.pattern_list.is_some()
+    }
+
+    /// Begins with the first pattern again.
+    pub(super) fn forget_pattern(&mut self) {
         self.pattern_list = None;
         self.phase = None;
-        self.queued = None;
     }
 
     /// Switches to another pattern list; its pattern starts at the next choice.

@@ -170,6 +170,7 @@ impl SpawnedNpc {
         !self.alive
             || self.state == NpcStatus::Peace
                 && !self.returning
+                && !self.in_fight
                 && self.alert_target.is_none()
                 && self.aggro_target.is_none()
                 && self.npc_target.is_none()

@@ -173,6 +173,7 @@ impl NpcRegistry {
                     .filter(|npc| npc.matches(space, change.npc))
                 {
                     npc.take_ai(ai);
+                    npc.ai_switched = change.ai != 0;
                 }
             }
             DungeonEventAction::Wait => {}
@@ -311,7 +312,7 @@ impl NpcRegistry {
 impl SpawnedNpc {
     /// Goes on with another AI, whose patterns begin anew; the attack under way ends as it would.
     /// An AI without attacks is a monster that does not fight.
-    fn take_ai(&mut self, ai: Option<&tera_datacenter::NpcCombatAi>) {
+    pub(super) fn take_ai(&mut self, ai: Option<&tera_datacenter::NpcCombatAi>) {
         self.template.behavior.combat_ai = ai.cloned();
         self.combat_ai.change_ai();
         self.ai_off = ai.is_some_and(|ai| ai.attacks.is_empty());

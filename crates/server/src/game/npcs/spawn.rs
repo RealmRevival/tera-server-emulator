@@ -170,6 +170,8 @@ impl NpcRegistry {
                 path_retry_at: None,
                 path_failures: 0,
                 chased: None,
+                in_fight: false,
+                ai_switched: false,
                 recovers_at,
             },
         );

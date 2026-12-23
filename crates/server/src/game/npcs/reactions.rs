@@ -330,10 +330,10 @@ pub fn area_reaction(
         .map_or(fallback, |area| area.reaction)
 }
 
-/// Where a slide `from → to` that ends at `clear(to)` leaves an NPC that lives at `spawn` and may
-/// stray as far as `leash_sq` says: past that it would forget the fight and go home, so the slide
+/// Where a slide or a throw `from → to` that ends at `clear(to)` leaves an NPC that lives at `spawn` and may
+/// stray as far as `leash_sq` says: past that it would forget the fight and go home, so it
 /// ends there (an emulator choice).
-fn within_leash(
+pub(super) fn within_leash(
     (spawn, leash_sq): ([f32; 3], f32),
     from: [f32; 3],
     to: [f32; 3],
@@ -405,10 +405,16 @@ impl NpcRegistry {
             crate::game::terrain::walk_reachable(zone, from, clear, false).end
         };
         let strike = (push.from, push.heading);
-        let open = |from, to| within_leash(home, from, to, |to| clear(self, from, to));
+        let open = |registry: &Self, from, to| {
+            within_leash(home, from, to, |to| clear(registry, from, to))
+        };
         // Fixed objects stay where they are (an emulator choice).
         let slide = (!fixed)
-            .then(|| reactions::slide(push.area, motion, Some(size), at, strike, open))
+            .then(|| {
+                reactions::slide(push.area, motion, Some(size), at, strike, |from, to| {
+                    open(self, from, to)
+                })
+            })
             .flatten();
         let npc = self.npcs.get_mut(&npc_id)?;
         npc.moving_speed = None;
@@ -438,7 +444,7 @@ impl NpcRegistry {
         npc.next_attack_at = npc.next_attack_at.max(Some(reaction.ends));
         let landing = match slide {
             Some(slide) => slide.to,
-            None => clear(self, at, reaction.destination()),
+            None => open(self, at, reaction.destination()),
         };
         if let Some(npc) = self.npcs.get_mut(&npc_id) {
             npc.xyz = landing;

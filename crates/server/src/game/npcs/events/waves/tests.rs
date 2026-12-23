@@ -625,6 +625,134 @@ fn a_monster_is_whole_again_and_untouchable_on_its_way_home() {
     assert!(scene.flag("half") && !scene.flag("once") && !scene.flag("late"));
 }
 
+/// Lets the wounded monster forget its enemy, who dies.
+fn win(scene: &mut Scene, id: u64) {
+    let players = scene.players.clone();
+    players.lock().players.get_mut(&1).unwrap().hp = 0;
+    scene.registry.npcs.get_mut(&id).unwrap().clear_aggro();
+    scene.registry.tick(&players, &Default::default(), None);
+}
+
+/// The hero stands again beside the monster, which is back home.
+fn try_again(scene: &mut Scene, id: u64) {
+    let hero = |player: &mut Player| player.hp = player.max_hp;
+    hero(scene.players.lock().players.get_mut(&1).unwrap());
+    let npc = scene.registry.npcs.get_mut(&id).unwrap();
+    npc.returning = false;
+    npc.state = NpcStatus::Peace;
+}
+
+#[test]
+fn a_bystander_does_not_keep_a_monster_from_going_home() {
+    let (mut scene, id) = wounded(WOLF);
+    // One that watches who comes near, but attacks nobody by itself.
+    let npc = scene.registry.npcs.get_mut(&id).unwrap();
+    npc.template.behavior.alert_radius = 500.0;
+    npc.template.behavior.aggressive = false;
+    npc.engage_after = None;
+    let players = scene.players.clone();
+    let mut bystander = {
+        let (mailbox, _) = mpsc::channel(256);
+        let (work, _) = mpsc::channel(256);
+        player(&scene.registry, mailbox, work)
+    };
+    (bystander.id, bystander.x) = (2, 350.0);
+    bystander.visible_npcs.insert(id);
+    players.lock().players.insert(2, bystander);
+    assert!(hit(&mut scene, id));
+    win(&mut scene, id);
+    let npc = &scene.registry.npcs[&id];
+    assert_eq!((npc.state, npc.alert_target), (NpcStatus::Return, None));
+    assert!(npc.hp == npc.max_hp && !npc.in_fight);
+}
+
+#[test]
+fn a_throw_does_not_carry_a_monster_past_its_leash() {
+    let thrown = QuestNpc {
+        hunting_zone_id: 2,
+        template_id: 1,
+    };
+    let (mut scene, id) = wounded(thrown);
+    scene.registry.npcs.get_mut(&id).unwrap().xyz[0] = 950.0;
+    scene
+        .registry
+        .npcs
+        .get_mut(&id)
+        .unwrap()
+        .template
+        .behavior
+        .leash_range = 1_000.0;
+    let rule = tera_assets::SkillAirReaction {
+        can_start: true,
+        first_duration_ms: 500,
+        duration_ms: 500,
+        distance: 300,
+    };
+    let from = [900.0, 0.0, 0.0];
+    let air = scene.registry.apply_air_reaction(SPACE, id, from, rule);
+    assert!(air.is_some());
+    let landing = scene.registry.npcs[&id].air_reaction.unwrap().dest_xyz;
+    assert!((990.0..=1_000.0).contains(&landing[0]), "{landing:?}");
+}
+
+#[test]
+fn a_reset_cleans_up_after_every_try() {
+    let reset = r#"{"npcReset": {"huntingZoneId": 88, "templateId": 5000}}"#;
+    let once = event(reset, &flag("clean")).replace(r#""repeat": true"#, r#""repeat": false"#);
+    let mut scene = Scene::new(&[once], &[territory(1, "", &[npc(5000, 0, "")])]);
+    scene.spawn(1);
+    let id = scene.living(1)[0];
+    let see = |hero: &mut Player| hero.visible_npcs.insert(id);
+    see(scene.players.lock().players.get_mut(&1).unwrap());
+    for _ in 0..2 {
+        assert!(hit(&mut scene, id));
+        win(&mut scene, id);
+        assert!(scene.flag("clean"));
+        scene.clear_flag("clean");
+        try_again(&mut scene, id);
+    }
+}
+
+#[test]
+fn a_healed_boss_begins_with_its_first_pattern_and_its_own_ai() {
+    let bahaar = QuestNpc {
+        hunting_zone_id: 444,
+        template_id: 2000,
+    };
+    for (key, healed) in [(WOLF, true), (bahaar, false)] {
+        let (mut scene, id) = wounded(key);
+        assert!(hit(&mut scene, id));
+        let npc = scene.registry.npcs.get_mut(&id).unwrap();
+        npc.combat_ai.change_pattern_list(3);
+        npc.decoy = Some(77);
+        npc.leave_combat(&scene.players.lock());
+        assert_eq!(npc.combat_ai.has_pattern_list(), !healed);
+        assert!(npc.decoy.is_none());
+    }
+    // An event had given it another AI, one that does not fight.
+    let (mut scene, id) = wounded(WOLF);
+    assert!(hit(&mut scene, id));
+    let npc = scene.registry.npcs.get_mut(&id).unwrap();
+    let other = tera_datacenter::NpcCombatAi::default();
+    npc.take_ai(Some(&other));
+    npc.ai_switched = true;
+    npc.leave_combat(&scene.players.lock());
+    assert!(npc.ai_off);
+    scene.registry.queue_npc_reset(SPACE, WOLF);
+    let npc = &scene.registry.npcs[&id];
+    assert!(!npc.ai_off && !npc.ai_switched);
+}
+
+#[test]
+fn what_the_last_blow_set_off_does_not_begin_after_a_reset() {
+    let (mut scene, id) = wounded(WOLF);
+    scene.registry.apply_damage(SPACE, id, 1, 3_000).unwrap();
+    scene.registry.npcs.get_mut(&id).unwrap().clear_aggro();
+    scene.registry.queue_npc_reset(SPACE, WOLF);
+    scene.pass(1);
+    assert!(!scene.flag("half") && !scene.flag("once"));
+}
+
 #[test]
 fn some_bosses_keep_their_wounds() {
     let bahaar = QuestNpc {
@@ -659,6 +787,13 @@ fn some_monsters_recover_by_themselves() {
     // Until it is whole its space does not rest.
     assert!(npc.is_recovering());
     npc.hp = npc.max_hp;
+    assert!(!npc.is_recovering());
+    // 0.001% of its few HP are less than one: it never becomes whole, and nobody waits for it.
+    npc.template.key = QuestNpc {
+        hunting_zone_id: 489,
+        template_id: 5002,
+    };
+    npc.hp = 1_000;
     assert!(!npc.is_recovering());
 }
 

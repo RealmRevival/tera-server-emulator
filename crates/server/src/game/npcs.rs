@@ -331,6 +331,10 @@ pub struct SpawnedNpc {
     path_retry_at: Option<Instant>,
     /// Failed path searches in a row.
     path_failures: u8,
+    /// It has entered a fight and not left it yet, whatever it does for the moment.
+    in_fight: bool,
+    /// An event has given it another AI than the one it begins with.
+    ai_switched: bool,
     /// When its HP recover next, if they do by themselves.
     recovers_at: Option<Instant>,
     /// Where the target was at the last step toward it.
@@ -395,6 +399,7 @@ impl SpawnedNpc {
             return;
         }
         self.state = status;
+        self.in_fight |= status == NpcStatus::Combat;
         let now = Instant::now();
         let (enraged, remaining_ms) = self.enrage_status(now);
         if let Ok(frame) = status.encode_with_enrage(
@@ -429,7 +434,6 @@ impl SpawnedNpc {
         self.drop_attack();
         self.next_attack_at = None;
         self.npc_target = None;
-        self.decoy = None;
         self.combat_ai.reset();
         self.leave_combat(online);
     }
@@ -452,6 +456,8 @@ impl SpawnedNpc {
     /// straight to peace when already there. Its wounds heal at once, unless its AI keeps them,
     /// and what its HP have set off can happen again.
     pub(super) fn leave_combat(&mut self, online: &Online) {
+        self.in_fight = false;
+        self.decoy = None;
         self.hitters.clear();
         self.clear_aggro();
         self.end_anger();
@@ -461,9 +467,10 @@ impl SpawnedNpc {
         let carried = self.abnormalities.iter().map(|&(id, _)| id);
         self.left_behind = carried.collect();
         self.hp_events_fired.clear();
-        let key = self.template.key;
-        if !tera_assets::npc_keeps_wounds(key.hunting_zone_id, key.template_id) {
+        if self.heals() {
             self.change_hp(online, self.max_hp - self.hp);
+            // The next fight begins with the first pattern.
+            self.combat_ai.forget_pattern();
         }
         if dist_sq_3d(self.xyz, self.spawn_xyz) > 4.0 {
             self.returning = true;
@@ -471,6 +478,12 @@ impl SpawnedNpc {
         } else {
             self.set_state(online, NpcStatus::Peace, 0);
         }
+    }
+
+    /// Whether its wounds heal when a fight is over.
+    fn heals(&self) -> bool {
+        let key = self.template.key;
+        !tera_assets::npc_keeps_wounds(key.hunting_zone_id, key.template_id)
     }
 
     /// Gains or loses HP outside of any skill and shows it.
@@ -518,12 +531,20 @@ impl SpawnedNpc {
         }
     }
 
+    /// The HP it gains or loses by itself, and after how many seconds each time.
+    fn recovery(&self) -> Option<(i64, u64)> {
+        self.recovers_at?;
+        let key = self.template.key;
+        let (share, seconds) = tera_assets::npc_hp_recovery(key.hunting_zone_id, key.template_id)?;
+        // A share of less than one HP is none.
+        let change = (self.max_hp as f64 * share) as i64;
+        (change != 0).then_some((change, seconds.max(1)))
+    }
+
     /// Whether its HP are about to change by themselves.
     fn is_recovering(&self) -> bool {
-        let key = self.template.key;
-        let rule = || tera_assets::npc_hp_recovery(key.hunting_zone_id, key.template_id);
-        self.recovers_at.is_some()
-            && rule().is_some_and(|(share, _)| share < 0.0 || self.hp < self.max_hp)
+        let recovery = self.recovery();
+        recovery.is_some_and(|(change, _)| change < 0 || self.hp < self.max_hp)
     }
 
     /// The HP some monsters gain or lose by themselves, in a fight and out of it. Returns
@@ -532,13 +553,11 @@ impl SpawnedNpc {
         if self.recovers_at.is_none_or(|at| now < at) {
             return false;
         }
-        let key = self.template.key;
-        let rule = tera_assets::npc_hp_recovery(key.hunting_zone_id, key.template_id);
-        let Some((share, seconds)) = rule else {
+        let Some((change, seconds)) = self.recovery() else {
             return false;
         };
-        self.recovers_at = Some(now + Duration::from_secs(seconds.max(1)));
-        self.change_hp(online, (self.max_hp as f64 * share) as i64);
+        self.recovers_at = Some(now + Duration::from_secs(seconds));
+        self.change_hp(online, change);
         self.hp == 0
     }
 
