@@ -2,7 +2,9 @@
 
 All notable changes to the TERA emulator. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). Releases stay alpha (`0.x.y-alpha`) until the roadmap's playable milestone; alpha releases are published as full GitHub releases, not pre-releases.
 
-## [Unreleased]
+## [0.6.0-alpha] - 2026-12-23
+
+The main story can be played past level 9, where 0.5.0-alpha and 0.5.1-alpha stopped. New are crafting, fishing, gathering, enhancement points, glyphs, boxes, dungeon matching and more, below. Databases of all earlier releases open as they are; the server keeps a copy when it has to change one. The launcher rebuilds the game data (catalog format 141) on the first start and then builds terrain and walls in the background, which takes longer. Everything here has automated tests, but little of it has been seen in the desktop client yet: please report what looks wrong.
 
 ### Added
 - Dungeon matching: a full party enters a dungeon through the window, into a copy of its own.
@@ -57,7 +59,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Many glyphs that did nothing work, among them faster charging, longer range and lower HP costs.
 - Quests come at the level and for the class they are meant for, and those without a giver begin by themselves. Items from hunts, documents, scrolls and recipes count for their tasks, and a lost quest item comes back.
 - New Reapers begin at level 50 on their own map with their own story. Reapers made before stay as they are.
-- The main story can be played past level 9. In 0.5.0-alpha the boss of "For the Children" never came, which stopped every class but the Reaper there; the dungeons of "Never Let Go", "The Reckoning" and two more stayed empty later on. Their scripts start now.
+- The main story can be played past level 9. In 0.5.0-alpha and 0.5.1-alpha the boss of "For the Children" never came, which stopped every class but the Reaper there; the dungeons of "Never Let Go", "The Reckoning" and two more stayed empty later on. Their scripts start now.
 - Who dies, leaves or logs out in a dungeon of the main story can come back and play it on: the quest returns to the task that starts the scene, and everybody has a copy of the 59 dungeons made for one player.
 - Kelsaik in "Sikander's Bane" (level 54) strikes with the skill the quest waits for, so the main story can be played to its end with every class.
 - Dying in a story dungeon that several players share no longer leaves the quest waiting for a scene that has been played ("Visions of Destiny", "Sikander's Bane"). Tasks outside a dungeon are no longer repeated, which had made one side quest impossible to finish.
@@ -283,6 +285,7 @@ First packaged alpha for the Gameforge EU `115.02` x64 client. It needs your own
 - Adventure coins do not regenerate; nothing spends them yet.
 - The launcher's News tab shows the Git history only in a source checkout.
 
+[0.6.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.6.0-alpha
 [0.5.1-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.5.1-alpha
 [0.5.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.5.0-alpha
 [0.4.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.4.0-alpha
