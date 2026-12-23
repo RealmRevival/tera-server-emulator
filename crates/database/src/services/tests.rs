@@ -495,13 +495,27 @@ fn dungeon_clears_count_per_character_and_continent() {
 fn a_dungeon_knows_once_where_a_character_came_from() {
     let mut db = store();
     let (inside, home) = ((9087, [1.0, 2.0, 3.0], 4), (5, [6.0, 7.0, 8.0], -9));
+    let exit = (7001, [11.0, 12.0, 13.0], 14);
+    let stands = |db: &Store| {
+        let sql = "SELECT zone_id,x FROM characters WHERE id=1";
+        let place = db
+            .connection
+            .query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)));
+        place.unwrap()
+    };
     db.enter_dungeon(1, inside, home).unwrap();
-    assert_eq!(db.take_dungeon_return(1, 9088).unwrap(), None);
-    assert_eq!(db.take_dungeon_return(1, 9087).unwrap(), Some(home));
-    assert_eq!(db.take_dungeon_return(1, 9087).unwrap(), None);
+    assert_eq!(stands(&db), (9087, 1.0));
+    assert_eq!(db.leave_dungeon(1, 9087, Some(exit)).unwrap(), Some(home));
+    assert_eq!(stands(&db), (5, 6.0));
+    // It is asked once; then only the exit is left.
+    assert_eq!(db.leave_dungeon(1, 9087, None).unwrap(), None);
+    assert_eq!(stands(&db), (5, 6.0));
+    assert_eq!(db.leave_dungeon(1, 9087, Some(exit)).unwrap(), Some(exit));
+    assert_eq!(stands(&db), (7001, 11.0));
+    // Whoever is somewhere else has left it another way.
     db.enter_dungeon(1, inside, home).unwrap();
-    db.forget_dungeon_return(1).unwrap();
-    assert_eq!(db.take_dungeon_return(1, 9087).unwrap(), None);
+    assert_eq!(db.leave_dungeon(1, 7001, None).unwrap(), None);
+    assert_eq!(db.leave_dungeon(1, 9087, None).unwrap(), None);
 }
 
 #[test]

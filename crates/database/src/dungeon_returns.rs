@@ -28,27 +28,41 @@ impl Store {
         tx.commit()
     }
 
-    pub fn forget_dungeon_return(&self, owner: i32) -> Result<()> {
-        self.connection.execute(
-            "DELETE FROM character_dungeon_returns WHERE character_id=?1",
-            [owner],
-        )?;
-        Ok(())
-    }
-
-    /// Where a character entered the dungeon `continent` from. It is asked once: whoever
-    /// leaves is out.
-    pub fn take_dungeon_return(&self, owner: i32, continent: i32) -> Result<Option<Place>> {
-        self.connection
+    /// Moves a character out of the dungeon `continent`: back to where it entered from, otherwise
+    /// to `exit`. Returns where it stands now, or `None` if neither is known; then it stays.
+    /// Either way it knows no way back any more, also from other dungeons.
+    pub fn leave_dungeon(
+        &mut self,
+        owner: i32,
+        continent: i32,
+        exit: Option<Place>,
+    ) -> Result<Option<Place>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let back = tx
             .query_row(
-                "DELETE FROM character_dungeon_returns WHERE character_id=?1 AND continent_id=?2
-                 RETURNING zone_id,x,y,z,heading",
+                "SELECT zone_id,x,y,z,heading FROM character_dungeon_returns
+                 WHERE character_id=?1 AND continent_id=?2",
                 params![owner, continent],
                 |row| {
                     let xyz = [row.get(1)?, row.get(2)?, row.get(3)?];
                     Ok((row.get(0)?, xyz, row.get(4)?))
                 },
             )
-            .optional()
+            .optional()?;
+        tx.execute(
+            "DELETE FROM character_dungeon_returns WHERE character_id=?1",
+            [owner],
+        )?;
+        let place = back.or(exit);
+        if let Some((zone, [x, y, z], heading)) = place {
+            tx.execute(
+                "UPDATE characters SET zone_id=?2, x=?3, y=?4, z=?5, heading=?6 WHERE id=?1",
+                params![owner, zone, x, y, z, heading],
+            )?;
+        }
+        tx.commit()?;
+        Ok(place)
     }
 }

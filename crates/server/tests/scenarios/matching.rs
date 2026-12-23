@@ -933,3 +933,30 @@ async fn a_dungeon_without_entries_and_price_is_announced_too() {
     drop(alice);
     scene.server.await.unwrap();
 }
+
+#[tokio::test]
+async fn who_left_by_a_scroll_is_not_sent_back_at_the_next_portal() {
+    let scene = scene(2, true).await;
+    let mut alice = scene.alice().await;
+    alice.send(wish(HIDEOUT, &[(1, DAMAGE)])).await;
+    asked(&mut alice, HIDEOUT).await;
+    enter(&mut alice, HIDEOUT).await;
+    // Out by another way, and gone while the map loads.
+    command(&mut alice, "/@teleport 7001 119824 25332 2801").await;
+    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, 7001);
+    let lobby = frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap();
+    alice.write(lobby).await;
+    while field_u16(&alice.read().await, 2).unwrap() != opcode::S_RETURN_TO_LOBBY {}
+    drop(alice);
+    let mut alice = TestClient::select(scene.address, "first", 1).await;
+    assert_eq!(alice.entry.Zone, 7001);
+    alice.enter().await;
+    command(&mut alice, "/@level 20").await;
+    command(&mut alice, &format!("/@teleport {HIDEOUT} 76339 583 310")).await;
+    assert_eq!(arrive(&mut alice).await.0, HIDEOUT);
+    let frames = alice.frames_so_far().await;
+    let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+    assert!(!codes.into_iter().any(|code| code == opcode::S_LOAD_TOPO));
+    drop(alice);
+    scene.server.await.unwrap();
+}

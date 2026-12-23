@@ -73,7 +73,14 @@ impl Directory {
             wants_lead,
         });
         if let Some(unit) = self.pool.unit(leader) {
-            unit.wishes.extend(wishes);
+            // The unit keeps its order when the lead changes, and roles go by that order.
+            let role = |id| members.iter().find(|(player, _)| player.id == id);
+            let roles: Vec<_> = unit.members.iter().filter_map(|&id| role(id)).collect();
+            let roles: Vec<_> = roles.iter().map(|(_, role)| *role).collect();
+            unit.wishes.extend(wishes.map(|wish| Wish {
+                roles: roles.clone(),
+                ..wish
+            }));
         } else {
             self.pool.add(Unit {
                 members: players,
@@ -136,7 +143,13 @@ impl Directory {
             let known = unit.members.iter().zip(roles);
             let known =
                 known.filter_map(|(player, &role)| Some((self.waiting.remove(player)?, role)));
-            members.splice(at..at, known.collect::<Vec<_>>());
+            let mut known: Vec<_> = known.collect();
+            // Who leads the party now may not have asked first.
+            let party = self.members(unit.members[0]).first();
+            if let Some(leader) = party.map(|leader| leader.id) {
+                known.sort_by_key(|(player, _)| player.id != leader);
+            }
+            members.splice(at..at, known);
         }
         for unit in &units {
             if let Some(party) = self.group(unit.members[0]) {
@@ -317,6 +330,39 @@ mod tests {
         let roles = S_SYS_PARTY_INFO::decode(&roles).unwrap().Members;
         assert_eq!((roles[1].PlayerId, roles[1].Role), (1, Healer as i32));
         assert!(parties.waits_for(1).is_empty());
+    }
+
+    #[test]
+    fn a_new_leader_asks_with_the_right_roles_and_leads_the_match() {
+        let mut parties = Directory::default();
+        let other = Content {
+            dungeon: 9088,
+            free_roles: false,
+        };
+        let (alice, _alice, _) = player(1);
+        let (boris, _boris, _) = player(2);
+        parties
+            .gm_make_party(alice.clone(), vec![boris.clone()])
+            .unwrap();
+        let pair = vec![(alice.clone(), Tank), (boris.clone(), Damage)];
+        parties.enqueue(pair, vec![HIDEOUT], false, trio).unwrap();
+        assert!(parties.gm_manage(1, 2, false).unwrap());
+        let pair = vec![(boris, Damage), (alice, Tank)];
+        assert!(parties.enqueue(pair, vec![other], false, trio).unwrap());
+
+        let (clara, mut to_clara, _) = player(3);
+        parties
+            .enqueue(vec![(clara, Healer)], vec![other], false, trio)
+            .unwrap();
+        let members: Vec<_> = parties.members(1).iter().map(|member| member.id).collect();
+        assert_eq!(members, [2, 1, 3]);
+        let roles = std::iter::from_fn(|| to_clara.try_recv().ok())
+            .find(|frame| field_u16(frame, 2).unwrap() == S_SYS_PARTY_INFO::OPCODE)
+            .unwrap();
+        let roles = S_SYS_PARTY_INFO::decode(&roles).unwrap().Members;
+        let roles: Vec<_> = roles.iter().map(|one| (one.PlayerId, one.Role)).collect();
+        let wanted = [(2, Damage), (1, Tank), (3, Healer)];
+        assert_eq!(roles, wanted.map(|(id, role)| (id, role as i32)));
     }
 
     #[test]

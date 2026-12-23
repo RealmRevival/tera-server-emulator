@@ -111,21 +111,26 @@ fn told(bar: RunBar) -> io::Result<Vec<Vec<u8>>> {
     }
 }
 
-/// What to tell the player when it could not begin a run in the dungeon `zone`.
+/// What to tell the player when it could neither begin a run in the dungeon `zone` nor go on with
+/// one, in the copy it would come to.
 pub(crate) async fn refusal(
     db: Database,
     catalog: &RuntimeCatalog,
     visit: &Visit,
     zone: i32,
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
-    let place = (zone, 0);
+    let matched = visit.copy_in(zone);
+    let (copy, again) = matched.map_or((0, None), |(copy, again)| (copy, Some(again)));
+    let place = (zone, copy);
     let Some(terms) = terms_for(catalog, visit, place).filter(|_| zone != visit.location().0)
     else {
         return Ok(None);
     };
     let owner = visit.character().Id;
     let bar = with_database(db, move |store| {
-        store.run_bar(owner, &terms, None).map_err(io::Error::other)
+        store
+            .run_bar(owner, &terms, again)
+            .map_err(io::Error::other)
     })
     .await?;
     bar.map(told).transpose()
@@ -147,20 +152,16 @@ pub async fn on_arrival(
         })
         .await?;
     }
-    let matched = visit.matched_copy();
+    let matched = visit.copy_in(zone);
     if matched.is_none() && visit.arrived_by_travel {
         let back = with_database(db.clone(), move |store| {
-            let back = store.take_dungeon_return(owner, zone);
-            let back = back.map_err(io::Error::other)?;
-            // It has left the dungeon it knew a way back from.
-            let forgotten = store.forget_dungeon_return(owner);
-            forgotten.map_err(io::Error::other)?;
-            Ok(back)
+            let back = store.leave_dungeon(owner, zone, None);
+            back.map_err(io::Error::other)
         })
         .await?;
         // Its party has let go of it while the client was loading.
         if let Some((zone, xyz, heading)) = back {
-            return crate::teleports::travel(db, visit, zone, xyz, heading).await;
+            return visit.teleport_to(zone, xyz, heading);
         }
     }
     if let Some((copy, again)) = matched {
@@ -363,18 +364,18 @@ async fn refuse(
 /// window, otherwise to the dungeon's exit, and to the safe village when that is not known.
 pub async fn leave(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let (owner, dungeon) = (visit.character().Id, visit.location().0);
-    let back = with_database(db.clone(), move |store| {
-        store
-            .take_dungeon_return(owner, dungeon)
-            .map_err(io::Error::other)
-    })
-    .await?;
-    let exit = || tera_assets::dungeon_place(dungeon).and_then(|place| place.exit);
-    let (zone, xyz, heading) = back.or_else(exit).unwrap_or_else(|| {
+    let exit = tera_assets::dungeon_place(dungeon).and_then(|place| place.exit);
+    let exit = exit.unwrap_or_else(|| {
         let (zone, xyz) = safe_village();
         (zone, xyz, 0)
     });
-    crate::teleports::travel(db, visit, zone, xyz, heading).await
+    let place = with_database(db, move |store| {
+        let place = store.leave_dungeon(owner, dungeon, Some(exit));
+        place.map_err(io::Error::other)
+    })
+    .await?;
+    let (zone, xyz, heading) = place.unwrap_or(exit);
+    visit.teleport_to(zone, xyz, heading)
 }
 
 /// Does what follows when a player has left a party: nobody stays in the dungeon of a matched

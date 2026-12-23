@@ -141,6 +141,15 @@ impl World {
                 monsters.join(",")
             ),
         );
+        write(
+            "dungeon_matching.json",
+            &format!(
+                r#"{{"Dungeons":[{{"Id":{LOK},"Composition":1,"MinLevel":1,"MaxLevel":70,
+                        "MinItemLevel":0.0,"Coins":{PRICE}}}],
+                    "Compositions":[{{"Id":1,"Members":1,"Least":[0,0,0],"Most":[1,1,1]}}],
+                    "ClassRoles":[{{"Class":0,"Role":"Damage"}}]}}"#
+            ),
+        );
         let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
         catalog
             .load_gameplay_rules(&temp.path().join("gameplay.json"))
@@ -381,26 +390,68 @@ async fn a_relog_and_a_way_outside_cost_no_second_time() {
     world.server.await.unwrap();
 }
 
+/// Asks the guide for the way into the dungeon.
+async fn ask(client: &mut TestClient, guide: u64) {
+    client.send(C_NPC_CONTACT { GameId: guide }).await;
+    for page in 0..2 {
+        let menu = client.receive_next::<S_DIALOG>().await;
+        let index = menu.Buttons[0].Index;
+        client
+            .send(C_DIALOG {
+                Id: menu.Id,
+                Index: if page == 0 { 1 } else { index },
+                ..Default::default()
+            })
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn an_npc_leads_back_into_the_paid_copy_of_the_party() {
+    let world = World::new(PRICE, 100_000_000, 1).await;
+    let mut alice = world.alice().await;
+    let request = C_MATCH_ADD {
+        Contents: vec![MatchRequest {
+            Id: LOK,
+            ..Default::default()
+        }],
+        Members: vec![MatchRequestMember {
+            PlayerId: 1,
+            Role: 1,
+        }],
+        ..Default::default()
+    };
+    alice.send(request).await;
+    alice.receive_next::<S_FIN_INTER_PARTY_MATCH>().await;
+    let now = C_ENTER_DUNGEON {
+        Id: LOK,
+        ..Default::default()
+    };
+    alice.send(now).await;
+    alice.receive_next::<S_LOAD_TOPO>().await;
+    arrive(&mut alice).await;
+    swing_until(&mut alice, opcode::S_PLAYER_CHANGE_ACTPOINT).await;
+    assert_eq!((world.coins(), world.entries()), (0, 1));
+
+    go(&mut alice, 5, OUTSIDE).await;
+    let guide = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    ask(&mut alice, guide).await;
+    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, LOK);
+    arrive(&mut alice).await;
+    // Another strike costs nothing.
+    let frames = swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
+    assert!(all::<S_PLAYER_LACK_OF_ACTPOINT>(&frames).is_empty());
+    assert_eq!((world.coins(), world.entries()), (0, 1));
+    drop(alice);
+    world.server.await.unwrap();
+}
+
 #[tokio::test]
 async fn who_has_too_few_coins_stays_outside_until_an_item_gives_more() {
     let world = World::new(PRICE - 1, 1, 1).await;
     let mut alice = world.alice().await;
     let guide = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
-    let ask = async |alice: &mut TestClient| {
-        alice.send(C_NPC_CONTACT { GameId: guide }).await;
-        for page in 0..2 {
-            let menu = alice.receive_next::<S_DIALOG>().await;
-            let index = menu.Buttons[0].Index;
-            alice
-                .send(C_DIALOG {
-                    Id: menu.Id,
-                    Index: if page == 0 { 1 } else { index },
-                    ..Default::default()
-                })
-                .await;
-        }
-    };
-    ask(&mut alice).await;
+    ask(&mut alice, guide).await;
     alice.receive_next::<S_PLAYER_LACK_OF_ACTPOINT>().await;
     assert!(all::<S_LOAD_TOPO>(&alice.frames_so_far().await).is_empty());
     // By another way it is sent out again.
