@@ -15,7 +15,7 @@ use tera_datacenter::{RuntimeCatalog, Storefront};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    handlers::{broker, currency_shop},
+    handlers::{broker, currency_shop, training},
     inventory,
     persistence::{Database, with_database},
     social::{system_chat, system_message},
@@ -364,6 +364,7 @@ pub fn close_if_outside(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     }
     let mut frames = currency_shop::close_if_outside(visit)?;
     frames.extend(broker::close_if_outside(visit)?);
+    frames.extend(training::close_if_outside(visit)?);
     Ok(frames)
 }
 
@@ -372,6 +373,7 @@ pub(crate) fn cancel_all(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = cancel(visit)?;
     frames.extend(currency_shop::cancel(visit)?);
     frames.extend(broker::cancel(visit)?);
+    frames.extend(training::cancel(visit)?);
     Ok(frames)
 }
 

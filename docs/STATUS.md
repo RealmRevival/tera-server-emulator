@@ -642,9 +642,9 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   - 84 Mystery Merchants, who take turns between places. The three of Velika (`63:1271` to `63:1273`) stood there before, on one spot, as GF has them.
   - 13 people of festivals and events, who are there only on certain days: `63:7000`, `72:7000`, `84:7000`, `183:7000`, `219:1501` to `219:1505`, `230:4501`, `230:7003`, `467:1505`, `767:1505`.
   - `63:1300`, who would have no floor; `213:1150` and `63:1170`, whose rules belong to quests that GF lacks; and 17 flight masters, who get their place with the routes of the story.
-- A trainer answers with the list of the skills the character has, as before. **Unknown:** which menu type opens the window for learning; players open it themselves.
+- "Tactics & Skills" at a trainer opens the client's window for learning skills (`handlers/training.rs`). Before, it only sent the list of known skills again, and nothing opened. **Confirmed** in the client: contract type 27 opens the window, which then asks for the skills itself. Walking away closes it. Learning goes on as before, also from the window that players open themselves. Unverified on desktop.
 - **Unknown:** the hours or conditions under which somebody leaves, as GF does not ship them. The other villagers (about 2,200 kinds without a service) still stand nowhere.
-- Ignored tests on a local GF catalog go through every map: nobody with a service stands there twice, every merchant sells its goods, and every journey leads somewhere. An encrypted scenario asks a trainer without a title, and somebody who only has the title. Unverified on desktop.
+- Ignored tests on a local GF catalog go through every map: nobody with a service stands there twice, every merchant sells its goods, and every journey leads somewhere. An encrypted scenario opens the window of a trainer without a title and closes it by walking away; somebody who only has the title offers none. Unverified on desktop.
 
 ## Shops of token merchants (2026-12-23)
 

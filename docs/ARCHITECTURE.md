@@ -323,7 +323,7 @@ In an original normalized catalog, `work_objects.json` can still declare `StartS
 | `Recipes`, `Vendors` | Recipe inputs, outputs and level requirements. Vendors pair nearby NPCs with buy and sell prices. |
 | `ReviveLocations` | Maps a zone to a configured revive destination. |
 
-Configured quest actors open native quest dialogs, the banker opens the warehouse contract, and the skill trainer sends the character's current skill list. Balances, inventory, gathering cooldowns, quest state, rewards and seller proceeds persist in SQLite.
+Configured quest actors open native quest dialogs, the banker opens the warehouse contract, and the skill trainer opens the learning window (contract 27). Balances, inventory, gathering cooldowns, quest state, rewards and seller proceeds persist in SQLite.
 
 Ambient critters have no default drops. A per-template `Loot` rule can give them an explicit drop table.
 

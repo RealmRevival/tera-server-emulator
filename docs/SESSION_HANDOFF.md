@@ -8,7 +8,7 @@
   - `tests/scenarios/kit.rs` holds what scenarios share: `Setup::new().level(60).bag(1, ..).file("item_metadata.json", ..).host(1)` gives a `World` with `alice()`, `boris()`, `db`, `sql` and `end()`, beside helpers such as `ask`, `all`, `says` and `told`. Look there before writing a helper.
 - **2026-12-23 merchants, trainers and other services stand in all towns (`npc/placements.tsv`, `services/skill_trainers.tsv`, `dialog/services.rs`; no catalog rebuild)**: 907 villagers with a service got 1,029 places. Nine large maps had no merchant with potions; each has several now.
   - **Confirmed** by GF's `TerritoryData`: who, where and which direction. **Inferred**: the exact spot inside the fence. Who is left out, and why, is in `STATUS.md`.
-  - Trainers are who has skills to teach, not who has the title.
+  - Trainers are who has skills to teach, not who has the title. They open the window for learning (`handlers/training.rs`, contract type 27, **Confirmed** in the client); before, nothing opened.
   - Eight more dungeons can be entered through their portals, with two more Vanguard requests.
   - Next: the villagers without a service (about 2,200 kinds).
   - On desktop: visit a town outside Velika, look for people in walls or in the air, buy a potion, open a bank, a trainer and a travel menu.

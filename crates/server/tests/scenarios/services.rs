@@ -550,7 +550,7 @@ async fn a_trainer_without_a_title_teaches_and_a_title_alone_does_not() {
         .unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
-    let mut taught = Vec::new();
+    let (mut taught, mut windows) = (Vec::new(), Vec::new());
     let people = [
         client.receive_next::<S_SPAWN_NPC>().await,
         client.receive_next::<S_SPAWN_NPC>().await,
@@ -575,10 +575,43 @@ async fn a_trainer_without_a_title_teaches_and_a_title_alone_does_not() {
                 ..Default::default()
             };
             client.send(answer).await;
-            client.receive_next::<S_SKILL_LIST>().await;
+            windows.push(client.receive_next::<S_REQUEST_CONTRACT>().await);
         }
     }
     assert_eq!(taught, [1093]);
+
+    // The client opens the window by the contract and asks for the skills with its number.
+    let window = &windows[0];
+    assert_eq!(window.Type, 27);
+    assert!(
+        window.Id > 0,
+        "the client asks for nothing without a number"
+    );
+    let ask = frame(opcode::C_SKILL_LEARN_LIST, &window.Id.to_le_bytes()).unwrap();
+    client.write(ask).await;
+    client.receive_next::<S_SKILL_LEARN_LIST>().await;
+
+    // A cancellation of another window leaves this one open; walking away closes it, once.
+    let cancel = |id| C_CANCEL_CONTRACT { Type: 27, Id: id };
+    client.send(cancel(window.Id - 1)).await;
+    let is_closed =
+        |frame: &Vec<u8>| tera_protocol::field_u16(frame, 2).unwrap() == opcode::S_CANCEL_CONTRACT;
+    assert!(!client.frames_so_far().await.iter().any(is_closed));
+    client
+        .send(C_PLAYER_LOCATION {
+            X: 16_790.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            DestX: 16_790.0,
+            DestY: 1253.0,
+            DestZ: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    let closed = client.receive_next::<S_CANCEL_CONTRACT>().await;
+    assert_eq!((closed.Type, closed.Id), (27, window.Id));
+    client.send(cancel(window.Id)).await;
+    assert!(!client.frames_so_far().await.iter().any(is_closed));
     drop(client);
     server.await.unwrap();
 }
