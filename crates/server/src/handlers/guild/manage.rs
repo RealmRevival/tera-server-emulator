@@ -5,7 +5,7 @@
 
 use std::io;
 
-use tera_database::{Departure, GuildRank};
+use tera_database::{Departure, Guild, GuildRank};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
@@ -16,19 +16,20 @@ use crate::{
 use super::{
     Hall,
     frames::{self, CHANGED, unix_now},
-    rank_name,
+    hidden, rank_name,
 };
 
 /// The longest announcement, in UTF-16 units.
 const ANNOUNCEMENT: usize = 200;
 
 /// A text as it is stored and shown where the client draws markup: with plain line feeds, without
-/// markup of its own, cut to `most` UTF-16 units.
+/// markup of its own and hidden letters, cut to `most` UTF-16 units.
 pub(super) fn escaped(text: &str, most: usize) -> String {
     let mut shown = String::new();
     let mut length = 0;
     let letters = text.chars();
-    for letter in letters.filter(|&letter| letter == '\n' || !letter.is_control()) {
+    let shows = |letter: char| letter == '\n' || !letter.is_control() && !hidden(letter);
+    for letter in letters.filter(|&letter| shows(letter)) {
         let mut own = [0; 4];
         let part = match letter {
             '<' => "&lt;",
@@ -207,10 +208,16 @@ impl Hall<'_> {
         let Some(guild) = self.guild(departure.guild)? else {
             return Ok(());
         };
-        let list = self.members(&guild, false)?;
-        for member in &guild.members {
-            self.tell(member.id, &[self.info(&guild, member.id, CHANGED)?]);
-            self.tell(member.id, &list);
+        self.show_guild(&guild)?;
+        self.tell_guild(guild.id, &self.members(&guild, false)?, None);
+        Ok(())
+    }
+
+    /// Shows a changed guild to its members who are online.
+    pub(super) fn show_guild(&self, guild: &Guild) -> io::Result<()> {
+        let members = self.players.lock().guilds.online_members(guild.id);
+        for member in members {
+            self.tell(member, &[self.info(guild, member, CHANGED)?]);
         }
         Ok(())
     }

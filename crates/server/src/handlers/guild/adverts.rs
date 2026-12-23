@@ -6,7 +6,7 @@ use tera_database::{Adverts, JoinMethod, Recruiting, Wish};
 
 use super::{applications::plain, manage::escaped, search::PLAY_STYLES, *};
 
-/// The longest text of a guild, in UTF-16 units, as in the client's `InputRestrictionData`.
+/// The longest text of a guild, in UTF-16 units, the client's limit.
 const INTRODUCTION: usize = 200;
 /// The longest advert the client's window takes.
 const WISH: usize = 50;
@@ -24,7 +24,7 @@ impl Hall<'_> {
         let set = match conditions(request) {
             Some(said) => self
                 .store
-                .set_recruiting(player, &said)
+                .set_recruiting(player, &said, unix_now())
                 .map_err(io::Error::other)?
                 .ok(),
             None => None,
@@ -32,9 +32,7 @@ impl Hall<'_> {
         if let Some(guild) = set
             && let Some(guild) = self.guild(guild)?
         {
-            for member in &guild.members {
-                self.tell(member.id, &[self.info(&guild, member.id, CHANGED)?]);
-            }
+            self.show_guild(&guild)?;
         }
         Ok(vec![
             S_SET_GUILD_JOIN_CONDITION { Set: set.is_some() }.encode()?,

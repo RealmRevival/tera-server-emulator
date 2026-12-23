@@ -6,12 +6,17 @@ use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, param
 
 use super::{
     AUTHORITY_INVITE, GuildAnswer, GuildLimits, GuildRefusal, JoinMethod, admit, guild_name,
-    recruiting, seat, wait,
+    not_blocked, recruiting, seat, wait,
 };
 use crate::Store;
 
 /// How long an application stays open (an emulator choice).
 const APPLICATION_SECONDS: i64 = 14 * 86_400;
+/// How long a guild that turned somebody down gets no other application from them (an emulator
+/// choice).
+const REFUSED_SECONDS: i64 = 86_400;
+/// The time between two applications of a character (an emulator choice).
+const PAUSE_SECONDS: i64 = 10;
 /// How many guilds a character can wait for at once (an emulator choice).
 const OPEN_APPLICATIONS: i64 = 10;
 
@@ -31,6 +36,8 @@ pub struct Application {
 pub enum Applied {
     /// It waits for a member who may decide.
     Waiting,
+    /// It was waiting already and has another message now.
+    Rewritten,
     /// The guild takes in everybody at once.
     Joined,
 }
@@ -61,6 +68,22 @@ fn way_in(
     }
     if let Some(until) = wait(db, character, limits.rejoin_seconds, now)? {
         return Ok(Err(GuildRefusal::TooSoon(until)));
+    }
+    if asked.join_method == JoinMethod::Application {
+        let (refused, last, others): (Option<i64>, Option<i64>, i64) = db.query_row(
+            "SELECT MAX(refused) FILTER (WHERE guild_id = ?2), MAX(applied),
+                    COUNT(*) FILTER (WHERE guild_id <> ?2 AND refused IS NULL AND applied > ?3)
+             FROM guild_applications WHERE character_id = ?1",
+            params![character, guild, now - APPLICATION_SECONDS],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        let within = |time: Option<i64>, pause| time.is_some_and(|time| now < time + pause);
+        if within(refused, REFUSED_SECONDS)
+            || within(last, PAUSE_SECONDS)
+            || others >= OPEN_APPLICATIONS
+        {
+            return Ok(Err(GuildRefusal::NotTakenIn));
+        }
     }
     Ok(Ok(asked.join_method))
 }
@@ -104,39 +127,46 @@ impl Store {
                     "DELETE FROM guild_applications WHERE applied <= ?1",
                     [now - APPLICATION_SECONDS],
                 )?;
-                let others: i64 = tx.query_row(
-                    "SELECT COUNT(*) FROM guild_applications
-                     WHERE character_id = ?1 AND guild_id <> ?2",
+                let waiting: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM guild_applications
+                                   WHERE character_id = ?1 AND guild_id = ?2 AND refused IS NULL)",
                     [character, guild],
                     |row| row.get(0),
                 )?;
-                if others >= OPEN_APPLICATIONS {
-                    return Ok(Err(GuildRefusal::NotTakenIn));
-                }
                 tx.execute(
                     "INSERT INTO guild_applications(character_id, guild_id, message, applied)
                      VALUES (?1, ?2, ?3, ?4)
                      ON CONFLICT DO UPDATE SET message = excluded.message,
-                                               applied = excluded.applied",
+                                               applied = excluded.applied, refused = NULL",
                     params![character, guild, message, now],
                 )?;
-                Applied::Waiting
+                if waiting {
+                    Applied::Rewritten
+                } else {
+                    Applied::Waiting
+                }
             }
         };
         tx.commit()?;
         Ok(Ok(applied))
     }
 
-    /// The open applications to `guild`, the oldest first.
-    pub fn guild_applications(&self, guild: i32, now: i64) -> Result<Vec<Application>> {
+    /// The open applications to `guild`, the oldest first, without players `reader` blocks.
+    pub fn guild_applications(
+        &self,
+        guild: i32,
+        reader: i32,
+        now: i64,
+    ) -> Result<Vec<Application>> {
         self.connection
-            .prepare_cached(
+            .prepare_cached(&format!(
                 "SELECT c.id, c.name, c.class, c.level, a.message, a.applied
                  FROM guild_applications a JOIN characters c ON c.id = a.character_id
-                 WHERE a.guild_id = ?1 AND a.applied > ?2
+                 WHERE a.guild_id = ?1 AND a.applied > ?2 AND a.refused IS NULL AND {}
                  ORDER BY a.applied, c.id",
-            )?
-            .query_map(params![guild, now - APPLICATION_SECONDS], |row| {
+                not_blocked(3)
+            ))?
+            .query_map(params![guild, now - APPLICATION_SECONDS, reader], |row| {
                 Ok(Application {
                     character: row.get(0)?,
                     name: row.get(1)?,
@@ -149,13 +179,29 @@ impl Store {
             .collect()
     }
 
-    /// How many applications wait for `guild`.
-    pub fn guild_application_count(&self, guild: i32, now: i64) -> Result<i32> {
+    /// How many of them wait.
+    pub fn guild_application_count(&self, guild: i32, reader: i32, now: i64) -> Result<i32> {
+        self.connection
+            .prepare_cached(&format!(
+                "SELECT COUNT(*)
+                 FROM guild_applications a JOIN characters c ON c.id = a.character_id
+                 WHERE a.guild_id = ?1 AND a.applied > ?2 AND a.refused IS NULL AND {}",
+                not_blocked(3)
+            ))?
+            .query_row(params![guild, now - APPLICATION_SECONDS, reader], |row| {
+                row.get(0)
+            })
+    }
+
+    /// The guilds `character` waits for.
+    pub fn applied_guilds(&self, character: i32) -> Result<Vec<i32>> {
         self.connection
             .prepare_cached(
-                "SELECT COUNT(*) FROM guild_applications WHERE guild_id = ?1 AND applied > ?2",
+                "SELECT guild_id FROM guild_applications
+                 WHERE character_id = ?1 AND refused IS NULL",
             )?
-            .query_row(params![guild, now - APPLICATION_SECONDS], |row| row.get(0))
+            .query_map([character], |row| row.get(0))?
+            .collect()
     }
 
     /// Takes `applicant` into the guild of `decider` or turns it down; it need not be online.
@@ -180,7 +226,7 @@ impl Store {
         let open: Option<i32> = tx
             .query_row(
                 "SELECT 1 FROM guild_applications
-                 WHERE character_id = ?1 AND guild_id = ?2 AND applied > ?3",
+                 WHERE character_id = ?1 AND guild_id = ?2 AND applied > ?3 AND refused IS NULL",
                 params![applicant, seat.guild, now - APPLICATION_SECONDS],
                 |row| row.get(0),
             )
@@ -189,14 +235,15 @@ impl Store {
             return Ok(Err(GuildRefusal::NotAllowed));
         }
         if accept {
-            // Joining ends all applications of the character.
+            // Conditions that changed since do not matter: whoever decides sees the level and may
+            // make an exception. Joining ends all applications of the character.
             if let Err(refusal) = admit(&tx, applicant, seat.guild, limits, now)? {
                 return Ok(Err(refusal));
             }
         } else {
             tx.execute(
-                "DELETE FROM guild_applications WHERE character_id = ?1 AND guild_id = ?2",
-                [applicant, seat.guild],
+                "UPDATE guild_applications SET refused = ?3 WHERE character_id = ?1 AND guild_id = ?2",
+                params![applicant, seat.guild, now],
             )?;
         }
         tx.commit()?;
@@ -212,7 +259,7 @@ mod tests {
     fn recruit(db: &Store, guild: i32, levels: [i32; 2], method: JoinMethod) {
         db.connection
             .execute(
-                "INSERT OR REPLACE INTO guild_recruiting VALUES (?1, '', 0, ?2, ?3, ?4)",
+                "INSERT OR REPLACE INTO guild_recruiting VALUES (?1, '', 0, ?2, ?3, ?4, 0)",
                 params![guild, levels[0], levels[1], method as i32],
             )
             .unwrap();
@@ -227,12 +274,17 @@ mod tests {
         };
         assert_eq!(apply(&mut db, 3, "Hello", NOW), Ok(Applied::Waiting));
         assert_eq!(apply(&mut db, 4, "Me too", NOW + 1), Ok(Applied::Waiting));
-        // The second text replaces the first.
+        // The second text replaces the first, but not at once.
         assert_eq!(
-            apply(&mut db, 3, "Hello again", NOW + 2),
-            Ok(Applied::Waiting)
+            apply(&mut db, 3, "Hello again", NOW + 9),
+            Err(GuildRefusal::NotTakenIn)
         );
-        let open = db.guild_applications(guild, NOW + 2).unwrap();
+        let later = NOW + PAUSE_SECONDS;
+        assert_eq!(
+            apply(&mut db, 3, "Hello again", later),
+            Ok(Applied::Rewritten)
+        );
+        let open = db.guild_applications(guild, 1, later).unwrap();
         let texts: Vec<_> = open.iter().map(|it| (it.character, &*it.message)).collect();
         assert_eq!(texts, [(4, "Me too"), (3, "Hello again")]);
 
@@ -250,7 +302,7 @@ mod tests {
         let decided = db.decide_application(1, 4, false, LIMITS, NOW + 3).unwrap();
         assert_eq!(decided, Ok(guild));
         assert_eq!(members(&db, guild).len(), 3);
-        assert_eq!(db.guild_application_count(guild, NOW + 3).unwrap(), 0);
+        assert_eq!(db.guild_application_count(guild, 1, NOW + 3).unwrap(), 0);
         let again = db.decide_application(1, 3, true, LIMITS, NOW + 3).unwrap();
         assert_eq!(again, Err(GuildRefusal::NotAllowed));
         assert_eq!(apply(&mut db, 3, "", NOW + 4), Err(GuildRefusal::InGuild));
@@ -302,8 +354,8 @@ mod tests {
         db.apply_to_guild(3, guild, "", LIMITS, NOW)
             .unwrap()
             .unwrap();
-        assert_eq!(db.guild_application_count(guild, end - 1).unwrap(), 1);
-        assert_eq!(db.guild_application_count(guild, end).unwrap(), 0);
+        assert_eq!(db.guild_application_count(guild, 1, end - 1).unwrap(), 1);
+        assert_eq!(db.guild_application_count(guild, 1, end).unwrap(), 0);
         let late = db.decide_application(1, 3, true, LIMITS, end).unwrap();
         assert_eq!(late, Err(GuildRefusal::NotAllowed));
 
@@ -329,8 +381,10 @@ mod tests {
         let mut db = store();
         let guild = founded(&mut db);
         let bears = db.found_guild(3, 4, &new("Bears"), NOW).unwrap().unwrap();
-        for wanted in [guild, bears] {
-            let applied = db.apply_to_guild(5, wanted, "", LIMITS, NOW).unwrap();
+        for (wanted, earlier) in [(guild, PAUSE_SECONDS), (bears, 0)] {
+            let applied = db
+                .apply_to_guild(5, wanted, "", LIMITS, NOW - earlier)
+                .unwrap();
             assert_eq!(applied, Ok(Applied::Waiting));
         }
         // Boris could decide a moment ago.
@@ -350,7 +404,7 @@ mod tests {
         // The other guild was faster.
         let decided = db.decide_application(3, 5, true, LIMITS, NOW).unwrap();
         assert_eq!(decided, Ok(bears));
-        assert_eq!(db.guild_application_count(guild, NOW).unwrap(), 0);
+        assert_eq!(db.guild_application_count(guild, 1, NOW).unwrap(), 0);
         let decided = db.decide_application(1, 5, true, LIMITS, NOW).unwrap();
         assert_eq!(decided, Err(GuildRefusal::NotAllowed));
         assert_eq!(db.guild_of(5).unwrap(), Some(bears));
@@ -360,7 +414,9 @@ mod tests {
     fn nobody_waits_for_more_than_ten_guilds() {
         let mut db = store();
         let guild = founded(&mut db);
-        for other in 100..100 + OPEN_APPLICATIONS as i32 {
+        let at = |number: i64| NOW + number * PAUSE_SECONDS;
+        for number in 0..OPEN_APPLICATIONS {
+            let other = 100 + number as i32;
             // Guilds without members do for this.
             db.connection
                 .execute_batch(&format!(
@@ -370,13 +426,59 @@ mod tests {
                      PRAGMA foreign_keys = ON;"
                 ))
                 .unwrap();
-            let applied = db.apply_to_guild(3, other, "", LIMITS, NOW).unwrap();
+            let applied = db.apply_to_guild(3, other, "", LIMITS, at(number)).unwrap();
             assert_eq!(applied, Ok(Applied::Waiting));
         }
-        let more = db.apply_to_guild(3, guild, "", LIMITS, NOW).unwrap();
+        let later = at(OPEN_APPLICATIONS);
+        // The question before an application says so already.
+        let question = db.may_apply(3, guild, LIMITS, later).unwrap();
+        assert_eq!(question, Err(GuildRefusal::NotTakenIn));
+        let more = db.apply_to_guild(3, guild, "", LIMITS, later).unwrap();
         assert_eq!(more, Err(GuildRefusal::NotTakenIn));
         // A new text for one of the ten is no further application.
-        let same = db.apply_to_guild(3, 100, "Please", LIMITS, NOW).unwrap();
-        assert_eq!(same, Ok(Applied::Waiting));
+        let same = db.apply_to_guild(3, 100, "Please", LIMITS, later).unwrap();
+        assert_eq!(same, Ok(Applied::Rewritten));
+    }
+
+    #[test]
+    fn a_guild_that_refused_somebody_has_peace_for_a_day() {
+        let mut db = store();
+        let guild = founded(&mut db);
+        let apply = |db: &mut Store, now| db.apply_to_guild(3, guild, "", LIMITS, now).unwrap();
+        assert_eq!(apply(&mut db, NOW), Ok(Applied::Waiting));
+        let refused = NOW + 60;
+        let decided = db.decide_application(1, 3, false, LIMITS, refused);
+        assert_eq!(decided.unwrap(), Ok(guild));
+        assert_eq!(db.guild_application_count(guild, 1, refused).unwrap(), 0);
+        assert!(db.applied_guilds(3).unwrap().is_empty());
+        // The refusal cannot be turned around, and the next application waits.
+        let decided = db.decide_application(1, 3, true, LIMITS, refused);
+        assert_eq!(decided.unwrap(), Err(GuildRefusal::NotAllowed));
+        let end = refused + REFUSED_SECONDS;
+        assert_eq!(apply(&mut db, end - 1), Err(GuildRefusal::NotTakenIn));
+        assert_eq!(apply(&mut db, end), Ok(Applied::Waiting));
+        assert_eq!(db.guild_application_count(guild, 1, end).unwrap(), 1);
+    }
+
+    #[test]
+    fn whoever_blocks_a_player_does_not_see_the_application() {
+        let mut db = store();
+        let guild = founded(&mut db);
+        db.apply_to_guild(3, guild, "Hello", LIMITS, NOW)
+            .unwrap()
+            .unwrap();
+        db.connection
+            .execute(
+                "INSERT INTO character_blocked_users(character_id, blocked_name)
+                 SELECT 1, UPPER(name) FROM characters WHERE id = 3",
+                [],
+            )
+            .unwrap();
+        for (reader, seen) in [(1, 0), (2, 1)] {
+            let open = db.guild_applications(guild, reader, NOW).unwrap();
+            assert_eq!(open.len(), seen);
+            let count = db.guild_application_count(guild, reader, NOW).unwrap();
+            assert_eq!(count, seen as i32);
+        }
     }
 }

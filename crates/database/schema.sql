@@ -537,6 +537,17 @@ CREATE TABLE IF NOT EXISTS guild_invitations (
     inviter_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     PRIMARY KEY (character_id, guild_id)
 );
+-- When an invitation was sent. For those from before this table, time begins with the first start.
+CREATE TABLE IF NOT EXISTS guild_invitation_times (
+    character_id INTEGER NOT NULL,
+    guild_id INTEGER NOT NULL,
+    invited INTEGER NOT NULL,
+    PRIMARY KEY (character_id, guild_id),
+    FOREIGN KEY (character_id, guild_id)
+        REFERENCES guild_invitations(character_id, guild_id) ON DELETE CASCADE
+);
+INSERT OR IGNORE INTO guild_invitation_times
+    SELECT character_id, guild_id, CAST(strftime('%s', 'now') AS INTEGER) FROM guild_invitations;
 -- What a guild tells players who look for one. Without a row it takes applications from everybody.
 CREATE TABLE IF NOT EXISTS guild_recruiting (
     guild_id INTEGER PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
@@ -544,13 +555,16 @@ CREATE TABLE IF NOT EXISTS guild_recruiting (
     play_style INTEGER NOT NULL DEFAULT 0,
     min_level INTEGER NOT NULL,
     max_level INTEGER NOT NULL,
-    join_method INTEGER NOT NULL
+    join_method INTEGER NOT NULL,
+    changed INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS guild_applications (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
     message TEXT NOT NULL,
     applied INTEGER NOT NULL,
+    -- When the guild turned it down; it is over then, and only keeps the next one away.
+    refused INTEGER,
     PRIMARY KEY (character_id, guild_id)
 );
 CREATE INDEX IF NOT EXISTS idx_guild_applications ON guild_applications(guild_id);

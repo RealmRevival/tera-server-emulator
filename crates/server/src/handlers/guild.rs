@@ -19,7 +19,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 use unicode_script::{Script, UnicodeScript};
 
 use crate::{
-    guild::{Answered, CONTRACT, NAME_UNITS, ONLINE, Outcome, Proposal, member_update},
+    guild::{Answered, CONTRACT, NAME_UNITS, OFFLINE, ONLINE, Outcome, Proposal, member_update},
     handlers::party::ARBITER_YES,
     online::{Players, WorkEvent, find_player},
     persistence::with_database,
@@ -226,6 +226,15 @@ fn fits(text: &str, most: usize) -> bool {
     (1..=most).contains(&text.encode_utf16().count())
 }
 
+/// Letters that are not seen, or that turn the direction of a text around. In a text of one
+/// player they could hide a word or make it look like another.
+fn hidden(letter: char) -> bool {
+    matches!(letter,
+        '\u{ad}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{feff}'
+        | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
+}
+
 /// Whether a rank can have this name; clients draw it as markup.
 fn rank_name(name: &str) -> bool {
     fits(name, RANK_NAME) && !name.contains(|c: char| c.is_control() || "<>&".contains(c))
@@ -248,7 +257,7 @@ pub async fn login(ctx: &ServerContext, player: i32) -> io::Result<Frames> {
             return Ok(own);
         };
         own.push(hall.info(&guild, player, CHANGED)?);
-        own.push(hall.application_count(guild.id)?);
+        own.push(hall.application_count(guild.id, player)?);
         if !guild.announcement.is_empty() {
             own.push(
                 S_GUILD_ANNOUNCE {
@@ -270,18 +279,24 @@ pub async fn login(ctx: &ServerContext, player: i32) -> io::Result<Frames> {
     .await
 }
 
-/// A deleted character is out of `guild`, the guild it was in until then.
+/// A deleted character is out of `guild`, the guild it was in until then, and waits for none of
+/// `applied` any more.
 pub(crate) fn after_deletion(
     store: &mut Store,
     players: &Players,
     catalog: &RuntimeCatalog,
-    guild: &Guild,
+    guild: Option<&Guild>,
+    applied: &[i32],
     character: i32,
 ) -> io::Result<()> {
     let hall = Hall {
         store,
         players,
         catalog,
+    };
+    hall.tell_applications(applied)?;
+    let Some(guild) = guild else {
+        return Ok(());
     };
     let departure = Departure {
         guild: guild.id,
@@ -421,8 +436,14 @@ impl Hall<'_> {
     }
 
     fn invitations(&self, player: i32) -> io::Result<usize> {
-        let guilds = self.store.guild_invitations(player);
+        let guilds = self.store.guild_invitations(player, unix_now());
         Ok(guilds.map_err(io::Error::other)?.len())
+    }
+
+    /// The guilds `character` waits for. They have one applicant less once it is in a guild.
+    fn applied(&self, character: i32) -> io::Result<Vec<i32>> {
+        let guilds = self.store.applied_guilds(character);
+        guilds.map_err(io::Error::other)
     }
 
     /// When `character` may be in a guild again, if it left one too recently.
@@ -525,12 +546,13 @@ impl Hall<'_> {
         match (accept, outcome) {
             (true, Outcome::Open) => self.found(id, founder, member, &names)?,
             (true, Outcome::Founded(guild)) => {
+                let applied = self.applied(member)?;
                 let joined = self
                     .store
                     .join_guild(member, guild, false, limits(), unix_now())
                     .map_err(io::Error::other)?;
                 if joined.is_ok() {
-                    self.joined(guild, member, &self.arrival(member)?)?;
+                    self.joined(guild, member, &self.arrival(member)?, &applied)?;
                 }
             }
             (true, Outcome::Failed) => {}
@@ -568,6 +590,8 @@ impl Hall<'_> {
             cost,
             rejoin_seconds: limits().rejoin_seconds,
         };
+        let mut applied = self.applied(founder)?;
+        applied.extend(self.applied(member)?);
         let founded = self
             .store
             .found_guild(founder, member, &new, unix_now())
@@ -586,6 +610,7 @@ impl Hall<'_> {
         self.players
             .lock()
             .set_founding_outcome(id, Outcome::Founded(guild));
+        self.tell_applications(&applied)?;
         let Some(guild) = self.guild(guild)? else {
             return Ok(());
         };
@@ -664,7 +689,7 @@ impl Hall<'_> {
         let user = [("userName", target_name.as_str())];
         let invited = self
             .store
-            .invite_to_guild(inviter, target)
+            .invite_to_guild(inviter, target, unix_now())
             .map_err(io::Error::other)?;
         let guild = match invited {
             Ok(guild) => guild,
@@ -683,7 +708,7 @@ impl Hall<'_> {
     }
 
     fn invitation_page(&self, player: i32, page: i32) -> io::Result<Frames> {
-        let ids = self.store.guild_invitations(player);
+        let ids = self.store.guild_invitations(player, unix_now());
         let guilds = ids
             .map_err(io::Error::other)?
             .into_iter()
@@ -720,6 +745,7 @@ impl Hall<'_> {
         } else {
             guild
         };
+        let applied = self.applied(player)?;
         let joined = self
             .store
             .join_guild(player, guild, true, limits(), unix_now())
@@ -729,7 +755,7 @@ impl Hall<'_> {
             Err(GuildRefusal::NotInvited) => return self.question(player, guild),
             Err(refusal) => return refusal_message(refusal),
         }
-        self.joined(guild, player, &self.arrival(player)?)?;
+        self.joined(guild, player, &self.arrival(player)?, &applied)?;
         Ok(Vec::new())
     }
 
@@ -741,16 +767,26 @@ impl Hall<'_> {
         )
     }
 
-    /// Tells the guild and its new member of each other, both with `message`.
-    fn joined(&self, guild: i32, player: i32, message: &[Vec<u8>]) -> io::Result<()> {
+    /// Tells the guild and its new member of each other, both with `message`, and the guilds the
+    /// player had `applied` to that it does not wait any more.
+    fn joined(
+        &self,
+        guild: i32,
+        player: i32,
+        message: &[Vec<u8>],
+        applied: &[i32],
+    ) -> io::Result<()> {
         self.show_name(player)?;
+        self.tell_applications(applied)?;
         let Some(guild) = self.guild(guild)? else {
             return Ok(());
         };
         let Some(member) = guild.member(player) else {
             return Ok(());
         };
-        let mut news = vec![frames::added(member)?];
+        let online = self.players.lock().guilds.is_online(player);
+        let status = if online { ONLINE } else { OFFLINE };
+        let mut news = vec![frames::added(member, status)?];
         news.extend(message.to_vec());
         self.tell_guild(guild.id, &news, Some(player));
         let mut own = vec![
@@ -758,7 +794,7 @@ impl Hall<'_> {
             frames::invitation_count(0)?,
         ];
         own.extend(message.to_vec());
-        own.push(self.application_count(guild.id)?);
+        own.push(self.application_count(guild.id, player)?);
         self.tell(player, &own);
         Ok(())
     }

@@ -146,6 +146,14 @@ impl Guilds {
         }
     }
 
+    /// The members of `guild` who are online.
+    pub(crate) fn online_members(&self, guild: i32) -> Vec<i32> {
+        let sessions = self.sessions.iter().filter(|(_, session)| {
+            session.entered && session.tag.as_ref().is_some_and(|tag| tag.guild == guild)
+        });
+        sessions.map(|(&id, _)| id).collect()
+    }
+
     /// Sends `frames` to the members of `guild` who are online, except `except`.
     pub(crate) fn tell_guild(&mut self, guild: i32, frames: &[Vec<u8>], except: Option<i32>) {
         let members: Vec<i32> = self

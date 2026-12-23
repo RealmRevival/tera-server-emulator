@@ -6,18 +6,18 @@ use tera_database::Applied;
 
 use super::*;
 
-/// The longest message to a guild, in UTF-16 units, as in the client's `InputRestrictionData`.
+/// The longest message to a guild, in UTF-16 units, the client's limit.
 const MESSAGE: usize = 60;
 /// Applicants on a page (an emulator choice: the client scrolls through any number).
 const PER_PAGE: usize = 10;
 
-/// A text as members see it: on one line and without anything a window could take for markup,
-/// cut to the longest length.
+/// A text as members see it: on one line, without hidden letters and anything a window could take
+/// for markup, cut to the longest length.
 pub(super) fn plain(text: &str, most: usize) -> String {
     let mut length = 0;
     let shown = text
         .chars()
-        .filter(|&letter| !letter.is_control() && !"<>".contains(letter));
+        .filter(|&letter| !letter.is_control() && !hidden(letter) && !"<>".contains(letter));
     let shown = shown.take_while(|letter| {
         length += letter.len_utf16();
         length <= most
@@ -54,6 +54,7 @@ impl Hall<'_> {
         };
         let named = self.store.guild_name(guild).map_err(io::Error::other)?;
         let message = plain(message, MESSAGE);
+        let waited = self.applied(player)?;
         let applied = self
             .store
             .apply_to_guild(player, guild, &message, limits(), unix_now())
@@ -61,11 +62,14 @@ impl Hall<'_> {
         match applied {
             Err(refusal) => return refusal_message(refusal),
             Ok(Applied::Joined) => {
-                self.joined(guild, player, &self.arrival(player)?)?;
+                self.joined(guild, player, &self.arrival(player)?, &waited)?;
             }
-            Ok(Applied::Waiting) => {
-                self.tell_applications(guild)?;
-                // A second application only changes the message, so it reads the same.
+            Ok(new @ (Applied::Waiting | Applied::Rewritten)) => {
+                // A second application only changes the message: the player reads the same, and
+                // the members have as many as before.
+                if new == Applied::Waiting {
+                    self.tell_applications(&[guild])?;
+                }
                 return system_message(
                     "SMT_REQUEST_JOIN_GUILD",
                     &[("GuildName", &named.unwrap_or_default())],
@@ -75,14 +79,22 @@ impl Hall<'_> {
         Ok(Vec::new())
     }
 
-    /// Every member sees how many applications wait.
-    pub(super) fn tell_applications(&self, guild: i32) -> io::Result<()> {
-        self.tell_guild(guild, &[self.application_count(guild)?], None);
+    /// Every member of these guilds sees how many applications wait.
+    pub(super) fn tell_applications(&self, guilds: &[i32]) -> io::Result<()> {
+        for &guild in guilds {
+            let members = self.players.lock().guilds.online_members(guild);
+            for member in members {
+                self.tell(member, &[self.application_count(guild, member)?]);
+            }
+        }
         Ok(())
     }
 
-    pub(super) fn application_count(&self, guild: i32) -> io::Result<Vec<u8>> {
-        let count = self.store.guild_application_count(guild, unix_now());
+    /// The number `reader` sees, without players it blocks.
+    pub(super) fn application_count(&self, guild: i32, reader: i32) -> io::Result<Vec<u8>> {
+        let count = self
+            .store
+            .guild_application_count(guild, reader, unix_now());
         S_GUILD_APPLY_COUNT {
             Applications: count.map_err(io::Error::other)?,
         }
@@ -95,7 +107,7 @@ impl Hall<'_> {
         let Some(guild) = self.store.guild_of(player).map_err(io::Error::other)? else {
             return Ok(Vec::new());
         };
-        let open = self.store.guild_applications(guild, unix_now());
+        let open = self.store.guild_applications(guild, player, unix_now());
         let open = open.map_err(io::Error::other)?;
         let pages = open.len().div_ceil(PER_PAGE).max(1);
         let page = usize::try_from(page).unwrap_or(1).clamp(1, pages);
@@ -124,6 +136,7 @@ impl Hall<'_> {
         applicant: i32,
         accept: bool,
     ) -> io::Result<Frames> {
+        let mut applied = self.applied(applicant)?;
         let decided = self
             .store
             .decide_application(decider, applicant, accept, limits(), unix_now())
@@ -154,12 +167,13 @@ impl Hall<'_> {
             ],
         )?;
         if accept {
-            self.joined(guild, applicant, &news)?;
+            self.joined(guild, applicant, &news, &applied)?;
         } else {
+            applied.retain(|&one| one == guild);
+            self.tell_applications(&applied)?;
             self.tell(applicant, &news);
             self.tell(decider, &news);
         }
-        self.tell_applications(guild)?;
         self.applicants(decider, 1)
     }
 }
@@ -175,6 +189,7 @@ mod tests {
             "Hi,bI/b play& heal"
         );
         assert_eq!(plain(&"x".repeat(300), MESSAGE).len(), MESSAGE);
+        assert_eq!(plain("a\u{202e}b\u{200b}c", 9), "abc");
         // A letter of two units is kept whole or not at all.
         assert_eq!(plain("ab\u{1F600}", 3), "ab");
     }
