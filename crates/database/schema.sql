@@ -250,6 +250,17 @@ CREATE TABLE IF NOT EXISTS character_active_crests (
     crest_id INTEGER NOT NULL,
     PRIMARY KEY (character_id, crest_id)
 );
+-- Glyphs that items have taught a character. Those of its level are not stored.
+CREATE TABLE IF NOT EXISTS character_learned_crests (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    crest_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, crest_id)
+);
+-- Glyph points a character has beyond those of its level.
+CREATE TABLE IF NOT EXISTS character_crest_points (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    points INTEGER NOT NULL
+);
 -- Tutorial tips a character asked not to see again (C_SIMPLE_TIP_DONT_REPEAT).
 CREATE TABLE IF NOT EXISTS character_hidden_tips (
     character_id INTEGER NOT NULL,

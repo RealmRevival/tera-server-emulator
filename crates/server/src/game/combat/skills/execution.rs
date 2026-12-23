@@ -314,13 +314,14 @@ fn build_cast_impacts(
     speed: f32,
 ) -> (f32, Vec<CastImpact>) {
     // Only the outer radius grows; offsets, inner radii and heights stay.
-    let range_scale = skill_info
-        .filter(|s| !s.categories.is_empty())
-        .map_or(1.0, |s| {
-            let passivities = visit.active_passivity_ids();
-            catalog.passive_skill_range_scale(&passivities, &s.categories)
-        });
-    let range = skill_info.map_or(240.0, |s| {
+    let reached =
+        skill_info
+            .filter(|s| !s.categories.is_empty())
+            .map_or_else(Default::default, |s| {
+                let passivities = visit.active_passivity_ids();
+                catalog.passive_skill_reach(&passivities, &s.categories)
+            });
+    let range = reached.of(skill_info.map_or(240.0, |s| {
         if s.attack_range > 0.0 {
             s.attack_range
         } else {
@@ -331,7 +332,7 @@ fn build_cast_impacts(
             });
             240.0
         }
-    }) * range_scale;
+    }));
     let angle = skill_info.map_or(180.0, |s| s.attack_angle);
     let skill_factor = skill_info.map_or(1.0, |s| {
         s.physical_factor.max(s.magical_factor).clamp(0.5, 4.0)
@@ -377,7 +378,7 @@ fn build_cast_impacts(
                 let reach = if i.areas.is_empty() {
                     Reach::area(range, angle, 0)
                 } else {
-                    Reach::authored(&i.areas, range_scale)
+                    Reach::authored(&i.areas, reached)
                 };
                 let mut impact = impact(
                     delay_ms,
@@ -494,6 +495,34 @@ pub(in crate::game::combat) fn clear_range(
     free
 }
 
+/// What glyphs add to the way of the projectiles of `skill`.
+fn added_way(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    skill: Option<&tera_datacenter::PlayerSkill>,
+) -> f32 {
+    let passivities = visit.active_passivity_ids();
+    skill.map_or(0.0, |skill| {
+        let reach = catalog.passive_skill_reach(&passivities, &skill.categories);
+        reach.added
+    })
+}
+
+/// The projectile with the way that glyphs add to what the skill `owner` sends out.
+fn farther(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    launch: SkillLaunch,
+    owner: Option<&tera_datacenter::PlayerSkill>,
+) -> SkillLaunch {
+    let mut launch = launch;
+    // One that stays where it is goes no farther.
+    if launch.range > 0.0 && launch.speed > 0.0 {
+        launch.range += added_way(catalog, visit, owner);
+    }
+    launch
+}
+
 /// Sends out one projectile of a cast when its time comes. One that strikes at times of its own,
 /// whomever it is over then, flies as a [`Placement`]; the others strike whom they meet.
 fn launch_projectile(
@@ -544,6 +573,7 @@ fn launch_projectile(
     if meets {
         return schedule_user_slug(catalog, npcs, visit, launch, cast, shot, frames);
     }
+    let launch = farther(catalog, visit, launch, cast.skill_info);
     let (start, dir) = way_of(&launch, shot.aim);
     let range = clear_range(visit, &launch, start, dir);
     let heading = (dir[1].atan2(dir[0]) * (32_768.0 / std::f32::consts::PI)) as i32 as i16;
@@ -637,6 +667,7 @@ fn schedule_user_slug(
                 forward: false,
                 ..launch
             });
+    let launch = farther(catalog, visit, launch, skill_info);
     let (start, dir) = way_of(&launch, aim);
     let clear = clear_range(visit, &launch, start, dir);
     let end = ahead_of(start, dir, clear);
@@ -806,7 +837,7 @@ fn schedule_user_slug(
             spec.reaction = burst.areas.iter().find_map(|area| area.reaction);
             scheduled.push(PendingHit {
                 due_at: hit.due_at + Duration::from_millis(burst.delay_ms.max(0) as u64),
-                reach: Reach::authored(&burst.areas, 1.0),
+                reach: Reach::authored(&burst.areas, Default::default()),
                 spec,
                 target: 0,
                 origin: Some(at),
@@ -816,7 +847,7 @@ fn schedule_user_slug(
         }
         if let Some((_, contact)) = contact.filter(|_| goes_off && slug_power > 0.0) {
             scheduled.push(PendingHit {
-                reach: Reach::authored(&contact.areas, 1.0),
+                reach: Reach::authored(&contact.areas, Default::default()),
                 target: 0,
                 origin: Some(at),
                 heading: Some(facing),
@@ -1012,11 +1043,17 @@ pub(in crate::game::combat) async fn play_skill(
         enter_combat_stance(visit, &mut frames)?;
     }
 
-    let speed = visit.attack_speed_multiplier(
+    let mut speed = visit.attack_speed_multiplier(
         skill_info
             .as_ref()
             .map_or(&[], |skill| skill.categories.as_slice()),
     );
+    if let Some(charge) = skill_info
+        .as_ref()
+        .filter(|skill| !skill.charge_stages.is_empty())
+    {
+        speed *= visit.charge_speed(&charge.categories);
+    }
     let StagePlan {
         stage_durations,
         mut motion,
@@ -1360,7 +1397,8 @@ pub(in crate::game::combat) async fn play_skill(
                 &mut frames,
             )?;
         }
-        if let Some(projectile) = skill_info.as_ref().and_then(|s| s.projectile) {
+        if let Some(mut projectile) = skill_info.as_ref().and_then(|s| s.projectile) {
+            projectile.range += added_way(&catalog, visit, skill_info.as_ref());
             // A bullet projectile skill's area is its flight range around the caster, not an
             // explosion there: it hits the first NPC on its path, when it gets there.
             let first_delay = impacts

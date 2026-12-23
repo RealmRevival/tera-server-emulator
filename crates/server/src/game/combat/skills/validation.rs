@@ -282,37 +282,7 @@ pub(super) fn prepare_cast(
         let reset_categories =
             catalog.passive_cooldown_reset_categories(&visit.passive_skills(), &skill.categories);
         if !reset_categories.is_empty() {
-            let mut cleared = Vec::new();
-            visit.combat.skill_cooldowns.retain(|&cd_skill_id, queue| {
-                let matches = catalog
-                    .combat
-                    .player_skill(template_id, cd_skill_id)
-                    .is_some_and(|cd_skill| {
-                        cd_skill
-                            .categories
-                            .iter()
-                            .any(|cat| reset_categories.contains(cat))
-                    });
-                if matches && !queue.is_empty() {
-                    cleared.push(cd_skill_id);
-                    false
-                } else {
-                    true
-                }
-            });
-            for cd_skill_id in cleared {
-                frames.push(
-                    S_START_COOLTIME_SKILL {
-                        SkillId: encode_action_skill_id(cd_skill_id),
-                        Milliseconds: 0,
-                        UsedStacks: 0,
-                        NextStackMilliseconds: 0,
-                    }
-                    .encode()?,
-                );
-                // The native "cooldown reset" banner and sound (`S_CREST_MESSAGE` type 6).
-                frames.push(crest_message(CREST_MESSAGE_COOLDOWN_RESET, cd_skill_id)?);
-            }
+            frames.extend(visit.clear_cooldowns(catalog, &reset_categories)?);
         }
     }
 
@@ -361,6 +331,42 @@ fn crest_message(kind: u32, skill_id: u32) -> io::Result<Vec<u8>> {
         ..Default::default()
     }
     .encode()
+}
+
+impl Visit {
+    /// Ends the cooldowns of all skills in one of `categories`, and tells the player which.
+    pub(crate) fn clear_cooldowns(
+        &mut self,
+        catalog: &RuntimeCatalog,
+        categories: &[i32],
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let template = self.template_id();
+        let mut cleared = Vec::new();
+        self.combat.skill_cooldowns.retain(|&skill, queue| {
+            let covered = !queue.is_empty()
+                && catalog
+                    .combat
+                    .player_skill(template, skill)
+                    .is_some_and(|skill| skill.categories.iter().any(|c| categories.contains(c)));
+            if covered {
+                cleared.push(skill);
+            }
+            !covered
+        });
+        let mut frames = Vec::new();
+        for skill in cleared {
+            let ready = S_START_COOLTIME_SKILL {
+                SkillId: encode_action_skill_id(skill),
+                Milliseconds: 0,
+                UsedStacks: 0,
+                NextStackMilliseconds: 0,
+            };
+            frames.push(ready.encode()?);
+            // The client's banner and sound for it.
+            frames.push(crest_message(CREST_MESSAGE_COOLDOWN_RESET, skill)?);
+        }
+        Ok(frames)
+    }
 }
 
 /// Starts the cooldown `info` holds, for a cast that came from the skill `requested`.

@@ -93,11 +93,12 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
             );
             return Ok(frames);
         }
-        let range = if info.attack_range > 0.0 {
+        let reached = catalog.passive_skill_reach(&visit.active_passivity_ids(), &info.categories);
+        let range = reached.of(if info.attack_range > 0.0 {
             info.attack_range
         } else {
             240.0
-        };
+        });
         let skill_factor = info
             .physical_factor
             .max(info.magical_factor)
@@ -127,7 +128,7 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
                         .max_by(|a, b| a.power.total_cmp(&b.power))
                         .map_or_else(
                             || Reach::area(range, info.attack_angle, 0),
-                            |impact| Reach::authored(&impact.areas, 1.0),
+                            |impact| Reach::authored(&impact.areas, reached),
                         ),
                     spec: HitSpec::new(
                         Some(info),
@@ -260,12 +261,48 @@ pub(in crate::game::combat) fn handle_cancel_skill(
     stop_action(visit, req.Type)
 }
 
+/// What glyphs give for an attack that the running skill has blocked.
+fn reward_block(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let running = visit.combat.active_skill.as_ref();
+    let skill = running.and_then(|active| {
+        let skill = skill_template(active.skill_id);
+        catalog.combat.player_skill(visit.template_id(), skill)
+    });
+    let Some(skill) = skill.filter(|_| visit.vitals().hp > 0) else {
+        return Ok(Vec::new());
+    };
+    let passivities = visit.active_passivity_ids();
+    let mut frames = Vec::new();
+    let share = catalog.passive_block_mp(&passivities, &skill.categories);
+    if share > 0.0 {
+        let restored = visit.change_vitals(|vitals| {
+            let mp = (f64::from(vitals.max_mp) * share).round() as i32;
+            vitals.mp = vitals
+                .mp
+                .saturating_add(mp)
+                .min(vitals.max_mp.max(vitals.mp));
+        })?;
+        frames.extend(restored.unwrap_or_default());
+    }
+    let triggers = catalog.passive_block_abnormalities(&passivities, &skill.categories);
+    if !triggers.is_empty() {
+        visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1);
+        let mut roll =
+            crate::damage::SplitMix((u64::from(visit.combat.next_hit_id) << 32) ^ visit.game_id());
+        frames.extend(visit.fire_triggers(triggers, &mut roll)?);
+    }
+    Ok(frames)
+}
+
 /// Books the stamina that blocked hits cost, and ends the block when one of them broke it.
 pub fn settle_block(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let toll = visit.take_block_toll();
     let mut frames = Vec::new();
     if toll.stamina > 0 {
         frames.extend(visit.change_stamina(-toll.stamina)?);
+    }
+    for _ in 0..toll.blocked {
+        frames.extend(reward_block(catalog, visit)?);
     }
     visit.publish_block_stamina();
     let Some(ended) = toll.ended else {

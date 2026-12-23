@@ -472,7 +472,7 @@ fn journal_version_moves_on_quest_writes_only() {
     let mut db = store();
     let version = db.journal_version();
     let start = version.load(Ordering::Acquire);
-    db.set_crest(1, 25002, true).unwrap();
+    db.activate_crests(1, &[25002]).unwrap();
     assert_eq!(version.load(Ordering::Acquire), start);
     assert!(db.gm_set_quest_step(1, 59901, 1, 0).unwrap());
     assert!(version.load(Ordering::Acquire) > start);

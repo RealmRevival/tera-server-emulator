@@ -318,7 +318,20 @@ The steps for **To Soothe a Crying Child** grant the damaged doll and sewing kit
 
 - `S_SYSTEM_MESSAGE` carries one string: `@<id>` followed by `<name><value>` parameter pairs. The GF client maps the ID through its `SMT_*` enum; `assets/protocol/sysmsg.115.02.tsv` records that order (4,903 names) as recovered from the running GF `115.02` client. `SMT_LOOTED_ITEM` is `379`, the ID the loot popup already uses in the GF desktop. The DataCenter `StrSheet_SystemMessage` sheet is sorted by name and supplies only text, style and sound.
 - Inventory full, gold pickup, offline targets, blocked whispers and invitations, and party chat outside a party now use the native messages (`SMT_INVEN_FULL`, `SMT_LOOTED_MONEY`, `SMT_GENERAL_NOT_IN_THE_WORLD`, `SMT_FRIEND_BLOCKED_USER`, `SMT_CHAT_CANT_INPUT_PARTY`) instead of English system chat.
-- A passive cooldown reset sends `S_START_COOLTIME_SKILL` with zero duration followed by `S_CREST_MESSAGE` (unknown 0, type 6, base skill ID). Type 6 follows community captures of live servers; the GF client handler was not traced. [Crest message definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_CREST_MESSAGE.2.def) · [System message definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_SYSTEM_MESSAGE.1.def)
+- A passive cooldown reset sends `S_START_COOLTIME_SKILL` with zero duration followed by `S_CREST_MESSAGE` (glyph 0, type 6, base skill ID). Type 6 follows community captures of live servers; the GF client handler was not traced. [Crest message definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_CREST_MESSAGE.2.def) · [System message definition](https://github.com/tera-toolbox/tera-data/blob/51fa2a45b57156c4a6d88d4215f9babe6b3e95c4/definitions/S_SYSTEM_MESSAGE.1.def)
+
+## Glyphs (2026-12-23)
+
+| Packet | Content |
+| --- | --- |
+| `S_CREST_INFO` | all glyphs the character knows, each with whether it is on; the points it has, and what the active ones cost together. A glyph that is not in the list is not learned |
+| `S_CREST_MESSAGE` | glyph, type, skill. Type 1 and 2: too little money or points, 3: known already, 4: a skill is missing, 5: learned, 6: off its cooldown, 7: free of MP |
+| `S_SHOW_CREST_LEARN` | empty; the client points to new glyphs after a level |
+| `S_CREST_UPGRADE_INFO` | the old and the new glyph |
+| `C_CREST_DISAPPLY_ALL` | one byte: the player has said yes |
+| `C_CREST_APPLY_LIST` | a whole set; the client keeps the sets itself |
+
+After a refusal the server sends the state again, because the client has switched the glyph already.
 
 ## Monster loot and periodic abnormalities (2026-12-11)
 

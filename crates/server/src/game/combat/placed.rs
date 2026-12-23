@@ -564,8 +564,8 @@ async fn strike(
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<bool> {
     let first = &skill.impacts[index];
-    let scale = catalog.passive_skill_range_scale(&visit.active_passivity_ids(), &skill.categories);
-    let reach = Reach::authored(&first.areas, scale);
+    let reached = catalog.passive_skill_reach(&visit.active_passivity_ids(), &skill.categories);
+    let reach = Reach::authored(&first.areas, reached);
     let touched = touched(npcs, visit, &reach, (there, placed.heading));
     // A blast that a shot has set off (Arcane Barrage) goes off where it is, whoever is near.
     let blast = skill.collides.then_some((there, placed.heading));
@@ -619,7 +619,7 @@ async fn strike(
                     skill_id: encode_action_skill_id(placed.skill_id),
                     xyz,
                     heading,
-                    reach: Reach::authored(&impact.areas, scale),
+                    reach: Reach::authored(&impact.areas, reached),
                     spec,
                     target: 0,
                     at: tokio::time::Instant::now(),

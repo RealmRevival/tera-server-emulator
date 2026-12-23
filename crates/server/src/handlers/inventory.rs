@@ -337,6 +337,10 @@ impl Inventory<'_> {
         }) else {
             return Ok(Update::default());
         };
+        if self.catalog.items.slot(item.template).is_none() {
+            // Nothing on the server has an answer to this item yet, and it stays.
+            return notice("SMT_CANT_USE_ITEM_NOW", &[]);
+        }
         self.wear(&item, 0, false)
     }
 

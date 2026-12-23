@@ -117,7 +117,17 @@ impl Visit {
         let mut frames = Vec::new();
         for trigger in triggers {
             if self.vitals().hp > 0 && self.combat.trigger_fires(&trigger, roll) {
-                frames.extend(self.receive_own(trigger.abnormality, roll)?);
+                let given = self.receive_own(trigger.abnormality, roll)?;
+                // Only for glyphs: what the same effect does to the buffs of skills, which
+                // allow a second use, is open.
+                let resets =
+                    !given.is_empty() && self.crest_passivities().contains(&trigger.passivity);
+                frames.extend(given);
+                if resets {
+                    let catalog = self.catalog.clone();
+                    let categories = catalog.abnormality_cooldown_resets(trigger.abnormality);
+                    frames.extend(self.clear_cooldowns(&catalog, categories)?);
+                }
             }
         }
         Ok(frames)

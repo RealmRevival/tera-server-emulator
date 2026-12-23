@@ -302,11 +302,17 @@ fn struck(
     strike: &FriendlyStrike,
     own: Center,
 ) -> Vec<Center> {
-    let scale = catalog.passive_skill_range_scale(&visit.active_passivity_ids(), &skill.categories);
+    let reached = catalog.passive_skill_reach(&visit.active_passivity_ids(), &skill.categories);
     let found = if strike.locked {
-        locked_enemies(npcs, visit, action_id, own.xyz, strike.area.radius * scale)
+        locked_enemies(
+            npcs,
+            visit,
+            action_id,
+            own.xyz,
+            reached.of(strike.area.radius),
+        )
     } else {
-        let reach = Reach::authored(&[strike.area], scale);
+        let reach = Reach::authored(&[strike.area], reached);
         placed::touched(npcs, visit, &reach, (own.xyz, own.heading))
     };
     found

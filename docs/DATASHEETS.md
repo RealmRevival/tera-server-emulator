@@ -110,7 +110,7 @@ Source counts walk the unpacked image. Extracted counts use the export inventory
 | CreateCharData | 22 | 22 | - | - | - | - | - | - | 5 |
 | CreditsData | 343 | 343 | - | - | - | - | - | - | 2 |
 | CrestCostData | 81 | 81 | - | - | - | - | - | - | 1 |
-| CrestData | 1088 | 1088 | 1087 CrestItem | 1087 | 1087 | Glyphs | 2 e.g. crests_parcels_web_shop_and_unstuck_persist_and_roundtrip | 0/1087 | 5 |
+| CrestData | 1088 | 1088 | 1087 CrestItem | 1087 | 1087 | Glyphs | 2 e.g. levels_teach_glyphs_and_bring_points | 0/1087 | 5 |
 | CrestIconData | 1089 | 1089 | - | - | - | - | - | - | 2 |
 | CustomExItem | 380 | 380 | - | - | - | - | - | - | 7 |
 | CustomizeIconData | 2424 | 2424 | - | - | - | - | - | - | 1 |
@@ -757,7 +757,7 @@ Source counts walk the unpacked image. Extracted counts use the export inventory
 - CreateCharData - conditionLevel, continent, dist, movieId, preConditionLevel
 - CreditsData - param1, param2
 - CrestCostData - detachMoney
-- CrestData - grade, parentId, recommendationMargin, recommendationPriority, showCrestRemainedInfoIfGreaterThan
+- CrestData - recommendationMargin, recommendationPriority, showCrestRemainedInfoIfGreaterThan
 - CrestIconData - crestId, iconName
 - CustomExItem - color, customizingName, enableItemList, fontSize, maxLen, param, partId
 - CustomizeIconData - iconName

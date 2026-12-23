@@ -164,47 +164,6 @@ impl Store {
         Ok(Some(balance))
     }
 
-    pub fn active_crests(&self, owner: i32) -> Result<Vec<i32>> {
-        let mut query = self.connection.prepare_cached(
-            "SELECT crest_id FROM character_active_crests WHERE character_id=?1 ORDER BY crest_id",
-        )?;
-        query.query_map([owner], |row| row.get(0))?.collect()
-    }
-
-    pub fn set_crest(&self, owner: i32, crest_id: i32, enable: bool) -> Result<()> {
-        if enable {
-            self.connection.execute(
-                "INSERT OR IGNORE INTO character_active_crests (character_id, crest_id) VALUES (?1, ?2)",
-                params![owner, crest_id],
-            )?;
-        } else {
-            self.connection.execute(
-                "DELETE FROM character_active_crests WHERE character_id=?1 AND crest_id=?2",
-                params![owner, crest_id],
-            )?;
-        }
-        Ok(())
-    }
-
-    pub fn replace_crests(&mut self, owner: i32, crests: &[i32]) -> Result<()> {
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute(
-            "DELETE FROM character_active_crests WHERE character_id=?1",
-            [owner],
-        )?;
-        for &crest_id in crests {
-            if crest_id > 0 {
-                tx.execute(
-                    "INSERT OR IGNORE INTO character_active_crests (character_id, crest_id) VALUES (?1, ?2)",
-                    params![owner, crest_id],
-                )?;
-            }
-        }
-        tx.commit()
-    }
-
     pub fn commit_storefront(
         &mut self,
         owner: i32,

@@ -17,7 +17,11 @@ pub(super) fn grant_block_value(temp: &tempfile::TempDir, value: u32) {
     .unwrap();
     std::fs::write(
         temp.path().join("passivities.json"),
-        format!(r#"[{{"Id":1,"Type":109,"Method":2,"Value":{value}.0,"Condition":16}}]"#),
+        format!(
+            r#"[{{"Id":1,"Type":109,"Method":2,"Value":{value}.0,"Condition":16}},
+                {{"Id":2,"Type":210,"Method":2,"Value":0.03,"Condition":0,"SkillCategory":9999}},
+                {{"Id":3,"Type":210,"Method":4,"Value":201811.0,"Condition":0,"SkillCategory":9999}}]"#
+        ),
     )
     .unwrap();
 }
@@ -230,6 +234,46 @@ async fn what_leaks_through_a_block_neither_pushes_nor_debuffs() {
         assert_eq!(*bite, leak);
     }
     assert_eq!(debuffs, open.len(), "one for each open bite only");
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn glyphs_give_mp_and_a_buff_for_a_blocked_attack() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp.path().join("crests.json"),
+        r#"[{"Id":12,"CharacterClass":0,"RequiredLevel":1,"CostPoints":2,"PassivityId":2},
+            {"Id":13,"CharacterClass":0,"RequiredLevel":1,"CostPoints":2,"PassivityId":3}]"#,
+    )
+    .unwrap();
+    let (address, server) = pack(&temp, 0, (100, ""), 1_000_000, 1).await;
+    rusqlite::Connection::open(temp.path().join("test.db"))
+        .unwrap()
+        .execute_batch(
+            "UPDATE characters SET mp=1;
+             INSERT INTO character_active_crests (character_id,crest_id) VALUES (1,12),(1,13);",
+        )
+        .unwrap();
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let given = |frame: &Vec<u8>| {
+        field_u16(frame, 2).unwrap() == opcode::S_ABNORMALITY_BEGIN
+            && S_ABNORMALITY_BEGIN::decode(frame).unwrap().Id == 201_811
+    };
+    let open = raise(&mut client, HELD).await;
+    assert!(!open.iter().any(given), "nothing was blocked yet");
+    let share = (client.stats.MaxMp as f32 * 0.03).round() as i32;
+    let mut restored = false;
+    loop {
+        let packet = client.read().await;
+        if field_u16(&packet, 2).unwrap() == opcode::S_PLAYER_CHANGE_MP {
+            restored |= S_PLAYER_CHANGE_MP::decode(&packet).unwrap().Diff == share;
+        }
+        if given(&packet) {
+            break;
+        }
+    }
+    assert!(share > 0 && restored, "{share}");
     drop(client);
     server.await.unwrap();
 }

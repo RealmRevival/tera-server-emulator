@@ -133,6 +133,10 @@ mod tests {
             };
             return (works && gear(&socket)).then_some("crystal");
         }
+        if let Some(crest) = items.crest(item).and_then(|id| catalog.crest(id)) {
+            let class = catalog.class_crests(crest.character_class);
+            return class.contains(&crest).then_some("glyph");
+        }
         if items.slot(item).is_some() {
             return Some("worn");
         }

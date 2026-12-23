@@ -17,6 +17,7 @@ pub(crate) mod enchanting;
 pub(crate) mod evolution;
 pub(crate) mod expansion;
 pub(crate) mod gathering;
+pub(crate) mod glyphs;
 pub(crate) mod gm;
 pub(crate) mod guild;
 pub(crate) mod ingame_store;

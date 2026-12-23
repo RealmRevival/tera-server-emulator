@@ -219,9 +219,7 @@ async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
          VALUES (1,840001,14,1,1);",
         )
         .unwrap();
-    for id in [9002, 9003, 9004] {
-        db.lock().set_crest(1, id, true).unwrap();
-    }
+    db.lock().activate_crests(1, &[9002, 9003]).unwrap();
     for (name, data) in [
         (
             "equipment_stats.json",

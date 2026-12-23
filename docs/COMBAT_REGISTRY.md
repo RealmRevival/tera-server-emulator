@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 60/213 | 12138/15151 effect rows | `████████████████░░░░` 80% |
-| Passivity effects | 73/154 | 23411/24263 passivities | `███████████████████░` 96% |
+| Abnormality effects | 66/213 | 12326/15151 effect rows | `████████████████░░░░` 81% |
+| Passivity effects | 87/154 | 23546/24263 passivities | `███████████████████░` 97% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **62** / 213 total authored types (69 catalogued in `AbnormalityEffectType`).
+Implemented: **68** / 213 total authored types (73 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -37,7 +37,7 @@ Implemented: **62** / 213 total authored types (69 catalogued in `AbnormalityEff
 | `25` | `CombatMoveSpeed` | Implemented |
 | `27` | `MoveSpeedPercent` | Implemented |
 | `28` | `SkillMoveRate` | Implemented |
-| `29` | `ChargeBoost` | Missing |
+| `29` | `ChargeBoost` | Implemented |
 | `30` | `Condition` | Missing |
 | `31` | `GatheringSkill` | Missing |
 | `33` | `StaminaRecovery` | Implemented |
@@ -51,6 +51,7 @@ Implemented: **62** / 213 total authored types (69 catalogued in `AbnormalityEff
 | `113` | `BlockValue` | Implemented |
 | `162` | `DamageDealtMultiplier` | Implemented |
 | `167` | `CritChance` | Implemented |
+| `169` | `LinkedCooldownReset` | Implemented |
 | `202` | `RecoveryBlock` | Implemented |
 | `208` | `SkillCooldown` | Implemented |
 | `209` | `SkillUnlock` | Implemented |
@@ -60,18 +61,21 @@ Implemented: **62** / 213 total authored types (69 catalogued in `AbnormalityEff
 | `223` | `ApplyAbnormality` | Implemented |
 | `226` | `PartyAura` | Implemented |
 | `227` | `Shield` | Implemented |
-| `228` | `ManaBarrier` | Missing |
+| `228` | `ManaBarrier` | Implemented |
 | `229` | `Rebirth` | Implemented |
 | `230` | `SkillMpCost` | Implemented |
 | `234` | `CategoryImmunity` | Implemented |
 | `235` | `SkillAttackSpeed` | Implemented |
+| `236` | `SkillChargeSpeed` | Implemented |
 | `237` | `CrystalWard` | Implemented |
 | `239` | `SkillStaminaCost` | Missing |
 | `241` | `Marker` | Implemented |
 | `245` | `Immunity` | Implemented |
 | `248` | `StackTrigger` | Implemented |
 | `249` | `CrystalImmunity` | Implemented |
+| `261` | `SkillCooldownReset` | Implemented |
 | `264` | `Companion` | Implemented |
+| `280` | `StaminaGain` | Implemented |
 | `316` | `StrikeFromBehind` | Missing |
 | `351` | `ThreeElements` | Implemented |
 | `354` | `ElementsReady` | Implemented |
@@ -90,7 +94,7 @@ Implemented: **62** / 213 total authored types (69 catalogued in `AbnormalityEff
 
 ## Passivity effect types
 
-Implemented: **73** / 154 total authored types (74 catalogued in `PassivityEffectType`).
+Implemented: **87** / 154 total authored types (88 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -109,6 +113,7 @@ Implemented: **73** / 154 total authored types (74 catalogued in `PassivityEffec
 | `20` | `Threat` | Implemented |
 | `21` | `MpRegen` | Implemented |
 | `25` | `AttackSpeed` | Implemented |
+| `26` | `MaxStamina` | Implemented |
 | `51` | `HpRegeneration` | Implemented |
 | `52` | `MpRegeneration` | Implemented |
 | `71` | `SkillCooldownScale` | Implemented |
@@ -124,6 +129,8 @@ Implemented: **73** / 154 total authored types (74 catalogued in `PassivityEffec
 | `111` | `CritPowerTaken` | Implemented |
 | `113` | `PvpDamage` | Implemented |
 | `152` | `DamageBonus` | Implemented |
+| `153` | `ReactionChance` | Implemented |
+| `154` | `AbnormalityChance` | Implemented |
 | `155` | `SkillCritRateMultiplier` | Implemented |
 | `156` | `LinkedEffect` | Implemented |
 | `157` | `ApplyAbnormalityOnHit` | Implemented |
@@ -138,8 +145,12 @@ Implemented: **73** / 154 total authored types (74 catalogued in `PassivityEffec
 | `167` | `ConditionalCritPower` | Implemented |
 | `168` | `HealPower` | Implemented |
 | `169` | `HealPowerScale` | Implemented |
+| `171` | `EdgeGain` | Implemented |
+| `172` | `EdgeDamage` | Implemented |
 | `174` | `ResurrectionShare` | Implemented |
 | `176` | `PvpAttack` | Implemented |
+| `177` | `SkillStaminaGiven` | Implemented |
+| `178` | `AirborneDamage` | Implemented |
 | `179` | `AirTargetCritMultiplier` | Implemented |
 | `182` | `CooldownCut` | Implemented |
 | `183` | `StaminaRecoveryOnHit` | Implemented |
@@ -150,13 +161,20 @@ Implemented: **73** / 154 total authored types (74 catalogued in `PassivityEffec
 | `207` | `AbnormalityOnCombat` | Implemented |
 | `208` | `AbnormalityOnReactionCaused` | Implemented |
 | `209` | `SkillAbnormalityTrigger` | Implemented |
+| `210` | `BlockTrigger` | Implemented |
 | `211` | `FreeMpChance` | Implemented |
 | `212` | `NoCooldownChance` | Implemented |
+| `213` | `MpOnHitScale` | Implemented |
+| `216` | `LockOnTargets` | Implemented |
+| `217` | `SkillRangeAdded` | Implemented |
 | `218` | `SkillSpeedScale` | Implemented |
+| `220` | `SkillChargeSpeed` | Implemented |
+| `221` | `ChargeHpCost` | Implemented |
 | `224` | `AbnormalityOnCrit` | Implemented |
 | `225` | `TargetAbnormalityOnCrit` | Implemented |
 | `227` | `SummonBonus` | Implemented |
 | `228` | `ReceivedAbnormality` | Implemented |
+| `231` | `StaminaOnHitScale` | Implemented |
 | `247` | `ComboHotkeyTrigger` | Missing |
 | `1001` | `PhysicalAttack` | Implemented |
 | `1002` | `MagicalAttack` | Implemented |

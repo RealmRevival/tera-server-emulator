@@ -89,7 +89,7 @@ fn schedule_second_hits(
                 due_at,
                 action_id,
                 skill_id,
-                reach: Reach::authored(&impact.areas, 1.0),
+                reach: Reach::authored(&impact.areas, Default::default()),
                 spec,
                 target: 0,
                 origin: Some(struck.xyz),
@@ -979,7 +979,12 @@ pub(super) async fn resolve_skill_hits(
                     frames.extend(visit.apply_vitals(vitals)?);
                 }
             }
-            let stamina = (gain.stamina * weight(gain.flat_stamina)).round() as i32;
+            let more = if gain.stamina > 0.0 {
+                catalog.passive_stamina_gain_scale(&active_passivities, skill_categories)
+            } else {
+                1.0
+            };
+            let stamina = (gain.stamina * weight(gain.flat_stamina) * more).round() as i32;
             if stamina != 0
                 && let Some(frame) = visit.change_stamina(stamina)?
             {

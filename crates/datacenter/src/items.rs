@@ -308,6 +308,13 @@ pub struct ItemCatalog {
     /// their category, or whose category names none.
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) slots: HashMap<u32, u32>,
+    /// The glyph an item teaches (`combatItemType="CREST"`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) crests: BTreeMap<u32, i32>,
+    /// Glyph points an item gives for good (`combatItemType="CREST_POINT"`), and the level it
+    /// asks for.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) crest_points: BTreeMap<u32, (i32, i32)>,
     /// Items a character wears only once (`ItemData@uniqueEquippedItem`).
     #[serde(default)]
     pub(crate) unique: BTreeSet<u32>,
@@ -532,6 +539,8 @@ impl ItemCatalog {
             rare_grades: HashMap::new(),
             wearers: HashMap::new(),
             slots: HashMap::new(),
+            crests: BTreeMap::new(),
+            crest_points: BTreeMap::new(),
             unique: BTreeSet::new(),
             bound_when_worn: BTreeSet::new(),
             option_pools: HashMap::new(),
@@ -708,6 +717,16 @@ impl ItemCatalog {
         let hours = self.trade_hours.get(&template);
         let hours = hours.or_else(|| self.trade_hours.get(&0));
         hours.copied().map_or(0, i64::from)
+    }
+
+    /// The glyph `template` teaches.
+    pub fn crest(&self, template: u32) -> Option<i32> {
+        self.crests.get(&template).copied()
+    }
+
+    /// The glyph points `template` gives for good, and the level it asks for.
+    pub fn crest_points(&self, template: u32) -> Option<(i32, i32)> {
+        self.crest_points.get(&template).copied()
     }
 
     /// The most one stack of `template` holds (`ItemData@maxStack`): 1 for items that do not

@@ -6,7 +6,7 @@ use super::*;
 const TERA_STORE_CONTRACT: i32 = 63;
 
 #[tokio::test]
-async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
+async fn parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
@@ -35,32 +35,7 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     let (address, server) = host_test_world(db, Arc::default(), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
 
-    // 1. Glyphs / Crests: apply, replace list, disapply all.
-    client
-        .send(C_CREST_APPLY {
-            Id: 25001,
-            Enable: true,
-        })
-        .await;
-    let applied = client.receive::<S_CREST_APPLY>().await;
-    assert_eq!((applied.Id, applied.Enable), (25001, true));
-    let info = client.receive::<S_CREST_INFO>().await;
-    assert_eq!(info.Crests.len(), 1);
-    assert_eq!(info.Crests[0].Id, 25001);
-
-    client
-        .send(C_CREST_APPLY_LIST {
-            Glyphs: vec![CrestApplyEntry { Id: 25002 }, CrestApplyEntry { Id: 25003 }],
-            UseResetItem: false,
-        })
-        .await;
-    let replaced = client.receive::<S_CREST_INFO>().await;
-    assert_eq!(
-        replaced.Crests.iter().map(|c| c.Id).collect::<Vec<_>>(),
-        [25002, 25003]
-    );
-
-    // 2. Native Mail / Parcel UI: list, open, claim money + item, delete.
+    // 1. Native Mail / Parcel UI: list, open, claim money + item, delete.
     assert_eq!((client.mail.Unread, client.mail.ReadUnclaimed), (1, 0));
     client
         .send(C_REQUEST_CONTRACT {
@@ -108,7 +83,7 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
     assert!(client.receive::<S_DELETE_PARCEL>().await.Success);
     client.receive_next::<S_PARCEL_READ_RECV_STATUS>().await;
 
-    // 3. Native TERA Store (contract 63, categories, 3D-preview item IDs, detail, purchase, close).
+    // 2. Native TERA Store (contract 63, categories, 3D-preview item IDs, detail, purchase, close).
     client
         .write(frame(opcode::C_SHOW_AWESOMIUMWEB_SHOP, &[]).unwrap())
         .await;
@@ -198,7 +173,6 @@ async fn crests_parcels_web_shop_and_unstuck_persist_and_roundtrip() {
             .iter()
             .any(|item| item.template == first_item_id as u32)
     );
-    assert_eq!(store.active_crests(1).unwrap(), [25002, 25003]);
     assert!(store.list_parcels(1).unwrap().is_empty());
     assert_eq!(store.money(1).unwrap(), 100_500);
     // The journey stored the village zone with its coordinates.

@@ -1,0 +1,593 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Glyphs: how a character comes by them, what it may switch on, and what never works.
+
+use super::*;
+use tera_protocol::sysmsg;
+
+/// Of the Warrior: two that come with levels 20 and 22, and one with 21 that costs too much for
+/// anybody.
+const FIRST: i32 = 100;
+const SECOND: i32 = 101;
+const RETIRED: i32 = 102;
+/// Those that items teach. Two improve the first one, one asks for level 65, and one belongs to
+/// Lancers.
+const BETTER: i32 = 110;
+const BEST: i32 = 111;
+const OWN: i32 = 120;
+const LATE: i32 = 121;
+const LANCER: i32 = 130;
+/// The item that teaches a glyph.
+const fn item(glyph: i32) -> u32 {
+    90_000 + glyph as u32
+}
+/// Five points for good.
+const POINTS: u32 = 91_000;
+const LATE_POINTS: u32 = 91_001;
+/// A box, which the server cannot open.
+const BOX: u32 = 92_000;
+
+struct World {
+    path: PathBuf,
+    address: std::net::SocketAddr,
+    server: tokio::task::JoinHandle<()>,
+    _temp: tempfile::TempDir,
+}
+
+/// Alice, a Warrior of `level` with `active` glyphs in the store and two of each item.
+async fn world(level: i32, active: &[i32], connections: usize) -> World {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    sql.execute("UPDATE characters SET level=?1", [level])
+        .unwrap();
+    db.lock().activate_crests(1, active).unwrap();
+    let glyphs = [BETTER, BEST, OWN, LATE, LANCER];
+    let items = glyphs.map(item).into_iter();
+    for (slot, item) in items.chain([POINTS, LATE_POINTS, BOX]).enumerate() {
+        sql.execute(
+            "INSERT INTO inventory_items (db_id,character_id,item_id,container,slot,amount)
+             VALUES (?1,1,?1,0,?2,2)",
+            (item, slot as i32),
+        )
+        .unwrap();
+    }
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let glyph = |id: i32, class: i32, level: i32, cost: i32, more: &str| {
+        format!(
+            r#"{{"Id":{id},"CharacterClass":{class},"RequiredLevel":{level},"CostPoints":{cost},
+                "PassivityId":{id}{more}}}"#
+        )
+    };
+    let taught = r#","ByItem":true"#;
+    let better = |grade| format!(r#"{taught},"Grade":{grade},"ParentId":{FIRST}"#);
+    let crests = [
+        glyph(FIRST, 0, 20, 4, ""),
+        glyph(SECOND, 0, 22, 3, ""),
+        glyph(RETIRED, 0, 21, 1_000, ""),
+        glyph(BETTER, 0, 20, 5, &better(1)),
+        glyph(BEST, 0, 20, 6, &better(2)),
+        glyph(OWN, 0, 20, 7, taught),
+        glyph(LATE, 0, 65, 1, taught),
+        glyph(LANCER, 1, 1, 1, taught),
+    ];
+    write("crests.json", &format!("[{}]", crests.join(",")));
+    write("crest_max_points.json", r#"{"20":10,"21":11,"22":12}"#);
+    write(
+        "passivities.json",
+        &format!(r#"[{{"Id":{FIRST},"Type":3,"Method":2,"Value":20,"Condition":0}}]"#),
+    );
+    let teaches: Vec<String> = glyphs
+        .iter()
+        .map(|&glyph| format!(r#""{}":{glyph}"#, item(glyph)))
+        .collect();
+    write(
+        "item_metadata.json",
+        &format!(
+            r#"{{"equipment":{{}},"categories":{{}},"cooldowns":{{}},"crests":{{{}}},
+                "crest_points":{{"{POINTS}":[5,20],"{LATE_POINTS}":[5,65]}}}}"#,
+            teaches.join(",")
+        ),
+    );
+    write(
+        "player_skills.json",
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
+            "DamageMultiplier":1.0,"StageDurationsMs":[100]}]"#,
+    );
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, connections).await;
+    World {
+        path,
+        address,
+        server,
+        _temp: temp,
+    }
+}
+
+impl World {
+    /// Enters the world and returns all frames up to the greeting, which comes last.
+    async fn enter(&self) -> (TestClient, Vec<Vec<u8>>) {
+        let mut client = TestClient::select(self.address, "first", 1).await;
+        client
+            .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+            .await;
+        let mut frames = Vec::new();
+        loop {
+            let packet = client.read().await;
+            let greets = chats(std::slice::from_ref(&packet))
+                .iter()
+                .any(|text| text.contains("TERA Server Emulator"));
+            frames.push(packet);
+            if greets {
+                return (client, frames);
+            }
+        }
+    }
+
+    fn store(&self) -> tera_database::Crests {
+        Store::open(&self.path).unwrap().crests(1).unwrap()
+    }
+
+    fn left(&self, item: u32) -> i32 {
+        let sql = "SELECT COALESCE(SUM(amount),0) FROM inventory_items WHERE item_id=?1";
+        rusqlite::Connection::open(&self.path)
+            .unwrap()
+            .query_row(sql, [item], |row| row.get(0))
+            .unwrap()
+    }
+}
+
+fn all<P: Packet>(frames: &[Vec<u8>]) -> Vec<P> {
+    let kind = |frame: &&Vec<u8>| field_u16(frame, 2).unwrap() == P::OPCODE;
+    let packets = frames.iter().filter(kind);
+    packets.map(|frame| P::decode(frame).unwrap()).collect()
+}
+
+fn chats(frames: &[Vec<u8>]) -> Vec<String> {
+    let said: Vec<S_CHAT> = all(frames);
+    said.into_iter().map(|chat| chat.Message).collect()
+}
+
+fn says(frames: &[Vec<u8>], message: &str) -> bool {
+    let wanted = format!("@{}", sysmsg::id(message).unwrap());
+    all::<S_SYSTEM_MESSAGE>(frames)
+        .iter()
+        .any(|said| said.Message.split('\x0b').next() == Some(wanted.as_str()))
+}
+
+/// The last list of glyphs in `frames`, each with whether it is on, and the points: how many
+/// there are and how many are spent.
+fn listed(frames: &[Vec<u8>]) -> (Vec<(i32, bool)>, i32, i32) {
+    let mut lists: Vec<S_CREST_INFO> = all(frames);
+    let list = lists.pop().expect("a list of glyphs");
+    let glyphs = list.Crests.iter().map(|glyph| (glyph.Id, glyph.Enable));
+    (glyphs.collect(), list.Points, list.PointsActive)
+}
+
+fn quiet(frames: &[Vec<u8>]) -> bool {
+    all::<S_CREST_INFO>(frames).is_empty() && all::<S_CREST_APPLY>(frames).is_empty()
+}
+
+async fn ask(client: &mut TestClient, request: impl Packet) -> Vec<Vec<u8>> {
+    client.send(request).await;
+    client.frames_so_far().await
+}
+
+async fn switch(client: &mut TestClient, glyph: i32, on: bool) -> Vec<Vec<u8>> {
+    let request = C_CREST_APPLY {
+        Id: glyph,
+        Enable: on,
+    };
+    ask(client, request).await
+}
+
+async fn choose(client: &mut TestClient, glyphs: &[i32]) -> Vec<Vec<u8>> {
+    let glyphs = glyphs.iter().map(|&glyph| CrestApplyEntry { Id: glyph });
+    let request = C_CREST_APPLY_LIST {
+        Glyphs: glyphs.collect(),
+        UseResetItem: false,
+    };
+    ask(client, request).await
+}
+
+async fn consume(client: &mut TestClient, item: u32) -> Vec<Vec<u8>> {
+    let request = C_USE_ITEM {
+        OwnerId: player_game_id(1),
+        ItemId: item,
+        DbId: item.into(),
+        Amount: 1,
+        ..Default::default()
+    };
+    ask(client, request).await
+}
+
+async fn console(client: &mut TestClient, line: &str) -> Vec<Vec<u8>> {
+    let chat = C_CHAT {
+        Message: line.into(),
+        Channel: 0,
+    };
+    ask(client, chat).await
+}
+
+#[tokio::test]
+async fn levels_teach_glyphs_and_bring_points() {
+    let world = world(19, &[], 2).await;
+    let (mut alice, frames) = world.enter().await;
+    assert_eq!(listed(&frames), (vec![], 0, 0));
+
+    let frames = console(&mut alice, "/@level 20").await;
+    assert_eq!(listed(&frames), (vec![(FIRST, false)], 10, 0));
+    assert_eq!(all::<S_SHOW_CREST_LEARN>(&frames).len(), 1);
+    // Another point, but the glyph of this level is out of use.
+    let frames = console(&mut alice, "/@level 21").await;
+    assert_eq!(listed(&frames), (vec![(FIRST, false)], 11, 0));
+    assert!(all::<S_SHOW_CREST_LEARN>(&frames).is_empty());
+    let frames = console(&mut alice, "/@level 22").await;
+    assert_eq!(all::<S_SHOW_CREST_LEARN>(&frames).len(), 1);
+    let both = vec![(FIRST, false), (SECOND, false)];
+    assert_eq!(listed(&frames), (both, 12, 0));
+
+    // A lower level takes the glyph and what it did.
+    let frames = switch(&mut alice, SECOND, true).await;
+    assert_eq!(listed(&frames).2, 3);
+    let frames = console(&mut alice, "/@level 21").await;
+    assert_eq!(listed(&frames), (vec![(FIRST, false)], 11, 0));
+    assert!(world.store().active.is_empty());
+    drop(alice);
+
+    // A character that had its level before has them on entry, with nothing in the store.
+    rusqlite::Connection::open(&world.path)
+        .unwrap()
+        .execute("UPDATE characters SET level=30 WHERE id=2", [])
+        .unwrap();
+    let boris = TestClient::select(world.address, "second", 2).await;
+    let mut boris = boris;
+    boris
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    let known = boris.receive_next::<S_CREST_INFO>().await;
+    let known: Vec<_> = known.Crests.iter().map(|glyph| glyph.Id).collect();
+    assert_eq!(known, [FIRST, SECOND]);
+    drop(boris);
+    world.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn items_teach_improve_and_stay_when_they_cannot() {
+    let world = world(20, &[FIRST], 2).await;
+    let (mut alice, frames) = world.enter().await;
+    assert_eq!(listed(&frames), (vec![(FIRST, true)], 10, 4));
+
+    // One of its own.
+    let frames = consume(&mut alice, item(OWN)).await;
+    assert_eq!(listed(&frames).0, [(FIRST, true), (OWN, false)]);
+    let news: Vec<S_CREST_MESSAGE> = all(&frames);
+    assert_eq!((news[0].CrestId, news[0].Type), (OWN, 5));
+    assert!(all::<S_CREST_UPGRADE_INFO>(&frames).is_empty());
+    assert_eq!(world.left(item(OWN)), 1);
+
+    // A better one takes the place of the one it improves, and is on as that was.
+    let frames = consume(&mut alice, item(BETTER)).await;
+    let list = (vec![(BETTER, true), (OWN, false)], 10, 5);
+    assert_eq!(listed(&frames), list);
+    let upgraded: Vec<S_CREST_UPGRADE_INFO> = all(&frames);
+    assert_eq!((upgraded[0].Old, upgraded[0].New), (FIRST, BETTER));
+
+    // Known already, for another class, for a higher level: the item stays.
+    let frames = consume(&mut alice, item(BETTER)).await;
+    let news: Vec<S_CREST_MESSAGE> = all(&frames);
+    assert_eq!((news[0].CrestId, news[0].Type), (BETTER, 3));
+    let frames = consume(&mut alice, item(LANCER)).await;
+    assert!(says(&frames, "SMT_BATTLE_USE_ITEM_DISABLE_CLASS"));
+    for late in [item(LATE), LATE_POINTS] {
+        let frames = consume(&mut alice, late).await;
+        assert!(says(&frames, "SMT_BATTLE_USE_ITEM_DISABLE_LEVEL"));
+        assert!(quiet(&frames));
+        assert_eq!(world.left(late), 2);
+    }
+    assert_eq!((world.left(item(BETTER)), world.left(item(LANCER))), (1, 2));
+
+    // The best one is on as well; a lower one teaches nothing any more.
+    let frames = consume(&mut alice, item(BEST)).await;
+    assert_eq!(listed(&frames), (vec![(BEST, true), (OWN, false)], 10, 6));
+    let frames = consume(&mut alice, item(BETTER)).await;
+    assert!(says(&frames, "SMT_CREST_OVERLAPPING_LOWGRADE"));
+    assert_eq!(world.left(item(BETTER)), 1);
+
+    // Points for good make room for both.
+    let frames = switch(&mut alice, OWN, true).await;
+    assert!(says(&frames, "SMT_CREST_INSUFFICIENCY"));
+    let frames = consume(&mut alice, POINTS).await;
+    assert!(says(&frames, "SMT_CREST_INCREATE_POINT"));
+    assert_eq!((listed(&frames).1, world.left(POINTS)), (15, 1));
+    let frames = switch(&mut alice, OWN, true).await;
+    let both = (vec![(BEST, true), (OWN, true)], 15, 13);
+    assert_eq!(listed(&frames), both);
+
+    // An item it does not have teaches nothing.
+    let forged = C_USE_ITEM {
+        OwnerId: player_game_id(1),
+        ItemId: item(OWN) + 1_000,
+        DbId: 5,
+        ..Default::default()
+    };
+    assert!(quiet(&ask(&mut alice, forged).await));
+    drop(alice);
+
+    let (alice, frames) = loop {
+        // The last session may still be saving.
+        if Store::open(&world.path)
+            .unwrap()
+            .select("first", 1)
+            .is_ok_and(|character| character.is_some())
+        {
+            break world.enter().await;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    assert_eq!(listed(&frames), both);
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn only_known_glyphs_within_the_points_and_outside_a_fight_are_switched() {
+    let world = world(22, &[], 1).await;
+    let (mut alice, _) = world.enter().await;
+    let power = alice_power(&switch(&mut alice, FIRST, true).await);
+    // Not known, of another class, for a higher level, out of use, or none at all.
+    for glyph in [OWN, BETTER, LANCER, LATE, RETIRED, 0, -1, i32::MAX] {
+        for on in [true, false] {
+            assert!(quiet(&switch(&mut alice, glyph, on).await), "{glyph}");
+        }
+    }
+    assert_eq!(world.store().active, [FIRST]);
+
+    // Twice the same counts once, and what it does not know is left out.
+    let frames = choose(&mut alice, &[SECOND, SECOND, FIRST, BETTER, LANCER]).await;
+    let both = vec![(FIRST, true), (SECOND, true)];
+    assert_eq!(listed(&frames), (both.clone(), 12, 7));
+    consume(&mut alice, item(OWN)).await;
+    // Fourteen points of twelve: all stays as it is.
+    let frames = choose(&mut alice, &[FIRST, SECOND, OWN]).await;
+    assert!(says(&frames, "SMT_CREST_INSUFFICIENCY"));
+    let mut unchanged = both;
+    unchanged.push((OWN, false));
+    assert_eq!(listed(&frames), (unchanged, 12, 7));
+    let frames = switch(&mut alice, OWN, true).await;
+    assert!(says(&frames, "SMT_CREST_INSUFFICIENCY"));
+    let state: Vec<S_CREST_APPLY> = all(&frames);
+    assert_eq!((state[0].Id, state[0].Enable), (OWN, false));
+
+    // All off, but only when the player has said yes.
+    let frames = ask(&mut alice, C_CREST_DISAPPLY_ALL { Confirmed: false }).await;
+    assert!(quiet(&frames));
+    let frames = ask(&mut alice, C_CREST_DISAPPLY_ALL { Confirmed: true }).await;
+    assert_eq!(listed(&frames).2, 0);
+    assert_eq!(alice_power(&frames), power - 20);
+
+    let swing = C_START_SKILL {
+        SkillId: (1u64 << 28) | 10100,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    };
+    ask(&mut alice, swing).await;
+    let frames = switch(&mut alice, FIRST, true).await;
+    assert!(says(&frames, "SMT_CANT_CHANGE_CREST_INCOMBAT"));
+    let state: Vec<S_CREST_APPLY> = all(&frames);
+    assert_eq!((state[0].Id, state[0].Enable), (FIRST, false));
+    let frames = choose(&mut alice, &[FIRST]).await;
+    assert!(says(&frames, "SMT_CANT_CHANGE_CREST_INCOMBAT"));
+    assert_eq!(listed(&frames).2, 0);
+    assert!(world.store().active.is_empty());
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+/// Power with its bonus, as the last stat update shows it.
+fn alice_power(frames: &[Vec<u8>]) -> i32 {
+    let stats = all::<S_PLAYER_STAT_UPDATE>(frames).pop();
+    let stats = stats.expect("new stats");
+    stats.Power + stats.PowerBonus
+}
+
+#[tokio::test]
+async fn saved_glyphs_that_break_the_rules_go_off_once_and_the_player_is_told() {
+    // Two it does not know, one of another class, and one that costs too much for anybody.
+    let world = world(22, &[SECOND, BETTER, LATE, LANCER, RETIRED], 2).await;
+    let told = |frames: &[Vec<u8>]| {
+        let chats = chats(frames);
+        let told = chats.into_iter().find(|text| text.contains("glyphs"));
+        told.map(|text| text.contains("4 of your"))
+    };
+    let (alice, frames) = world.enter().await;
+    assert_eq!(told(&frames), Some(true));
+    assert_eq!(
+        listed(&frames),
+        (vec![(FIRST, false), (SECOND, true)], 12, 3)
+    );
+    assert_eq!(world.store().active, [SECOND]);
+    drop(alice);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let (alice, frames) = world.enter().await;
+    assert_eq!(told(&frames), None);
+    assert_eq!(listed(&frames).2, 3);
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_glyph_ends_the_cooldown_of_another_skill() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    db.lock().activate_crests(1, &[7]).unwrap();
+    for (name, data) in [
+        (
+            "crests.json",
+            r#"[{"Id":7,"CharacterClass":0,"RequiredLevel":1,"CostPoints":1,"PassivityId":7}]"#,
+        ),
+        (
+            "passivities.json",
+            r#"[{"Id":7,"Type":209,"Method":4,"Value":900.0,"Condition":0,"SkillCategory":2}]"#,
+        ),
+        (
+            "abnormalities.json",
+            r#"[{"Id":900,"DurationMs":10000,"IsBuff":true,"CooldownResets":[1]}]"#,
+        ),
+        (
+            "player_skills.json",
+            r#"[{"TemplateId":10101,"SkillId":10100,"Categories":[1],"IsNonDamaging":true,
+                 "CooldownMs":60000,"StageDurationsMs":[50]},
+                {"TemplateId":10101,"SkillId":20100,"Categories":[2],"IsNonDamaging":true,
+                 "CooldownMs":60000,"StageDurationsMs":[50]}]"#,
+        ),
+    ] {
+        std::fs::write(temp.path().join(name), data).unwrap();
+    }
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let cast = |skill: u64| C_START_SKILL {
+        SkillId: (1 << 28) | skill,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    };
+    client.send(cast(10_100)).await;
+    let first = client.receive_next::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!(first.Milliseconds, 60_000);
+    client.receive_next::<S_ACTION_END>().await;
+    client.send(cast(20_100)).await;
+    let own = client.receive_next::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!(own.Milliseconds, 60_000);
+    let ended = client.receive_next::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!((ended.SkillId, ended.Milliseconds), (first.SkillId, 0));
+    let banner = client.receive_next::<S_CREST_MESSAGE>().await;
+    assert_eq!((banner.Type, banner.SkillId), (6, 10_100));
+    client.receive_next::<S_ACTION_END>().await;
+    // It can be used again at once.
+    client.send(cast(10_100)).await;
+    let again = client.receive_next::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!((again.SkillId, again.Milliseconds), (first.SkillId, 60_000));
+    drop(client);
+    server.await.unwrap();
+}
+
+/// Alice at level 1 with one glyph on, or without it, and `skill` as 10100. A monster stands 450
+/// units ahead.
+async fn with_glyph(
+    on: bool,
+    passivity: &str,
+    skill: &str,
+) -> (TestClient, tokio::task::JoinHandle<()>, tempfile::TempDir) {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    if on {
+        db.lock().activate_crests(1, &[7]).unwrap();
+    }
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write(
+        "crests.json",
+        r#"[{"Id":7,"CharacterClass":0,"RequiredLevel":1,"CostPoints":1,"PassivityId":7}]"#,
+    );
+    write(
+        "passivities.json",
+        &format!(r#"[{{"Id":7,"Condition":0,"SkillCategory":1,{passivity}}}]"#),
+    );
+    write(
+        "player_skills.json",
+        &format!(r#"[{{"TemplateId":10101,"SkillId":10100,"Categories":[1],{skill}}}]"#),
+    );
+    write(
+        "npcs.tsv",
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
+    );
+    write(
+        "spawns.tsv",
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t827\t5017\t16710.0\t1253.0\t-4410.0\n",
+    );
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let client = TestClient::connect(address, "first", 1).await;
+    (client, server, temp)
+}
+
+#[tokio::test]
+async fn a_glyph_lets_a_projectile_fly_farther() {
+    // Three metres more than its 400 units.
+    let farther = r#""Type":217,"Method":2,"Value":75.0"#;
+    let bolt = r#""AttackRange":400.0,"AttackAngle":0.0,"StageDurationsMs":[300],"TotalAtk":10.0,
+        "Impacts":[{"DelayMs":100,"Power":10.0,
+            "Areas":[{"Radius":400.0,"Angle":0.0,"MaxTargets":1,"Atk":1.0}]}],
+        "Projectile":{"Speed":2000.0,"Range":400.0,"Radius":10.0,"LaunchDelayMs":50}"#;
+    for on in [true, false] {
+        let (mut client, server, _temp) = with_glyph(on, farther, bolt).await;
+        client
+            .send(C_START_INSTANCE_SKILL {
+                SkillId: (1u64 << 28) | 10100,
+                X: 16260.0,
+                Y: 1253.0,
+                Z: -4410.0,
+                Endpoints: vec![SkillEndpoint {
+                    X: 16900.0,
+                    Y: 1253.0,
+                    Z: -4380.0,
+                }],
+                ..Default::default()
+            })
+            .await;
+        if on {
+            let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+            assert_ne!(hit.Target, player_game_id(1));
+        } else {
+            // Its way and the action are over long before.
+            tokio::time::sleep(Duration::from_millis(1_000)).await;
+            let frames = client.frames_so_far().await;
+            assert_eq!(all::<S_ACTION_STAGE>(&frames).len(), 1);
+            assert!(all::<S_EACH_SKILL_RESULT>(&frames).is_empty());
+        }
+        drop(client);
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_glyph_charges_a_skill_faster() {
+    let faster = r#""Type":220,"Method":3,"Value":1.5"#;
+    let charge = r#""IsHeld":true,"HitOnRelease":true,"MaxChargeMs":9000,
+        "ChargeStages":[{"DurationMs":300},{"DurationMs":300},{"DurationMs":300}]"#;
+    for (on, wanted) in [(true, 1.5), (false, 1.0)] {
+        let (mut client, server, _temp) = with_glyph(on, faster, charge).await;
+        client
+            .send(C_PRESS_SKILL {
+                SkillId: (1u64 << 28) | 10100,
+                Press: true,
+                X: 16260.0,
+                Y: 1253.0,
+                Z: -4410.0,
+                Heading: 0,
+            })
+            .await;
+        let stage = client.receive_next::<S_ACTION_STAGE>().await;
+        assert!((stage.Speed - wanted).abs() < 1e-4, "{}", stage.Speed);
+        drop(client);
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_item_without_an_answer_says_so_and_stays() {
+    let world = world(20, &[], 1).await;
+    let (mut alice, _) = world.enter().await;
+    let frames = consume(&mut alice, BOX).await;
+    assert!(says(&frames, "SMT_CANT_USE_ITEM_NOW"));
+    assert_eq!(world.left(BOX), 2);
+    drop(alice);
+    world.server.await.unwrap();
+}

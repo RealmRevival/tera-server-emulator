@@ -54,7 +54,7 @@ Open, with the data that can replace them:
 | Player stage duration clamp 150–10,000 ms | `combat/` | Authored stage durations | Same approach as the NPC clamps above. |
 | Companion stop range 95 and speed 220 | `followers.rs` | `ServantConfig/ServantAi@distMarginFromOwner` (60), not in GF. `WorldData/FollowConfig` is not it: only the client reads it, for following another player | The rule is known (third pass, below) but needs the body radius of the companion, which a configured companion does not have. |
 | NPC visibility 2,048 (4,096 for wide broadcasters) and despawn 512 later; players see everyone in the zone | `npcs/presentation.rs`, `peers.rs` | A grid of 2,048-unit cells, 3×3 around the viewer, 5×5 for wide broadcasters | Kept, see the third pass below. |
-| 55 glyph points, return-to-village point | `services.rs` | No `WorldData` or `CrestData` field found. `WorldData/VillagePos` and `GlobalSysReturn` hold other return points. | Open. |
+| Return-to-village point | `services.rs` | `WorldData/VillagePos` and `GlobalSysReturn` hold other return points. | Open. |
 
 ### Second pass (2026-12-04)
 
@@ -67,7 +67,7 @@ Replaced with GF DataCenter data:
 | Skirmish Running `9020100` applies `90300` after 300 ms to Castanic characters | `Targeting` areas of type `me` apply their `AbnormalityOnCommon` to the caster at the targeting time, and `abnormalityOnShot` applies at its invoke time. 7,827 player skills carry such buffs. The Aman Archer variant applies `90400`, not `90300`. |
 | NPC skill duration 4.5 s and stage 4 s caps, root motion 0 | `AnimationData` clip lengths and distances (catalog format 10). |
 
-Still open: the Needle and Thread recipe special case `(59902, 7, 81252)`, NPC walk and run speeds, MP regeneration and the glyph limit.
+Still open: the Needle and Thread recipe special case `(59902, 7, 81252)`, NPC walk and run speeds, and MP regeneration.
 
 ### Third pass: checked values (2026-12-22)
 

@@ -272,30 +272,25 @@ pub(super) async fn run(
             Ok(Outcome::done(message, Vec::new()))
         }
         "crest" | "clear_all_crest" | "crest_all" => {
-            let class = visit.character().Class;
             let crests: Vec<i32> = match name {
                 "crest" => vec![int(args, 0) as i32],
-                "crest_all" => ctx.catalog.class_crests(class),
+                "crest_all" => {
+                    let own = ctx.catalog.class_crests(visit.character().Class);
+                    let mut taught: Vec<_> = own.iter().filter(|crest| crest.by_item).collect();
+                    // The best of each family stays.
+                    taught.sort_by_key(|crest| crest.grade);
+                    taught.iter().map(|crest| crest.id).collect()
+                }
                 _ => Vec::new(),
             };
-            let replace = name != "crest";
-            let count = crests.len();
-            with_database(ctx.db.clone(), move |db| {
-                if replace {
-                    db.replace_crests(owner, &crests).map_err(io::Error::other)
-                } else {
-                    db.set_crest(owner, crests[0], true)
-                        .map_err(io::Error::other)
-                }
-            })
-            .await?;
-            visit.refresh_stat_inputs().await?;
-            let frames = vec![services::crest_info(ctx.db.clone(), owner).await?];
+            let (known, frames) =
+                crate::handlers::glyphs::gm_learn(ctx.db.clone(), &ctx.catalog, visit, &crests)
+                    .await?;
             Ok(Outcome::done(
                 match name {
-                    "crest" => format!("Applied glyph {}.", int(args, 0)),
-                    "crest_all" => format!("Applied {count} glyphs."),
-                    _ => "Removed every glyph.".to_owned(),
+                    "crest" => format!("Learned glyph {}.", int(args, 0)),
+                    "crest_all" => format!("You know {known} glyphs now."),
+                    _ => "Forgot every glyph that items taught.".to_owned(),
                 },
                 frames,
             ))

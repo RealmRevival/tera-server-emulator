@@ -29,6 +29,17 @@ impl Visit {
         (multiplier * skill).max(0.25) as f32
     }
 
+    /// How much faster a skill with `categories` charges.
+    pub(crate) fn charge_speed(&self, categories: &[i32]) -> f32 {
+        let running = self.active_abnormalities();
+        let buffs: f64 = running
+            .iter()
+            .map(|&(id, _)| self.catalog.abnormality_charge_speed(id, categories))
+            .product();
+        let passivities = self.active_passivity_ids();
+        (buffs * self.catalog.passive_charge_speed(&passivities, categories)) as f32
+    }
+
     /// Attack-speed bonus the stat update shows: the class base times the global multiplier.
     fn attack_speed_bonus(&self) -> i16 {
         let base = self.class_stat_sheet().get(Stat::AttackSpeed);
@@ -130,13 +141,13 @@ impl Visit {
         )
     }
 
-    /// Stats after the unconditional passivities of learned passive skills and equipped items,
-    /// before abnormalities.
+    /// Stats after the unconditional passivities of learned passive skills, glyphs and equipped
+    /// items, before abnormalities.
     pub(crate) fn base_stat_sheet(&self) -> StatSheet {
         let mut sheet = self.class_stat_sheet();
         let level = self.character().Level;
         let passives: Vec<_> = self
-            .passivities(Vec::new())
+            .passivities(self.crest_passivities())
             .into_iter()
             .filter_map(|id| self.catalog.passive_stat_effect(id, level))
             .collect();
@@ -316,9 +327,33 @@ impl Visit {
             .product()
     }
 
-    /// The glyph `id` is applied.
+    /// The glyphs of the character as the store has them.
+    pub(crate) fn glyphs(&self) -> &tera_database::Crests {
+        &self.stat_inputs.crests
+    }
+
+    /// Its active glyphs, as far as it knows them and has the points.
+    fn active_crests(&self) -> Vec<&tera_datacenter::Crest> {
+        let character = self.character();
+        let glyphs = self.glyphs();
+        let owner = tera_datacenter::CrestOwner {
+            character_class: character.Class,
+            level: character.Level.max(1),
+            learned: &glyphs.learned,
+            extra_points: glyphs.extra_points,
+        };
+        self.catalog.fitting_crests(&owner, &glyphs.active)
+    }
+
+    /// The passivities of its active glyphs.
+    pub(crate) fn crest_passivities(&self) -> Vec<i32> {
+        let crests = self.active_crests();
+        crests.iter().map(|crest| crest.passivity_id).collect()
+    }
+
+    /// The glyph `id` is on.
     pub(crate) fn has_crest(&self, id: i32) -> bool {
-        self.stat_inputs.crests.contains(&id)
+        self.active_crests().iter().any(|crest| crest.id == id)
     }
 
     /// What the character's passivities make of the costs of a skill with `categories`.
@@ -364,13 +399,7 @@ impl Visit {
     /// All active passivity IDs: learned passive skills, usable crests and equipped items, less
     /// those whose stance or buff the character does not carry.
     pub(crate) fn active_passivity_ids(&self) -> Vec<i32> {
-        let character = self.character();
-        let crests = self.catalog.crest_passivities(
-            &self.stat_inputs.crests,
-            character.Class,
-            character.Level.max(1),
-        );
-        self.passivities(crests)
+        self.passivities(self.crest_passivities())
             .into_iter()
             .filter(|&id| self.passivity_awake(id))
             .collect()
@@ -861,7 +890,11 @@ impl Visit {
     /// Class resource pool at the current level (`combat/resources/stamina.tsv`).
     pub fn class_resource(&self) -> Option<tera_assets::ClassResource> {
         let c = self.character();
-        tera_assets::class_resource(c.Class, c.Level)
+        let mut pool = tera_assets::class_resource(c.Class, c.Level)?;
+        pool.max += self
+            .catalog
+            .passive_max_stamina(&self.active_passivity_ids());
+        Some(pool)
     }
 
     /// Current and maximum class resource.

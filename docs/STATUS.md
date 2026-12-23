@@ -369,6 +369,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 ## Shops for reputation points (2026-12-23)
 
 - Merchants that take points open contract 49. Prices, the grade an item takes, the first grade and the most points come from the client data (`ReputationItem`, `ReputationSystem`; catalog format 121). Which merchant sells what is in `services/point_shops.tsv` and `services/shop_npcs.tsv`. For 22 goods the client data has a price but the tab is not known (`tab_known` is `no`): they stand in the first tab of the only shop of their reputation, or in the tab "Special" of the quartermaster. **Inferred.**
+- Shops: 609 Vanguard Initiative, glyph tokens (183:2056, 183:2058); 6090 Vanguard Initiative, crystals (183:2057, 183:2059); 6160 Free Exodor (2000:60001, 2003:6000); 6170 Exodor Justicars (2000:60000).
 - Shops: 609 Vanguard Initiative (183:2056, 183:2058), two boxes, the rest is held back for now; 6090 Vanguard Initiative, crystals (183:2057, 183:2059); 6160 Free Exodor (2000:60001, 2003:6000); 6170 Exodor Justicars (2000:60000).
 - Left out without a price in GF: 90168, 89787, 200940 to 200943 and 139096 to 139099 (609), 98681, 89739, 98676 and 206062 (616), 98681, 89738 and 98675 (617).
 - What the points of a day buy, with the 86 requests that are handed out, all with full pay. "Alone" needs item level 446, "in dungeons" a party from the matching window, item level 512 (524 at level 70) and all adventure coins of a day (1,440):
@@ -382,7 +383,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
   | Goods for Vanguard points | Points | Days at 65 to 69, alone | in dungeons | Days at 70, alone | in dungeons |
   | --- | ---: | ---: | ---: | ---: | ---: |
-  | Held back: glyph token of a class | 300 | 2.7 | 1.0 | 6 | 0.4 |
+  | Glyph token of a class | 300 | 2.7 | 1.0 | 6 | 0.4 |
   | Fine niveots, such as Focused or Savage | 400 | 3.6 | 1.3 | 8 | 0.5 |
   | Vyrsks, such as Powerful or Keen | 600 | 5.5 | 2.0 | 12 | 0.7 |
   | Held back: Mahtnan Option Change Scroll, weapon | 2,000 | 18 | 6.6 | 40 | 2.5 |
@@ -397,9 +398,9 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | Held back: Tyrant's Soul (616), Lumikan's Horn Piece (617) | 9,600 | 9.6 | 5.5 |
 
   A single skill scroll costs little, and one day at level 70 pays 35 of the best, but a class needs 9,625 of them for all its skills: about 82 days of both incomes. That is the price in the client data. At another reputation (611, whose shop is not here) the same scrolls cost 1,000 to 4,000 points.
+- Held back are 52 of the 107 goods. The four Mahtnan scrolls work on 84 pieces of gear that only crafting and crates give, which the server does not have.
 - Unit tests cover the transaction, goods that do not fit, range and the extraction. Encrypted scenarios cover a purchase with the bytes of both windows, two commits at once, the next contract, too few points, a grade that is too low, goods that are not on offer, foreign contracts and requests of the other shop type, a full bag, walking away and the button of the request window. Points above the maximum are lost, and the player is told. Ignored tests on a local GF catalog find a price for everything on offer, and a use: a crystal with an effect and gear with sockets for it, a material for gear, a scroll for a skill, a quest, a box with such things for every class. Gear counts if placed monsters drop it or tokens buy it. The windows are unverified on desktop.
 - **Vanguard points turn into money through the Consumables Boon Box** (97010): it costs 190 points and gives 10 to 20 of item 200999, which merchants buy for 30,000 copper (3 gold) each. That is 30 to 60 gold, 45 on average. Price and sell price are both those of GF, and the points of a day limit it: 4 boxes or about 190 gold at level 62 to 64 (800 points) and in dungeons at level 70 (815), about 70 gold in dungeons at 65 to 69 (305), 12 to 26 gold alone from 65 on (50 to 110). So it stays as it is.
-- Held back are 65 of the 107 goods. The 13 glyph tokens lead to 255 glyphs that do nothing yet. The four Mahtnan scrolls work on 84 pieces of gear that only crafting and crates give, which the server does not have.
 
 ## Costumes for Vanguard points (2026-12-23)
 
@@ -431,6 +432,29 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - Not here, although the merchant stands in the world, because nobody can get the currency: Cupra Ensiforms (45) and victory points of battlegrounds, Frontlines Tokens (25), the tokens of holidays (73, 74, 560, 561), points of the Velika union (605).
 - Missing, with a currency that exists: the mystery merchants in Velika and Essenia. Each character gets one Mystery Market Coin (204069), from quest 2950. Their stock changes with each merchant and is limited per account, which needs counters that no other reachable shop has.
 - An encrypted scenario covers what the tokens and an empty merchant say, a purchase, two commits at once, too few tokens and requests of the other shop type. Unverified on desktop.
+
+## Glyphs (2026-12-23)
+
+- **Confirmed by the client data** (`CrestData`, `CrestCostData`, `ItemData`; catalog format 124): 1,087 glyphs in 779 families. 636 come with a level of their class, 449 are taught by 451 items, 2 (25006, 25071) by neither. Points: 10 at level 20, one more with each level, 55 at 65, 60 at 70. 32129 gives five more for good. 19 glyphs cost 1,000 points, which nobody has: they are out of use and not shown.
+- **Inferred:** a better glyph replaces all lower grades of its family and stays on if the old one was; nothing but the family keeps two glyphs of one skill apart; changes need peace, but no place, fee or pause.
+- **Emulator choices:** saved glyphs that break the rules are switched off once, with a chat message. Below the level of its item a learned glyph rests, and the one it improves is back.
+- What glyphs do goes by the type of their passivity. That each type is evaluated does not mean that each glyph has been tried. New are 26, 177, 178, 210, 217, 220, 221, 231 and the units of 77, and of the buffs they give 29, 236, 280, 169 and 261. **Inferred:** charge speed shortens every stage; 169 and 261 end the cooldown of a skill category when the buff begins, which the server does for the buffs of glyphs only, because many skills use 261 to allow a second use.
+- **Do nothing yet, 29.** Those that come with a level reach every character of the class:
+
+  | Class | With a level | By item | What is missing |
+  | --- | --- | --- | --- |
+  | Archer | 26011, 26012 | 26054, 26055 | 219: full speed while charging |
+  | Berserker | 24005, 24006 | 24049, 24095, 24062 | 219; 222: overcharge damage; 170: damage by lost HP |
+  | Mystic | 27014, 27015 | 27092, 27076, 27098, 27078, 27099, 27081 | 215: MP of a ring; 75: damage taken while casting; 80 and 232: what thralls and totems give |
+  | Slayer | 23015, 23033 | | 75; 151: HP for a follow-up |
+  | Warrior | 21046 | 21083 | 151; 173: damage that stacks |
+  | Sorcerer | 25060 | 25073, 25082 | 229: debuffs on several targets; 78: moving while charging |
+  | Brawler | 31004, 31038 | | 106: perfect block; 31038 has data that does not fit its text |
+  | Ninja | 32033 | 32058 | 236 |
+  | Reaper | 29065 | | 151 |
+
+  Three more (25021, 27019, 28020) are called "no longer used" by their own text.
+- Unit tests cover families, points, the transaction and the new types. Encrypted scenarios cover learning by level, on entry and by item, every refusal, extra points, forged requests, points, combat, sets, saved glyphs that break the rules, range, charging, blocks and a cooldown. An ignored test checks a local GF catalog. Unverified on desktop.
 
 ## Skill polishing (2026-12-22)
 

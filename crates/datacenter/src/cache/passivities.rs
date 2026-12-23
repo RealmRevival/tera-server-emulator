@@ -1,16 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Passivities and crests: their catalog entries and lookups.
+//! Passivities: their catalog entries and lookups.
 
 use super::*;
 
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-pub(crate) struct Crest {
-    pub(crate) id: i32,
-    character_class: i32,
-    required_level: i32,
-    cost_points: i32,
-    passivity_id: i32,
+/// What passivities make of the reach of a skill.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkillReach {
+    pub scale: f32,
+    pub added: f32,
+}
+
+impl Default for SkillReach {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            added: 0.0,
+        }
+    }
+}
+
+impl SkillReach {
+    /// How far something reaches that is authored with `range`; what has none gets none.
+    pub fn of(self, range: f32) -> f32 {
+        if range > 0.0 {
+            range * self.scale + self.added
+        } else {
+            range
+        }
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -289,7 +306,7 @@ impl RuntimeCatalog {
     pub fn conditional_passive(&self, id: i32) -> Option<crate::ConditionalPassive> {
         let effect = self.passivities.get(&id)?;
         let valid = match effect.r#type {
-            102 | 152 => effect.method == 3,
+            102 | 152 | 178 => effect.method == 3,
             111 | 113 | 167 | 176 => effect.method == 2,
             103 | 105 | 153 | 154 | 155 | 161 | 179 => matches!(effect.method, 2 | 3),
             _ => false,
@@ -339,47 +356,15 @@ impl RuntimeCatalog {
         reset
     }
 
-    /// Passivities of the active crests the character can use: its class, its level, and
-    /// within the crest points of that level, in activation order.
-    /// The glyphs of a class (zero-based class ID), in ID order.
-    pub fn class_crests(&self, character_class: i32) -> Vec<i32> {
-        let mut ids: Vec<i32> = self
-            .crests
-            .values()
-            .filter(|crest| crest.character_class == character_class)
-            .map(|crest| crest.id)
-            .collect();
-        ids.sort_unstable();
-        ids
-    }
-
-    pub fn crest_passivities(&self, ids: &[i32], character_class: i32, level: i32) -> Vec<i32> {
-        let mut available = self.crest_points.range(..=level).next_back().map_or_else(
-            || if self.crest_points.is_empty() { 55 } else { 0 },
-            |(_, &points)| points,
-        );
-        let mut passivities = Vec::new();
-        for crest in ids.iter().filter_map(|id| self.crests.get(id)) {
-            if crest.character_class != character_class
-                || crest.required_level > level
-                || crest.cost_points <= 0
-                || crest.cost_points > available
-            {
-                continue;
-            }
-            available -= crest.cost_points;
-            passivities.push(crest.passivity_id);
-        }
-        passivities
-    }
-
     /// What `passivities` make of the costs of a skill with `categories`.
     pub fn passive_skill_costs(&self, passivities: &[i32], categories: &[i32]) -> SkillCosts {
         let mut costs = SkillCosts {
             cooldown: self.summed_shares(71, Some(0), passivities, categories),
             mp: 0,
             mp_scale: self.summed_shares(72, Some(0), passivities, categories),
-            hp: self.summed_shares(73, Some(0), passivities, categories),
+            // 221 is that of skills whose charge costs HP.
+            hp: self.summed_shares(73, Some(0), passivities, categories)
+                * self.summed_shares(221, Some(0), passivities, categories),
             stamina: 0,
             free_mp: Vec::new(),
             no_cooldown: Vec::new(),
@@ -635,6 +620,20 @@ impl RuntimeCatalog {
         )
     }
 
+    /// Self-abnormalities triggered when a skill with `categories` blocks an attack (type 210).
+    pub fn passive_block_abnormalities(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+    ) -> Vec<PassiveTrigger> {
+        self.passive_abnormality_triggers(
+            passivities,
+            categories,
+            tera_assets::effects::PassivityEffectType::BlockTrigger,
+            0,
+        )
+    }
+
     /// Chained-skill hotkey prompts (`ComboHotkeyTrigger`, type 247) triggered on cast.
     pub fn passive_combo_hotkey_triggers(
         &self,
@@ -794,27 +793,22 @@ impl RuntimeCatalog {
         )
     }
 
-    /// Skill reach/range multiplier (`SkillRangeScale`, type 77).
-    pub fn passive_skill_range_scale(&self, passivities: &[i32], categories: &[i32]) -> f32 {
-        let mut mul = 1.0_f32;
-        for &id in passivities {
-            let Some(effect) = self.passivities.get(&id) else {
+    /// What passivities make of the reach of a skill with `categories`: a share (77, method 3)
+    /// and units on top (77 and 217, method 2). 25 units are a metre.
+    pub fn passive_skill_reach(&self, passivities: &[i32], categories: &[i32]) -> SkillReach {
+        let mut reach = SkillReach::default();
+        for effect in self.matching(passivities, categories) {
+            let named = effect.skill_category.is_some();
+            if !named || effect.condition != 0 || !effect.value.is_finite() || effect.value <= 0.0 {
                 continue;
-            };
-            if tera_assets::effects::PassivityEffectType::from_id(effect.r#type)
-                == Some(tera_assets::effects::PassivityEffectType::SkillRangeScale)
-                && effect.method == 3
-                && effect.condition == 0
-                && effect.value.is_finite()
-                && effect.value > 0.0
-                && effect
-                    .skill_category
-                    .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
-            {
-                mul *= effect.value;
+            }
+            match (effect.r#type, effect.method) {
+                (77, 3) => reach.scale *= effect.value,
+                (77 | 217, 2) => reach.added += effect.value,
+                _ => {}
             }
         }
-        mul
+        reach
     }
 
     /// Threat multiplier for matching skill categories (`SkillThreatScale`, type 164).
@@ -906,6 +900,43 @@ impl RuntimeCatalog {
     /// Multiplier on the MP a landed hit of matching skill categories restores (type 213).
     pub fn passive_mp_on_hit_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         self.summed_shares(213, None, passivities, categories)
+    }
+
+    /// Multiplier on the class resource that a skill gives (types 177 and 231).
+    pub fn passive_stamina_gain_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        // Those limited to players or monsters are left out: the gain does not know its target.
+        let limited = |id: &i32| {
+            let effect = self.passivities.get(id);
+            effect.is_some_and(|effect| effect.mob_size.is_some())
+        };
+        let mut open = passivities.to_vec();
+        open.retain(|id| !limited(id));
+        self.summed_shares(177, Some(25), &open, categories)
+            * self.summed_shares(231, Some(0), &open, categories)
+    }
+
+    /// Multiplier on the speed at which a skill charges (type 220).
+    pub fn passive_charge_speed(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        self.summed_shares(220, Some(0), passivities, categories)
+    }
+
+    /// Added to the maximum of the class resource (type 26, method 2).
+    pub fn passive_max_stamina(&self, passivities: &[i32]) -> i32 {
+        let effects = passivities.iter().filter_map(|id| self.passivities.get(id));
+        effects
+            .filter(|effect| effect.r#type == 26 && effect.method == 2 && effect.condition == 0)
+            .map(|effect| effect.value.round_ties_even() as i32)
+            .sum()
+    }
+
+    /// The shares of the maximum MP that an attack blocked with a skill of `categories` gives
+    /// back (type 210, method 2). Its other form gives an abnormality
+    /// ([`Self::passive_block_abnormalities`]).
+    pub fn passive_block_mp(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        self.matching(passivities, categories)
+            .filter(|effect| effect.r#type == 210 && effect.method == 2 && effect.value > 0.0)
+            .map(|effect| f64::from(effect.value))
+            .sum()
     }
 
     /// Multiplier of the MP that skills give (type 166).
@@ -1053,7 +1084,7 @@ mod tests {
             .passivities
             .insert(12, passive(12, 167, 2, 1.35, 26, None));
         let more = [8, 9, 10, 11, 12];
-        assert!((catalog.passive_skill_range_scale(&more, &[8047]) - 1.25).abs() < 1e-6);
+        assert!((catalog.passive_skill_reach(&more, &[8047]).scale - 1.25).abs() < 1e-6);
         assert_eq!(
             brought(catalog.passive_target_abnormalities_on_hit(&more, &[1001])),
             [(9, 21120, 1.0)]
@@ -1142,6 +1173,52 @@ mod tests {
         assert_eq!(restores[0].amount(100_000, 1), 500);
         assert_eq!(restores[0].amount(100_000, 4), 125);
         assert_eq!(restores[1].amount(3_000, 4), 100);
+    }
+
+    #[test]
+    fn glyphs_change_reach_charging_resources_and_blocks() {
+        let mut catalog = RuntimeCatalog::default();
+        for effect in [
+            passive(1, 77, 3, 1.2, 0, Some(8047)),
+            // "Increases range by 3 m."
+            passive(2, 217, 2, 75.0, 0, Some(8047)),
+            passive(3, 77, 2, 50.0, 0, Some(8047)),
+            passive(4, 220, 3, 1.3, 0, Some(1013)),
+            passive(5, 231, 3, 1.5, 0, Some(1013)),
+            passive(6, 26, 2, 500.0, 0, None),
+            passive(7, 210, 2, 0.03, 0, Some(9)),
+            passive(8, 210, 4, 201_811.0, 0, Some(9)),
+            passive(9, 221, 3, 0.5, 0, Some(1013)),
+            passive(10, 178, 3, 1.1, 25, Some(1013)),
+        ] {
+            catalog.passivities.insert(effect.id, effect);
+        }
+        let ids: Vec<i32> = (1..=10).collect();
+        let reach = catalog.passive_skill_reach(&ids, &[8047]);
+        assert!((reach.of(100.0) - 245.0).abs() < 1e-3);
+        // What reaches nowhere still does not.
+        assert_eq!(reach.of(0.0), 0.0);
+        assert_eq!(
+            catalog.passive_skill_reach(&ids, &[1]),
+            SkillReach::default()
+        );
+        let near = |value: f64, wanted: f64| assert!((value - wanted).abs() < 1e-6, "{value}");
+        near(catalog.passive_charge_speed(&ids, &[1013]), 1.3);
+        near(catalog.passive_charge_speed(&ids, &[1]), 1.0);
+        near(catalog.passive_stamina_gain_scale(&ids, &[1013]), 1.5);
+        // A class passive doubles it against players only.
+        let mut duel = passive(11, 231, 3, 2.0, 0, Some(1013));
+        duel.mob_size = Some(crate::PassiveTarget::Player);
+        catalog.passivities.insert(11, duel);
+        near(catalog.passive_stamina_gain_scale(&[5, 11], &[1013]), 1.5);
+        assert_eq!(catalog.passive_max_stamina(&ids), 500);
+        near(catalog.passive_block_mp(&ids, &[9]), 0.03);
+        near(catalog.passive_block_mp(&ids, &[1]), 0.0);
+        let given = catalog.passive_block_abnormalities(&ids, &[9]);
+        let given: Vec<_> = given.iter().map(|trigger| trigger.abnormality).collect();
+        assert_eq!(given, [201_811]);
+        near(catalog.passive_skill_costs(&ids, &[1013]).hp, 0.5);
+        assert_eq!(catalog.conditional_passive(10).map(|p| p.kind), Some(178));
     }
 
     #[test]
