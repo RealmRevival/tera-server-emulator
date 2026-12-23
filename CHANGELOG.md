@@ -7,6 +7,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 ### Added
 - Dungeon matching: a full party enters a dungeon through the window, into a copy of its own.
 - Dungeon matching puts lone players and small parties together by role.
+- The leader of a matched party can ask for more members while its dungeon is running.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

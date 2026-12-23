@@ -188,9 +188,9 @@ impl Visit {
     }
 
     /// Tells the character's matched party that the dungeon it is in is cleared.
-    pub(crate) fn cleared_run(&self) {
+    pub(crate) fn cleared_run(&self) -> io::Result<()> {
         let id = self.character().Id;
-        self.parties.lock().cleared(id, self.state.zone);
+        self.parties.lock().cleared(id, self.state.zone)
     }
 
     /// The members of the character's party, itself included; empty without a party.

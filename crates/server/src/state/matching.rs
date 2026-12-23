@@ -13,6 +13,8 @@ pub struct Unit<C> {
     pub members: Vec<i32>,
     /// What they wait for; the first match counts.
     pub wishes: Vec<Wish<C>>,
+    /// They are being asked something, and nobody else can match them meanwhile.
+    pub held: bool,
 }
 
 /// Something a unit waits for, as it asked for it.
@@ -76,6 +78,40 @@ impl<C: Copy + Eq> Pool<C> {
         Some(self.units.remove(index))
     }
 
+    /// Holds the unit that has waited longest for `content` of those that `fits`, given its
+    /// members of each role.
+    pub fn hold_first(
+        &mut self,
+        content: C,
+        fits: impl Fn(&Unit<C>, RoleCounts) -> bool,
+    ) -> Option<&Unit<C>> {
+        let fits = |unit: &&mut Unit<C>| {
+            let wish = unit.wish(content);
+            !unit.held && wish.is_some_and(|wish| fits(unit, wish.counts()))
+        };
+        let unit = self.units.iter_mut().find(fits)?;
+        unit.held = true;
+        Some(unit)
+    }
+
+    /// Lets the unit of `player` be matched again.
+    pub fn release(&mut self, player: i32) {
+        if let Some(unit) = self.unit(player) {
+            unit.held = false;
+        }
+    }
+
+    /// Everything somebody waits for, the longest wait first.
+    pub fn contents(&self) -> Vec<C> {
+        let mut contents = Vec::new();
+        for content in self.units.iter().flat_map(Unit::contents) {
+            if !contents.contains(&content) {
+                contents.push(content);
+            }
+        }
+        contents
+    }
+
     /// Takes out units that make a full party for one of `contents`, the longest waiting
     /// first.
     pub fn take_match(
@@ -88,6 +124,7 @@ impl<C: Copy + Eq> Pool<C> {
                 .units
                 .iter()
                 .enumerate()
+                .filter(|(_, unit)| !unit.held)
                 .filter_map(|(index, unit)| Some((index, unit.wish(content)?.counts())))
                 .collect();
             let mut search = Search {
@@ -170,6 +207,7 @@ mod tests {
         Unit {
             members,
             wishes: wishes.collect(),
+            held: false,
         }
     }
 

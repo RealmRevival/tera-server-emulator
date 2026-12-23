@@ -9,7 +9,7 @@ use std::io;
 
 use tera_assets::effects::AbnormalityEffectType;
 use tera_database::RunBar;
-use tera_datacenter::{MatchRole, MatchedDungeon, RoleCounts};
+use tera_datacenter::{Composition, MatchRole, MatchedDungeon, RoleCounts};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
@@ -29,6 +29,13 @@ pub async fn dispatch(ctx: &ServerContext, visit: &mut Visit, code: u16, packet:
         opcode::C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => list(ctx, visit).await,
         opcode::C_MATCH_ADD => request(ctx, visit, C_MATCH_ADD::decode(packet)?).await,
         opcode::C_MATCH_DEL => withdraw(ctx, visit, C_MATCH_DEL::decode(packet)?),
+        opcode::C_REPLY_INTER_PARTY_MAKE => {
+            let answer = C_REPLY_INTER_PARTY_MAKE::decode(packet)?;
+            let me = visit.character().Id;
+            let mut parties = ctx.parties.lock();
+            parties.answer_join(me, answer.Question, answer.Accept)?;
+            Ok(Vec::new())
+        }
         opcode::C_ENTER_DUNGEON => enter(ctx, visit, C_ENTER_DUNGEON::decode(packet)?.Id).await,
         _ => Ok(Vec::new()),
     }
@@ -247,7 +254,7 @@ async fn request(ctx: &ServerContext, visit: &Visit, request: C_MATCH_ADD) -> Fr
         return refuse("SMT_BATTLEFIELDMATCHING_SERVERDOWN");
     }
     if request.Additional {
-        return refuse("SMT_CANT_DUNGEON_PLUS_RECRUIT");
+        return recruit(ctx, visit, &request.Contents);
     }
     let me = visit.character().Id;
     let party = ctx.parties.lock().members(me).len();
@@ -318,16 +325,32 @@ async fn request(ctx: &ServerContext, visit: &Visit, request: C_MATCH_ADD) -> Fr
     {
         return refuse("SMT_DUNGEONMATCHING_ALREADYREQUEST");
     }
-    let rules = &ctx.catalog.dungeon_matching;
-    let needed = |content: Content| {
-        let dungeon = rules.dungeon(content.dungeon)?;
-        rules.composition(dungeon, content.free_roles).copied()
-    };
+    let needed = |content| needed(ctx, content);
     if parties.enqueue(players(candidates, roles), waits, wants_lead, needed)? {
         Ok(Vec::new())
     } else {
         refuse("SMT_CANT_DUNGEONMATCHING_CURRENT_SITUATION")
     }
+}
+
+/// The full party for `content`.
+fn needed(ctx: &ServerContext, content: Content) -> Option<Composition> {
+    let rules = &ctx.catalog.dungeon_matching;
+    let dungeon = rules.dungeon(content.dungeon)?;
+    rules.composition(dungeon, content.free_roles).copied()
+}
+
+/// The leader of a matched party looks for more members for its dungeon.
+fn recruit(ctx: &ServerContext, visit: &Visit, contents: &[MatchRequest]) -> Frames {
+    let refusal = match contents {
+        [wanted] => {
+            let me = visit.character().Id;
+            let mut parties = ctx.parties.lock();
+            parties.recruit(me, wanted.Id, |content| needed(ctx, content))?
+        }
+        _ => Some("SMT_CANT_DUNGEON_PLUS_RECRUIT"),
+    };
+    refusal.map_or_else(|| Ok(Vec::new()), |name| system_message(name, &[]))
 }
 
 /// Takes dungeons off what the player, or the party it leads, waits for.
@@ -351,7 +374,7 @@ fn withdraw(ctx: &ServerContext, visit: &Visit, request: C_MATCH_DEL) -> Frames 
             free_roles: content.FreeRoles != 0,
         })
         .collect();
-    if parties.withdraw(me, &contents)? {
+    if parties.withdraw(me, &contents)? || parties.cancel_recruiting(me)? {
         return Ok(Vec::new());
     }
     system_message("SMT_PARTYMATCHING_CANT_CANCEL", &[])

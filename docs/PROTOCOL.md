@@ -9,6 +9,7 @@ Read from the client's writers and handlers; no desktop run has confirmed it. La
 - A matched party is a roster with `InstanceMatching`. The client compares its members with `MemberLimit`: a full party is "matched", another one may recruit. `S_SYS_PARTY_INFO` gives the roles.
 - `S_FIN_INTER_PARTY_MATCH` asks "Enter now" or "Enter later" for five minutes. Only "Enter now" is sent (`C_ENTER_DUNGEON`, 9 bytes). Afterwards the client does not ask again until `S_ENTER_DUNGEON_POP_UP_REOPEN`. The question needs a matched party and does not show while its request is still queued.
 - `S_ADD_INTER_PARTY_MATCH_POOL` tells the members what they wait for (24 bytes: members, dungeon, type, difficulty, free of roles; a member has 17: server, player, wants to lead, role). `C_MATCH_DEL` and `S_DEL_INTER_PARTY_MATCH_POOL` take entries of 20 bytes off again.
+- `S_ASK_INTER_PARTY_MAKE` of type 0 (dungeon, question, type and a number the client does not read) asks somebody who waits, and is not matched yet, to join a dungeon in progress; type 1 is for battlegrounds. `C_REPLY_INTER_PARTY_MAKE` has 9 bytes: question and yes or no.
 - **Unknown:** the number behind the array of `S_ADD_INTER_PARTY_MATCH_POOL`, which the client skips; `S_MATCH_PROGRESS` (32 bytes per dungeon, three numbers at 20) and `S_MATCH_POOL_INFO`, which are not sent.
 
 ## Option sets of an item (2026-12-22)

@@ -585,6 +585,84 @@ async fn waiting_can_be_cancelled_and_ends_with_the_party_or_in_a_dungeon() {
     scene.server.await.unwrap();
 }
 
+#[tokio::test]
+async fn a_party_in_the_dungeon_finds_somebody_for_the_place_of_one_who_left() {
+    let scene = scene(4, false).await;
+    let (mut alice, mut boris) = scene.pair().await;
+    let mut clara = scene.clara().await;
+    let mut doran = TestClient::connect(scene.address, "fourth", 4).await;
+    alice.send(wish(TRIO, &[(1, TANK), (2, DAMAGE)])).await;
+    waits(&mut boris).await;
+    clara.send(wish(TRIO, &[(3, HEALER)])).await;
+    for client in [&mut alice, &mut boris, &mut clara] {
+        asked(client, TRIO).await;
+    }
+    enter(&mut alice, TRIO).await;
+    enter(&mut clara, TRIO).await;
+
+    let more = |member| C_MATCH_ADD {
+        Additional: true,
+        ..wish(TRIO, &[(member, TANK)])
+    };
+    alice.send(more(1)).await;
+    told(&mut alice, "SMT_DUNGEONMATCHING_CANT_REQUEST2").await;
+    boris.send(C_LEAVE_PARTY {}).await;
+    boris.receive_next::<S_LEAVE_PARTY>().await;
+    clara.send(more(3)).await;
+    told(&mut clara, "SMT_CANT_DUNGEONMATCHING_PARTY_MEMBER").await;
+    alice.send(more(1)).await;
+    let sought = [(TRIO, vec![(1, TANK), (3, HEALER)])];
+    assert_eq!(waits(&mut alice).await, sought);
+    assert_eq!(waits(&mut clara).await, sought);
+    // The leader thinks better of it, and once more.
+    alice.send(leave_it(TRIO)).await;
+    told(&mut clara, "SMT_DUNGEONMATCHING_CANCEL").await;
+    alice.send(more(1)).await;
+    waits(&mut alice).await;
+
+    // The party has a tank, whatever its leader's window claims about roles.
+    alice.send(leave_it(TRIO)).await;
+    told(&mut alice, "SMT_DUNGEONMATCHING_CANCEL").await;
+    let mut free = more(1);
+    free.Contents[0].FreeRoles = 1;
+    alice.send(free).await;
+    waits(&mut alice).await;
+    doran.send(wish(TRIO, &[(4, TANK)])).await;
+    waits(&mut doran).await;
+    let frames = doran.frames_after(&mut alice).await;
+    let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+    assert!(
+        !codes
+            .into_iter()
+            .any(|code| code == opcode::S_ASK_INTER_PARTY_MAKE)
+    );
+    doran.send(leave_it(TRIO)).await;
+    told(&mut doran, "SMT_DUNGEONMATCHING_CANCEL").await;
+
+    // Doran is asked, joins and stands where the others are.
+    doran.send(wish(TRIO, &[(4, DAMAGE)])).await;
+    let question = doran.receive_next::<S_ASK_INTER_PARTY_MAKE>().await;
+    assert_eq!((question.Id, question.Type), (TRIO, 0));
+    doran
+        .send(C_REPLY_INTER_PARTY_MAKE {
+            Question: question.Question as u32,
+            Accept: true,
+        })
+        .await;
+    let (roster, roles) = asked(&mut doran, TRIO).await;
+    assert_eq!((roster.LeaderPlayerId, roster.Members.len()), (1, 3));
+    assert_eq!(roles, [(1, TANK), (3, HEALER), (4, DAMAGE)]);
+    // The party is full and seeks nobody any more.
+    let gone = alice.receive_next::<S_DEL_INTER_PARTY_MATCH_POOL>().await;
+    assert_eq!(gone.Contents[0].Id, TRIO);
+    enter(&mut doran, TRIO).await;
+    let mut seen = spawned(&doran.frames_so_far().await);
+    seen.sort_unstable();
+    assert_eq!(seen, ["Alice", "Clara"]);
+    drop((alice, boris, clara, doran));
+    scene.server.await.unwrap();
+}
+
 /// Alice, who leads Boris, and Boris 100 units further; both are asked for the dungeon.
 async fn asked_pair(scene: &Scene) -> (TestClient, TestClient) {
     let (mut alice, mut boris) = scene.pair().await;
