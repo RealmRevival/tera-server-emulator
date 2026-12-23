@@ -716,10 +716,19 @@ impl Walker {
             if row.step > 0
                 && tera_assets::quest_dungeons(id).contains(&zone)
                 && left.as_mut().is_some_and(|left| left.insert(row.step))
-                && let Some((outside, xyz, _)) =
-                    tera_assets::dungeon_place(zone).and_then(|place| place.exit)
+                && let Some(place) = tera_assets::dungeon_place(zone)
+                && let Some((outside, xyz, _)) = place.exit
             {
                 self.go((outside, xyz)).await.unwrap();
+                if std::env::var("TERA_STORY_LEAVE").is_ok_and(|how| how == "long") {
+                    self.wait_outside().await;
+                }
+                // A quest that has gone back to a task outside goes on there.
+                if self.row(id).is_some_and(|now| now.step == row.step)
+                    && let Some((start, _)) = place.start
+                {
+                    self.go((zone, start)).await.unwrap();
+                }
                 continue;
             }
             let before = self.state(id);

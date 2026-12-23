@@ -93,6 +93,35 @@ impl NpcRegistry {
         }
     }
 
+    /// Whether `space` is a copy the player has been in and that has not started over since: its
+    /// script has run as far as the player's quests say.
+    pub(crate) fn keeps(&self, space: WorldSpace, char_id: i32) -> bool {
+        match space {
+            WorldSpace::Shared(_) => matches!(
+                self.admission(space, char_id),
+                Admission::Back | Admission::BackToCleared | Admission::Uncounted
+            ),
+            WorldSpace::Solo(..) | WorldSpace::Party(..) => {
+                self.initialized_spaces.contains(&space)
+            }
+        }
+    }
+
+    /// How long until a cleared `space` starts over, if nobody fights in it any more.
+    pub(crate) fn starts_over_in(&self, space: WorldSpace, now: Instant) -> Option<Duration> {
+        let visits = self.events.visits.get(&space)?;
+        let empty = visits.empty_since.map(|since| since + EMPTY_DUNGEON);
+        let closes = visits.cleared.as_ref().map(|cleared| {
+            if cleared.sent_out_at.is_some() {
+                now
+            } else {
+                (cleared.fought_at + QUIET_DUNGEON).min(cleared.since + CLEARED_DUNGEON)
+            }
+        });
+        let over = [empty, closes].into_iter().flatten().min()?;
+        Some(over.saturating_duration_since(now))
+    }
+
     /// Lets the player into `space`, unless it is closed.
     pub(crate) fn admit(&mut self, space: WorldSpace, char_id: i32) -> Admission {
         let admission = self.admission(space, char_id);

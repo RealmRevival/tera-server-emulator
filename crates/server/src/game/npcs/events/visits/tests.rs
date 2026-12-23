@@ -193,14 +193,61 @@ fn a_private_copy_is_new_after_every_time_outside() {
         let npcs = registry.npcs.values();
         npcs.filter(|npc| npc.space == space && npc.alive).count()
     };
-    assert!(registry.enter_copy(alice, 1));
-    registry.ensure_space(alice, &catalog);
-    assert!(registry.enter_copy(bob, 2), "everybody has one");
-    registry.ensure_space(bob, &catalog);
-    assert!(!registry.enter_copy(alice, 1), "a teleport inside");
+    let enter = |registry: &mut NpcRegistry, space, owner| {
+        let kept = registry.keeps(space, owner);
+        registry.enter_copy(space, owner);
+        registry.ensure_space(space, &catalog);
+        kept
+    };
+    assert!(!enter(registry, alice, 1));
+    assert!(!enter(registry, bob, 2), "everybody has one");
+    assert!(enter(registry, alice, 1), "a teleport inside");
     // Alice goes out: hers is gone, Bob's is not.
-    assert!(!registry.enter_copy(WorldSpace::Shared(ZONE + 1), 1));
+    enter(registry, WorldSpace::Shared(ZONE + 1), 1);
     assert_eq!(living(registry, alice), 0);
     assert!(living(registry, bob) > 0);
-    assert!(registry.enter_copy(alice, 1));
+    assert!(!registry.keeps(alice, 1) && registry.keeps(bob, 2));
+}
+
+/// What quests of a dungeon go by that everybody shares.
+#[test]
+fn a_shared_dungeon_is_kept_until_it_starts_over() {
+    let mut scene = cleared_scene();
+    let visits = scene.registry.events.visits.get_mut(&SPACE).unwrap();
+    let cleared = visits.cleared.take();
+    assert!(!scene.registry.keeps(SPACE, 1), "never been inside");
+    scene.registry.admit(SPACE, 1);
+    assert!(scene.registry.keeps(SPACE, 1) && !scene.registry.keeps(SPACE, 2));
+
+    // Outside for a moment, whatever map it is on.
+    let hero = scene.players.lock().players.remove(&1).unwrap();
+    scene.pass(1_000);
+    scene.registry.enter_copy(WorldSpace::Shared(ZONE + 1), 1);
+    scene.pass(170_000);
+    assert!(scene.registry.keeps(SPACE, 1));
+    scene.pass(10_000);
+    assert!(!scene.registry.keeps(SPACE, 1), "it has started over");
+
+    // Those it is closed for learn when it starts over.
+    let catalog = scene.registry.catalog.clone().unwrap();
+    scene.registry.ensure_space(SPACE, &catalog);
+    scene.players.lock().players.insert(1, hero);
+    scene.registry.admit(SPACE, 1);
+    scene.pass(10);
+    assert_eq!(scene.registry.starts_over_in(SPACE, scene.now), None);
+    let now = scene.now;
+    let visits = scene.registry.events.visits.get_mut(&SPACE).unwrap();
+    visits.cleared = cleared.map(|cleared| Cleared {
+        since: now,
+        fought_at: now,
+        ..cleared
+    });
+    assert!(scene.registry.keeps(SPACE, 1));
+    assert_eq!(scene.registry.admission(SPACE, 2), Admission::Closed);
+    let over = scene.registry.starts_over_in(SPACE, now);
+    assert_eq!(over, Some(QUIET_DUNGEON));
+    scene.players.lock().players.remove(&1);
+    scene.pass(1_000);
+    let over = scene.registry.starts_over_in(SPACE, scene.now);
+    assert_eq!(over, Some(EMPTY_DUNGEON));
 }

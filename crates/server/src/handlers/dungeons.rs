@@ -167,7 +167,7 @@ fn came_too_late(admission: Admission, travelled: bool) -> bool {
 }
 
 /// Why nobody new is let into a cleared dungeon.
-const CLOSED: &str = "Others have just cleared this dungeon. It starts over in a few minutes.";
+const CLOSED: &str = "Others have just cleared this dungeon.";
 
 /// Brings a player who has come to another continent, or into the world, onto its run there. A
 /// reconnect inside a dungeon goes on with the run, if there is one.
@@ -236,13 +236,50 @@ pub async fn on_arrival(
     }
     let again = match goes_on(admission) {
         Ok(again) => again,
-        Err(closed) => return refuse(db, visit, system_chat(closed)?).await,
+        Err(closed) => {
+            let over = npcs
+                .lock()
+                .starts_over_in(visit.world_space(), std::time::Instant::now());
+            let quest = waiting_quest(db.clone(), &catalog, owner, zone).await?;
+            let told = closed_until(closed, over, quest.as_deref());
+            return refuse(db, visit, system_chat(&told)?).await;
+        }
     };
     let mut frames = enter(db, &catalog, visit, 0, again).await?;
     if arrived && admission == Admission::BackToCleared {
         frames.extend(system_chat(CLOSES_SOON)?);
     }
     Ok(frames)
+}
+
+/// The title of a quest of the player that goes on in the dungeon `zone`.
+async fn waiting_quest(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    owner: i32,
+    zone: i32,
+) -> io::Result<Option<String>> {
+    let rows = with_database(db, move |store| {
+        store.quest_journal(owner).map_err(io::Error::other)
+    })
+    .await?;
+    let mut active = rows.iter().filter(|row| !row.completed);
+    let quest = active.find(|row| tera_assets::quest_dungeons(row.id).contains(&zone));
+    Ok(quest.and_then(|row| Some(catalog.quest(row.id)?.title.clone())))
+}
+
+/// Why nobody is let into a cleared dungeon, when that ends, and what goes on there then.
+fn closed_until(closed: &str, over: Option<Duration>, quest: Option<&str>) -> String {
+    let minutes = over.map_or(5, |over| over.as_secs().div_ceil(60).max(1));
+    let when = match minutes {
+        1 => "a minute".to_owned(),
+        minutes => format!("{minutes} minutes"),
+    };
+    let mut told = format!("{closed} It starts over in about {when}, if nobody fights there.");
+    if let Some(quest) = quest {
+        told += &format!(" Your quest \"{quest}\" goes on there then.");
+    }
+    told
 }
 
 /// Whether everybody has a copy of its own of the dungeon `zone`.
@@ -601,5 +638,13 @@ mod tests {
             assert_eq!(came_too_late(admission, false), late, "{admission:?}");
             assert!(!came_too_late(admission, true));
         }
+    }
+
+    #[test]
+    fn who_is_turned_away_learns_when_the_dungeon_and_its_quest_go_on() {
+        let told = closed_until(CLOSED, Some(Duration::from_secs(181)), Some("Visions"));
+        assert!(told.contains("in about 4 minutes") && told.contains("\"Visions\" goes on"));
+        let told = closed_until(CLOSED, Some(Duration::ZERO), None);
+        assert!(told.contains("in about a minute") && !told.contains("quest"));
     }
 }

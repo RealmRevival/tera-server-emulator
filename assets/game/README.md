@@ -118,10 +118,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/creation.tsv` | Level, map, place and direction (degrees) of new characters that do not begin at level 1 on Stepstone Isle |
 | `area/class_confinement.tsv` | The quest task after which scrolls, saved places, offers and the matching window lead a class away from the map its story begins on |
 | `quest/starting_items.tsv` | Items a quest hands out when it begins. GF does not ship them. Those no task needs and players could pass on come once per character |
-| `area/class_confinement.tsv` | The quest task after which scrolls and atlases lead a class away from the map its story begins on |
 | `quest/dungeon_quests.tsv` | The quests that go back when their player leaves a dungeon (`RestoreTargetQuest` of the client) |
 | `quest/return_tasks.tsv` | The task each task of these quests goes back to, the same one if it only starts over. Three rows that would skip a task are left out |
-| `quest/starting_items.tsv` | Items a quest hands out when it begins. GF does not ship them. |
 | `quest/social_tasks.tsv` | The emote of the social tasks whose `소셜ID` the client data leaves out |
 | `quest/recovery_items.tsv` | Items the quest journal hands out again while their task is active, and how many the task needs. The client marks them (`QuestTaskItemIcon@backupItem`); the amounts are curated or, where the task differs, what the client's own task asks for. Gear that draws options is listed but never handed out again. Marked entries without a known amount, or whose task the catalog does not have, are left out |
 | `quest/jump_groups.tsv` | Quests that "Skip this for now" finishes together (`QuestJumpGroup`), in the order they follow each other |

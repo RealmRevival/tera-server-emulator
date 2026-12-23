@@ -73,10 +73,11 @@ pub(crate) async fn skip_group(
         // What follows the group begins as after a normal turn-in.
         let seeker = super::starts::Seeker::of(visit);
         let rules = catalog.clone();
-        with_database(db.clone(), move |db| {
+        let (_, full) = with_database(db.clone(), move |db| {
             super::starts::begin(db, &rules, owner, &seeker)
         })
         .await?;
+        frames.extend(super::starts::journal_full(full)?);
     }
     frames.extend(journal::initial(db.clone(), catalog.clone(), visit).await?);
     frames.extend(dialog::refresh_markers(db, catalog, visit).await?);

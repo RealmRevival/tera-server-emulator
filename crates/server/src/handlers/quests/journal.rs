@@ -405,7 +405,8 @@ pub async fn initial(
                 );
             }
             // Whatever began while the character was away, or was added to the catalog since.
-            super::starts::begin(db, &catalog, owner, &seeker)?;
+            let (_, full) = super::starts::begin(db, &catalog, owner, &seeker)?;
+            frames.extend(super::starts::journal_full(full)?);
             frames.extend(snapshot(db, &catalog, owner, zone, origin, &hidden, &[])?);
             frames.push(S_DAILY_QUEST_COMPLETE_COUNT::default().encode()?);
             Ok(frames)

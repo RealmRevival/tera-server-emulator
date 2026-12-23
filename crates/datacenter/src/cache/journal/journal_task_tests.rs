@@ -465,3 +465,123 @@ fn gf_few_quests_begin_by_themselves_at_once() {
         }
     }
 }
+
+#[test]
+fn a_task_leads_out_only_when_all_its_places_are_known_and_outside() {
+    let directory = tempfile::tempdir().unwrap();
+    let write = |file: &str, text: &str| std::fs::write(directory.path().join(file), text).unwrap();
+    write(
+        "npcs.tsv",
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         9\t1\t1\t1\t100\t1.0\t1\tOutside\n\
+         9\t2\t1\t1\t100\t1.0\t1\tInside\n\
+         9\t3\t1\t1\t100\t1.0\t1\tNowhere\n",
+    );
+    write(
+        "spawns.tsv",
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         7005\t9\t1\t0.0\t0.0\t0.0\n2103\t9\t2\t0.0\t0.0\t0.0\n",
+    );
+    let place = |id: i32, zone: i32| {
+        format!(
+            r#"{{"TemplateId":{id},"QuestId":7,"FirstTask":1,"LastTask":9,"PrepareMs":100,
+                "DespawnAfterWork":false,"SocialMotionId":78,
+                "Locations":[{{"ZoneId":{zone},"X":1.0,"Y":1.0,"Z":1.0}}]}}"#
+        )
+    };
+    let objects = format!("[{},{}]", place(5, 7005), place(6, 2103));
+    write("work_objects.json", &objects);
+    let visit = |id: i32, npc: u32| {
+        format!(
+            r#"{{"Id":{id},"NextId":{},"Kind":1,"Objectives":[
+                {{"Targets":[{{"HuntingZoneId":9,"TemplateId":{npc}}}],"RequiredCount":1}}]}}"#,
+            id + 1
+        )
+    };
+    let area = |id: i32, zone: i32| {
+        format!(
+            r#"{{"Id":{id},"NextId":{},"Kind":8,"Objectives":[{{"RequiredCount":1,"TerritoryId":1}}],
+                "Area":{{"ZoneId":{zone},"TerritoryId":1,"MinZ":0,"MaxZ":1,"Fence":[]}}}}"#,
+            id + 1
+        )
+    };
+    let work = |id: i32, object: i32| {
+        format!(
+            r#"{{"Id":{id},"NextId":{},"Kind":3,"Objectives":[
+                {{"WorkObjectId":{object},"RequiredCount":1}}]}}"#,
+            id + 1
+        )
+    };
+    let tasks = [
+        visit(1, 1),
+        visit(2, 2),
+        visit(3, 3),
+        area(4, 7005),
+        area(5, 2103),
+        work(6, 5),
+        work(7, 6),
+        r#"{"Id":8,"Kind":0}"#.to_owned(),
+    ];
+    let quests = format!(
+        r#"[{{"QuestId":7,"IsMission":true,"Tasks":[{}]}}]"#,
+        tasks.join(",")
+    );
+    write("quests.json", &quests);
+    let catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+    let quest = catalog.quest(7).unwrap();
+    let tasks = quest.tasks().iter();
+    let out = tasks.filter(|task| catalog.leads_out(task, &[2103]));
+    let out: Vec<_> = out.map(|task| task.id).collect();
+    assert_eq!(out, [1, 4, 6]);
+}
+
+/// Of the tasks that go back with the dungeon of their quest (`quest/return_tasks.tsv`), those
+/// that lead out of it stay.
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn gf_quests_stay_at_the_tasks_outside_their_dungeons() {
+    let mut catalog = RuntimeCatalog::load(&gf_catalog()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let mut placed: HashMap<QuestNpc, HashSet<i32>> = HashMap::new();
+    for (zone, spawn) in catalog.combat.all_spawns() {
+        placed.entry(spawn.npc).or_default().insert(zone);
+    }
+    let (mut stays, mut astray) = (Vec::new(), Vec::new());
+    for quest in catalog.quests.values() {
+        let dungeons = tera_assets::quest_dungeons(quest.quest_id);
+        for task in quest.tasks() {
+            if tera_assets::return_task(quest.quest_id, task.id).is_none() {
+                continue;
+            }
+            let key = (quest.quest_id, task.id);
+            if catalog.leads_out(task, dungeons) {
+                stays.push(key);
+                continue;
+            }
+            // What goes back has a place in the dungeon, or none that is known.
+            let places = task.target_npcs().filter_map(|npc| placed.get(&npc));
+            let zones: HashSet<i32> = places.flatten().copied().collect();
+            if !zones.is_empty() && !zones.iter().any(|zone| dungeons.contains(zone)) {
+                astray.push((key, zones));
+            }
+        }
+    }
+    assert!(astray.is_empty(), "{astray:?}");
+    stays.sort_unstable();
+    let expected: [(i32, &[i32]); 9] = [
+        (604, &[5]),
+        (901, &[10]),
+        (21307, &[2, 3]),
+        (46901, &[37]),
+        (50502, &[14]),
+        (50531, &[2]),
+        (200003, &[17, 18, 19, 20, 21, 23, 24, 26, 27]),
+        (200202, &[2, 3, 5, 9, 10]),
+        (200303, &[2, 23, 24]),
+    ];
+    let expected = expected.iter();
+    let expected: Vec<_> = expected
+        .flat_map(|&(quest, tasks)| tasks.iter().map(move |&task| (quest, task)))
+        .collect();
+    assert_eq!(stays, expected);
+}

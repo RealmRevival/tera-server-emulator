@@ -14,7 +14,7 @@ const FENCE: &str =
 pub(in crate::game::npcs::events) struct Scene {
     pub registry: NpcRegistry,
     pub players: Players,
-    now: Instant,
+    pub now: Instant,
     inbox: (mpsc::Receiver<Vec<u8>>, mpsc::Receiver<WorkEvent>),
 }
 
