@@ -101,6 +101,12 @@ impl Walker {
             })
     }
 
+    /// Whether `npc` stands anywhere on the map of the player, seen or not.
+    fn stands(&self, npc: QuestNpc) -> bool {
+        let space = self.visit.world_space();
+        self.npcs.lock().whereabouts(space, npc).is_some()
+    }
+
     /// Whether `npc` stands within `reach` of the player.
     fn beside(&self, npc: QuestNpc, reach: f32) -> bool {
         let here = self.visit.location().1;
@@ -215,9 +221,13 @@ fn the_ice_thrones_can_be_entered_cleared_and_left() {
     let catalog = load_catalog();
     let mut places = placements(&catalog);
     for throne in [3109, 3209] {
-        // An event brings Kethro, and no list of places knows such NPCs.
-        let kethro = (i32::from(throne), [11_266.0, 160_242.0, 3_699.0]);
-        places.insert(npc(throne, 1_000), vec![kethro]);
+        // Events bring both, and no list of places knows such NPCs.
+        for (boss, xyz) in [
+            (1_000, [11_266.0, 160_242.0, 3_699.0]),
+            (2_000, [4_907.0, 164_060.0, 4_260.0]),
+        ] {
+            places.insert(npc(throne, boss), vec![(i32::from(throne), xyz)]);
+        }
     }
     let places = Arc::new(places);
     // The place in the list of the teleportal, the enchant that is too little and the one that does.
@@ -253,16 +263,27 @@ fn the_ice_thrones_can_be_entered_cleared_and_left() {
                 assert_eq!(walker.ride_to(portal, place).await, Ok(throne));
             }
             walker.lose_to(kethro, &to_room, OUTSIDE).await;
+            // Whoever got past Kethro would find nobody.
+            assert!(!walker.stands(hellen), "Kethro lives");
             walker.kill(kethro).await.unwrap();
             walker.simulate(3, |_| false).await;
+            assert!(walker.stands(hellen), "Kethro's death brings her");
             assert!(walker.beside(out, ROOM) && walker.beside(to_hellen, ROOM));
 
             let mut walker = walker.relog().await;
             assert_eq!(walker.visit.location().0, throne, "the run goes on");
             walker.simulate(1, |_| false).await;
-            assert!(walker.life(kethro).is_none());
+            assert!(walker.life(kethro).is_none() && walker.stands(hellen));
             assert_eq!(walker.ride(to_hellen).await, Ok(throne));
             walker.simulate(1, |_| false).await;
+            // Nor does a death between the fights lose her.
+            walker.fall().await;
+            assert_eq!(walker.visit.location().0, OUTSIDE);
+            walker.pass(20).await;
+            for (portal, place) in [(gate, place), (to_hellen, 1)] {
+                assert_eq!(walker.ride_to(portal, place).await, Ok(throne));
+            }
+            assert!(walker.stands(hellen) && !walker.stands(kethro));
             assert!(
                 walker.beside(out, ROOM),
                 "a way out of the hall while she lives"
@@ -292,6 +313,7 @@ fn the_ice_thrones_can_be_entered_cleared_and_left() {
                 !walker.beside(to_hellen, ROOM),
                 "a new run begins with Kethro"
             );
+            assert!(walker.stands(kethro) && !walker.stands(hellen));
             assert_eq!(walker.ride(to_kethro).await, Ok(throne));
             walker.kill(kethro).await.unwrap();
             walker.simulate(3, |_| false).await;
