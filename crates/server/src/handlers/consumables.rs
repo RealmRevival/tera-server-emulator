@@ -62,6 +62,10 @@ pub async fn dispatch(
     code: u16,
     packet: &[u8],
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
+    let boxes = super::boxes::dispatch(db.clone(), catalog.clone(), visit, code, packet);
+    if let Some(frames) = boxes.await? {
+        return Ok(Some(frames));
+    }
     match code {
         opcode::C_USE_ITEM => use_configured_item(db, catalog, visit, packet).await,
         opcode::C_MERGE_ITEM => open_merge_contract(db, catalog, visit, packet).await,
@@ -255,6 +259,11 @@ async fn use_configured_item(
         return Ok(Some(frames));
     }
     if let Some(frames) = super::resurrection::read(db.clone(), &catalog, visit, item, id).await? {
+        return Ok(Some(frames));
+    }
+    if let Some(frames) =
+        super::boxes::use_item(db.clone(), catalog.clone(), visit, item, id).await?
+    {
         return Ok(Some(frames));
     }
     if tera_assets::token_shop(item).is_some() || catalog.items.is_token(item) {

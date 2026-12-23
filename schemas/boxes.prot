@@ -1,0 +1,42 @@
+# Item boxes ("gacha"). Layouts read in the GF 115.02 client.
+#
+# The client uses a box like any item (C_USE_ITEM). The server answers with S_REQUEST_CONTRACT of
+# type 53, whose ID the client keeps, and S_GACHA_START, which opens the window. The window asks
+# for one box at a time with the same contract until the chosen number is open or none is left,
+# and gives the contract back when it closes.
+
+packet S_GACHA_START {
+}
+
+# The client always asks for one box.
+packet C_GACHA_TRY {
+    int32 ContractId;
+    int32 Count;
+}
+
+packet C_GACHA_CANCEL {
+    int32 ContractId;
+}
+
+struct BoxGoodEntry {
+    # Unknown: the client keeps the lower half and shows nothing of it.
+    uint64 DbId = 0;
+    int32 ItemId;
+    int32 Amount;
+    # The client then says that it went to the mailbox.
+    bool ByMail;
+}
+
+struct OpenedBoxEntry {
+    array<BoxGoodEntry> Fixed;
+    uint64 DbId = 0;
+    # The drawn item; 0 for a box without a draw.
+    int32 ItemId;
+    int32 Amount;
+    bool ByMail;
+}
+
+# What one box gave. The client takes no more than one entry.
+packet S_GACHA_END {
+    array<OpenedBoxEntry> Results;
+}

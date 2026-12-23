@@ -19,6 +19,7 @@ pub(super) const TABLE_FILES: &[&str] = &[
     "adventure_coins.json",
     "reputations.json",
     "ambient_npcs.json",
+    "boxes.json",
     "class_skills.json",
     "companions.json",
     "crafting_recipes.json",
@@ -249,6 +250,7 @@ mod tests {
         let service_tables = [
             "abnormalities",
             "achievements",
+            "boxes",
             "companions",
             "crafting_recipes",
             "crest_max_points",

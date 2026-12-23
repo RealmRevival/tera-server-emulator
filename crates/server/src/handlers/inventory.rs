@@ -113,6 +113,14 @@ pub(crate) fn not_for(
     Wearer::new(visit).unfit(catalog.items.wearers(template))
 }
 
+/// The message that keeps the character from using an item that is for others, if any.
+pub(crate) fn use_refusal(visit: &Visit, item: Wearers) -> Option<&'static str> {
+    Some(match Wearer::new(visit).refusal(item)? {
+        "SMT_BATTLE_WEAR_ITEM_DISABLE_LEVEL" => "SMT_BATTLE_USE_ITEM_DISABLE_LEVEL",
+        refusal => refusal,
+    })
+}
+
 struct Inventory<'a> {
     db: &'a mut Store,
     catalog: Arc<RuntimeCatalog>,

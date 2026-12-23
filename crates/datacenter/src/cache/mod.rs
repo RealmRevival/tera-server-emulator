@@ -36,6 +36,7 @@ mod quest_types;
 use quest_types::JournalObjective;
 pub use quest_types::*;
 mod adventure_coins;
+mod boxes;
 mod quests;
 mod reach;
 mod reputations;
@@ -49,6 +50,7 @@ pub use abnormalities::{
     FollowUp, FollowUpTime, HpChange, Rebirth, SkillEffect, StatEffect, StatLink, TickResource,
 };
 pub use adventure_coins::{AdventureCoins, CoinLevel};
+pub use boxes::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recipients};
 pub use dungeon_matching::{
     ClassRole, Composition, DungeonMatching, MatchRole, MatchedDungeon, RoleCounts,
 };
@@ -187,6 +189,7 @@ impl GuildRules {
 #[derive(Default)]
 pub struct RuntimeCatalog {
     decompositions: HashMap<u32, Decomposition>,
+    boxes: HashMap<u32, ItemBox>,
     pub inventory_expansion: InventoryExpansion,
     pub option_changes: OptionChanges,
     pub companions: Companions,

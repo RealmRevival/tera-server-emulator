@@ -1,6 +1,6 @@
 reputation_id	menu_id	tab_id	item_id	tab_known	held_back
-609	609	6091	98415	yes	box
-609	609	6091	98423	yes	box
+609	609	6091	98415	yes	box without a weapon for Reapers
+609	609	6091	98423	yes	
 609	609	6092	97000	yes	glyphs do nothing yet
 609	609	6092	97001	yes	glyphs do nothing yet
 609	609	6092	97002	yes	glyphs do nothing yet
@@ -14,8 +14,8 @@ reputation_id	menu_id	tab_id	item_id	tab_known	held_back
 609	609	6092	56052	yes	glyphs do nothing yet
 609	609	6092	56058	yes	glyphs do nothing yet
 609	609	6092	59019	yes	glyphs do nothing yet
-609	609	6093	200930	yes	box
-609	609	6093	97010	yes	box
+609	609	6093	200930	yes	refiner without a rule
+609	609	6093	97010	yes	
 609	609	6093	340006	yes	card
 609	609	6093	341006	yes	card
 609	609	6093	9460	no	crafting
@@ -27,8 +27,8 @@ reputation_id	menu_id	tab_id	item_id	tab_known	held_back
 609	609	6093	4906	no	gear nobody can get
 609	609	6093	976	no	crafting
 609	609	6093	344	no	crafting
-609	609	6093	9521	no	box
-609	609	6094	97011	yes	box
+609	609	6093	9521	no	box with unknown chances
+609	609	6094	97011	yes	gives boxes with unknown chances
 609	609	6094	208	yes	dye
 609	609	6094	201	yes	dye
 609	609	6094	202	yes	dye
@@ -78,8 +78,8 @@ reputation_id	menu_id	tab_id	item_id	tab_known	held_back
 616	6160	2934	98678	no	
 616	6160	2934	99007	no	gear upgrade
 616	6160	2934	99008	no	gear upgrade
-616	6160	2934	4927	no	box
-616	6160	2934	4933	no	box
+616	6160	2934	4927	no	
+616	6160	2934	4933	no	
 616	6160	6162	300007	yes	card
 616	6160	6162	301007	yes	card
 616	6160	6163	204126	yes	crafting
@@ -95,8 +95,8 @@ reputation_id	menu_id	tab_id	item_id	tab_known	held_back
 617	6170	2934	98677	no	
 617	6170	2934	98992	no	gear upgrade
 617	6170	2934	98993	no	gear upgrade
-617	6170	2934	4924	no	box
-617	6170	2934	4930	no	box
+617	6170	2934	4924	no	
+617	6170	2934	4930	no	
 617	6170	6162	300011	yes	card
 617	6170	6162	301011	yes	card
 617	6170	6162	300012	yes	card

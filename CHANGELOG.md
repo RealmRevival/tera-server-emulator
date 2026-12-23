@@ -16,6 +16,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Parties of monsters and bosses of dungeon events appear, and shared dungeons start over once everybody has left.
 - Timers of dungeon events run and are shown.
 - Who loses the connection keeps the place in the party, the dungeon and the paid run for a few minutes.
+- Boxes open in their own window, among them the story crystals and the gear of level 65. What does not fit into the bag comes by mail. Boxes whose contents or chances are not known stay shut and are not used up.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

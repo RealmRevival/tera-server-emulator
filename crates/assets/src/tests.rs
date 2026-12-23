@@ -292,7 +292,7 @@ fn merchants_take_points() {
     );
     assert_eq!(merchant_shop(183, 2059).unwrap().menu_id, 6090);
     // The client data has the prices.
-    assert_eq!((shop.price(97000), shop.price(98423)), (None, None));
+    assert_eq!((shop.price(97000), shop.price(98423)), (None, Some(0)));
     assert_eq!(merchant_shop(183, 2045), None);
     // Every item stands once in its shop, whether it is held back or not.
     let mut seen = std::collections::HashSet::new();
@@ -306,7 +306,7 @@ fn merchants_take_points() {
             held += 1;
         }
     }
-    assert_eq!((sold, held), (36, 71));
+    assert_eq!((sold, held), (42, 65));
     let place = reputation_merchants_place();
     assert_eq!((place.min_level, place.zone_id), (65, 7031));
 }
