@@ -365,6 +365,8 @@ struct Farewell {
     drops: Vec<crate::npcs::LootDrop>,
     /// Passivities that rest, saved along with the abnormalities.
     resting: Vec<(i32, i64)>,
+    /// Skills that cool down, the same way.
+    cooldowns: Vec<(u32, i64)>,
 }
 
 impl Farewell {
@@ -416,7 +418,8 @@ impl Farewell {
         let saved = saved.and_then(|()| match &self.abnormalities {
             Some(abnormalities) => db
                 .save_abnormalities(self.id, abnormalities)
-                .and_then(|()| db.save_passivity_cooldowns(self.id, &self.resting)),
+                .and_then(|()| db.save_passivity_cooldowns(self.id, &self.resting))
+                .and_then(|()| db.save_skill_cooldowns(self.id, &self.cooldowns)),
             None => Ok(()),
         });
         if let Err(e) = saved {
@@ -456,8 +459,12 @@ impl Visit {
     /// Takes the character out of presence and parties and returns what to save.
     fn leave(&mut self) -> Farewell {
         let id = self.state.character.Id;
-        let mut abnormalities =
-            (self.phase != VisitPhase::Selected).then(|| self.abnormalities_to_save());
+        let marks = crate::combat::close_chains(&self.catalog.clone(), self);
+        let mut abnormalities = (self.phase != VisitPhase::Selected).then(|| {
+            let mut saved = self.abnormalities_to_save();
+            saved.retain(|saved| !marks.contains(&saved.id));
+            saved
+        });
         if self.phase != VisitPhase::Selected {
             self.inbox.close();
             if self.entered() {
@@ -507,6 +514,7 @@ impl Visit {
             polishing_exp,
             drops,
             resting: self.combat.resting_passivities(),
+            cooldowns: self.combat.running_cooldowns(),
         }
     }
 }
@@ -596,6 +604,10 @@ impl Visit {
                 .passivity_cooldowns(id)
                 .inspect_err(|_| store.release(id))
                 .map_err(io::Error::other)?;
+            let cooldowns = store
+                .skill_cooldowns(id)
+                .inspect_err(|_| store.release(id))
+                .map_err(io::Error::other)?;
             let coins = store
                 .coins(id)
                 .inspect_err(|_| store.release(id))
@@ -681,6 +693,7 @@ impl Visit {
             };
             visit.restore_abnormalities(abnormalities);
             visit.combat.rest_passivities(&resting);
+            visit.combat.restore_cooldowns(&cooldowns);
             Ok(Some(visit))
         })
         .await

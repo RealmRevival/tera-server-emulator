@@ -27,6 +27,16 @@ pub(in crate::game::combat) struct Debt {
 }
 
 impl Debt {
+    /// The start of the cooldown, unless it runs already.
+    fn falls_due(&self) -> CooldownChange {
+        CooldownChange {
+            skill_category: self.category,
+            when: CooldownMoment::Ended,
+            starts: true,
+            only_ready: true,
+        }
+    }
+
     /// Whether it is about `button`.
     fn is_of(&self, button: &PlayerSkill) -> bool {
         button.categories.contains(&self.category)
@@ -153,15 +163,44 @@ pub(in crate::game::combat) fn settle_debts(
     visit.combat.debts = waiting;
     let mut frames = Vec::new();
     for debt in due {
-        let change = CooldownChange {
-            skill_category: debt.category,
-            when: CooldownMoment::Ended,
-            starts: true,
-            only_ready: true,
-        };
-        frames.extend(change_cooldowns(catalog, visit, &change)?);
+        frames.extend(change_cooldowns(catalog, visit, &debt.falls_due())?);
     }
     Ok(frames)
+}
+
+/// Ends the chains of a character that leaves the game: what they owe begins to run. Returns
+/// their marks, which do not outlast it.
+pub(crate) fn close_chains(catalog: &RuntimeCatalog, visit: &mut Visit) -> Vec<u32> {
+    let mut marks = Vec::new();
+    for debt in std::mem::take(&mut visit.combat.debts) {
+        marks.extend(&debt.marks);
+        if let Err(error) = change_cooldowns(catalog, visit, &debt.falls_due()) {
+            tracing::warn!("Failed to start a cooldown at logout: {error}");
+        }
+    }
+    marks
+}
+
+/// Tells the client of the cooldowns that a character brings along.
+pub(crate) fn show_cooldowns(catalog: &RuntimeCatalog, visit: &Visit) -> io::Result<Vec<Vec<u8>>> {
+    let now = Instant::now();
+    let running = visit.combat.skill_cooldowns.iter();
+    running
+        .filter(|(_, queue)| queue.back().is_some_and(|&ready| ready > now))
+        .map(|(&id, queue)| {
+            let skill = catalog.combat.player_skill(visit.template_id(), id);
+            let several = skill.is_some_and(|skill| skill.max_stacks > 1);
+            let left = queue[0].saturating_duration_since(now).as_millis() as i32;
+            let whole = skill.map_or(left, |skill| cooldown_time(visit, skill) as i32);
+            S_START_COOLTIME_SKILL {
+                SkillId: encode_action_skill_id(id),
+                Milliseconds: if several { whole } else { left },
+                UsedStacks: if several { queue.len() as u32 } else { 0 },
+                NextStackMilliseconds: if several { left } else { 0 },
+            }
+            .encode()
+        })
+        .collect()
 }
 
 /// What a cast of `played` owes when `button` turned into it: its cooldown, if that waits for the

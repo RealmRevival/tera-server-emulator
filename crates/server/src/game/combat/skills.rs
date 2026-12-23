@@ -3,7 +3,7 @@
 
 mod cooldowns;
 pub(super) use cooldowns::{Debt, settle_debts};
-pub(crate) use cooldowns::{change_cooldowns, reset_cooldowns};
+pub(crate) use cooldowns::{change_cooldowns, close_chains, reset_cooldowns, show_cooldowns};
 use cooldowns::{debt_of, forgive, owed};
 mod validation;
 use validation::PreparedCast;

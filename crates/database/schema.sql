@@ -507,6 +507,15 @@ CREATE TABLE IF NOT EXISTS character_passivity_cooldowns (
     remaining_ms INTEGER NOT NULL,
     PRIMARY KEY (character_id, passivity_id)
 );
+-- `charge` counts the used charges of a skill, the first to come back first.
+CREATE TABLE IF NOT EXISTS character_skill_cooldowns (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    skill_id INTEGER NOT NULL,
+    charge INTEGER NOT NULL,
+    remaining_ms INTEGER NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (character_id, skill_id, charge)
+);
 -- Adventure coins. Without a row a character has all its level holds. `since` is the time from
 -- which on the next ones grow, `most` the maximum at that time.
 CREATE TABLE IF NOT EXISTS character_coins (

@@ -376,6 +376,7 @@ async fn world_visit(
                 store
                     .save_abnormalities(id, &[])
                     .and_then(|()| store.save_passivity_cooldowns(id, &[]))
+                    .and_then(|()| store.save_skill_cooldowns(id, &[]))
                     .map_err(std::io::Error::other)
             })
             .await?;
@@ -435,6 +436,7 @@ async fn world_visit(
             replies.extend(crate::handlers::guild::login(ctx, v.character().Id).await?);
             let waiting = crate::handlers::broker::sales::waiting(db.clone(), v.character().Id);
             replies.extend(waiting.await?);
+            replies.extend(crate::combat::show_cooldowns(catalog, v)?);
         }
     }
     if code == opcode::C_RETURN_TO_LOBBY {
