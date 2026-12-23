@@ -106,6 +106,7 @@ tables! {
     SKILL_MULTI_HIT_LANDING => "combat/skills/multi_hit_landing.tsv",
     SKILL_ON_HIT_GAINS => "combat/skills/on_hit_gains.tsv",
     SKILL_OWN_RESOURCE => "combat/skills/own_resource.tsv",
+    SKILL_DAMAGE_TAKEN => "combat/skills/damage_taken.tsv",
     SKILL_CHARGE_ABNORMALITIES => "combat/skills/charge_abnormalities.tsv",
     ABNORMALITY_HP_ON_HIT => "combat/abnormality_hp_on_hit.tsv",
     SKILL_CRITICAL_RATES => "combat/skills/critical_rates.tsv",

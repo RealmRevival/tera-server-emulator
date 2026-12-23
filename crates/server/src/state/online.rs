@@ -455,18 +455,42 @@ pub enum WorkEvent {
 }
 
 impl Player {
-    /// Multiplier on the damage the player takes because of the skill it plays.
+    /// Multiplier on the damage the player takes because of the skill it plays: the share of the
+    /// skill itself, and what passivities make of it.
     pub fn damage_while_casting(&self) -> f64 {
-        self.action
-            .as_ref()
-            .map_or(1.0, |action| action.damage_rate)
+        let now = std::time::Instant::now();
+        self.action.as_ref().map_or(1.0, |action| {
+            action.damage_rate * action.own_damage_share(self.template_id(), now)
+        })
     }
 }
 
 impl PlayerAction {
+    fn template(&self) -> u32 {
+        (self.skill_id & 0x0FFF_FFFF) as u32
+    }
+
+    /// Milliseconds of the skill at normal speed that have passed.
+    fn elapsed_ms(&self, now: std::time::Instant) -> f64 {
+        now.saturating_duration_since(self.started).as_secs_f64() * 1_000.0 * f64::from(self.speed)
+    }
+
     fn guard(&self, template_id: u32) -> &'static tera_assets::ReactionGuard {
-        let skill = (self.skill_id & 0x0FFF_FFFF) as u32;
-        tera_assets::skill_reaction_guard(template_id, skill)
+        tera_assets::skill_reaction_guard(template_id, self.template())
+    }
+
+    /// What the skill by itself makes of the damage its caster takes at `now`.
+    fn own_damage_share(&self, template_id: u32, now: std::time::Instant) -> f64 {
+        let taken = tera_assets::skill_damage_taken(template_id, self.template());
+        taken.map_or(1.0, |taken| {
+            let elapsed = self.elapsed_ms(now);
+            let over = |window: &std::ops::Range<u32>| elapsed >= f64::from(window.end);
+            let before = |window: &std::ops::Range<u32>| elapsed < f64::from(window.start);
+            match &taken.window {
+                Some(window) if before(window) || over(window) => 1.0,
+                _ => taken.share,
+            }
+        })
     }
 }
 
@@ -628,9 +652,7 @@ impl Player {
                     it.protects(now) && !reactions::Slide::may_cut(push.area, Some(&it))
                 }) || action.is_some_and(|action| {
                     let window = &action.guard(self.template_id()).no_reaction;
-                    let elapsed = now.saturating_duration_since(action.started).as_secs_f64()
-                        * 1_000.0
-                        * f64::from(action.speed);
+                    let elapsed = action.elapsed_ms(now);
                     f64::from(window.start) < elapsed && elapsed < f64::from(window.end)
                 })))
     }
