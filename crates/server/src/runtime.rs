@@ -53,6 +53,12 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
             .limit_stacks(move |item| catalog.items.max_stack(item))
             .map_err(io::Error::other)?;
     }
+    let coins = config.catalog.clone();
+    config
+        .db
+        .lock()
+        .grow_coins(move |level| handlers::coins::rules(&coins, level))
+        .map_err(io::Error::other)?;
     let binding = config.catalog.clone();
     config
         .db

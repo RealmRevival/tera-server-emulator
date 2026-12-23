@@ -1,6 +1,6 @@
 command	source	category	scope	params	usage	summary
 accept_revival	std	character	in			Accept a pending resurrection.
-add_actpoint	std	character	in			Add action points.
+add_actpoint	std	character	in	amount:int:-1000000:1000000:100	<amount>	Add or take adventure coins, also above the maximum.
 add_exp	std	character	in	amount:int:1:2000000000:100000	<amount>	Grant experience (up to 1,000,000,000).
 add_hp	std	character	in	amount:int:-2000000000:2000000000:1000	<amount>	Change HP by a positive or negative amount.
 add_maxactpoint	std	character	in			Raise the action point maximum.

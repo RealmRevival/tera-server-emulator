@@ -405,7 +405,7 @@ async fn world_visit(
         replies.extend(quests::escort::sync(catalog, v, &rows)?);
         replies.extend(quests::timed::sync(catalog, v, &rows)?);
         replies.extend(crate::companions::enter(db.clone(), catalog, v).await?);
-        if v.arrived_by_travel {
+        if v.arrived_by_travel || v.first_entry {
             replies.extend(crate::dungeons::on_arrival(db.clone(), catalog.clone(), v).await?);
         }
         if v.entered() {

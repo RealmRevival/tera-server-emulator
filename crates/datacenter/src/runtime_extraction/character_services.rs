@@ -53,6 +53,9 @@ pub(crate) fn write(
         "option_changes",
         changes.materials.len() + changes.tokens.len(),
     );
+    let coins = super::adventure_coins::adventure_coins(doc)?;
+    write_json(&directory.join("adventure_coins.json"), &coins)?;
+    counts.insert("adventure_coins", coins.levels.len());
     let vanguard = super::vanguard::vanguard(doc)?;
     write_json(&directory.join("vanguard.json"), &vanguard)?;
     counts.insert("vanguard", vanguard.requests.len());

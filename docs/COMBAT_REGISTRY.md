@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 59/213 | 12130/15151 effect rows | `████████████████░░░░` 80% |
+| Abnormality effects | 60/213 | 12138/15151 effect rows | `████████████████░░░░` 80% |
 | Passivity effects | 73/154 | 23411/24263 passivities | `███████████████████░` 96% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **61** / 213 total authored types (68 catalogued in `AbnormalityEffectType`).
+Implemented: **62** / 213 total authored types (69 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -75,6 +75,7 @@ Implemented: **61** / 213 total authored types (68 catalogued in `AbnormalityEff
 | `316` | `StrikeFromBehind` | Missing |
 | `351` | `ThreeElements` | Implemented |
 | `354` | `ElementsReady` | Implemented |
+| `367` | `FreeDungeonEntry` | Implemented |
 | `335` | `AwakeningStat` | Missing |
 | `1001` | `PhysicalAttack` | Implemented |
 | `1002` | `MagicalAttack` | Implemented |

@@ -240,6 +240,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                 loop {
                     // Every way to die, by a request, a timer or a monster, comes past here.
                     settle_death(&ctx, &mut session.out, active).await?;
+                    // So does every way into a fight.
+                    let frames = crate::dungeons::settle(&ctx.db, &ctx.catalog, active).await?;
+                    session.out.send_all(frames).await?;
                     let abnormality_deadline = active.abnormality_deadline();
                     let revival_deadline = active.revival_deadline();
                     let flight_deadline = active.flight_deadline();
@@ -347,6 +350,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 }
                                 online::WorkEvent::TakeOff(removal) => active.apply_removal(*removal)?,
                                 online::WorkEvent::NpcKilled { npc_id, xyz, template, hitters } => {
+                                    let scene = active.kill_scene();
                                     crate::combat::loot::on_monster_killed(
                                         ctx.db.clone(),
                                         ctx.catalog.clone(),
@@ -356,6 +360,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         xyz,
                                         &template,
                                         &hitters,
+                                        &scene,
                                     )
                                     .await?
                                 }
@@ -504,6 +509,10 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         }
                         _ = wait_until(Some(active.lifetimes.deadline())), if active.entered() => {
                             let frames = crate::inventory::lifetimes::tick(ctx.db.clone(), ctx.catalog.clone(), active).await?;
+                            session.out.send_all(frames).await?;
+                        }
+                        _ = wait_until(active.purse.deadline()), if active.entered() => {
+                            let frames = crate::handlers::coins::grow(ctx.db.clone(), active).await?;
                             session.out.send_all(frames).await?;
                         }
                         _ = wait_until(Some(active.requests.deadline())), if active.entered() => {

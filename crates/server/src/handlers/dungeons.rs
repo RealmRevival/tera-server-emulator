@@ -1,116 +1,319 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Dungeon entry rules (`services/dungeons.tsv`): a character below the dungeon's level or item
-//! level, or out of its daily entries, is sent back to the safe village; otherwise the entry counts and
-//! the client hears `S_ENTER_DUNGEON`. The dungeon window lists the entries left
-//! (`S_DUNGEON_COOL_TIME_LIST`). Entries start over each UTC day. Killing a dungeon's
-//! `ClearCondition` NPC (`services/dungeon_clears.tsv`) clears the run once for every credited
-//! player, and the profile window lists the clears (`S_DUNGEON_CLEAR_COUNT_LIST`).
+//! level, out of its daily entries or with too few adventure coins is sent back to the safe
+//! village; otherwise the client hears `S_ENTER_DUNGEON`.
+//!
+//! A run is paid once: its price in coins and an entry of the day, together. In most dungeons
+//! that happens when the first fight begins, in some on entry
+//! (`services/dungeons_paid_on_entry.tsv`). A run goes on after a relog and for some minutes
+//! outside ([`tera_database::Store::enter_run`]), and three hours at most. Killing a dungeon's
+//! `ClearCondition` NPC (`services/dungeon_clears.tsv`) clears it for every credited player.
+//! That NPC, and whatever a Vanguard request asks for, counts once in a run: whoever stays and
+//! kills it again pays for another run.
+//!
+//! The dungeon window lists the entries left (`S_DUNGEON_COOL_TIME_LIST`), which start over each
+//! UTC day, and the profile window the clears (`S_DUNGEON_CLEAR_COUNT_LIST`).
 
-use std::{collections::HashMap, io};
+use std::{io, time::Duration};
 
+use tera_assets::effects::AbnormalityEffectType;
+use tera_database::{Clock, RunBar, RunKill, RunStep, RunTerms};
+use tera_datacenter::{QuestNpc, RuntimeCatalog};
 use tera_protocol::{packets::*, wire::Packet};
+use tokio::time::Instant;
 
 use crate::{
+    handlers::coins,
     persistence::{Database, with_database},
     services::safe_village,
-    social::system_chat,
+    social::{system_chat, system_message},
     world::Visit,
 };
 
-fn today() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| (elapsed.as_secs() / 86_400) as i64)
+/// The day whose entries count, by the clock of the store: days since 1970, in UTC.
+pub(crate) fn today(clock: &Clock) -> i64 {
+    clock.now().div_euclid(86_400)
 }
 
-/// Kills toward the clear of the dungeon a run is in; travelling anywhere starts a new run.
+/// The run a player is on in the dungeon it is in, as far as its session needs to know.
 #[derive(Default)]
 pub struct DungeonRun {
-    kills: HashMap<(u16, u32), u32>,
+    /// The dungeon, or 0 outside of any, and which copy of it.
+    zone: i32,
+    copy: u64,
+    /// When the player came to this run, or the time of the last one ended.
+    since: Option<Instant>,
+    /// When the payment runs out; `None` before the first fight.
+    ends: Option<Instant>,
     cleared: bool,
+    /// The kill being credited clears the run.
+    clears: bool,
+    /// The player could not pay and is on its way out: nothing counts for it any more.
+    refused: bool,
 }
 
 impl DungeonRun {
-    /// Counts a kill of `npc` in continent `zone`; true when it clears the run, which
-    /// happens once.
-    fn credit(&mut self, zone: i32, npc: tera_datacenter::QuestNpc) -> bool {
-        let Some(clear) = tera_assets::dungeon_clear(zone, npc.hunting_zone_id, npc.template_id)
-        else {
-            return false;
-        };
-        if self.cleared {
-            return false;
-        }
-        let kills = self
-            .kills
-            .entry((npc.hunting_zone_id, npc.template_id))
-            .or_default();
-        *kills += 1;
-        self.cleared = *kills >= clear.kill_count;
-        self.cleared
+    fn take(&mut self, step: &RunStep) {
+        let left = step.run.ends_in;
+        self.ends = left.map(|left| Instant::now() + Duration::from_secs(left.max(0) as u64));
+        self.cleared = step.run.cleared;
+    }
+
+    /// Whether something has to be paid before anything else counts.
+    fn is_due(&self) -> bool {
+        self.zone != 0 && self.ends.is_none_or(|ends| Instant::now() >= ends)
     }
 }
 
-/// Checks and counts an arrival in a dungeon continent; travel only, so a reconnect inside
-/// the dungeon is not a new entry.
+/// What a run in the dungeon `zone` takes from a player, `free` when an Infinity Coin or the like
+/// pays the coins; `None` where runs are not counted. `copy` is 0 for the dungeon that everybody
+/// shares.
+pub(crate) fn terms(
+    catalog: &RuntimeCatalog,
+    clock: &Clock,
+    (zone, copy): (i32, u64),
+    free: bool,
+) -> Option<RunTerms> {
+    let rule = tera_assets::dungeon_rule(zone);
+    let coins = catalog.adventure_coins.price(zone);
+    let mut clears = tera_assets::dungeon_clears().iter();
+    if rule.is_none() && coins == 0 && !clears.any(|clear| clear.continent_id == zone) {
+        return None;
+    }
+    let seconds = |name| tera_assets::constant(name) as i64;
+    Some(RunTerms {
+        continent: zone,
+        copy,
+        day: today(clock),
+        daily_limit: rule.map_or(0, |rule| rule.daily_limit),
+        coins: if free { 0 } else { coins },
+        on_entry: tera_assets::pays_on_entry(zone),
+        keep_s: seconds("dungeon_run_keep_sec"),
+        most_s: seconds("dungeon_run_most_sec"),
+    })
+}
+
+fn terms_for(catalog: &RuntimeCatalog, visit: &Visit, place: (i32, u64)) -> Option<RunTerms> {
+    let free = visit.carries(AbnormalityEffectType::FreeDungeonEntry);
+    terms(catalog, &visit.clock, place, free)
+}
+
+/// What to tell a player who cannot begin a run.
+fn told(bar: RunBar) -> io::Result<Vec<Vec<u8>>> {
+    match bar {
+        RunBar::NoEntries => system_chat("No entries left for this dungeon today."),
+        RunBar::LacksCoins => Ok(vec![S_PLAYER_LACK_OF_ACTPOINT {}.encode()?]),
+    }
+}
+
+/// What to tell the player when it could not begin a run in the dungeon `zone`.
+pub(crate) async fn refusal(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    zone: i32,
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    let place = (zone, 0);
+    let Some(terms) = terms_for(catalog, visit, place).filter(|_| zone != visit.location().0)
+    else {
+        return Ok(None);
+    };
+    let owner = visit.character().Id;
+    let bar = with_database(db, move |store| {
+        store.run_bar(owner, &terms, None).map_err(io::Error::other)
+    })
+    .await?;
+    bar.map(told).transpose()
+}
+
+/// Brings a player who has come to another continent, or into the world, onto its run there. A
+/// reconnect inside a dungeon goes on with the run, if there is one.
 pub async fn on_arrival(
     db: Database,
-    catalog: std::sync::Arc<tera_datacenter::RuntimeCatalog>,
+    catalog: std::sync::Arc<RuntimeCatalog>,
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
-    visit.dungeon_run = DungeonRun::default();
     let zone = visit.location().0;
-    let Some(rule) = tera_assets::dungeon_rule(zone) else {
-        return Ok(Vec::new());
-    };
-    let level = visit.character().Level;
-    if level < rule.min_level {
-        return refuse(
-            db,
-            visit,
-            &format!("This dungeon needs level {}.", rule.min_level),
-        )
-        .await;
-    }
     let owner = visit.character().Id;
-    if rule.min_item_level > 0 {
-        let equipped = with_database(db.clone(), move |store| {
-            store
-                .items(owner, tera_database::Container::Equipment)
-                .map_err(io::Error::other)
+    let before = std::mem::take(&mut visit.dungeon_run).zone;
+    if before != 0 && before != zone {
+        with_database(db.clone(), move |store| {
+            store.leave_run(owner).map_err(io::Error::other)
         })
         .await?;
-        let item_level = crate::stats::item_level(&catalog, &equipped);
-        if item_level < rule.min_item_level as f32 {
-            return refuse(
-                db,
-                visit,
-                &format!("This dungeon needs item level {}.", rule.min_item_level),
-            )
-            .await;
+    }
+    // A move within the dungeon is no arrival.
+    let arrived = visit.arrived_by_travel && before != zone;
+    if let Some(rule) = tera_assets::dungeon_rule(zone).filter(|_| arrived) {
+        let level = visit.character().Level;
+        if level < rule.min_level {
+            let reason = format!("This dungeon needs level {}.", rule.min_level);
+            return refuse(db, visit, system_chat(&reason)?).await;
+        }
+        if visit.item_level() < rule.min_item_level as f32 {
+            let reason = format!("This dungeon needs item level {}.", rule.min_item_level);
+            return refuse(db, visit, system_chat(&reason)?).await;
         }
     }
-    let day = today();
+    enter(db, &catalog, visit, 0, None).await
+}
+
+/// Puts the player onto its run in the dungeon it stands in: **the one place that lets anybody
+/// into a dungeon**, whatever way it came. `copy` is 0 for the dungeon that everybody shares. A
+/// party with a copy of its own passes its number and in `again` whether the player has been in
+/// it before; without `again` the store knows ([`tera_database::Store::enter_run`]).
+pub(crate) async fn enter(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    copy: u64,
+    again: Option<bool>,
+) -> io::Result<Vec<Vec<u8>>> {
+    let (zone, owner) = (visit.location().0, visit.character().Id);
+    let Some(terms) = terms_for(catalog, visit, (zone, copy)) else {
+        return Ok(Vec::new());
+    };
     let entered = with_database(db.clone(), move |store| {
         store
-            .record_dungeon_entry(owner, zone, day, rule.daily_limit)
+            .enter_run(owner, &terms, again)
             .map_err(io::Error::other)
     })
     .await?;
-    if entered.is_none() {
-        return refuse(db, visit, "No entries left for this dungeon today.").await;
-    }
-    Ok(vec![
-        S_ENTER_DUNGEON {
+    visit.dungeon_run = DungeonRun {
+        zone,
+        copy,
+        since: Some(Instant::now()),
+        ..Default::default()
+    };
+    let step = match entered {
+        Ok(step) => step,
+        Err(bar) => return refuse(db, visit, told(bar)?).await,
+    };
+    visit.dungeon_run.take(&step);
+    let mut frames = Vec::new();
+    let announced = tera_assets::dungeon_rule(zone).is_some() || terms.coins > 0;
+    if visit.arrived_by_travel && announced {
+        let entered = S_ENTER_DUNGEON {
             Id: zone as u32,
             ..Default::default()
-        }
-        .encode()?,
-    ])
+        };
+        frames.push(entered.encode()?);
+    }
+    if let Some(held) = step.paid {
+        frames.extend(engaged(visit, &terms, held)?);
+    }
+    Ok(frames)
 }
 
-async fn refuse(db: Database, visit: &mut Visit, reason: &str) -> io::Result<Vec<Vec<u8>>> {
-    let mut frames = system_chat(reason)?;
+/// Shows what the run took.
+fn engaged(
+    visit: &mut Visit,
+    terms: &RunTerms,
+    held: tera_database::Coins,
+) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = Vec::new();
+    if terms.coins > 0 {
+        frames.push(coins::changed(visit, held)?);
+    }
+    if terms.coins > 0 || terms.daily_limit > 0 {
+        let name = format!("@dungeon:{}", terms.continent);
+        let name = [("DungeonName", name.as_str())];
+        frames.extend(system_message(
+            "SMT_GRANT_DUNGEON_COOLTIME_AND_COUNT",
+            &name,
+        )?);
+    }
+    Ok(frames)
+}
+
+/// Pays what the player owes for its run, and counts `kill` in it. False when it cannot pay:
+/// then it leaves the dungeon.
+async fn pay(
+    db: &Database,
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    kill: Option<RunKill>,
+) -> io::Result<(Vec<Vec<u8>>, Option<RunStep>)> {
+    let (run, owner) = (&visit.dungeon_run, visit.character().Id);
+    let Some(terms) = terms_for(catalog, visit, (run.zone, run.copy)) else {
+        return Ok((Vec::new(), Some(RunStep::default())));
+    };
+    let paid = with_database(db.clone(), move |store| {
+        store.pay_run(owner, &terms, kill).map_err(io::Error::other)
+    })
+    .await?;
+    Ok(match paid {
+        Ok(step) => {
+            visit.dungeon_run.take(&step);
+            let frames = match step.paid {
+                Some(held) => engaged(visit, &terms, held)?,
+                None => Vec::new(),
+            };
+            (frames, Some(step))
+        }
+        Err(bar) => (refuse(db.clone(), visit, told(bar)?).await?, None),
+    })
+}
+
+/// Pays the run once a fight has begun in it. A stance that the player brought along is none.
+pub(crate) async fn settle(
+    db: &Database,
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let run = &visit.dungeon_run;
+    let since = run.since.max(run.ends);
+    let fights = || since.is_some_and(|since| visit.has_fought_since(since));
+    if run.refused || !run.is_due() || !visit.entered() || !fights() {
+        return Ok(Vec::new());
+    }
+    Ok(pay(db, catalog, visit, None).await?.0)
+}
+
+/// Before a kill counts for the player: pays the run it belongs to, if that is still to do, also
+/// for a member of the party who did not fight. False when the kill counts for nothing.
+pub(crate) async fn before_kill(
+    db: &Database,
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    npc: QuestNpc,
+) -> io::Result<(Vec<Vec<u8>>, bool)> {
+    let run = &visit.dungeon_run;
+    if run.refused {
+        return Ok((Vec::new(), false));
+    }
+    if run.zone == 0 || run.zone != visit.location().0 {
+        return Ok((Vec::new(), true));
+    }
+    let clear = tera_assets::dungeon_clear(run.zone, npc.hunting_zone_id, npc.template_id);
+    let most = clear
+        .map(|clear| clear.kill_count)
+        .max(catalog.requested_kills(npc));
+    if most.is_none() && !run.is_due() {
+        return Ok((Vec::new(), true));
+    }
+    let kill = most.map(|most| RunKill {
+        hunting_zone: npc.hunting_zone_id,
+        template: npc.template_id,
+        most,
+    });
+    let (frames, step) = pay(db, catalog, visit, kill).await?;
+    let Some(step) = step else {
+        return Ok((frames, false));
+    };
+    let run = &mut visit.dungeon_run;
+    run.clears = !run.cleared && clear.is_some_and(|clear| step.kills >= clear.kill_count);
+    Ok((frames, true))
+}
+
+/// Takes the player out of the dungeon, after telling it the reason. What else it has just
+/// killed there counts for nothing.
+async fn refuse(
+    db: Database,
+    visit: &mut Visit,
+    mut frames: Vec<Vec<u8>>,
+) -> io::Result<Vec<Vec<u8>>> {
+    visit.dungeon_run.refused = true;
     let (zone, xyz) = safe_village();
     frames.extend(crate::teleports::travel(db, visit, zone, xyz, 0).await?);
     Ok(frames)
@@ -128,7 +331,7 @@ pub async fn cooldowns(db: Database, visit: &Visit) -> io::Result<Vec<u8>> {
 /// Entries `visit`'s character has left today in every known dungeon (-1 without a limit).
 pub async fn entries_left(db: Database, visit: &Visit) -> io::Result<Vec<DungeonCooldown>> {
     let owner = visit.character().Id;
-    let day = today();
+    let day = today(&visit.clock);
     let used = with_database(db, move |store| {
         store.dungeon_entries(owner, day).map_err(io::Error::other)
     })
@@ -153,22 +356,21 @@ pub async fn entries_left(db: Database, visit: &Visit) -> io::Result<Vec<Dungeon
         .collect())
 }
 
-/// Credits a kill toward the clear of the dungeon `visit` is in: once kills of one of its
-/// `ClearCondition` NPCs reach the row's count, the run is cleared and the character's clears
-/// of that dungeon go up, once per run.
-pub async fn on_kill(
-    db: Database,
-    visit: &mut Visit,
-    npc: tera_datacenter::QuestNpc,
-) -> io::Result<Vec<Vec<u8>>> {
-    let zone = visit.location().0;
-    if !visit.dungeon_run.credit(zone, npc) {
+/// Clears the run the player is on when [`before_kill`] has found that this kill does: the
+/// character's clears of the dungeon go up, once per run.
+pub async fn on_kill(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    if !std::mem::take(&mut visit.dungeon_run.clears) {
         return Ok(Vec::new());
     }
-    let owner = visit.character().Id;
+    visit.dungeon_run.cleared = true;
+    let (owner, zone, copy) = (
+        visit.character().Id,
+        visit.dungeon_run.zone,
+        visit.dungeon_run.copy,
+    );
     let clears = with_database(db, move |store| {
         store
-            .record_dungeon_clear(owner, zone)
+            .record_dungeon_clear(owner, zone, copy)
             .map_err(io::Error::other)
     })
     .await?;
@@ -212,36 +414,4 @@ pub async fn clear_counts(db: Database, visit: &Visit, name: &str) -> io::Result
         }
         .encode()?,
     ])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_clear_condition_kill_clears_the_run_once() {
-        let boss = tera_datacenter::QuestNpc {
-            hunting_zone_id: 781,
-            template_id: 3000,
-        };
-        let mut run = DungeonRun::default();
-        assert!(
-            !run.credit(5, boss),
-            "outside its dungeon the kill counts nothing"
-        );
-        assert!(
-            !run.credit(
-                9781,
-                tera_datacenter::QuestNpc {
-                    hunting_zone_id: 781,
-                    template_id: 1
-                }
-            ),
-            "another NPC does not clear"
-        );
-        assert!(run.credit(9781, boss));
-        assert!(!run.credit(9781, boss), "a run clears once");
-        let mut next = DungeonRun::default();
-        assert!(next.credit(9781, boss), "a new run clears again");
-    }
 }

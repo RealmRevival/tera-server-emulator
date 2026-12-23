@@ -1018,6 +1018,7 @@ pub(super) async fn resolve_skill_hits(
             .await?,
         );
     }
+    let scene = visit.kill_scene();
     for kill in kills {
         frames.extend(
             on_monster_killed(
@@ -1029,6 +1030,7 @@ pub(super) async fn resolve_skill_hits(
                 kill.xyz,
                 &kill.template,
                 &kill.hitters,
+                &scene,
             )
             .await?,
         );

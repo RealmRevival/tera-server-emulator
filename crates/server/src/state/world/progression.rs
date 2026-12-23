@@ -39,6 +39,16 @@ impl Visit {
         // the client resets the XP bar on level-up, so sending the new level's XP afterwards
         // preserves the overflow progress.
         if progression.level > previous_level {
+            // The store has filled the coins together with the level.
+            let rules = crate::handlers::coins::rules(&self.catalog, progression.level);
+            if self.purse.coins.amount < rules.most {
+                let coins = tera_database::Coins {
+                    amount: rules.most,
+                    most: rules.most,
+                    grows_in: None,
+                };
+                frames.push(crate::handlers::coins::changed(self, coins)?);
+            }
             let levelup = S_USER_LEVELUP {
                 GameId: self.game_id(),
                 Level: progression.level,

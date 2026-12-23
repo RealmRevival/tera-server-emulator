@@ -404,40 +404,6 @@ impl Store {
             .collect()
     }
 
-    /// Counts an entry into `continent` on `day`, starting over on a new day; returns the
-    /// day's entries, or `None` when `limit` (non-zero) is already used up.
-    pub fn record_dungeon_entry(
-        &mut self,
-        owner: i32,
-        continent: i32,
-        day: i64,
-        limit: u32,
-    ) -> Result<Option<u32>> {
-        let tx = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let used: u32 = tx
-            .query_row(
-                "SELECT entries FROM character_dungeon_entries
-                 WHERE character_id=?1 AND continent_id=?2 AND day=?3",
-                params![owner, continent, day],
-                |row| row.get(0),
-            )
-            .optional()?
-            .unwrap_or(0);
-        if limit > 0 && used >= limit {
-            return Ok(None);
-        }
-        tx.execute(
-            "INSERT INTO character_dungeon_entries (character_id,continent_id,day,entries)
-             VALUES (?1,?2,?3,?4)
-             ON CONFLICT(character_id,continent_id) DO UPDATE SET day=?3, entries=?4",
-            params![owner, continent, day, used + 1],
-        )?;
-        tx.commit()?;
-        Ok(Some(used + 1))
-    }
-
     /// Forgets every dungeon entry of a character (`C_RESET_ALL_DUNGEON`).
     pub fn reset_dungeon_entries(&self, owner: i32) -> Result<()> {
         self.connection.execute(
@@ -457,16 +423,27 @@ impl Store {
             .collect()
     }
 
-    /// Counts a clear of `continent`; returns the character's clears of it.
-    pub fn record_dungeon_clear(&self, owner: i32, continent: i32) -> Result<u32> {
-        self.connection.query_row(
+    /// Counts a clear of `continent` and marks the character's run in this `copy` of it; returns
+    /// its clears.
+    pub fn record_dungeon_clear(&mut self, owner: i32, continent: i32, copy: u64) -> Result<u32> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "UPDATE character_dungeon_runs SET cleared=1
+             WHERE character_id=?1 AND continent_id=?2 AND copy=?3",
+            params![owner, continent, copy as i64],
+        )?;
+        let clears = tx.query_row(
             "INSERT INTO character_dungeon_clears (character_id,continent_id,clears)
              VALUES (?1,?2,1)
              ON CONFLICT(character_id,continent_id) DO UPDATE SET clears=clears+1
              RETURNING clears",
             params![owner, continent],
             |row| row.get(0),
-        )
+        )?;
+        tx.commit()?;
+        Ok(clears)
     }
 
     /// Saves where a journey ends and takes the first of `fares` the character can pay, both or

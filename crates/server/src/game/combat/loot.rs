@@ -2,7 +2,7 @@
 //! Loot pickup, kill rewards and kill objectives.
 
 use super::*;
-use crate::{online::KillShare, party::Pickup};
+use crate::{online::KillShare, party::Pickup, world::KillScene};
 
 /// The popup for a new item that no monster dropped.
 pub(crate) fn loot_item_popup(
@@ -203,10 +203,10 @@ pub(crate) async fn on_monster_killed(
     xyz: [f32; 3],
     template: &tera_datacenter::NpcTemplate,
     hitters: &HashSet<i32>,
+    scene: &KillScene,
 ) -> io::Result<Vec<Vec<u8>>> {
     let base_exp = npc_key_exp(template);
-    let teammates = visit.party_teammates_in_space();
-    let party_count = 1 + teammates.iter().filter(|member| member.alive).count();
+    let party_count = 1 + scene.teammates.iter().filter(|member| member.alive).count();
     let gained_exp = if party_count <= 1 || base_exp <= 0 {
         base_exp
     } else {
@@ -215,7 +215,7 @@ pub(crate) async fn on_monster_killed(
             .round()
             .max(1.0) as i64
     };
-    for member in teammates {
+    for member in &scene.teammates {
         let share = KillShare {
             exp: member.alive.then_some(gained_exp),
             counts: hitters.contains(&member.id),
@@ -245,16 +245,18 @@ pub(crate) async fn on_monster_killed(
     )
     .await?;
 
-    // Spawn loot drops once for the killer's party.
-    let space = visit.world_space();
-    let owners = visit.drop_owners();
+    // Spawn loot drops once for the killer's party, where the monster died. A run that cannot be
+    // paid may have taken the killer away from there.
+    let space = scene.space;
     let killer_name = visit.character().Name.clone();
     let drop_frames =
         npcs.lock()
-            .spawn_loot(space, npc_id, xyz, &owners, &killer_name, template)?;
+            .spawn_loot(space, npc_id, xyz, &scene.owners, &killer_name, template)?;
     for drop_frame in drop_frames {
-        visit.broadcast_space_except(&drop_frame);
-        frames.push(drop_frame);
+        visit.broadcast_in(space, &drop_frame);
+        if visit.entered() && visit.world_space() == space {
+            frames.push(drop_frame);
+        }
     }
 
     Ok(frames)
@@ -281,7 +283,12 @@ async fn award_kill_credit(
     template: &tera_datacenter::NpcTemplate,
     share: KillShare,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let mut frames = Vec::new();
+    // The kill may be the first of a run, or the first after its end.
+    let (mut frames, counts) =
+        crate::dungeons::before_kill(&db, &catalog, visit, template.key).await?;
+    if !counts {
+        return Ok(frames);
+    }
     if let Some(exp) = share.exp {
         frames.extend(gain_exp(db.clone(), catalog.clone(), visit, npc_id, template, exp).await?);
     }
@@ -319,7 +326,7 @@ async fn award_kill_credit(
         )
         .await?,
     );
-    frames.extend(crate::dungeons::on_kill(db, visit, template.key).await?);
+    frames.extend(crate::dungeons::on_kill(db, visit).await?);
 
     Ok(frames)
 }

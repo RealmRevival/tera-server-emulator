@@ -16,6 +16,7 @@ use crate::export;
 pub(super) const TABLE_FILES: &[&str] = &[
     "abnormalities.json",
     "achievements.json",
+    "adventure_coins.json",
     "ambient_npcs.json",
     "class_skills.json",
     "companions.json",
@@ -263,6 +264,7 @@ mod tests {
             "pegasus_routes",
             "skill_polishing",
             "teleport_destinations",
+            "adventure_coins",
             "vanguard",
             "villager_dialogues",
             "villager_services",
@@ -275,8 +277,9 @@ mod tests {
                 "class_skills.json" | "crest_max_points.json" | "hunting_zones.json" => "{}\n",
                 "companions.json" => r#"{"Storage":10,"Templates":[]}"#,
                 "option_changes.json" => r#"{"MaterialsPerLine":1,"Materials":[],"Tokens":[]}"#,
+                "adventure_coins.json" => r#"{"Levels":[],"Prices":{}}"#,
                 "vanguard.json" => {
-                    r#"{"FromLevel":20,"Reputation":609,"ResetWeekday":2,"Limits":[],"WeeklyBonuses":[],"PayLetter":{"Sender":"","Title":"","Body":""},"BonusLetter":{"Sender":"","Title":"","Body":""},"Requests":[],"EntryCoins":{}}"#
+                    r#"{"FromLevel":20,"Reputation":609,"ResetWeekday":2,"Limits":[],"WeeklyBonuses":[],"PayLetter":{"Sender":"","Title":"","Body":""},"BonusLetter":{"Sender":"","Title":"","Body":""},"Requests":[]}"#
                 }
                 "item_metadata.json" => r#"{"equipment":{},"categories":{},"cooldowns":{}}"#,
                 "npcs.tsv" => crate::combat::NPC_TABLE_HEADER,

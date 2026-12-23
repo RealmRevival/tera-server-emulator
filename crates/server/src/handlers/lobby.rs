@@ -38,6 +38,9 @@ pub async fn dispatch(
                         .items(entry.Id, Container::Equipment)
                         .map_err(io::Error::other)?;
                     entry.ItemLevel = crate::stats::item_level(&catalog, &equipment);
+                    let coins = db.coins(entry.Id).map_err(io::Error::other)?;
+                    entry.AdventureCoins = coins.amount as u32;
+                    entry.MaxAdventureCoins = coins.most as u32;
                 }
                 S_GET_USER_LIST {
                     Characters: characters,
@@ -45,6 +48,7 @@ pub async fn dispatch(
                 }
                 .encode()?
             }
+            opcode::C_LOBBY_REFRESH_ACTPOINT => crate::handlers::coins::lobby(db, &account)?,
             opcode::C_CAN_CREATE_USER => frame(
                 opcode::S_CAN_CREATE_USER,
                 &[db.can_create(&account).map_err(io::Error::other)? as u8],

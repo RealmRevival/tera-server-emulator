@@ -17,18 +17,6 @@ pub(crate) fn vanguard(doc: &Document) -> io::Result<VanguardRules> {
         texts.insert(row.integer("id", 0), row.text("string").to_owned());
     })?;
     let mut rules = VanguardRules::default();
-    for sheet in sheets(doc, "DungeonConstraint")? {
-        for list in doc.children(sheet)? {
-            for entry in doc.children(list)? {
-                let attrs = fields(doc, Some(entry))?;
-                let coins = attrs.integer("requiredActPoint", 0);
-                if coins > 0 {
-                    let continent = attrs.integer("continentId", 0);
-                    rules.entry_coins.insert(continent, coins);
-                }
-            }
-        }
-    }
     for sheet in sheets(doc, "EventMatching")? {
         let attrs = fields(doc, Some(sheet))?;
         rules.from_level = attrs.integer("beginLevel", 0);
@@ -241,12 +229,17 @@ fn request(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::{StringTable, Value};
     use Value::{Bool, Float, Integer, Text};
 
-    struct Row(&'static str, Vec<(&'static str, Value)>, Vec<Row>);
+    /// An element with its attributes and children.
+    pub struct Row(
+        pub &'static str,
+        pub Vec<(&'static str, Value)>,
+        pub Vec<Row>,
+    );
 
     fn text(text: &str) -> Value {
         Text(text.into())
@@ -266,7 +259,7 @@ mod tests {
     }
 
     /// A document with the children of one element next to each other.
-    fn document(root: Row) -> Document {
+    pub fn document(root: Row) -> Document {
         let (mut names, mut strings) = (Texts::default(), Texts::default());
         let mut addresses: Vec<u32> = Vec::new();
         let mut name = |text: &str| {
@@ -409,24 +402,11 @@ mod tests {
             vec![Row("Header", vec![], vec![levels])],
         );
         let texts = vec![string(1, "Vanguard"), string(2, "Pay"), string(3, "Full")];
-        let entry = |continent, coins| {
-            let attrs = vec![
-                ("continentId", Integer(continent)),
-                ("requiredActPoint", Integer(coins)),
-            ];
-            Row("Constraint", attrs, vec![])
-        };
-        let entries = Row(
-            "ConstraintList",
-            vec![],
-            vec![entry(9087, 40), entry(9069, 0)],
-        );
         document(Row(
             "",
             vec![],
             vec![
                 Row("StrSheet_EventMatching", vec![], texts),
-                Row("DungeonConstraint", vec![], vec![entries]),
                 quest,
                 Row(
                     "EventMatching",
@@ -458,14 +438,6 @@ mod tests {
         let rules = vanguard(&sheets_of_the_client("exp")).unwrap();
         assert_eq!((rules.from_level, rules.reputation), (20, 609));
         assert_eq!(rules.reset_weekday, 2);
-        assert_eq!(
-            rules
-                .entry_coins
-                .iter()
-                .map(|(&id, &coins)| (id, coins))
-                .collect::<Vec<_>>(),
-            [(9087, 40)]
-        );
         let limits = rules.limits(59);
         assert_eq!((limits.total, limits.dungeons), (16, 17));
         assert_eq!((limits.battlegrounds, limits.fields), (18, 19));

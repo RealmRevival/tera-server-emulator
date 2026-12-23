@@ -20,9 +20,6 @@ pub struct VanguardRules {
     /// The same for a weekly bonus.
     pub bonus_letter: RequestLetter,
     pub requests: Vec<VanguardRequest>,
-    /// Adventure coins an entry costs, by the continent of the dungeon
-    /// (`DungeonConstraint@requiredActPoint`); those without a price are left out.
-    pub entry_coins: BTreeMap<i32, i32>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -173,9 +170,10 @@ impl RuntimeCatalog {
     /// The requests a player can finish here. Held back are, whatever their kind,
     /// - those with a task the server does not have (battlegrounds, festivals, fishing),
     /// - hunts for monsters that stand nowhere, or only where no journey leads
-    ///   ([`RuntimeCatalog::reachable_continents`]); an entrance opens them,
-    /// - those that come back after each report while nothing limits the entries into their
-    ///   dungeon ([`RuntimeCatalog::entries_are_limited`]).
+    ///   ([`RuntimeCatalog::reachable_continents`]); an entrance opens them.
+    ///
+    /// Many come back after each report. What limits those in dungeons is the price of a run in
+    /// adventure coins (`AdventureCoins::prices`).
     pub fn open_requests(&self) -> impl Iterator<Item = &VanguardRequest> {
         let open = self.open_requests.get_or_init(|| {
             let reachable = self.reachable_continents();
@@ -187,10 +185,7 @@ impl RuntimeCatalog {
             let met = |request: &VanguardRequest, npc: QuestNpc| {
                 let leads = |to| request.places.iter().any(|place| place.zone_id == to);
                 let mut stands = spawned.get(&npc).into_iter().flatten();
-                stands.any(|&at| {
-                    (reachable.contains(&at) || leads(at))
-                        && (!request.repeats || self.entries_are_limited(at))
-                })
+                stands.any(|&at| reachable.contains(&at) || leads(at))
             };
             let requests = self.vanguard.requests.iter().enumerate();
             requests
@@ -201,14 +196,28 @@ impl RuntimeCatalog {
         open.iter().map(|&place| &self.vanguard.requests[place])
     }
 
-    /// Whether something keeps a character from entering `continent` again and again, if it needs
-    /// that. The client data gives a dungeon a price in adventure coins instead of daily entries.
-    /// The server has no coins, so only `services/dungeons.tsv` limits anything: without a daily
-    /// limit there, 800001 to 800005 would pay 0.7 to 1.9 levels as often as one likes. **Once
-    /// entries cost coins, this returns `true` for them.**
-    fn entries_are_limited(&self, continent: i32) -> bool {
-        !self.vanguard.entry_coins.contains_key(&continent)
-            || tera_assets::dungeon_rule(continent).is_some_and(|rule| rule.daily_limit > 0)
+    /// How many kills of `npc` a request that is handed out asks for, if one does. In a dungeon no
+    /// more of them count in one run, or a single payment would pay such a request many times:
+    /// what clears a dungeon is not always what its requests ask for.
+    pub fn requested_kills(&self, npc: QuestNpc) -> Option<u32> {
+        let wanted = self.requested_kills.get_or_init(|| {
+            let mut wanted = HashMap::new();
+            let quests = self.open_requests().map(|request| request.quest_id);
+            for task in quests
+                .filter_map(|id| self.quest(id))
+                .flat_map(|quest| quest.tasks())
+            {
+                if task.kind() == TaskKind::Kill {
+                    let count = task.target_count().unwrap_or(1).max(1) as u32;
+                    for npc in task.target_npcs() {
+                        let most = wanted.entry(npc).or_insert(count);
+                        *most = count.max(*most);
+                    }
+                }
+            }
+            wanted
+        });
+        wanted.get(&npc).copied()
     }
 
     /// Whether every objective is a hunt for a monster that players can meet for the request.
@@ -274,11 +283,29 @@ mod tests {
             let open = continents.contains(&continent);
             assert_eq!(!closed.contains(&request), open, "{request}");
         }
-        // Bastion of Lok has an entrance and a price in coins, but no daily limit.
-        assert!(continents.contains(&9087));
-        assert_eq!(rules.entry_coins[&9087], 40);
-        for request in 800001..=800005 {
-            assert!(closed.contains(&request), "{request}");
+        // Bastion of Lok and its like have an entrance and a price.
+        let coins = &catalog.adventure_coins;
+        assert_eq!((coins.price(9087), coins.price(9069)), (40, 0));
+        assert_eq!((coins.level(20).most, coins.level(70).growth), (1_400, 3));
+        let free = tera_assets::effects::AbnormalityEffectType::FreeDungeonEntry;
+        assert!(catalog.abnormality_has_effect(5510, free), "Infinity Coin");
+        for request in [800001, 800002, 800004, 800005, 810001, 1102] {
+            assert!(!closed.contains(&request), "{request}");
+        }
+        assert!(closed.contains(&800003), "its dungeon has no entrance");
+        // Not the monster that clears Bastion of Lok.
+        let npc = |hunting_zone_id, template_id| QuestNpc {
+            hunting_zone_id,
+            template_id,
+        };
+        assert_eq!(catalog.requested_kills(npc(487, 101)), Some(1));
+        assert!(tera_assets::dungeon_clear(9087, 487, 101).is_none());
+        // Every kill that a request in a dungeon pays for counts only so often in a run.
+        for request in catalog.open_requests() {
+            let quest = catalog.quest(request.quest_id).unwrap();
+            for npc in quest.tasks()[0].target_npcs() {
+                assert!(catalog.requested_kills(npc).is_some(), "{}", request.id);
+            }
         }
         // Celestial Arena lets a character in twice a day.
         for request in [98301, 98302, 800030, 2331] {

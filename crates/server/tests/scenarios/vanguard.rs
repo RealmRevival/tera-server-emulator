@@ -91,7 +91,7 @@ fn vanguard() -> String {
             "Total":1,"Dungeons":1,"Battlegrounds":1,"Fields":1}}],
         "WeeklyBonuses":[{{"MinLevel":20,"MaxLevel":70,"Goal":1,
             "Items":[{{"ItemId":{BADGE},"Amount":1}},{{"ItemId":6550,"Amount":10}}]}}],
-        "PayLetter":{},"BonusLetter":{},"Requests":[{requests}],"EntryCoins":{{}}}}"#,
+        "PayLetter":{},"BonusLetter":{},"Requests":[{requests}]}}"#,
         letter("Rewards"),
         letter("Weekly Bonus"),
     )

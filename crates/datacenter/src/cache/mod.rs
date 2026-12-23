@@ -34,6 +34,7 @@ mod polishing;
 mod quest_types;
 use quest_types::JournalObjective;
 pub use quest_types::*;
+mod adventure_coins;
 mod quests;
 mod reach;
 mod services;
@@ -45,6 +46,7 @@ pub use abnormalities::{
     AbnormalityStackTrigger, AbnormalityTick, AbnormalityTooltipValue, Aura, Barrier, Companion,
     FollowUp, FollowUpTime, HpChange, Rebirth, SkillEffect, StatEffect, StatLink, TickResource,
 };
+pub use adventure_coins::{AdventureCoins, CoinLevel};
 pub(crate) use gear::{
     EnchantEffect, EnchantProfile, EquipmentSet, GearStat, PassivityPool, SetEffect, StatRate,
 };
@@ -222,8 +224,11 @@ pub struct RuntimeCatalog {
     pegasi: HashMap<i32, i32>,
     teleport_destinations: HashMap<i32, TeleportDestination>,
     vanguard: VanguardRules,
+    pub adventure_coins: AdventureCoins,
     /// See [`RuntimeCatalog::open_requests`], by place; worked out on first use.
     open_requests: std::sync::OnceLock<Vec<usize>>,
+    /// See [`RuntimeCatalog::requested_kills`].
+    requested_kills: std::sync::OnceLock<HashMap<QuestNpc, u32>>,
 }
 
 /// An achievement with its conditions and rewards (`AchievementList`).

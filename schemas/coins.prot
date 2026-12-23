@@ -1,0 +1,22 @@
+# Adventure coins. Layouts read in the GF 115.02 client.
+
+# 12 bytes: what the character holds. It may be more than the maximum.
+packet S_PLAYER_CHANGE_ACTPOINT {
+    int32 Current;
+    int32 Max;
+}
+
+# Too few coins for a dungeon: the client offers to use an item for more.
+packet S_PLAYER_LACK_OF_ACTPOINT {
+}
+
+struct LobbyCoins {
+    int32 CharacterId;
+    int32 Current;
+    int32 Max;
+}
+
+# The answer to C_LOBBY_REFRESH_ACTPOINT (4 bytes), which the lobby sends again and again.
+packet S_LOBBY_REFRESH_ACTPOINT {
+    array<LobbyCoins> Characters;
+}

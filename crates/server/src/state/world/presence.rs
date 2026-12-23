@@ -4,13 +4,40 @@
 use super::*;
 
 /// A party member that shares a kill, and where it hears of it.
+#[derive(Clone)]
 pub struct Teammate {
     pub id: i32,
     pub alive: bool,
     pub mailbox: tokio::sync::mpsc::Sender<crate::online::WorkEvent>,
 }
 
+/// Where a player kills, and with whom. Taken before the first of several kills at once: any of
+/// them may take the player elsewhere.
+pub struct KillScene {
+    pub space: WorldSpace,
+    pub owners: crate::party::DropOwners,
+    pub teammates: Vec<Teammate>,
+}
+
 impl Visit {
+    pub fn kill_scene(&self) -> KillScene {
+        KillScene {
+            space: self.world_space(),
+            owners: self.drop_owners(),
+            teammates: self.party_teammates_in_space(),
+        }
+    }
+
+    /// Whether the player has attacked, or a monster has hurt it or its party, since `moment`.
+    pub fn has_fought_since(&self, moment: tokio::time::Instant) -> bool {
+        let hurt = self.take_pve_damaged_at(false);
+        let last = self
+            .combat
+            .attacked_at
+            .max(hurt.map(tokio::time::Instant::from_std));
+        self.combat.in_combat() && last.is_some_and(|last| last >= moment)
+    }
+
     /// Finish visible effects in the departing space before peers see the despawn.
     /// Snapshot the live pools under the same lock for both transfer and logout.
     pub(super) fn unpublish(&mut self) {
@@ -199,6 +226,11 @@ impl Visit {
         let online = self.online.lock();
         let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
         broadcast_space_except(&online, space, self.character().Id, frame);
+    }
+
+    /// Sends `frame` to the other players in `space`, wherever this one is by now.
+    pub fn broadcast_in(&self, space: WorldSpace, frame: &[u8]) {
+        broadcast_space_except(&self.online.lock(), space, self.character().Id, frame);
     }
 
     pub fn broadcast_npc_viewers(&self, npc_id: u64, frame: &[u8]) {

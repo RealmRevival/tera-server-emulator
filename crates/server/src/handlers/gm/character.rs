@@ -359,6 +359,18 @@ pub(super) async fn run(
                 vec![frame],
             ))
         }
+        "add_actpoint" => {
+            let (owner, change) = (visit.character().Id, int(args, 0) as i32);
+            let coins = with_database(ctx.db.clone(), move |store| {
+                store.add_coins(owner, change).map_err(io::Error::other)
+            })
+            .await?;
+            let frame = crate::handlers::coins::changed(visit, coins)?;
+            Ok(Outcome::done(
+                format!("Adventure coins {}/{}.", coins.amount, coins.most),
+                vec![frame],
+            ))
+        }
         "add_st" => {
             let frame = visit.change_stamina(int(args, 0) as i32)?;
             let (current, max) = visit.stamina();

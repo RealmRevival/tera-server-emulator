@@ -57,6 +57,19 @@ Read from the client's own packet writers and readers; no desktop run has confir
 - `S_UPDATE_BIDDING_COUNT` is one 32-bit number, the drops that still wait for a roll.
 - `S_ASK_BIDDING_RARE_ITEM` with `CanBid` 0 goes to members who may only watch. Encrypted loopback checks these bytes; no desktop run has confirmed them yet.
 
+## Adventure coins (2026-12-23)
+
+Read from the client's own readers; no desktop run has confirmed it. All numbers have 32 bits.
+
+| Packet | Layout |
+| --- | --- |
+| `S_PLAYER_CHANGE_ACTPOINT` (12 bytes) | coins, maximum |
+| `S_PLAYER_LACK_OF_ACTPOINT` (4 bytes) | nothing: the client offers to use an item for more |
+| `C_LOBBY_REFRESH_ACTPOINT` (4 bytes) | nothing; the lobby sends it again and again |
+| `S_LOBBY_REFRESH_ACTPOINT` | entries of character, coins, maximum |
+
+`S_GET_USER_LIST` and `S_PLAYER_STAT_UPDATE` carry coins and maximum as well.
+
 ## Vanguard requests and reputation (2026-12-23)
 
 Read from the client's own packet writers and handlers; no desktop run has confirmed it. "Prefix" is the 8-byte send counter and checksum. All numbers have 32 bits unless noted.

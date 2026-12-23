@@ -480,3 +480,41 @@ CREATE TABLE IF NOT EXISTS character_passivity_cooldowns (
     remaining_ms INTEGER NOT NULL,
     PRIMARY KEY (character_id, passivity_id)
 );
+-- Adventure coins. Without a row a character has all its level holds. `since` is the time from
+-- which on the next ones grow, `most` the maximum at that time.
+CREATE TABLE IF NOT EXISTS character_coins (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    coins INTEGER NOT NULL,
+    since INTEGER NOT NULL,
+    most INTEGER NOT NULL
+);
+-- A new level fills the coins, whatever gave it. Those above the maximum stay.
+CREATE TRIGGER IF NOT EXISTS level_fills_coins AFTER UPDATE OF level ON characters
+WHEN NEW.level > OLD.level
+BEGIN
+    DELETE FROM character_coins WHERE character_id = NEW.id AND coins <= most;
+END;
+-- The dungeon runs a character is on or was on, by copy of the dungeon (0 is the shared one).
+-- `paid_at` and `left_at` are running times of the server, NULL before the payment and while the
+-- character is inside.
+CREATE TABLE IF NOT EXISTS character_dungeon_runs (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    continent_id INTEGER NOT NULL,
+    copy INTEGER NOT NULL,
+    paid_at INTEGER,
+    cleared INTEGER NOT NULL,
+    left_at INTEGER,
+    PRIMARY KEY (character_id, continent_id, copy)
+);
+-- The kills of a run that count only so often.
+CREATE TABLE IF NOT EXISTS character_dungeon_run_kills (
+    character_id INTEGER NOT NULL,
+    continent_id INTEGER NOT NULL,
+    copy INTEGER NOT NULL,
+    hunting_zone_id INTEGER NOT NULL,
+    template_id INTEGER NOT NULL,
+    kills INTEGER NOT NULL,
+    PRIMARY KEY (character_id, continent_id, copy, hunting_zone_id, template_id),
+    FOREIGN KEY (character_id, continent_id, copy)
+        REFERENCES character_dungeon_runs(character_id, continent_id, copy) ON DELETE CASCADE
+);

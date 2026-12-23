@@ -127,6 +127,8 @@ pub struct CombatState {
     edge: Edge,
     elements: Elements,
     last_combat_at: Option<tokio::time::Instant>,
+    /// When the player last attacked, whether it struck or not.
+    pub(crate) attacked_at: Option<tokio::time::Instant>,
     /// When the player last hit an NPC (PvE damage-dealt time).
     pve_dealt_at: Option<tokio::time::Instant>,
     next_action_id: u32,

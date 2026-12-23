@@ -110,6 +110,12 @@ pub(super) async fn depart(
     let Some((xyz, heading)) = entry.place else {
         return system_chat("The way to this destination is not known yet.");
     };
+    // Whoever cannot begin a run need not go there first.
+    if let Some(refusal) =
+        crate::dungeons::refusal(db.clone(), catalog, visit, destination.continent).await?
+    {
+        return Ok(refusal);
+    }
     let fares: Vec<Fare> = destination
         .conditions
         .iter()

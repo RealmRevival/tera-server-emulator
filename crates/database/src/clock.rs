@@ -139,7 +139,7 @@ impl Store {
         self.start_clock_at(computer_time())
     }
 
-    fn start_clock_at(&self, computer: i64) -> Result<ClockStart> {
+    pub(crate) fn start_clock_at(&self, computer: i64) -> Result<ClockStart> {
         let row: Option<(i64, i64, Option<i64>)> = self
             .connection
             .query_row("SELECT seen_at,ran,claimed FROM server_time", [], |row| {
@@ -173,14 +173,19 @@ impl Store {
         self.trust_clock_at(computer_time())
     }
 
-    fn trust_clock_at(&self, computer: i64) -> Result<i64> {
+    pub(crate) fn trust_clock_at(&self, computer: i64) -> Result<i64> {
         let before = self.clock.now();
-        self.clock.set(computer);
-        self.connection.execute(
+        let tx = self.connection.unchecked_transaction()?;
+        tx.execute(
             "INSERT INTO server_time(id,seen_at,ran) VALUES (1,?1,?2)
              ON CONFLICT(id) DO UPDATE SET seen_at=excluded.seen_at,ran=excluded.ran,claimed=NULL",
-            params![self.clock.now(), self.clock.ran()],
+            params![computer, self.clock.ran()],
         )?;
+        if computer < before {
+            Self::clock_set_back(&tx, computer)?;
+        }
+        tx.commit()?;
+        self.clock.set(computer);
         Ok(before)
     }
 

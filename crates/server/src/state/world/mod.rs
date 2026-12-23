@@ -41,6 +41,7 @@ mod movement;
 pub(crate) use movement::FALL_SPEED;
 mod passivities;
 mod presence;
+pub(crate) use presence::KillScene;
 mod progression;
 mod settings;
 mod speed_check;
@@ -118,6 +119,8 @@ pub struct Visit {
     /// Items and skills that end.
     pub(crate) lifetimes: crate::inventory::lifetimes::Lifetimes,
     pub(crate) requests: crate::handlers::vanguard::Requests,
+    /// Adventure coins.
+    pub(crate) purse: crate::handlers::coins::Purse,
     /// What ends go by, and the only time to send to a client.
     pub(crate) clock: tera_database::Clock,
     /// The skills the character may start, once its skill list went out.
@@ -568,6 +571,10 @@ impl Visit {
                 .passivity_cooldowns(id)
                 .inspect_err(|_| store.release(id))
                 .map_err(io::Error::other)?;
+            let coins = store
+                .coins(id)
+                .inspect_err(|_| store.release(id))
+                .map_err(io::Error::other)?;
             let (mailbox, inbox) = mpsc::channel(64);
             let (work_mailbox, work_inbox) = mpsc::channel(64);
             let tag = store
@@ -616,6 +623,7 @@ impl Visit {
                 companion_leaves_at: None,
                 lifetimes: crate::inventory::lifetimes::Lifetimes::new(ended),
                 requests: Default::default(),
+                purse: crate::handlers::coins::Purse::new(coins),
                 clock: store.clock(),
                 startable: None,
                 quest: QuestSession {

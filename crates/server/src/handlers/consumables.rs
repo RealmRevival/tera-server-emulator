@@ -315,6 +315,11 @@ async fn use_configured_item(
     {
         return Ok(Some(frames));
     }
+    if let Some(frames) =
+        crate::handlers::coins::use_item(db.clone(), catalog.clone(), visit, item, id).await?
+    {
+        return Ok(Some(frames));
+    }
     if let Some(gives) = catalog.items.companion(item) {
         return crate::companions::adopt(db, catalog, visit, item, id, gives)
             .await

@@ -72,7 +72,8 @@ fn cancel_previous_skill(
 /// Switches the player into combat stance (`S_USER_STATUS = 1`) and refreshes run speed when
 /// the combat speed bonus differs from the peace speed bonus.
 fn enter_combat_stance(visit: &mut Visit, frames: &mut Vec<Vec<u8>>) -> io::Result<()> {
-    visit.combat.last_combat_at = Some(tokio::time::Instant::now());
+    let now = tokio::time::Instant::now();
+    (visit.combat.last_combat_at, visit.combat.attacked_at) = (Some(now), Some(now));
     if visit.combat.in_combat {
         return Ok(());
     }

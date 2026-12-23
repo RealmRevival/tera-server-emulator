@@ -154,7 +154,7 @@ async fn saved_positions_teleport_players() {
 
 /// Travels to continent 9017 and finishes loading it.
 async fn enter_dungeon(client: &mut TestClient) {
-    let (seen, _) = run(client, "/@teleport 9017 0 0 0").await;
+    let (seen, _) = run(client, "/@teleport 9830 0 0 0").await;
     assert!(seen.contains(&opcode::S_LOAD_TOPO));
     client
         .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
@@ -305,7 +305,7 @@ async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
         host_test_world(db.clone(), Arc::new(RuntimeCatalog::default()), None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     // The profile window lists the clears of every dungeon with a clear condition.
-    db.lock().record_dungeon_clear(1, 9781).unwrap();
+    db.lock().record_dungeon_clear(1, 9781, 0).unwrap();
     alice
         .send(C_DUNGEON_CLEAR_COUNT_LIST {
             Name: "alice".into(),
@@ -318,23 +318,30 @@ async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
     assert_eq!((lok.Clears, lok.Rookie), (1, false));
     let other = clears.Dungeons.iter().find(|row| row.Id == 2105).unwrap();
     assert_eq!((other.Clears, other.Rookie), (0, true));
-    // 9017 allows one entry a day.
-    enter_dungeon(&mut alice).await;
-    assert_eq!(alice.receive_next::<S_ENTER_DUNGEON>().await.Id, 9017);
-    alice.send(C_DUNGEON_COOL_TIME_LIST {}).await;
-    let list = alice.receive_next::<S_DUNGEON_COOL_TIME_LIST>().await;
-    let entry = list
-        .Dungeons
-        .iter()
-        .find(|dungeon| dungeon.Id == 9017)
-        .unwrap();
-    assert_eq!(entry.EntriesDay, 0);
-
-    let (seen, _) = run(&mut alice, "/@teleport 5 16260 1253 -4410").await;
-    assert!(seen.contains(&opcode::S_LOAD_TOPO));
-    alice
-        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
-        .await;
+    // Celestial Arena allows two entries a day and counts them at the door.
+    let left = async |alice: &mut TestClient| {
+        alice.send(C_DUNGEON_COOL_TIME_LIST {}).await;
+        let list = alice.receive_next::<S_DUNGEON_COOL_TIME_LIST>().await;
+        let arena = list.Dungeons.iter().find(|dungeon| dungeon.Id == 9830);
+        arena.unwrap().EntriesDay
+    };
+    let outside = async |alice: &mut TestClient| {
+        let (seen, _) = run(alice, "/@teleport 5 16260 1253 -4410").await;
+        assert!(seen.contains(&opcode::S_LOAD_TOPO));
+        alice
+            .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+            .await;
+    };
+    // Back within minutes it is the same run, until that is cleared.
+    for (cleared, wanted) in [(false, 1), (true, 1), (true, 0)] {
+        enter_dungeon(&mut alice).await;
+        assert_eq!(alice.receive_next::<S_ENTER_DUNGEON>().await.Id, 9830);
+        assert_eq!(left(&mut alice).await, wanted);
+        if cleared {
+            db.lock().record_dungeon_clear(1, 9830, 0).unwrap();
+        }
+        outside(&mut alice).await;
+    }
     enter_dungeon(&mut alice).await;
     let refused = alice.receive_next::<S_CHAT>().await;
     assert!(
@@ -348,13 +355,7 @@ async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
         .await;
 
     alice.send(C_RESET_ALL_DUNGEON {}).await;
-    let list = alice.receive_next::<S_DUNGEON_COOL_TIME_LIST>().await;
-    let entry = list
-        .Dungeons
-        .iter()
-        .find(|dungeon| dungeon.Id == 9017)
-        .unwrap();
-    assert_eq!(entry.EntriesDay, 1);
+    assert_eq!(left(&mut alice).await, 2);
     drop(alice);
     server.await.unwrap();
 }

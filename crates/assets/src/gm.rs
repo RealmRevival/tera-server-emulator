@@ -52,6 +52,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "iamtheflashman",
     "atk_speed",
     "add_st",
+    "add_actpoint",
     "stfull",
     "nonrecovery_st",
     "nonrecovery_hp",

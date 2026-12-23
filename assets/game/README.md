@@ -85,6 +85,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/reputations.tsv` | Reputations that requests pay points for: heading in the window, grade, and the most points a character can hold. GF does not ship them, so all three are inferred |
 | `progression/skill_polishing_exp.tsv` | Total skill polishing experience at which each level ends, from level 0, and the points the level gives |
 | `progression/skill_polishing_items.tsv` | Skill polishing experience of items: used from the bag (`use`), on pickup (`pickup`), or on pickup for the party (`party`), and the character level an item from the bag needs |
+| `services/adventure_coin_items.tsv` | Adventure coins of the item skills, with their certainty: known, or read from the name of the item |
+| `services/dungeons_paid_on_entry.tsv` | Dungeons whose runs are paid on entry instead of when the first fight begins |
 | `services/merchant_items.tsv` | Goods of each world merchant in shop order, with `buyPrice` x `priceRevision` and the `sellPrice` paid back |
 | `services/doors.tsv` | Work objects that only teleport: place, direction, the quest that opens them (0 for everyone), destination and departure script |
 | `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest |

@@ -1,4 +1,5 @@
 key	value
+adventure_coin_growth_sec	180
 aggro_check_interval_ms	1000
 aggro_decrease_amount	3
 aggro_decrease_rate	0.09
@@ -23,9 +24,13 @@ critical_size_player	0.7
 critical_size_small	1
 damage_penetration_const	10000
 defence_exponent	1
+dungeon_run_keep_sec	300
+dungeon_run_most_sec	10800
 edge_max	10
 edge_min	3
 edge_period_ms	8000
+element_full	4
+element_passivity	15050
 endurance_defence_rate	0.01
 hit_count_damage_a	0.2
 hit_count_damage_b	1.25
@@ -58,6 +63,9 @@ pvp_defence_slope	0.005
 reaction_cancel_ms	500
 revival_auto_min	30
 revival_hp_rate	0.3
+rune_burst_range	750
+runemark_life_ms	15000
+runemark_max	7
 skill_attack_advantage_rate	0.035
 type_attack_const	100000
 type_defence_const	100000
@@ -67,8 +75,3 @@ untargeted_pc_damage_small	0.9
 vanguard_reset_hour	7
 warning_hp_ratio	0.25
 weapon_attack_rate	3
-runemark_max	7
-runemark_life_ms	15000
-rune_burst_range	750
-element_passivity	15050
-element_full	4

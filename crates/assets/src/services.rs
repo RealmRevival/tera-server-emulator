@@ -37,6 +37,33 @@ pub fn dungeon_rule(continent_id: i32) -> Option<DungeonRule> {
         .copied()
 }
 
+/// Whether a run in the dungeon `continent_id` is paid on entry instead of when its first fight
+/// begins (`services/dungeons_paid_on_entry.tsv`).
+pub fn pays_on_entry(continent_id: i32) -> bool {
+    static TABLE: OnceLock<HashSet<i32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::DUNGEONS_PAID_ON_ENTRY)
+                .map(|row| row.get(0))
+                .collect()
+        })
+        .contains(&continent_id)
+}
+
+/// The adventure coins an item gives whose use plays the skill `skill`
+/// (`services/adventure_coin_items.tsv`).
+pub fn adventure_coin_skill(skill: i32) -> Option<i32> {
+    static TABLE: OnceLock<HashMap<i32, i32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::ADVENTURE_COIN_ITEMS)
+                .map(|row| (row.get(0), row.get(1)))
+                .collect()
+        })
+        .get(&skill)
+        .copied()
+}
+
 /// A kill that clears a dungeon (`services/dungeon_clears.tsv`): any of a dungeon's rows clears it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DungeonClear {

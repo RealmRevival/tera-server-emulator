@@ -48,7 +48,9 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 - [ ] Masterwork gear: the state per item exists, but nothing fills, sends or grants it.
 - [x] Item lifetimes (`periodInMinute`, `linkSkillPeriodDay`), which also brought back 141 token shop offers.
 - [x] Vanguard requests: field hunts, Celestial Arena, daily limits, the weekly bonus and reputation points.
-- [ ] Ways into the dungeons outside the story: 48 Vanguard requests wait for them. Adventure coins as the price of an entry: 21 more wait for those, because nothing else limits their dungeons.
+- [x] Adventure coins: growth, the price of dungeon runs, items and the lobby.
+- [ ] Ways into the dungeons outside the story: 48 Vanguard requests wait for them.
+- [ ] Adventure coins on desktop: lobby, profile, a run, and the window for too few. The higher maximum of accounts with a benefit.
 - [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
 - [ ] Shops that take reputation points, and elite points, which many requests pay.
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.

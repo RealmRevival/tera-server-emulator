@@ -117,6 +117,8 @@ pub enum AbnormalityEffectType {
     ThreeElements = 351,
     /// Its end uses up the elements of the Sorcerer.
     ElementsReady = 354,
+    /// Runs in dungeons cost its holder no adventure coins.
+    FreeDungeonEntry = 367,
     AwakeningStat = 335,
     /// Physical amplification (flat or percent).
     PhysicalAttack = 1001,
@@ -200,6 +202,7 @@ impl AbnormalityEffectType {
         Self::StrikeFromBehind,
         Self::ThreeElements,
         Self::ElementsReady,
+        Self::FreeDungeonEntry,
         Self::AwakeningStat,
         Self::PhysicalAttack,
         Self::MagicalAttack,
@@ -272,6 +275,7 @@ impl AbnormalityEffectType {
             316 => Some(Self::StrikeFromBehind),
             351 => Some(Self::ThreeElements),
             354 => Some(Self::ElementsReady),
+            367 => Some(Self::FreeDungeonEntry),
             335 => Some(Self::AwakeningStat),
             1001 => Some(Self::PhysicalAttack),
             1002 => Some(Self::MagicalAttack),
@@ -350,6 +354,7 @@ impl AbnormalityEffectType {
             Self::StrikeFromBehind => "StrikeFromBehind",
             Self::ThreeElements => "ThreeElements",
             Self::ElementsReady => "ElementsReady",
+            Self::FreeDungeonEntry => "FreeDungeonEntry",
             Self::AwakeningStat => "AwakeningStat",
             Self::PhysicalAttack => "PhysicalAttack",
             Self::MagicalAttack => "MagicalAttack",
@@ -396,6 +401,7 @@ impl AbnormalityEffectType {
                 | Self::Companion
                 | Self::ThreeElements
                 | Self::ElementsReady
+                | Self::FreeDungeonEntry
                 | Self::HpChange
                 | Self::Marker
                 | Self::SkillCooldown

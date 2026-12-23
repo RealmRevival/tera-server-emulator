@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+pub use coins::{CoinItem, CoinRules, Coins, Run, RunBar, RunKill, RunStep, RunTerms};
 pub use rusqlite::{Error as StoreError, Result as StoreResult};
 mod abnormalities;
 mod achievements;
 mod broker;
 mod clock;
+mod coins;
 mod companions;
 mod contacts;
 mod friends;
@@ -116,6 +118,7 @@ impl Store {
         store.bind_on_pickup(|_| false)?;
         store.roll_options(|_, _| Ok(None))?;
         store.limit_lifetimes(|_| None)?;
+        store.grow_coins(|_| CoinRules::default())?;
         store.publish_clock()?;
         Ok(store)
     }

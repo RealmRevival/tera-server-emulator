@@ -3,6 +3,7 @@
 pub(crate) mod binding;
 pub(crate) mod broker;
 pub(crate) mod channels;
+pub(crate) mod coins;
 pub(crate) mod companions;
 pub(crate) mod consumables;
 pub(crate) mod dialog;
@@ -75,6 +76,7 @@ type ExitPacket = RawPacket<{ opcode::C_EXIT }>;
 type CancelExitPacket = RawPacket<{ opcode::C_CANCEL_EXIT }>;
 type CancelLobbyPacket = RawPacket<{ opcode::C_CANCEL_RETURN_TO_LOBBY }>;
 type GetUserListPacket = RawPacket<{ opcode::C_GET_USER_LIST }>;
+type LobbyCoinsPacket = RawPacket<{ opcode::C_LOBBY_REFRESH_ACTPOINT }>;
 type CanCreateUserPacket = RawPacket<{ opcode::C_CAN_CREATE_USER }>;
 type DeleteUserPacket = RawPacket<{ opcode::C_DELETE_USER }>;
 type CheckVersionPacket = RawPacket<{ opcode::C_CHECK_VERSION }>;
@@ -472,6 +474,7 @@ impl Registry {
             C_SIMPLE_TIP_REPEAT_CHECK => C_SIMPLE_TIP_REPEAT_CHECK => System, // coverage: partial
             C_SIMPLE_TIP_DONT_REPEAT => C_SIMPLE_TIP_DONT_REPEAT => System,
             C_GET_USER_LIST => GetUserListPacket => Lobby,
+            C_LOBBY_REFRESH_ACTPOINT => LobbyCoinsPacket => Lobby,
             C_CAN_CREATE_USER => CanCreateUserPacket => Lobby,
             C_CHECK_USERNAME => C_CHECK_USERNAME => Lobby,
             C_STR_EVALUATE_LIST => C_STR_EVALUATE_LIST => Lobby,
