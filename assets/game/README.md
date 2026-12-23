@@ -67,7 +67,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/abnormality_ranges.tsv` | `min` and `max` of healing received (type 105: bounds of the running product) and of damage dealt (type 162: a factor rolled per hit) |
 | `combat/abnormality_stat_links.tsv` | Effects whose strength is a share (`ratio`) of a stat of the caster (`source_type`), per abnormality and effect type; the client leaves the share out. Only effects on stats; periodic effects, shields and damage multipliers do not read links yet |
 | `combat/abnormality_targets.tsv` | Creatures the hit effects of an abnormality are limited to (`any` monster, `player`, or one size); unlisted ones work on everyone |
-| `combat/skills/locked_categories.tsv` | Skill categories that need an abnormality of type 209. Only those whose unlocking abnormalities the server applies; 20 more are not locked |
+| `combat/skills/elements.tsv` | The element a landed hit of a Sorcerer skill charges (`fire`, `ice`, `arcane`). GF does not ship it |
+| `combat/skills/fusions.tsv` | The Fusion skill that charged elements open, by the element that is missing (`-` for none), and the abnormality that lasts as long. GF does not ship it |
+| `combat/skills/locked_categories.tsv` | Skill categories that need an abnormality of type 209. Only those whose unlocking abnormalities the server applies; 17 more are not locked. Nothing unlocks 5436, the Fusion without elements |
 | `combat/skills/projectiles.tsv` | Flying `ProjectileSkill` launches (`slug_skill_id`, launch delay, speed, range, radius, detach offset, piercing: 1 passes through its targets, 2 also flies back) for server-spawned `userslug` projectiles |
 | `combat/resources/stamina.tsv` | Class resource maximum, tick and recovery rates (negative: decay), with level-dependent maximums, the abnormality held while full and whether death empties it |
 | `combat/resources/block_costs.tsv` | Stamina a blocked hit costs per class (share of the maximum for a hit as large as the block value), from monsters and from players; classes without a row pay nothing |

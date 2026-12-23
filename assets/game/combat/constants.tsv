@@ -69,3 +69,5 @@ weapon_attack_rate	3
 runemark_max	7
 runemark_life_ms	15000
 rune_burst_range	750
+element_passivity	15050
+element_full	4

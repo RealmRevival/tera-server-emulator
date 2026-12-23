@@ -149,6 +149,12 @@ impl Visit {
         {
             frames.extend(self.skill_category_notices(&[id])?);
         }
+        if self
+            .catalog
+            .abnormality_has_effect(id, AbnormalityEffectType::ThreeElements)
+        {
+            frames.extend(self.restart_elements()?);
+        }
         Ok(frames)
     }
 
@@ -858,6 +864,11 @@ impl Visit {
         self.active_abnormalities()
             .into_iter()
             .filter(|&(id, _)| !self.catalog.abnormality_stats(id).infinite)
+            // A Fusion does not stay open without the elements, which are not kept.
+            .filter(|&(id, _)| {
+                let effect = AbnormalityEffectType::ElementsReady;
+                !self.catalog.abnormality_has_effect(id, effect)
+            })
             .map(|(id, left_ms)| SavedAbnormality {
                 id,
                 remaining_ms: left_ms as i64,
@@ -1023,6 +1034,13 @@ impl Visit {
             frames.extend(self.refresh_stats()?);
         }
         frames.extend(self.skill_category_notices(&relocked)?);
+        for id in ended.iter().map(|ended| ended.id) {
+            if catalog.abnormality_has_effect(id, AbnormalityEffectType::ThreeElements) {
+                frames.extend(self.restart_elements()?);
+            } else if catalog.abnormality_has_effect(id, AbnormalityEffectType::ElementsReady) {
+                frames.extend(self.fusion_closed(id)?);
+            }
+        }
         let unharmed = self.immunity().blocks_periodic_damage();
         let changes: Vec<_> = ended
             .iter()
@@ -1069,6 +1087,13 @@ impl Visit {
             && !categories
                 .iter()
                 .any(|&category| self.skill_category_unlocked(category))
+    }
+
+    /// Whether a running abnormality has `effect`.
+    pub(crate) fn carries(&self, effect: AbnormalityEffectType) -> bool {
+        let now = tokio::time::Instant::now();
+        let mut active = self.abnormalities.active.iter();
+        active.any(|(&id, &until)| until > now && self.catalog.abnormality_has_effect(id, effect))
     }
 
     fn skill_category_unlocked(&self, category: i32) -> bool {

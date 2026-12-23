@@ -46,6 +46,7 @@ use crate::{
 
 mod duels;
 mod edge;
+mod elements;
 mod hits;
 pub(crate) mod loot;
 mod placed;
@@ -56,6 +57,7 @@ mod support;
 mod triggers;
 
 pub use edge::{Edge, edge_max, edge_min};
+pub use elements::Elements;
 use hits::*;
 use loot::*;
 pub(crate) use loot::{loot_item_popup, take_drop};
@@ -123,6 +125,7 @@ pub struct CombatState {
     reaction_ends: Option<tokio::time::Instant>,
     in_combat: bool,
     edge: Edge,
+    elements: Elements,
     last_combat_at: Option<tokio::time::Instant>,
     /// When the player last hit an NPC (PvE damage-dealt time).
     pve_dealt_at: Option<tokio::time::Instant>,
@@ -473,6 +476,10 @@ impl CombatState {
 
     pub fn in_combat(&self) -> bool {
         self.in_combat
+    }
+
+    pub fn elements(&self) -> &Elements {
+        &self.elements
     }
 
     pub fn edge(&self) -> &Edge {

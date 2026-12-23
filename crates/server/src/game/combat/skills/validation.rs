@@ -46,6 +46,7 @@ pub(super) fn prepare_cast(
         .map_or(&[][..], |skill| skill.categories.as_slice());
     if !visit.may_start(skill_info.as_ref())
         || !visit.polishing_allows(requested_template_skill, categories)
+        || !visit.may_fuse(player_skill_id)
     {
         *frames = vec![
             S_CANNOT_START_SKILL {

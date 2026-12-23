@@ -105,7 +105,7 @@ fn abnormality_rules_the_client_data_lacks() {
     assert_eq!(abnormality_stat_link(10_153_142, 1004), Some((1001, -0.1)));
     // Periodic damage does not read links yet.
     assert_eq!(abnormality_stat_link(100_510, 51), None);
-    assert_eq!(locked_skill_categories(), [143, 2023]);
+    assert_eq!(locked_skill_categories(), [143, 2023, 5036, 5039, 5436]);
 }
 
 #[test]

@@ -113,6 +113,10 @@ pub enum AbnormalityEffectType {
     /// Hits of the holder count as hits from behind: on everyone (`method` 0), monsters (1) or
     /// players (2).
     StrikeFromBehind = 316,
+    /// Lets a Sorcerer hold all three elements at once.
+    ThreeElements = 351,
+    /// Its end uses up the elements of the Sorcerer.
+    ElementsReady = 354,
     AwakeningStat = 335,
     /// Physical amplification (flat or percent).
     PhysicalAttack = 1001,
@@ -194,6 +198,8 @@ impl AbnormalityEffectType {
         Self::CrystalImmunity,
         Self::Companion,
         Self::StrikeFromBehind,
+        Self::ThreeElements,
+        Self::ElementsReady,
         Self::AwakeningStat,
         Self::PhysicalAttack,
         Self::MagicalAttack,
@@ -264,6 +270,8 @@ impl AbnormalityEffectType {
             249 => Some(Self::CrystalImmunity),
             264 => Some(Self::Companion),
             316 => Some(Self::StrikeFromBehind),
+            351 => Some(Self::ThreeElements),
+            354 => Some(Self::ElementsReady),
             335 => Some(Self::AwakeningStat),
             1001 => Some(Self::PhysicalAttack),
             1002 => Some(Self::MagicalAttack),
@@ -340,6 +348,8 @@ impl AbnormalityEffectType {
             Self::CrystalImmunity => "CrystalImmunity",
             Self::Companion => "Companion",
             Self::StrikeFromBehind => "StrikeFromBehind",
+            Self::ThreeElements => "ThreeElements",
+            Self::ElementsReady => "ElementsReady",
             Self::AwakeningStat => "AwakeningStat",
             Self::PhysicalAttack => "PhysicalAttack",
             Self::MagicalAttack => "MagicalAttack",
@@ -384,6 +394,8 @@ impl AbnormalityEffectType {
                 | Self::Stun
                 | Self::ApplyAbnormality
                 | Self::Companion
+                | Self::ThreeElements
+                | Self::ElementsReady
                 | Self::HpChange
                 | Self::Marker
                 | Self::SkillCooldown

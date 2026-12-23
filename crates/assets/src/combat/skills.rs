@@ -271,6 +271,62 @@ pub fn runemark_gifts(marks: u32) -> (u32, u32) {
         .unwrap_or_default()
 }
 
+/// The place of an element of the Sorcerer on the gauge of the client.
+fn element(row: &Row, column: usize) -> Option<usize> {
+    match row.text(column) {
+        "fire" => Some(0),
+        "ice" => Some(1),
+        "arcane" => Some(2),
+        "-" => None,
+        other => panic!("unknown element {other}"),
+    }
+}
+
+/// The element that a hit of `skill_id` charges (`combat/skills/elements.tsv`): fire (0), ice (1)
+/// or arcane (2).
+pub fn skill_element(template_id: u32, skill_id: u32) -> Option<usize> {
+    static TABLE: OnceLock<HashMap<(i32, u32), usize>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table = HashMap::new();
+            for row in rows(crate::tables::SKILL_ELEMENTS) {
+                let class: i32 = row.get(0);
+                let charged = element(&row, 1).expect("a skill charges an element");
+                for skill in ids::<u32>(&row, 2) {
+                    table.insert((class, skill), charged);
+                }
+            }
+            table
+        })
+        .get(&(class_of(template_id), skill_id))
+        .copied()
+}
+
+/// What charged elements open for a Sorcerer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fusion {
+    /// The element that is not charged; `None` when all of them are.
+    pub lacks: Option<usize>,
+    /// It lasts as long as the Fusion is open.
+    pub abnormality: u32,
+    /// The skill it opens, whose start uses up all elements.
+    pub skill: u32,
+}
+
+/// The Fusion skills (`combat/skills/fusions.tsv`).
+pub fn fusions() -> &'static [Fusion] {
+    static TABLE: OnceLock<Vec<Fusion>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::SKILL_FUSIONS)
+            .map(|row| Fusion {
+                lacks: element(&row, 0),
+                abnormality: row.get(1),
+                skill: row.get(2),
+            })
+            .collect()
+    })
+}
+
 /// The shares of its maximum HP and MP a dead player gets up with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Resurrection {

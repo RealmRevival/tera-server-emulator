@@ -540,6 +540,7 @@ impl Visit {
         let speed = self.run_speed_bonus();
         let now = tokio::time::Instant::now();
         let edge = self.combat.edge().count(now);
+        let elements = self.combat.elements().gauge();
         let (base_walk_speed, base_run_speed) =
             crate::stat_sheet::class_base_speeds(character.Class);
         S_PLAYER_STAT_UPDATE {
@@ -630,6 +631,9 @@ impl Visit {
             } else {
                 0
             },
+            FireEdge: elements[0],
+            IceEdge: elements[1],
+            LightningEdge: elements[2],
             Stamina: self.stamina().0,
             StaminaMax: self.stamina().1,
             ItemLevel: self.stat_inputs.item_level,

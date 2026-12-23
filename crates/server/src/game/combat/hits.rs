@@ -916,6 +916,7 @@ pub(super) async fn resolve_skill_hits(
             visit.combat.edge.gain(hit, amount, now);
             frames.push(visit.build_stat_update().encode()?);
         }
+        frames.extend(visit.charge_element(&catalog, raw_skill_id)?);
         // HP, MP, class resource and abnormalities of the landed targeting; MP is scaled by
         // MP-on-hit passivities.
         for (place, gain) in

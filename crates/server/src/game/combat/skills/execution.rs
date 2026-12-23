@@ -220,6 +220,7 @@ fn end_abnormalities_by_cast(
             tera_assets::CancelCondition::SkillStarted,
             &skill.categories,
         )?);
+        frames.extend(visit.spend_elements(skill.skill_id)?);
     }
     Ok(())
 }
@@ -546,6 +547,10 @@ fn schedule_user_slug(
     {
         targets.clear();
     }
+    // Iceberg only carries what bursts where it meets someone.
+    let harmless = slug_info
+        .as_ref()
+        .is_some_and(|slug| slug.total_atk <= 0.0 && slug.impacts.is_empty());
     let mut end_delay_ms = (slug.range / slug.speed.max(1.0) * 1000.0) as u64;
     let mut end_target = 0;
     let mut scheduled = Vec::with_capacity(targets.len());
@@ -562,6 +567,9 @@ fn schedule_user_slug(
                 body.map_or_else(|| ahead_of(start, dir, flight), |(at, ..)| at),
                 travel_ms,
             ));
+        }
+        if harmless {
+            continue;
         }
         let hit = PendingHit {
             due_at: launch_at + Duration::from_millis(travel_ms),
@@ -646,11 +654,18 @@ fn schedule_user_slug(
         end_delay_ms,
     ));
     let children = slug_info.iter().flat_map(|skill| &skill.placements);
+    // What a projectile without strikes of its own carries bursts at its end.
+    let bursts = |skill_id| {
+        let child = catalog.combat.player_skill(template_id, skill_id);
+        harmless && child.is_some_and(|child| child.impacts.iter().any(|it| it.power > 0.0))
+    };
     visit.combat.placements.extend(
         children
             .filter(|child| {
                 child.at_end
-                    && (helps || tera_assets::projectile_vanishes(template_id, child.skill_id))
+                    && (helps
+                        || bursts(child.skill_id)
+                        || tera_assets::projectile_vanishes(template_id, child.skill_id))
             })
             .flat_map(|child| landings.iter().map(move |landing| (child, landing)))
             .map(|(child, &(at, travel_ms))| {

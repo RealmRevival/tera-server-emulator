@@ -75,6 +75,8 @@ tables! {
     SKILL_CONNECTION_EFFECTS => "combat/skills/connection_effects.tsv",
     SKILL_CONNECTIONS => "combat/skills/connections.tsv",
     COUNTER_HITS => "combat/skills/counter_hits.tsv",
+    SKILL_FUSIONS => "combat/skills/fusions.tsv",
+    SKILL_ELEMENTS => "combat/skills/elements.tsv",
     SKILL_EVADE_REDIRECTS => "combat/skills/evade_redirects.tsv",
     SKILL_HIT_INVINCIBILITY => "combat/skills/hit_invincibility.tsv",
     LOCKED_SKILL_CATEGORIES => "combat/skills/locked_categories.tsv",

@@ -3,6 +3,8 @@
 
 use super::*;
 
+const SORCERER: i32 = 4;
+const PRIEST: i32 = 6;
 const VALKYRIE: i32 = 12;
 
 fn action(id: u32) -> u64 {
@@ -91,6 +93,9 @@ struct Seen {
     renewed: Vec<u32>,
     /// Whom each of `marks` was about.
     marked: Vec<u64>,
+    /// The element gauge of each stat update.
+    gauges: Vec<[u32; 3]>,
+    refused: bool,
 }
 
 /// Casts `skill` and reports what happens until `wait_ms` after its end.
@@ -132,7 +137,15 @@ async fn cast(client: &mut TestClient, skill: u32, wait_ms: u64) -> Seen {
                 seen.ended
                     .push(S_ABNORMALITY_END::decode(&packet).unwrap().Id);
             }
-            opcode::S_CANNOT_START_SKILL => panic!("{skill} did not start"),
+            opcode::S_PLAYER_STAT_UPDATE => {
+                let stats = S_PLAYER_STAT_UPDATE::decode(&packet).unwrap();
+                seen.gauges
+                    .push([stats.FireEdge, stats.IceEdge, stats.LightningEdge]);
+            }
+            opcode::S_CANNOT_START_SKILL => {
+                seen.refused = true;
+                return seen;
+            }
             opcode::S_ACTION_END if !ended => {
                 ended = true;
                 tokio::time::sleep(Duration::from_millis(wait_ms)).await;
@@ -205,6 +218,7 @@ async fn a_valkyrie_builds_runemarks_and_spends_them_in_a_burst() {
     let (_temp, mut client, _, server) = before_a_target(VALKYRIE, &files).await;
 
     let built = cast(&mut client, GLAIVE, 0).await;
+    assert!(!built.refused);
     assert_eq!(
         (&built.marks[..], &built.begun[..]),
         (&[(0, 2, 0)][..], &[MARKED][..])
@@ -406,4 +420,276 @@ async fn a_valkyrie_marks_a_duelist_whose_block_only_keeps_marks_away() {
     );
     drop((alice, boris));
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_sorcerer_charges_two_elements_and_fuses_them() {
+    const FIRE: u32 = 11_200;
+    const ICE: u32 = 180_600;
+    const ARCANE: u32 = 111_140;
+    const FIRE_BEHIND: u32 = 200_510;
+    const MANA_BOOST: u32 = 340_200;
+    const FUSION: u32 = 360_100;
+    const FLAME_AND_FROST: u32 = 502_020;
+    const FROST_AND_ARCANE: u32 = 502_040;
+    const ALL_THREE: u32 = 502_050;
+    const BOOSTED: u32 = 500_150;
+    const IMPLOSION: u32 = 390_100;
+    let skill = |id: u32, more: &str| {
+        format!(
+            r#"{{"TemplateId":10105,"SkillId":{id},"PhysicalFactor":1.0,"MagicalFactor":1.0,{more}}}"#
+        )
+    };
+    let hits = |offset: f32| {
+        format!(
+            r#""StageDurationsMs":[150],"Impacts":[{{"DelayMs":30,"Power":1000.0,"TargetingId":1,
+               "Areas":[{{"Radius":150.0,"Angle":360.0,"Offset":{offset},"Atk":1.0}}]}}]"#
+        )
+    };
+    let half = |at: u32, index: u32| {
+        format!(
+            r#"{{"DelayMs":{at},"Power":500.0,"TargetingId":{},"TargetingIndex":{index},
+                "Areas":[{{"Radius":12.0,"Angle":360.0,"Atk":0.5}}]}}"#,
+            index + 1
+        )
+    };
+    let connections = [
+        (FLAME_AND_FROST, 360_200),
+        (FROST_AND_ARCANE, 360_400),
+        (ALL_THREE, 360_600),
+    ]
+    .map(|(needs, id)| format!(r#"{{"SkillId":{id},"RequiredAbnormality":{needs}}}"#))
+    .join(",");
+    let locked = r#""Categories":[5036]"#;
+    // What ends the pair when it is used.
+    let pair_used = r#""Categories":[5036,5136]"#;
+    let all_used = r#""Categories":[5036,5336]"#;
+    let skills = [
+        skill(FIRE, &hits(0.0)),
+        skill(ICE, &hits(0.0)),
+        skill(ARCANE, &hits(0.0)),
+        skill(FIRE_BEHIND, &hits(-300.0)),
+        skill(
+            MANA_BOOST,
+            &format!(
+                r#""StageDurationsMs":[100],"IsNonDamaging":true,
+                   "SelfAbnormalities":[{{"AbnormalityId":{BOOSTED},"DelayMs":0}}]"#
+            ),
+        ),
+        skill(
+            FUSION,
+            &format!(r#"{locked},"Connections":[{connections}]"#),
+        ),
+        // Prime Flame flies out and back, Iceberg bursts where it meets someone.
+        skill(360_200, &format!(r#"{pair_used},"StageDurationsMs":[700]"#)),
+        skill(
+            360_222,
+            &format!(
+                r#""TotalAtk":1000.0,"Impacts":[{},{}]"#,
+                half(0, 0),
+                half(682, 1)
+            ),
+        ),
+        skill(
+            360_400,
+            &format!(r#"{pair_used},"StageDurationsMs":[1100]"#),
+        ),
+        skill(
+            360_420,
+            r#""LifeMs":5000,"Placements":[{"SkillId":360480,"Distance":0.0,"AtEnd":true}]"#,
+        ),
+        skill(
+            360_480,
+            r#""LifeMs":3000,"Impacts":[{"DelayMs":0,"Power":1000.0,"TargetingId":-1,
+               "Areas":[{"Radius":60.0,"Angle":360.0,"Atk":1.0}]}],
+               "AllyAbnormalities":[{"AbnormalityId":502070,"DelayMs":258,"Radius":200.0}]"#,
+        ),
+        // Elemental Fusion unlocks Implosion with its hit.
+        skill(
+            360_600,
+            &format!(
+                r#"{all_used},"SelfAbnormalities":[{{"AbnormalityId":502041,"DelayMs":30,"OnHit":true}}],{}"#,
+                hits(0.0)
+            ),
+        ),
+        skill(IMPLOSION, &format!(r#""Categories":[5039],{}"#, hits(0.0))),
+    ];
+    let pair = |id: u32| {
+        format!(
+            r#"{{"Id":{id},"DurationMs":12000,"IsBuff":true,"BySkillCategory":[5036],
+                "TooltipValues":[{{"EffectType":209,"Value":0.0}},{{"EffectType":354,"Value":0.0}}]}}"#
+        )
+    };
+    let boost = format!(
+        r#"{{"Id":{BOOSTED},"DurationMs":20000,"IsBuff":true,
+            "TooltipValues":[{{"EffectType":351,"Value":0.0}}]}}"#
+    );
+    let abnormalities = [
+        pair(FLAME_AND_FROST),
+        pair(FROST_AND_ARCANE),
+        pair(ALL_THREE),
+        boost,
+        r#"{"Id":502070,"DurationMs":20000,"IsBuff":true}"#.into(),
+        r#"{"Id":502041,"DurationMs":100,"IsBuff":true,
+            "FollowUps":[{"AbnormalityId":502052,"After":"AnyEnd","Always":true}]}"#
+            .into(),
+        r#"{"Id":502052,"DurationMs":12000,"IsBuff":true,"BySkillCategory":[5039],
+            "TooltipValues":[{"EffectType":209,"Value":0.0}]}"#
+            .into(),
+    ];
+    // Trainers and quests teach the passive skill, Fusion and Implosion.
+    let (name, granted) = learned(SORCERER, &[FIRE, ICE, ARCANE, FIRE_BEHIND, MANA_BOOST]);
+    let taught = [(15_050, false), (FUSION, true), (IMPLOSION, true)];
+    let rows = taught.map(|(id, active)| {
+        format!(
+            r#"{{"SkillId":{id},"RequiredLevel":65,"IsActive":{active},"AutoLearn":false,
+                 "Race":-1,"Gender":-1}},"#
+        )
+    });
+    let files = [
+        ("player_skills.json", format!("[{}]", skills.join(","))),
+        (
+            name,
+            granted.replacen('[', &format!("[{}", rows.concat()), 1),
+        ),
+        (
+            "abnormalities.json",
+            format!("[{}]", abnormalities.join(",")),
+        ),
+    ];
+    let (temp, db, address, server) = world_with_a_target(SORCERER, &files, 3).await;
+    // Before learning them there is nothing to charge.
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let fire = cast(&mut client, FIRE, 0).await;
+    assert!(!fire.hits.is_empty() && fire.gauges.iter().all(|gauge| *gauge == [0; 3]));
+    drop(client);
+    super::companions::left_world(&db, "first", 1).await;
+    let path = temp.path().join("test.db");
+    let store = rusqlite::Connection::open(&path).unwrap();
+    for (id, _) in taught {
+        store
+            .execute(
+                "INSERT INTO character_learned_skills (character_id,skill_id) VALUES (1,?1)",
+                [id],
+            )
+            .unwrap();
+    }
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.receive_next::<S_SPAWN_NPC>().await;
+
+    // Without elements there is nothing to fuse, and a miss charges none.
+    assert!(cast(&mut client, FUSION, 0).await.refused);
+    let missed = cast(&mut client, FIRE_BEHIND, 0).await;
+    assert!(missed.hits.is_empty() && !missed.gauges.contains(&[4, 0, 0]));
+    let fire = cast(&mut client, FIRE, 0).await;
+    assert_eq!(fire.gauges.last(), Some(&[4, 0, 0]));
+    let strike = fire.hits[0].1;
+    let share = |seen: &Seen| -> Vec<(u64, f64)> {
+        let hits = seen.hits.iter();
+        hits.map(|(id, value)| (*id, (value / strike * 10.0).round() / 10.0))
+            .collect()
+    };
+    let ice = cast(&mut client, ICE, 0).await;
+    assert_eq!(ice.gauges.last(), Some(&[4, 4, 0]));
+    assert_eq!(ice.begun, [FLAME_AND_FROST]);
+    let flame = cast(&mut client, FUSION, 1500).await;
+    assert_eq!(
+        share(&flame),
+        [(action(360_222), 0.5), (action(360_222), 0.5)]
+    );
+    assert_eq!(flame.gauges.last(), Some(&[0; 3]));
+    assert_eq!(flame.ended, [FLAME_AND_FROST]);
+    assert!(cast(&mut client, FUSION, 0).await.refused);
+
+    // The third element drives out the older one.
+    cast(&mut client, FIRE, 0).await;
+    cast(&mut client, ICE, 0).await;
+    // Two elements do not open the Fusion of all three, whatever a client asks for.
+    assert!(cast(&mut client, 360_600, 0).await.refused);
+    let arcane = cast(&mut client, ARCANE, 0).await;
+    assert_eq!(arcane.gauges.last(), Some(&[0, 4, 4]));
+    assert_eq!(
+        (&arcane.begun[..], &arcane.ended[..]),
+        (&[FROST_AND_ARCANE][..], &[FLAME_AND_FROST][..])
+    );
+    let iceberg = cast(&mut client, FUSION, 500).await;
+    assert_eq!(share(&iceberg), [(action(360_480), 1.0)]);
+    // What it leaves for its caster comes after the burst.
+    assert_eq!(iceberg.begun, [502_070]);
+
+    // Mana Boost II starts anew and holds all three.
+    cast(&mut client, FIRE, 0).await;
+    let boosted = cast(&mut client, MANA_BOOST, 0).await;
+    assert_eq!(boosted.gauges.last(), Some(&[0; 3]));
+    cast(&mut client, FIRE, 0).await;
+    assert!(cast(&mut client, ICE, 0).await.begun.is_empty());
+    let third = cast(&mut client, ARCANE, 0).await;
+    assert_eq!(third.gauges.last(), Some(&[4; 3]));
+    assert_eq!(third.begun, [ALL_THREE]);
+    assert!(cast(&mut client, IMPLOSION, 0).await.refused);
+    let elemental = cast(&mut client, FUSION, 300).await;
+    assert_eq!(share(&elemental), [(action(360_600), 1.0)]);
+    assert_eq!(elemental.gauges.last(), Some(&[0; 3]));
+
+    assert!(!cast(&mut client, IMPLOSION, 0).await.refused);
+
+    // Neither the elements nor an open Fusion outlast a logout.
+    let boost = C_CHAT {
+        Channel: 0,
+        Message: format!("/@abnormality_off {BOOSTED}"),
+    };
+    client.send(boost).await;
+    cast(&mut client, ICE, 0).await;
+    assert_eq!(cast(&mut client, ARCANE, 0).await.begun, [FROST_AND_ARCANE]);
+    drop(client);
+    let mut client = super::companions::relog(&db, address, "first", 1).await;
+    assert!(cast(&mut client, FUSION, 0).await.refused);
+    let fire = cast(&mut client, FIRE, 0).await;
+    assert_eq!(fire.gauges.last(), Some(&[4, 0, 0]));
+    assert!(fire.begun.is_empty());
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn both_names_of_zenobias_vortex_launch_the_same_whirl_once() {
+    // 401000 is the button, 401010 what it turns into; 401012 flies and has the power.
+    let skill = |id: u32, more: &str| {
+        format!(
+            r#"{{"TemplateId":10107,"SkillId":{id},"PhysicalFactor":1.0,"MagicalFactor":1.0{more}}}"#
+        )
+    };
+    let skills = [
+        skill(401_000, r#","StageDurationsMs":[1100]"#),
+        skill(401_010, r#","StageDurationsMs":[1100]"#),
+        skill(401_012, r#","TotalAtk":1000.0"#),
+        blow(10_107, 990_100),
+    ];
+    for button in [401_000, 401_010] {
+        let files = [
+            ("player_skills.json", format!("[{}]", skills.join(","))),
+            learned(PRIEST, &[button, 990_100]),
+        ];
+        let (_temp, mut client, _, server) = before_a_target(PRIEST, &files).await;
+        let plain = cast(&mut client, 990_100, 0).await.hits[0].1;
+        let vortex = cast(&mut client, button, 700).await.hits;
+        assert_eq!(vortex.len(), 1, "{button}: {vortex:?}");
+        assert_eq!(vortex[0].0, action(401_012));
+        assert!(
+            (vortex[0].1 / plain - 1.0).abs() < 0.02,
+            "{vortex:?} {plain}"
+        );
+        drop(client);
+        server.await.unwrap();
+    }
+}
+
+/// A skill of 1,000 power that strikes everybody around once.
+fn blow(template_id: u32, id: u32) -> String {
+    format!(
+        r#"{{"TemplateId":{template_id},"SkillId":{id},"PhysicalFactor":1.0,"MagicalFactor":1.0,
+            "StageDurationsMs":[150],
+            "Impacts":[{{"DelayMs":30,"Power":1000.0,"TargetingId":1,"TargetingIndex":0,
+                         "Areas":[{{"Radius":300.0,"Angle":360.0,"Atk":1.0}}]}}]}}"#
+    )
 }
