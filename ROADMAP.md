@@ -106,7 +106,7 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] **To Help by Gathering**: one 19 copper popup and one 198 XP popup matching the wallet and XP ledger; item-only turn-ins separately.
 - [ ] The manual Learn button with a free shortcut slot and a rank upgrade; custom bindings survive relogging.
 - [ ] **To Soothe a Crying Child** from the damaged doll through repair: one item notification per contact, only Sticky Grass at harvest.
-- [ ] In-place collection updates and first bag appearance (#7, #20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24–27, #31), the localized letter (#29), rescue visuals on a full playthrough (#33).
+- [ ] In-place collection updates (#7), Sticky Grass in its normal colour when picked at peace (#20), reward popups (#18), departures and pose (#21, #30, #32), speech and combat (#24–27, #31), the localized letter (#29), rescue visuals on a full playthrough (#33).
 - [ ] Issue #28: configured base kill values (`progression/monster_exp.tsv`) predict 11,662 XP after Predator and 19,554 at Walgrey (levels 4 and 5). Capture the XP ledger and look for missing multipliers or reward sources before treating levels 5 and 7 as verified.
 - [ ] Check Niyum's patrol after dismissing and completing a quest dialog mid-walk (#39). Record movement and animation separately.
 - [ ] Issue #25: Guardian Emun visibly attacks the sentry beside him in the solo Shadetree scene. Headless tests cover the damage and that the sentry stays on the player.

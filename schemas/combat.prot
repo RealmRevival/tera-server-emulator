@@ -294,6 +294,7 @@ packet S_USER_STATUS {
     uint64 GameId;
     uint32 Status;
     bool BySkill = false;
+    uint32 AffectedByCampfire = 0;
 }
 
 packet C_SKILL_LEARN_REQUEST {

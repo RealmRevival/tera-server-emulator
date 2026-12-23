@@ -458,7 +458,7 @@ fn set_stance(visit: &mut Visit, combat: bool) -> io::Result<Vec<Vec<u8>>> {
     let stance = S_USER_STATUS {
         GameId: visit.game_id(),
         Status: u32::from(combat),
-        BySkill: false,
+        ..Default::default()
     }
     .encode()?;
     visit.broadcast_space_except(&stance);

@@ -14,6 +14,11 @@ fn drawn(id: i32, sheet: &StatSheet) -> Option<f64> {
     Some(sheet.get(Stat::from_effect(source)?) * ratio)
 }
 
+/// `Status` of a player at peace and of a rider in `S_USER_STATUS` and `S_PLAYER_STAT_UPDATE`;
+/// 1 is a fight.
+pub(crate) const USER_AT_PEACE: u32 = 0;
+pub(crate) const USER_FLYING: u32 = 3;
+
 impl Visit {
     /// Skill speed: the attack-speed stat's share of the class base, plus the percentages of
     /// abnormalities limited to `categories` (added, as the stat engine adds percentages).
@@ -611,6 +616,15 @@ impl Visit {
         (speed.round() as i32).saturating_add(if self.mount_id != 0 { 130 } else { 0 })
     }
 
+    /// What the player does, as `S_USER_STATUS` and every stat update tell its client.
+    fn user_status(&self) -> u32 {
+        if self.flight.is_some() {
+            USER_FLYING
+        } else {
+            u32::from(self.combat.in_combat())
+        }
+    }
+
     pub fn build_stat_update(&self) -> S_PLAYER_STAT_UPDATE {
         let vitals = self.vitals();
         let level = self.character().Level.max(1);
@@ -715,6 +729,9 @@ impl Visit {
             RunSpeedBonus: speed.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
             AttackSpeedBonus: self.attack_speed_bonus(),
             Level: level as u16,
+            // The client takes its state from here too: at peace in every update, it would leave
+            // the fight that `S_USER_STATUS` has just announced.
+            Status: self.user_status() as u16,
             TrueLevel: level,
             Alive: vitals.hp > 0,
             Condition: 120,
