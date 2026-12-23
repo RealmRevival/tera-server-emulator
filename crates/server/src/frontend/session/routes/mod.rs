@@ -143,6 +143,7 @@ fn refused_in_flight(handler: Handler, code: u16) -> bool {
                 | opcode::C_NOTIFY_LOCATION_IN_REACTION
                 | opcode::C_UPDATE_REACTION_POS
                 | opcode::C_USE_ITEM
+                | opcode::C_USE_SERVANT_FEED_ITEM
                 | opcode::C_MERGE_ITEM
                 | opcode::C_COLLECTION_PICKSTART
                 | opcode::C_START_CLIMBING

@@ -86,6 +86,8 @@ static GEO: OnceLock<WorldGeo> = OnceLock::new();
 thread_local! {
     /// Set in a test: nothing can walk anywhere.
     pub static WALLED_IN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests of this thread have a wall along this x, which no walk crosses.
+    pub static WALL: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
 }
 
 /// Loads the terrain and indexes the collision and path files under `catalog` once at startup;
@@ -131,7 +133,7 @@ pub fn preload(continent: i32) {
 /// knockbacks and dashes walk without it.
 pub fn walk_reachable(continent: i32, from: [f32; 3], to: [f32; 3], falling: bool) -> Reach {
     #[cfg(test)]
-    if WALLED_IN.get() {
+    if WALLED_IN.get() || WALL.get().is_some_and(|x| (from[0] < x) != (to[0] < x)) {
         return Reach {
             reached: false,
             end: from,
