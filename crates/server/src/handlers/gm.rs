@@ -221,7 +221,10 @@ async fn set_level(ctx: &ServerContext, visit: &mut Visit, level: i32) -> io::Re
         frames.extend(crate::handlers::ep::settle(ctx.db.clone(), &ctx.catalog, visit).await?);
         frames.push(visit.build_stat_update().encode()?);
     }
-    frames.extend(visit.apply_vitals(vitals)?);
+    // What gear and passives add belongs to a full bar as well.
+    let mut full = visit.vitals();
+    (full.hp, full.mp) = (full.max_hp, full.max_mp);
+    frames.extend(visit.apply_vitals(full)?);
     frames.extend(journal::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?);
     frames.extend(
         crate::achievements::record(ctx.db.clone(), ctx.catalog.clone(), visit, &[]).await?,

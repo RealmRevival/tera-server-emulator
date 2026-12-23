@@ -139,6 +139,36 @@ async fn command(client: &mut TestClient, line: &str) {
 }
 
 #[tokio::test]
+async fn the_level_command_fills_hp_with_what_a_crystal_gives() {
+    let temp = tempfile::tempdir().unwrap();
+    let items = [(104, 1, ARMOUR, 14, 3, 1), (105, 1, HEALTH, 0, 3, 1)];
+    let (_, address, server) = world(&temp, &items, &[], 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    alice.send(attach(3, 1)).await;
+    assert_eq!(stats(&mut alice).await.MaxHp, alice.stats.MaxHp + 1_000);
+    {
+        let level = 20;
+        command(&mut alice, &format!("/@level {level}")).await;
+        // Its answer comes last.
+        let (mut hp, mut max) = (0, 1);
+        loop {
+            let frame = alice.read().await;
+            match field_u16(&frame, 2).unwrap() {
+                opcode::S_CREATURE_CHANGE_HP => {
+                    let change = S_CREATURE_CHANGE_HP::decode(&frame).unwrap();
+                    (hp, max) = (change.CurHp, change.MaxHp);
+                }
+                opcode::S_CHAT => break,
+                _ => {}
+            }
+        }
+        assert_eq!(hp, max, "level {level}");
+    }
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn crystals_fill_the_sockets_of_worn_gear_and_count_by_kind() {
     let temp = tempfile::tempdir().unwrap();
     let (db, address, server) = world(

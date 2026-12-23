@@ -293,6 +293,77 @@ async fn turn_in_names_a_full_bag_and_pays_once_there_is_room() {
     server.await.unwrap();
 }
 
+/// Chama `203:1013` comes with the end of 301, and the reward is what ends it.
+#[tokio::test]
+async fn whoever_takes_a_quest_waits_until_its_reward_finds_room() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let start = tera_database::QuestStart {
+        id: 301,
+        step: 1,
+        target_count: 1,
+    };
+    db.lock().accept_quest(1, start).unwrap();
+    // The last task is done: only the turn-in is left.
+    db.lock()
+        .record_objectives(1, 301, 1, &[(0, 1)], &Default::default())
+        .unwrap()
+        .unwrap();
+    std::fs::write(
+        dir.path().join("quests.json"),
+        r#"[{"QuestId":301,"IsMission":true,
+        "Rewards":[{"Exp":0,"Money":7,"Items":[{"ItemId":20341,"Amount":2}]}],"Tasks":[
+        {"Id":1,"Kind":1,"RewardGroup":1,"Objectives":[{"Targets":[{"HuntingZoneId":203,"TemplateId":1013}],"RequiredCount":1}]}
+    ]}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"max_stacks":{"1":100}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("npcs.tsv"),
+        "header\n203\t1013\t500183\t40\t1000\t1.0\t1\tChama\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("spawns.tsv"),
+        "header\n5\t203\t1013\t16260\t1253\t-4410\n",
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let slots = db.lock().container_slots(1, Container::Inventory).unwrap();
+    let stock: Vec<_> = (0..slots).map(|slot| (100 + slot, 1)).collect();
+    db.lock().exchange(1, &stock, 0).unwrap().unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 2).await;
+    let full = tera_protocol::sysmsg::id("SMT_INVEN_FULL").unwrap();
+
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let actor = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    turn_in(&mut client, actor).await;
+    let refused = client.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+    assert_eq!(refused, format!("@{full}"));
+    let left = client.frames_so_far().await;
+    let gone = |frame: &Vec<u8>| field_u16(frame, 2).unwrap() == opcode::S_DESPAWN_NPC;
+    assert!(!left.iter().any(gone), "Chama went away with the reward");
+    drop(client);
+
+    // He is there after a new login as well, and pays once there is room.
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let actor = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    db.lock()
+        .exchange(1, &[(101, -1), (102, -1)], 0)
+        .unwrap()
+        .unwrap();
+    turn_in(&mut client, actor).await;
+    assert_eq!(client.receive_next::<S_DELETE_QUEST>().await.Id, 301);
+    assert!(db.lock().quest_journal(1).unwrap()[0].completed);
+    drop(client);
+    server.await.unwrap();
+}
+
 /// Talks to `actor` and presses the first button of each page until the quest is handed in.
 async fn turn_in(client: &mut TestClient, actor: u64) {
     client.send(C_NPC_CONTACT { GameId: actor }).await;

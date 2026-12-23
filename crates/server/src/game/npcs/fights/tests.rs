@@ -390,6 +390,7 @@ fn emun_damages_a_player_engaged_enemy_in_shadetree() {
         origin,
         &mut visible,
         &std::collections::HashMap::from([(quest.id, &quest)]),
+        super::super::tests::anyone(),
     );
     let emun = find(
         &registry,

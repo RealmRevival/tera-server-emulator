@@ -1,7 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use super::presentation::Viewer;
 use super::*;
 use crate::online::Player;
 use tokio::sync::mpsc;
+
+/// A character whose level and class rule nothing out.
+pub(super) fn anyone() -> tera_datacenter::Applicant {
+    tera_datacenter::Applicant {
+        level: 1,
+        class: 0,
+        race: 0,
+        item_level: 0.0,
+    }
+}
 
 #[test]
 fn objective_markers_appear_once_their_appear_task_is_complete() {
@@ -54,6 +65,7 @@ fn objective_markers_appear_once_their_appear_task_is_complete() {
             [0.0; 3],
             &mut visible,
             &HashMap::from([(700, &quest)]),
+            anyone(),
         );
         let mut templates: Vec<_> = result
             .spawned
@@ -105,7 +117,7 @@ fn event_arrow_expires_for_one_viewer_while_the_scene_actor_stays() {
     };
     let mut visible = HashSet::new();
     let current = HashMap::from([(quest.id, &quest)]);
-    let scene = registry.spawn_near(space, &catalog, [0.0; 3], &mut visible, &current);
+    let scene = registry.spawn_near(space, &catalog, [0.0; 3], &mut visible, &current, anyone());
     assert_eq!(visible.len(), 2);
     let arrow = scene
         .spawned
@@ -126,7 +138,7 @@ fn event_arrow_expires_for_one_viewer_while_the_scene_actor_stays() {
     assert_eq!(removed[0].game_id, arrow);
     assert!(
         registry
-            .spawn_near(space, &catalog, [0.0; 3], &mut visible, &advanced)
+            .spawn_near(space, &catalog, [0.0; 3], &mut visible, &advanced, anyone())
             .spawned
             .is_empty()
     );
@@ -175,6 +187,7 @@ fn stepstone_departure_markers_clear_before_travel() {
             [pos.x, pos.y, pos.z],
             &mut visible,
             &HashMap::from([(quest.id, &quest)]),
+            anyone(),
         );
         let arrow = scene
             .spawned
@@ -240,6 +253,7 @@ fn encounter_spawns_wait_for_the_stage_and_delay_and_are_isolated() {
         [0.0; 3],
         &mut visible,
         &HashMap::from([(700, &quest(1))]),
+        anyone(),
     );
     assert!(result.spawned.is_empty() && result.next_encounter_spawn.is_none());
     let result = registry.spawn_near(
@@ -248,6 +262,7 @@ fn encounter_spawns_wait_for_the_stage_and_delay_and_are_isolated() {
         [0.0; 3],
         &mut visible,
         &HashMap::from([(700, &quest(2))]),
+        anyone(),
     );
     assert!(result.spawned.is_empty() && result.next_encounter_spawn.is_some());
     let result = registry.spawn_near(
@@ -256,6 +271,7 @@ fn encounter_spawns_wait_for_the_stage_and_delay_and_are_isolated() {
         [0.0; 3],
         &mut HashSet::new(),
         &HashMap::from([(700, &quest(1))]),
+        anyone(),
     );
     assert!(result.spawned.is_empty() && result.next_encounter_spawn.is_none());
     let npc = registry.npcs.values_mut().next().unwrap();
@@ -267,6 +283,7 @@ fn encounter_spawns_wait_for_the_stage_and_delay_and_are_isolated() {
         [0.0; 3],
         &mut visible,
         &HashMap::from([(700, &quest(2))]),
+        anyone(),
     );
     assert_eq!(result.spawned.len(), 1);
     assert!(result.next_encounter_spawn.is_none());
@@ -277,6 +294,7 @@ fn encounter_spawns_wait_for_the_stage_and_delay_and_are_isolated() {
         [0.0; 3],
         &mut visible,
         &HashMap::from([(700, &quest(3))]),
+        anyone(),
     );
     assert_eq!(
         result.despawned,
@@ -1023,7 +1041,7 @@ fn hiding_a_quest_actor_for_one_viewer_preserves_shared_state() {
     let mut peer = HashSet::new();
     let space = WorldSpace::Shared(5);
     for viewer in [&mut first, &mut peer] {
-        registry.spawn_near(space, &catalog, [0.; 3], viewer, &HashMap::new());
+        registry.spawn_near(space, &catalog, [0.; 3], viewer, &HashMap::new(), anyone());
     }
     let id = *first.iter().next().unwrap();
     let actor = registry.npcs.get_mut(&id).unwrap();
@@ -1043,6 +1061,7 @@ fn hiding_a_quest_actor_for_one_viewer_preserves_shared_state() {
         [0.; 3],
         &mut first,
         &HashMap::from([(700, &quest)]),
+        anyone(),
     );
     assert_eq!(hidden.despawned.len(), 1);
     assert_eq!(hidden.despawned[0].reason, 2);
@@ -2737,7 +2756,7 @@ fn an_event_does_not_show_an_npc_before_its_task() {
     .unwrap();
     std::fs::write(root.join("spawns.tsv"), "header\n5\t9\t106\t0\t0\t0\n").unwrap();
     let catalog = RuntimeCatalog::from_cache(root).unwrap();
-    let space = WorldSpace::Shared(5);
+    let space = WorldSpace::Solo(5, 1);
     let mut registry = NpcRegistry::default();
     registry.ensure_space(space, &catalog);
     let npc = registry.npcs.values_mut().next().unwrap();
@@ -2756,7 +2775,7 @@ fn an_event_does_not_show_an_npc_before_its_task() {
         };
         let known = HashMap::from([(700, &quest)]);
         let mut visible = HashSet::new();
-        registry.spawn_near(space, &catalog, [0.0; 3], &mut visible, &known);
+        registry.spawn_near(space, &catalog, [0.0; 3], &mut visible, &known, anyone());
         assert_eq!(visible.len(), seen, "task {step}");
     }
 }
@@ -2814,16 +2833,14 @@ fn an_encounter_stage_only_stands_in_for_actors_that_are_missing() {
         }
         let mut visible = HashSet::new();
         for _ in 0..2 {
-            registry.spawn_near(space, &catalog, [0.0; 3], &mut visible, &known);
+            registry.spawn_near(space, &catalog, [0.0; 3], &mut visible, &known, anyone());
             assert_eq!(visible.len(), 1, "brought by an event: {brought}");
         }
     }
 }
 
-/// Goes through the missions of Stepstone Isle and looks at the whole map after each task.
-#[test]
-#[ignore = "requires a locally generated GF 115.02 catalog"]
-fn nobody_is_in_two_places_on_stepstone() {
+/// The catalog of the GF client with the world content of the server.
+fn client_catalog() -> Arc<RuntimeCatalog> {
     let path = std::env::var_os("TERA_TEST_CATALOG")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
@@ -2831,7 +2848,14 @@ fn nobody_is_in_two_places_on_stepstone() {
         });
     let mut catalog = RuntimeCatalog::load(&path).unwrap();
     catalog.load_embedded_world_content().unwrap();
-    let catalog = Arc::new(catalog);
+    Arc::new(catalog)
+}
+
+/// Goes through the missions of Stepstone Isle and looks at the whole map after each task.
+#[test]
+#[ignore = "requires a locally generated GF 115.02 catalog"]
+fn nobody_is_in_two_places_on_stepstone() {
+    let catalog = client_catalog();
     let missions = [
         59901, 59902, 59903, 59904, 59905, 59906, 59909, 59912, 59910, 59911,
     ];
@@ -2870,12 +2894,13 @@ fn nobody_is_in_two_places_on_stepstone() {
                 for _ in 0..80 {
                     registry.run_events(&mut Players::default().lock(), Instant::now());
                 }
+                let viewer = Viewer::new(&catalog, &known, anyone());
                 let mut seen = HashMap::<&str, Vec<_>>::new();
                 for npc in registry.npcs.values().filter(|npc| npc.alive) {
                     // GF places this Anya beside the sapling, and no rule for her is known.
                     let key = npc.template.key;
                     let unruled = (key.hunting_zone_id, key.template_id) == (827, 226);
-                    if !unruled && npc.visible_in_phase(&known) {
+                    if !unruled && viewer.sees(npc) {
                         let actor = (npc.template.key.template_id, npc.xyz);
                         seen.entry(&npc.template.name).or_default().push(actor);
                     }
@@ -2890,5 +2915,275 @@ fn nobody_is_in_two_places_on_stepstone() {
                 }
             }
         }
+    }
+}
+
+fn key_of(npc: &tera_datacenter::NpcTemplate) -> (u16, u32) {
+    (npc.key.hunting_zone_id, npc.key.template_id)
+}
+
+fn journal_row(id: i32, step: i32, completed: bool) -> tera_database::SavedQuest {
+    tera_database::SavedQuest {
+        id,
+        step,
+        progress: 0,
+        target_count: 1,
+        completed,
+        terminal_task: None,
+    }
+}
+
+/// Every quest that somebody can take: its giver is there for everybody who may take it, whoever
+/// a task needs is there during it, and whoever takes the quest is there until it is completed,
+/// also when the reward found no room. And every rule can come true.
+#[test]
+#[ignore = "requires a locally generated GF 115.02 catalog"]
+fn nobody_misses_whom_a_quest_of_gf_needs() {
+    // They belong to steps that GF cut out of the quests of their rules.
+    const CUT: [(u16, u32); 7] = [
+        (27, 1170),
+        (27, 1171),
+        (27, 1181),
+        (27, 1182),
+        (27, 1183),
+        (183, 2203),
+        (528, 5032),
+    ];
+    let catalog = client_catalog();
+    let mut missing = Vec::new();
+    for quest in (1..1_000_000).filter_map(|id| catalog.quest(id)) {
+        let mut done = Vec::new();
+        let mut open: Vec<i32> = quest.prerequisites().collect();
+        while let Some(id) = open.pop() {
+            if !done.contains(&id) {
+                done.push(id);
+                open.extend(
+                    catalog
+                        .quest(id)
+                        .iter()
+                        .flat_map(|quest| quest.prerequisites()),
+                );
+            }
+        }
+        // GF switches quests off by a prerequisite that does not exist.
+        if !quest.has_supported_task() || done.iter().any(|&id| catalog.quest(id).is_none()) {
+            continue;
+        }
+        let anybody = (0..13).flat_map(|class| (0..6).map(move |race| (class, race)));
+        let mut anybody = anybody.map(|(class, race)| tera_datacenter::Applicant {
+            level: quest.min_level,
+            class,
+            race,
+            item_level: quest.min_item_level as f32,
+        });
+        let who = anybody.find(|&who| quest.accepts(who)).unwrap();
+        let before: Vec<_> = done.iter().map(|&id| journal_row(id, 0, true)).collect();
+        let mut expect =
+            |row: Option<tera_database::SavedQuest>, npcs: Vec<QuestNpc>, any: bool| {
+                let rows = before.iter().chain(&row);
+                let known: HashMap<_, _> = rows.map(|row| (row.id, row)).collect();
+                let viewer = Viewer::new(&catalog, &known, who);
+                let templates = npcs.iter().filter_map(|&npc| catalog.combat.npc(npc));
+                let gone: Vec<_> = templates.filter(|npc| !viewer.finds(npc)).collect();
+                if !gone.is_empty() && (!any || gone.len() == npcs.len()) {
+                    let step = row.as_ref().map(|row| (row.step, row.terminal_task));
+                    missing.push((quest.quest_id, step, key_of(gone[0])));
+                }
+            };
+        if !quest.festival {
+            expect(None, quest.start_npc.into_iter().collect(), false);
+        }
+        for task in quest.tasks() {
+            let kind = task.kind();
+            let talks = kind.is_contact() || kind == tera_datacenter::TaskKind::Branch;
+            let row = journal_row(quest.quest_id, task.id, false);
+            expect(Some(row), task.target_npcs().collect(), !talks);
+            let mut row = journal_row(quest.quest_id, 0, false);
+            row.terminal_task = Some(task.id);
+            let mut last: Vec<_> = quest.turn_in_npc_at(task.id).into_iter().collect();
+            last.extend(task.target_npcs().filter(|_| talks));
+            expect(Some(row), last, false);
+        }
+    }
+    assert!(missing.is_empty(), "{}: {missing:?}", missing.len());
+
+    let placed = catalog.combat.all_spawns().map(|(_, spawn)| spawn.npc);
+    let cut = CUT.map(|(hunting_zone_id, template_id)| QuestNpc {
+        hunting_zone_id,
+        template_id,
+    });
+    for npc in placed.chain(cut).filter_map(|key| catalog.combat.npc(key)) {
+        let begins = (npc.appear_quest_task_id, npc.appear_after_task);
+        let ends = (npc.hide_quest_task_id, !npc.hide_at_task_start);
+        let never = npc.appear_quest_id > 0
+            && npc.appear_quest_id == npc.hide_quest_id
+            && begins.0 > 0
+            && ends.0 > 0
+            && begins >= ends;
+        let key = key_of(npc);
+        assert_eq!(never, CUT.contains(&key), "{key:?} {begins:?} {ends:?}");
+    }
+}
+
+/// Three people whose rules say that they come after quest 700: the one who has it for the
+/// player, the one who lets it choose, and the one who takes it.
+#[test]
+fn whom_a_quest_needs_is_there_whatever_the_rule_says() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    std::fs::write(
+        root.join("quests.json"),
+        r#"[{"QuestId":700,"IsMission":false,"MinLevel":10,"StartNpc":{"HuntingZoneId":9,"TemplateId":1},"Tasks":[
+            {"Id":1,"NextId":2,"Kind":16,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":2}]}],"Branches":[{"NextId":2,"Label":"Yes"}]},
+            {"Id":2,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":3}]}]}]}]"#,
+    )
+    .unwrap();
+    let npcs: String = (1..=3)
+        .map(|id| format!("9\t{id}\t0\t1\t1\t1\t1\tVillager\n"))
+        .collect();
+    std::fs::write(root.join("npcs.tsv"), format!("header\n{npcs}")).unwrap();
+    let spawns: String = (1..=3).map(|id| format!("5\t9\t{id}\t0\t0\t0\n")).collect();
+    std::fs::write(root.join("spawns.tsv"), format!("header\n{spawns}")).unwrap();
+    let catalog = RuntimeCatalog::from_cache(root).unwrap();
+    let space = WorldSpace::Shared(5);
+    let mut registry = NpcRegistry::default();
+    registry.ensure_space(space, &catalog);
+    for npc in registry.npcs.within_mut(space) {
+        npc.template.appear_quest_id = 700;
+    }
+    let mut refused = journal_row(700, 0, false);
+    refused.terminal_task = Some(2);
+    let level = |level| tera_datacenter::Applicant { level, ..anyone() };
+    for (row, who, there) in [
+        (None, level(9), &[][..]),
+        (None, level(10), &[1]),
+        (Some(journal_row(700, 1, false)), level(10), &[2]),
+        (Some(journal_row(700, 2, false)), level(10), &[3]),
+        (Some(refused), level(10), &[3]),
+        (Some(journal_row(700, 0, true)), level(10), &[1, 2, 3]),
+    ] {
+        let known: HashMap<_, _> = row.iter().map(|row| (row.id, row)).collect();
+        let mut visible = HashSet::new();
+        registry.spawn_near(space, &catalog, [0.0; 3], &mut visible, &known, who);
+        let mut seen: Vec<_> = visible
+            .iter()
+            .map(|id| registry.npcs.get(id).unwrap().template.key.template_id)
+            .collect();
+        seen.sort_unstable();
+        let at = row.as_ref().map(|row| (row.step, row.completed));
+        assert_eq!(seen, there, "{at:?}");
+    }
+}
+
+#[test]
+fn a_helper_in_a_shared_dungeon_sees_whom_an_event_brings() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    std::fs::write(root.join("npcs.tsv"), "header\n9\t1\t0\t1\t1\t1\t1\tAlly\n").unwrap();
+    std::fs::write(root.join("spawns.tsv"), "header\n9003\t9\t1\t0\t0\t0\n").unwrap();
+    let catalog = RuntimeCatalog::from_cache(root).unwrap();
+    for (space, brought, seen) in [
+        (WorldSpace::Shared(9003), true, 1),
+        (WorldSpace::Party(9003, 7), true, 1),
+        (WorldSpace::Solo(9003, 1), true, 0),
+        (WorldSpace::Shared(9003), false, 0),
+    ] {
+        let mut registry = NpcRegistry::default();
+        registry.ensure_space(space, &catalog);
+        let npc = registry.npcs.within_mut(space).next().unwrap();
+        npc.event_territory = brought.then_some(1);
+        npc.template.hide_quest_id = 401;
+        npc.template.hide_quest_task_id = 10;
+        let past = journal_row(401, 11, false);
+        let known = HashMap::from([(401, &past)]);
+        let mut visible = HashSet::new();
+        registry.spawn_near(space, &catalog, [0.0; 3], &mut visible, &known, anyone());
+        assert_eq!(
+            visible.len(),
+            seen,
+            "{space:?}, brought by an event: {brought}"
+        );
+    }
+}
+
+#[test]
+fn a_map_of_its_own_starts_over_for_a_quest_that_was_given_up() {
+    let mut registry = NpcRegistry::default();
+    for (space, again) in [
+        (WorldSpace::Solo(5, 1), true),
+        (WorldSpace::Shared(5), false),
+    ] {
+        for steps in [&[(700, 3), (701, 1)][..], &[(700, 4)], &[], &[(702, 1)]] {
+            assert!(!registry.begins_again(space, 1, steps), "{steps:?}");
+            registry.quest_progress(space, 1, steps);
+        }
+        assert_eq!(registry.begins_again(space, 1, &[(700, 1)]), again);
+    }
+    // Another player's quest is not concerned.
+    assert!(!registry.begins_again(WorldSpace::Solo(5, 2), 2, &[(700, 1)]));
+}
+
+#[test]
+fn monsters_without_room_share_their_point() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    std::fs::write(
+        root.join("npcs.tsv"),
+        "header\n9\t1\t0\t1\t1\t1\t0\tPixie\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("spawns.tsv"),
+        format!("header\n{}", "5\t9\t1\t100\t0\t0\n".repeat(3)),
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(root).unwrap();
+    for (walled, together) in [(true, 3), (false, 1)] {
+        crate::game::terrain::WALLED_IN.set(walled);
+        let mut registry = NpcRegistry::default();
+        registry.ensure_space(WorldSpace::Shared(5), &catalog);
+        crate::game::terrain::WALLED_IN.set(false);
+        let places = registry.npcs.values().map(|npc| npc.xyz);
+        assert_eq!(
+            places.filter(|&at| at == [100.0, 0.0, 0.0]).count(),
+            together
+        );
+    }
+}
+
+/// The monsters of the battle wait until its task, and all are there again when the quest is
+/// given up and taken once more on the spot.
+#[test]
+#[ignore = "requires a locally generated GF 115.02 catalog"]
+fn the_battle_of_shadetree_can_be_fought_again() {
+    let catalog = client_catalog();
+    let space = WorldSpace::Solo(9828, 1);
+    let players = Players::default();
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    for round in 0..2 {
+        for (step, monsters) in [(1, 0), (2, 0), (3, 17), (4, 0)] {
+            let steps = [(59906, step)];
+            if registry.begins_again(space, 1, &steps) {
+                assert_eq!((round, step), (1, 1));
+                registry.gm_despawn_all(&players.lock(), space);
+            }
+            registry.quest_progress(space, 1, &steps);
+            registry.ensure_space(space, &catalog);
+            for _ in 0..80 {
+                registry.run_events(&mut players.lock(), Instant::now());
+            }
+            let row = journal_row(59906, step, false);
+            let known = HashMap::from([(59906, &row)]);
+            let viewer = Viewer::new(&catalog, &known, anyone());
+            let wave = [(828, 5006), (828, 5011)];
+            let seen = registry.npcs.values().filter(|npc| {
+                let key = key_of(&npc.template);
+                npc.alive && wave.contains(&key) && viewer.sees(npc)
+            });
+            assert_eq!(seen.count(), monsters, "round {round}, task {step}");
+        }
+        assert!(!registry.begins_again(space, 1, &[]));
+        registry.quest_progress(space, 1, &[]);
     }
 }

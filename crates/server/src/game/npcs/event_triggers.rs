@@ -15,6 +15,8 @@ pub(super) struct TriggerState {
     inside: HashMap<(WorldSpace, i32), HashSet<u32>>,
     /// The task each player's quests are at, as last reported.
     quest_steps: HashMap<(WorldSpace, i32), HashMap<i32, i32>>,
+    /// The quests a player had in a map of its own and has no more.
+    given_up: HashSet<(WorldSpace, i32)>,
     /// Running `killCount` counters by name.
     kill_counters: HashMap<(WorldSpace, String), KillCounter>,
     /// The last state an NPC reported, for `npcState`.
@@ -36,6 +38,7 @@ impl TriggerState {
     pub(super) fn forget_space(&mut self, gone: impl Fn(WorldSpace) -> bool) {
         self.inside.retain(|(space, _), _| !gone(*space));
         self.quest_steps.retain(|(space, _), _| !gone(*space));
+        self.given_up.retain(|(space, _)| !gone(*space));
         self.kill_counters.retain(|(space, _), _| !gone(*space));
         self.space_counts.retain(|space, _| !gone(*space));
         self.territory_counts.retain(|(space, _), _| !gone(*space));
@@ -57,6 +60,28 @@ impl TriggerState {
 }
 
 impl NpcRegistry {
+    /// Whether a quest that the player had on this map of its own and gave up is back among its
+    /// `steps`. The scenes of the map have been played, so it has to start over for the quest.
+    pub(crate) fn begins_again(
+        &mut self,
+        space: WorldSpace,
+        char_id: i32,
+        steps: &[(i32, i32)],
+    ) -> bool {
+        if !matches!(space, WorldSpace::Solo(..)) {
+            return false;
+        }
+        let triggers = &mut self.events.triggers;
+        let before = triggers.quest_steps.get(&(space, char_id));
+        let has = |quest: i32| steps.iter().any(|&(id, _)| id == quest);
+        let lost = before.into_iter().flat_map(HashMap::keys);
+        let lost = lost.filter(|&&quest| !has(quest));
+        triggers.given_up.extend(lost.map(|&quest| (space, quest)));
+        steps
+            .iter()
+            .any(|&(quest, _)| triggers.given_up.contains(&(space, quest)))
+    }
+
     /// Records a player's quest tasks in `space` and starts the `questProgress` groups of every
     /// task the player newly reached, including the tasks found on the first report.
     pub fn quest_progress(&mut self, space: WorldSpace, char_id: i32, steps: &[(i32, i32)]) {

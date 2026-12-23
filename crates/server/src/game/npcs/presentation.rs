@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Static scene presentation and per-viewer phase decisions.
-use super::SpawnedNpc;
-use std::collections::HashMap;
+use super::{SpawnedNpc, WorldSpace};
+use std::collections::{HashMap, HashSet};
 use tera_database::SavedQuest;
-use tera_datacenter::NpcTemplate;
+use tera_datacenter::{Applicant, NpcTemplate, QuestNpc, RuntimeCatalog, TaskKind};
 
 pub(super) struct Presentation {
     pub(super) ranges: (f32, f32),
@@ -40,8 +40,8 @@ impl SpawnedNpc {
         is_marker(&self.template)
     }
 
-    /// Whether the viewer's quests let it see the NPC. An event that brings an NPC does not lift
-    /// the rule: the event runs for everybody in the zone, the rule asks each viewer.
+    /// Whether the viewer's quests let it see the NPC, as its rule says ([`Viewer::sees`] knows
+    /// the exceptions).
     pub(super) fn visible_in_phase(&self, known: &HashMap<i32, &SavedQuest>) -> bool {
         self.encounter.is_some() || is_npc_visible(&self.template, known)
     }
@@ -67,6 +67,76 @@ fn aoi_ranges_sq(template: &NpcTemplate) -> (f32, f32) {
     let spawn = AOI_CELL * cells;
     let despawn = spawn + AOI_DESPAWN_MARGIN;
     (spawn * spawn, despawn * despawn)
+}
+
+/// A player who looks at the NPCs of a map.
+pub(super) struct Viewer<'a> {
+    catalog: &'a RuntimeCatalog,
+    known: &'a HashMap<i32, &'a SavedQuest>,
+    who: Applicant,
+    /// Whom the quests in the journal need now: the targets of a talk or a choice, whoever takes
+    /// a delivery, and whoever takes a quest that is done. A reward that finds no room leaves the
+    /// quest there.
+    needed: HashSet<QuestNpc>,
+}
+
+impl<'a> Viewer<'a> {
+    pub(super) fn new(
+        catalog: &'a RuntimeCatalog,
+        known: &'a HashMap<i32, &'a SavedQuest>,
+        who: Applicant,
+    ) -> Self {
+        let mut needed = HashSet::new();
+        for row in known.values().filter(|row| !row.completed) {
+            let Some(quest) = catalog.quest(row.id) else {
+                continue;
+            };
+            let ending = row.terminal_task.unwrap_or_default();
+            if row.step == 0 {
+                needed.extend(quest.turn_in_npc_at(ending));
+            }
+            let at = if row.step == 0 { ending } else { row.step };
+            if let Some(task) = quest.task(at) {
+                if task.kind().is_contact() || task.kind() == TaskKind::Branch {
+                    needed.extend(task.target_npcs());
+                }
+                needed.extend(task.delivery_npc());
+            }
+        }
+        Self {
+            catalog,
+            known,
+            who,
+            needed,
+        }
+    }
+
+    /// Whether a quest in the journal needs `npc`, or one that `npc` has for this player.
+    fn needs(&self, npc: QuestNpc) -> bool {
+        self.needed.contains(&npc)
+            || self.catalog.quests_for_npc(npc).any(|quest| {
+                quest.is_offered(self.who, |id| self.known.get(&id).map(|row| row.completed))
+            })
+    }
+
+    /// Whether an NPC of this template is there for this player. Its rule says so, but nobody
+    /// misses whom a quest needs.
+    pub(super) fn finds(&self, template: &NpcTemplate) -> bool {
+        is_npc_visible(template, self.known) || self.needs(template.key)
+    }
+
+    /// Whether the NPC is there for this player. In a dungeon that others share, everybody sees
+    /// whom an event brings; where one is alone, and in the open world, the event does not lift
+    /// the rule.
+    pub(super) fn sees(&self, npc: &SpawnedNpc) -> bool {
+        let zone = npc.space.zone_id();
+        npc.encounter.is_some()
+            || self.finds(&npc.template)
+            || (npc.event_territory.is_some()
+                && !matches!(npc.space, WorldSpace::Solo(..))
+                && tera_assets::dungeon_place(zone).is_some()
+                && !is_objective_arrow(&npc.template))
+    }
 }
 
 /// Whether the quests of a player let it see the NPC. A rule of the world content names the task

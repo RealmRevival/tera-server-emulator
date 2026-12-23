@@ -19,6 +19,16 @@ impl JournalQuest {
             && (self.races.is_empty() || self.races.contains(&who.race))
     }
 
+    /// Whether its giver has the quest for `who` now. `state` tells of a quest whether the
+    /// character completed it, or `None` for one it never took.
+    pub fn is_offered(&self, who: Applicant, state: impl Fn(i32) -> Option<bool>) -> bool {
+        state(self.quest_id).is_none()
+            && self.has_supported_task()
+            && !self.festival
+            && self.accepts(who)
+            && self.prerequisites_met(|id| state(id) == Some(true))
+    }
+
     /// Whether the completed quests open this one: all prerequisites, or one of them where the
     /// quest says so.
     pub fn prerequisites_met(&self, completed: impl Fn(i32) -> bool) -> bool {

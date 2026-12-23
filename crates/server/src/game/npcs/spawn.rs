@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use super::presentation::Viewer;
 use super::{
     DespawnedNpc, NEXT_WORLD_NPC_ID, NpcRegistry, NpcVisibility, SpawnedNpc, VisibleWorldNpc,
     WorldSpace, dist_sq_2d, game_id,
@@ -10,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tera_database::SavedQuest;
-use tera_datacenter::{NpcSpawn, RuntimeCatalog, WorkNpcSpawn};
+use tera_datacenter::{Applicant, NpcSpawn, RuntimeCatalog, WorkNpcSpawn};
 use tera_protocol::packets::S_SPAWN_NPC;
 
 const NPC_SPAWN_GRACE: Duration = Duration::from_millis(1_500);
@@ -57,18 +58,29 @@ fn keeps_its_place(catalog: &RuntimeCatalog, key: tera_datacenter::QuestNpc) -> 
         })
 }
 
-/// The place of the monster number `place` of those the client's map shows on one point: it
-/// names a pack by a single point. An emulator choice: they stand around it in a spiral, each
-/// where the ground leads from the point, so none ends up in a wall.
-fn beside(zone: i32, point: [f32; 3], place: u32) -> [f32; 3] {
+/// The next place beside a point on which the client's map shows several monsters: it names a
+/// pack by a single point. An emulator choice: the first keeps the point and the others stand
+/// around it in a spiral, each at the next place to which one can walk from there without a wall
+/// or a drop in between. `last` is the number of the place given before. Without any such place
+/// they share the point.
+fn beside(zone: i32, point: [f32; 3], last: &mut u32) -> [f32; 3] {
     const STEP: f32 = 90.0;
     /// Turns each one away from all before it.
     const GOLDEN_ANGLE: f32 = 2.399_963;
-    let (sin, cos) = (place as f32 * GOLDEN_ANGLE).sin_cos();
-    let far = STEP * (place as f32).sqrt();
+    /// About 570 units away.
+    const FARTHEST: u32 = 40;
     let start = crate::game::terrain::settle(zone, point);
-    let aside = [point[0] + far * cos, point[1] + far * sin, start[2]];
-    crate::game::terrain::walk_reachable(zone, start, aside, false).end
+    while *last < FARTHEST {
+        *last += 1;
+        let (sin, cos) = (*last as f32 * GOLDEN_ANGLE).sin_cos();
+        let far = STEP * (*last as f32).sqrt();
+        let aside = [point[0] + far * cos, point[1] + far * sin, start[2]];
+        let walk = crate::game::terrain::walk_reachable(zone, start, aside, true);
+        if walk.reached {
+            return walk.end;
+        }
+    }
+    point
 }
 
 impl NpcRegistry {
@@ -90,18 +102,16 @@ impl NpcRegistry {
                 self.insert_spawn(space, catalog, spawn, None);
                 continue;
             }
-            let crowd = crowds.entry(spawn.xyz.map(f32::to_bits)).or_default();
-            let place = *crowd;
-            *crowd += 1;
-            if place == 0 {
+            let Some(last) = crowds.get_mut(&spawn.xyz.map(f32::to_bits)) else {
+                crowds.insert(spawn.xyz.map(f32::to_bits), 0);
                 self.insert_spawn(space, catalog, spawn, None);
-            } else {
-                let spawn = NpcSpawn {
-                    xyz: beside(space.zone_id(), spawn.xyz, place),
-                    ..spawn.clone()
-                };
-                self.insert_spawn(space, catalog, &spawn, None);
-            }
+                continue;
+            };
+            let spawn = NpcSpawn {
+                xyz: beside(space.zone_id(), spawn.xyz, last),
+                ..spawn.clone()
+            };
+            self.insert_spawn(space, catalog, &spawn, None);
         }
         self.open_events(space, catalog);
     }
@@ -287,6 +297,7 @@ impl NpcRegistry {
         origin: [f32; 3],
         already_visible: &mut HashSet<u64>,
         known: &HashMap<i32, &SavedQuest>,
+        who: Applicant,
     ) -> NpcVisibility {
         self.ensure_space(space, catalog);
         let mut result = NpcVisibility::default();
@@ -294,14 +305,7 @@ impl NpcRegistry {
         if matches!(space, WorldSpace::Solo(..)) {
             self.sync_encounters(space, catalog, known, already_visible, &mut result, now);
         }
-        // Whom an active task sends the player to is there, whatever their phase says.
-        let expected: HashSet<_> = known
-            .values()
-            .filter(|row| !row.completed && row.step > 0)
-            .filter_map(|row| catalog.quest(row.id)?.task(row.step))
-            .filter(|task| task.kind().is_contact())
-            .flat_map(|task| task.target_npcs())
-            .collect();
+        let viewer = Viewer::new(catalog, known, who);
         for npc in self.npcs.within_mut(space) {
             if !npc.alive {
                 continue;
@@ -313,7 +317,7 @@ impl NpcRegistry {
                     Some(result.next_encounter_spawn.map_or(at, |old| old.min(at)));
                 continue;
             }
-            if !npc.visible_in_phase(known) && !expected.contains(&npc.template.key) {
+            if !viewer.sees(npc) {
                 if already_visible.remove(&npc.game_id) {
                     // Quest phases are per viewer. A player leaving a phase must not
                     // interrupt an attack against someone still watching the shared NPC.

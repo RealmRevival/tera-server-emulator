@@ -89,11 +89,7 @@ pub(super) fn can_offer(
     existing: &std::collections::HashMap<i32, &tera_database::SavedQuest>,
     who: Applicant,
 ) -> bool {
-    !existing.contains_key(&quest.quest_id)
-        && quest.has_supported_task()
-        && !quest.festival
-        && quest.accepts(who)
-        && quest.prerequisites_met(|id| existing.get(&id).is_some_and(|row| row.completed))
+    quest.is_offered(who, |id| existing.get(&id).map(|row| row.completed))
 }
 
 pub(super) fn safe_title(title: &str, quest_id: i32) -> String {

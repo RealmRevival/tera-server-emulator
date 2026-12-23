@@ -84,8 +84,12 @@ pub async fn load_journal(db: Database, owner: i32) -> io::Result<Vec<SavedQuest
 pub(crate) fn report_tasks(npcs: &WorldNpcs, visit: &Visit, rows: &[SavedQuest]) {
     let active = rows.iter().filter(|row| !row.completed);
     let steps: Vec<(i32, i32)> = active.map(|row| (row.id, row.step)).collect();
-    npcs.lock()
-        .quest_progress(visit.world_space(), visit.character().Id, &steps);
+    let (space, owner) = (visit.world_space(), visit.character().Id);
+    let mut npcs = npcs.lock();
+    if npcs.begins_again(space, owner, &steps) {
+        npcs.gm_despawn_all(&visit.online().lock(), space);
+    }
+    npcs.quest_progress(space, owner, &steps);
 }
 
 /// Resends the quest-dependent world a player sees, from a single journal read: NPC quest

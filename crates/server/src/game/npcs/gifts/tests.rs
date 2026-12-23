@@ -432,7 +432,14 @@ fn who_comes_into_sight_is_told_what_a_monster_carries() {
     let known = Default::default();
     let mut seen = |pack: &mut Pack| {
         let registry = &mut pack.registry;
-        let near = registry.spawn_near(space, &catalog, [0.0; 3], &mut sees, &known);
+        let near = registry.spawn_near(
+            space,
+            &catalog,
+            [0.0; 3],
+            &mut sees,
+            &known,
+            super::super::tests::anyone(),
+        );
         near.spawned
             .into_iter()
             .flat_map(|npc| npc.abnormalities)
