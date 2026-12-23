@@ -52,6 +52,7 @@ pub(super) async fn run(
         Handler::NpcDialog => npc_dialog(session, ctx, code, packet).await,
         Handler::WorkObject => work_object(session, ctx, code, packet).await,
         Handler::Gathering => gathering(session, code, packet).await,
+        Handler::Fishing => fishing(session, ctx, code, packet).await,
         Handler::Consumable => consumable(session, ctx, code, packet).await,
         Handler::Enchanting => enchanting(session, ctx, code, packet).await,
         Handler::Mail => mail(session, ctx, code, packet).await,

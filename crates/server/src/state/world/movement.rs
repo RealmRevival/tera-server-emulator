@@ -144,7 +144,8 @@ impl Visit {
             let run_speed = f64::from(self.run_speed());
             let _ = self.speed_check.flush(|| run_speed);
         }
-        let mut frames = self.cancel_abnormalities(CancelCondition::Teleported)?;
+        let mut frames = crate::fishing::stop(self)?;
+        frames.extend(self.cancel_abnormalities(CancelCondition::Teleported)?);
         // The journey ends the running skill, and what lasts as long as it.
         if let Some(skill) = self.combat.active_skill_id() {
             frames.extend(self.skill_ended(crate::combat::skill_template(skill))?);

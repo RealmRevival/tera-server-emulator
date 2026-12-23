@@ -43,6 +43,7 @@ mod dungeon_visits;
 mod dungeon_waves;
 mod enchanting;
 mod fallback_usage;
+mod fishing;
 mod fixed_damage;
 mod friends;
 mod glyphs;

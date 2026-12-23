@@ -93,7 +93,7 @@ async fn a_merchant_takes_tokens_and_the_token_names_the_merchant() {
     }
 
     // The tokens open nothing by themselves.
-    for (token, answer) in [(NODULE, "Fovarth takes"), (FISH, "does not trade yet")] {
+    for (token, answer) in [(NODULE, "Fovarth takes"), (FISH, "takes")] {
         alice
             .send(C_USE_ITEM {
                 OwnerId: player_game_id(1),
@@ -104,10 +104,12 @@ async fn a_merchant_takes_tokens_and_the_token_names_the_merchant() {
         let said = alice.receive_next::<S_CHAT>().await.Message;
         assert!(said.contains(answer), "{said}");
     }
-    // All that Auralin has is for fishing, which nobody can do.
+    // Auralin has rods and bait for Angler Tokens.
     talk(&mut alice, merchants[&2061]).await;
-    let said = alice.receive_next::<S_CHAT>().await.Message;
-    assert!(said.contains("nothing to sell yet"), "{said}");
+    let list = alice.receive_next::<S_MEDAL_STORE_SELL_LIST>().await;
+    assert_eq!((list.TokenItemId, list.TokensOwned), (FISH, 5));
+    let goods: Vec<usize> = list.Tabs.iter().map(|tab| tab.Items.len()).collect();
+    assert_eq!(goods, [3, 6]);
 
     talk(&mut alice, merchants[&7002]).await;
     let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;

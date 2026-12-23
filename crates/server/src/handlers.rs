@@ -16,6 +16,7 @@ pub(crate) mod dungeons;
 pub(crate) mod enchanting;
 pub(crate) mod evolution;
 pub(crate) mod expansion;
+pub(crate) mod fishing;
 pub(crate) mod gathering;
 pub(crate) mod glyphs;
 pub(crate) mod gm;
@@ -115,6 +116,7 @@ pub enum Handler {
     NpcDialog,
     WorkObject,
     Gathering,
+    Fishing,
     Consumable,
     Enchanting,
     Mail,
@@ -159,6 +161,7 @@ impl Handler {
             Self::NpcDialog => "session.route.npc_dialog",
             Self::WorkObject => "session.route.work_object",
             Self::Gathering => "session.route.gathering",
+            Self::Fishing => "session.route.fishing",
             Self::Consumable => "session.route.consumable",
             Self::Enchanting => "session.route.enchanting",
             Self::Mail => "session.route.mail",
@@ -251,6 +254,10 @@ impl Registry {
             C_END_MOVIE => C_END_MOVIE => WorkObject,
             C_COLLECTION_PICKSTART => C_COLLECTION_PICKSTART => Gathering,
             C_COLLECTION_PICKEND => C_COLLECTION_PICKEND => Gathering,
+            C_CAST_FISHING_ROD => C_CAST_FISHING_ROD => Fishing,
+            C_START_FISHING_MINIGAME => C_START_FISHING_MINIGAME => Fishing,
+            C_END_FISHING_MINIGAME => C_END_FISHING_MINIGAME => Fishing,
+            C_STOP_FISHING => C_STOP_FISHING => Fishing,
             C_USE_ITEM => C_USE_ITEM => Consumable,
             C_GACHA_TRY => C_GACHA_TRY => Consumable,
             C_GACHA_CANCEL => C_GACHA_CANCEL => Consumable,

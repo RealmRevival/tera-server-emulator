@@ -1,6 +1,46 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::vitals::Vitals;
+use std::{io, sync::Arc};
+
+use crate::{
+    persistence::{Database, with_database},
+    vitals::Vitals,
+    world::Visit,
+};
 use tera_database::CharacterProgression;
+use tera_datacenter::RuntimeCatalog;
+
+/// Gives a character the experience of something it has done, as `source` names it with its
+/// zone and ID in the ledger.
+pub(crate) async fn earn(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    (source, zone, id): (&str, u16, i64),
+    experience: i64,
+) -> io::Result<Vec<Vec<u8>>> {
+    if experience <= 0 {
+        return Ok(Vec::new());
+    }
+    let (owner, class) = (visit.character().Id, visit.character().Class);
+    let level = visit.character().Level;
+    let earned = with_database(db.clone(), move |store| {
+        let Some(current) = store.progression(owner).map_err(io::Error::other)? else {
+            return Ok(None);
+        };
+        let next = calculate_progression(current, experience, 0, class);
+        let saved = store.save_progression(owner, next);
+        saved.map_err(io::Error::other).map(|_| Some(next))
+    });
+    let Some(progression) = earned.await? else {
+        return Ok(Vec::new());
+    };
+    record(owner, source, zone, id, experience, progression);
+    let mut frames = visit.apply_progression(progression, experience)?;
+    if visit.character().Level > level {
+        frames.extend(crate::quests::journal::skills(db, catalog, visit).await?);
+    }
+    Ok(frames)
+}
 
 pub(crate) fn calculate_progression(
     current: CharacterProgression,

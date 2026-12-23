@@ -258,6 +258,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
                         }
                     }
+
+                    // Or past what ends fishing.
+                    session.out.send_all(crate::fishing::settle(active)?).await?;
                     let abnormality_deadline = active.abnormality_deadline();
                     let revival_deadline = active.revival_deadline();
                     let flight_deadline = active.flight_deadline();
@@ -492,6 +495,12 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         _ = wait_until(active.production.deadline()), if active.entered() => {
                             let frames = gathering::count_points(ctx.db.clone(), active).await?;
                             session.out.send_all(frames).await?;
+                        }
+
+                        _ = wait_until(active.fishing.deadline()) => {
+                            let frames = crate::fishing::tick(ctx.db.clone(), ctx.catalog.clone(), active).await?;
+                            session.out.send_all(frames).await?;
+                            flush_achievements(&ctx, &mut session.out, active).await?;
                         }
                         _ = wait_until(active.contracts.pending_recipe.as_ref().map(|recipe| recipe.deadline())) => {
                             let frames = consumables::finish_recipe(ctx.db.clone(), ctx.catalog.clone(), active).await?;

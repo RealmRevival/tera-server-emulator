@@ -271,6 +271,13 @@ async fn use_configured_item(
     {
         return Ok(Some(frames));
     }
+    if let Some(frames) = super::fishing::use_rod(db.clone(), &catalog, visit, item, id).await? {
+        return Ok(Some(frames));
+    }
+    if let Some(frames) = super::fishing::use_bait(db.clone(), catalog.clone(), visit, item).await?
+    {
+        return Ok(Some(frames));
+    }
     if tera_assets::token_shop(item).is_some() || catalog.items.is_token(item) {
         return currency_shop::use_token(db, &catalog, visit, item, id)
             .await

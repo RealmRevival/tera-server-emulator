@@ -85,7 +85,9 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
 - [x] Dungeons through the matching window: ready parties, matching by role, joining a running dungeon, their own copy, one entry per run and the way back.
 - [ ] Battlegrounds (over 70 quest tasks need battleground wins, 36 of them for Vanguard requests; the pool in `state/matching.rs` is ready for them), then raids.
-- [ ] Mounts and companions beyond summoning, fishing, and the rest of guilds.
+- [x] Fishing: rods, bait, the minigame, waiting, and the Angler merchants.
+- [ ] Fishing on desktop: the bait switch, the charge and where the bait lands, both ways to catch a fish, a second player who watches. Then the [Fishing] quests.
+- [ ] Mounts and companions beyond summoning, and the rest of guilds.
 
 ## Release and sessions
 

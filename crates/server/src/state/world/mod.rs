@@ -106,6 +106,8 @@ pub struct Visit {
     pub contracts: Contracts,
     pub gathering: Gathering,
     pub production: crate::gathering::Production,
+
+    pub fishing: crate::fishing::Fishing,
     pub dialogs: Dialogs,
     pub combat: CombatState,
     pub work_objects: WorkObjects,
@@ -660,6 +662,8 @@ impl Visit {
                 contracts: Contracts::default(),
                 gathering: Gathering::default(),
                 production: Default::default(),
+
+                fishing: Default::default(),
                 dialogs: Dialogs::default(),
                 combat: CombatState::default(),
                 work_objects: WorkObjects::default(),

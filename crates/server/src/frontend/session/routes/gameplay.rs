@@ -121,6 +121,20 @@ pub(super) async fn gathering(
     Ok(Handled)
 }
 
+pub(super) async fn fishing(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    if let Some(active) = entered(&mut session.visit) {
+        let (db, catalog) = (ctx.db.clone(), ctx.catalog.clone());
+        let frames = crate::fishing::dispatch(db, catalog, active, code, packet).await?;
+        session.out.send_all(frames).await?;
+    }
+    Ok(Handled)
+}
+
 pub(super) async fn consumable(
     session: &mut Session,
     ctx: &ServerContext,
