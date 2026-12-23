@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Logging in inside a dungeon that everybody shares: only who was there before stays there.
+//! The teleporters that stand in dungeons lead out.
 
 use super::*;
 
@@ -33,6 +34,58 @@ async fn a_login_inside_a_dungeon_that_started_over_begins_in_the_town_outside()
     // Back at once: the dungeon is still the same.
     let alice = TestClient::connect(address, "first", 1).await;
     assert_eq!((alice.entry.Zone, alice.entry.X), (9017, inside[0]));
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn the_teleporter_in_a_dungeon_leads_out() {
+    let temp = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write("quests.json", "[]");
+    write(
+        "teleport_destinations.json",
+        r#"[{"Id":4173501,"Continent":7001,"Name":"Outside","Dungeon":false,"Conditions":[]}]"#,
+    );
+    write(
+        "gameplay.json",
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":417,"TemplateId":3501},"Name":"Exit Teleportal",
+            "Level":1,"MaxHp":5000,"Exp":0,"IsVillager":true,"Spawns":[]}]}"#,
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    // It belongs to no event; its territory is filled when the dungeon opens.
+    let content = r#"{"eventTerritories": [{"id": 1, "placedIn": [9017], "npcs": [
+        {"npc": {"huntingZoneId": 417, "templateId": 3501}, "x": 41600.0, "y": 70009.0,
+            "z": 2214.0}]}]}"#;
+    catalog.apply_world_content(content).unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    gm::run(&mut alice, "/@teleport 9017 41576 70009 2214").await;
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    let exit = alice.receive_next::<S_SPAWN_NPC>().await;
+    assert_eq!((exit.HuntingZoneId, exit.TemplateId), (417, 3501));
+    alice
+        .send(C_NPC_CONTACT {
+            GameId: exit.GameId,
+        })
+        .await;
+    // Its menu, then the list of places.
+    for _ in 0..2 {
+        let page = alice.receive_next::<S_DIALOG>().await;
+        let answer = C_DIALOG {
+            Id: page.Id,
+            Index: 1,
+            ..Default::default()
+        };
+        alice.send(answer).await;
+    }
+    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, 7001);
     drop(alice);
     server.await.unwrap();
 }

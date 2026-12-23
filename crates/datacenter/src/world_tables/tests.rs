@@ -224,8 +224,28 @@ fn ordinary_monsters_stand_in_their_dungeons() {
     assert_eq!(standing(3204, 3204), 1);
     // Monsters like those of the land around it, and twelve prison doors.
     assert_eq!(standing(2101, 2101), 43);
+    // The ways out: Kriegar Hall has one at the entrance and one at the end, and so on.
+    let leads_out = |npc: &&crate::EventTerritoryNpc| {
+        let npc = npc.npc;
+        matches!(
+            tera_assets::travel_menu(npc.hunting_zone_id, npc.template_id),
+            Some(tera_assets::TravelMenu::Teleport(list))
+                if !tera_assets::teleport_list(list).is_empty()
+        )
+    };
+    let ways_out: std::collections::HashSet<i32> = territories
+        .iter()
+        .filter(|row| row.npcs.iter().any(|npc| leads_out(&npc)))
+        .flat_map(|row| row.placed_in.iter().copied())
+        .collect();
+    assert!(ways_out.len() >= 157, "{}", ways_out.len());
+    assert!(
+        [3008, 9087, 9871]
+            .iter()
+            .all(|zone| ways_out.contains(zone))
+    );
     // The doors of a village are no monsters.
-    assert_eq!(standing(9739, 739), 0);
+    assert_eq!(standing(9739, 739), 1, "only the way out");
     // One of four kinds stands in each of these places, and somebody always does.
     let draws = |row: &&crate::EventTerritory| row.npcs.iter().any(|npc| npc.chance.is_some());
     let drawn: Vec<_> = territories.iter().filter(draws).collect();

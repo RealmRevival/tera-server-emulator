@@ -208,7 +208,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The buffs that unlock the remaining locked skill categories (Spinning Counter, Counterpunch, the Valkyrie combos and others); those skills stay usable without them.
 - [ ] AI works that start event groups: 1,009 groups wait for works the AI tables lack, and 2,784 kinds of event NPCs have no AI profile. Skills that start events (`skill_events.tsv`) lack 54 groups.
 - [ ] Event groups that end when their NPC resets, dies or fights (`stopWhenReset`, `stopWhenDeath`, `stopWhenCombat`).
-- [ ] Villagers, chests, traps and barricades of ordinary dungeon territories (about 2,900 places).
+- [x] Teleporters of ordinary dungeon territories.
+- [ ] Other villagers, chests, traps and barricades of ordinary dungeon territories (about 2,700 places); objects that cast a skill when they die.
 - [ ] Spawn steps that send their NPCs at a target (`startAggro`, `targetNpcId`; 607 steps), and flocks (`Party@flock`).
 - [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, work-object spawns, console events, rank and timer UI, `npcAi`).
 - [ ] Aggro-rank or skill-used target expressions in `ShorttermTarget` triggers.
