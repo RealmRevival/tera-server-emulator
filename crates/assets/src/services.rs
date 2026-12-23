@@ -597,21 +597,30 @@ pub fn token_shop(token_id: u32) -> Option<&'static CurrencyShop> {
     token_shops().get(&token_id)
 }
 
-/// The shops of merchants by menu (`services/point_shops.tsv`). Goods that nothing on the server
-/// can use yet are held back; a shop whose goods all are stays without tabs.
+/// The shops of merchants by menu (`services/point_shops.tsv`,
+/// `services/merchant_token_shops.tsv`). Goods that nothing on the server can use yet are held
+/// back; a shop whose goods all are stays without tabs.
 fn merchant_shops() -> &'static HashMap<i32, CurrencyShop> {
     static TABLE: OnceLock<HashMap<i32, CurrencyShop>> = OnceLock::new();
     TABLE.get_or_init(|| {
+        let points = rows(crate::tables::POINT_SHOPS).map(|row| {
+            let offer = (row.get(3), 0);
+            (Currency::Reputation(row.get(0)), offer, row)
+        });
+        let tokens = rows(crate::tables::MERCHANT_TOKEN_SHOPS).map(|row| {
+            let offer = (row.get(3), row.get(4));
+            (Currency::Token(row.get(0)), offer, row)
+        });
         let mut table: HashMap<i32, CurrencyShop> = HashMap::new();
-        for row in rows(crate::tables::POINT_SHOPS) {
+        for (currency, offer, row) in points.chain(tokens) {
             let menu_id = row.get(1);
             let shop = table.entry(menu_id).or_insert_with(|| CurrencyShop {
-                currency: Currency::Reputation(row.get(0)),
+                currency,
                 menu_id,
                 tabs: Vec::new(),
             });
             if row.text(5).is_empty() {
-                shop.add(row.get(2), (row.get(3), 0));
+                shop.add(row.get(2), offer);
             }
         }
         table
@@ -633,6 +642,21 @@ pub fn merchant_shop(hunting_zone_id: u16, template_id: u32) -> Option<&'static 
     table.get(&(hunting_zone_id, template_id)).copied()
 }
 
+/// The merchant that trades for `token_id` and does have goods, as hunting zone and template.
+pub fn token_merchant(token_id: u32) -> Option<(u16, u32)> {
+    static TABLE: OnceLock<HashMap<u32, (u16, u32)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table = HashMap::new();
+        for (npc, shop) in shop_npcs().filter(|(_, shop)| !shop.tabs.is_empty()) {
+            if let Currency::Token(token) = shop.currency {
+                table.entry(token).or_insert(npc);
+            }
+        }
+        table
+    });
+    table.get(&token_id).copied()
+}
+
 /// Where the button of the request window leads that takes a player to the merchants for points,
 /// and from which level on (`services/reputation_merchants_place.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -652,15 +676,16 @@ pub fn reputation_merchants_place() -> MerchantsPlace {
     }
 }
 
-/// Whether an NPC merchant should take `token_id` as payment
-/// (`services/token_merchants.tsv`). Those shops are not modelled yet.
+/// Whether an NPC should take `token_id` as payment, but does not trade yet: it stands nowhere, or
+/// nothing can use its goods (`services/token_merchants.tsv`, [`merchant_shop`]).
 pub fn merchant_takes_token(token_id: u32) -> bool {
     static TABLE: OnceLock<HashSet<u32>> = OnceLock::new();
     TABLE
         .get_or_init(|| {
-            rows(crate::tables::TOKEN_MERCHANTS)
-                .map(|row| row.get(0))
-                .collect()
+            let shops = rows(crate::tables::MERCHANT_TOKEN_SHOPS);
+            let mut taken: HashSet<u32> = shops.map(|row| row.get(0)).collect();
+            taken.extend(rows(crate::tables::TOKEN_MERCHANTS).map(|row| row.get::<u32>(0)));
+            taken
         })
         .contains(&token_id)
 }

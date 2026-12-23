@@ -97,8 +97,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/pegasus_routes.tsv` | Pegasus routes per menu: flight path, fee, least level, region names of both ends, and whether the flight starts without the map. The Village Atlas lists their destinations |
 | `services/reusable_travel_items.tsv` | Teleport scrolls and Village Atlases that stay in the bag when used |
 | `services/token_shops.tsv` | The shop each token item opens when used: menu (window title, `MenuList`), tab (`StrSheet_Npc`), item and price in tokens, in shop order. Only tokens and goods that the client has and names are listed |
-| `services/token_merchants.tsv` | Tokens without a shop of their own that NPCs take: menu and NPC (hunting zone and template). Only used to tell the player; those shops are not modelled |
+| `services/token_merchants.tsv` | Tokens without a shop of their own whose merchants stand nowhere: menu and NPC (hunting zone and template). Only used to tell the player; those shops are not modelled |
 | `services/point_shops.tsv` | Goods of the shops for reputation points in shop order: reputation, menu (window title, `MenuList`), tab (`StrSheet_Npc`), item, whether the tab is known or inferred, and why an item is held back, if it is. Prices and grades come from the client data |
+| `services/merchant_token_shops.tsv` | Goods of merchants that take a token which opens no shop itself: token, menu, tab, item, price in tokens, and why an item is held back, if it is. Only goods that the client has and names are listed |
 | `services/shop_npcs.tsv` | Merchants that take something else than gold, and the menu of their shop |
 | `services/reputation_merchants_place.tsv` | Where the button of the request window leads, and from which level on |
 | `services/trade_broker.tsv` | Fees and limits of the trade broker, each with its certainty. The client data names the fees and the limit of offers without their values; a text of the client names the three days of the average price |

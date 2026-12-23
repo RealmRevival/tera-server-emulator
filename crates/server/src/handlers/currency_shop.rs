@@ -14,7 +14,7 @@ use std::{
 
 use tera_assets::{Currency, CurrencyShop};
 use tera_database::{Container, ShopPurchase};
-use tera_datacenter::RuntimeCatalog;
+use tera_datacenter::{QuestNpc, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
@@ -378,8 +378,18 @@ pub(crate) async fn use_token(
     if shop.is_some() {
         return system_chat("The shop for this token is closed: its event is over.");
     }
+    if let Some((zone, template)) = tera_assets::token_merchant(token) {
+        let npc = QuestNpc {
+            hunting_zone_id: zone,
+            template_id: template,
+        };
+        let name = catalog.combat.npc(npc).map(|npc| npc.name.trim());
+        let name = name.filter(|name| !name.is_empty());
+        let name = name.unwrap_or("A merchant");
+        return system_chat(&format!("{name} takes this token."));
+    }
     system_chat(if tera_assets::merchant_takes_token(token) {
-        "A merchant takes this token, but token merchants do not trade yet."
+        "A merchant takes this token, but does not trade yet."
     } else {
         "No shop for this token is known."
     })

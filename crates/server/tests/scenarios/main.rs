@@ -62,6 +62,7 @@ mod reactions;
 mod resurrection;
 mod services;
 mod skills;
+mod token_merchants;
 mod token_shops;
 mod trades;
 mod travel;
