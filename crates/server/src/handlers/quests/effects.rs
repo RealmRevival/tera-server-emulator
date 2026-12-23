@@ -6,21 +6,19 @@ use tera_database::{QuestItemChange, QuestItemMode};
 use tera_datacenter::{JournalTask, QuestReward, RuntimeCatalog};
 
 pub(crate) fn task_item_changes(quest: i32, task: &JournalTask) -> Vec<QuestItemChange> {
-    // A delivery requires its items. Other tasks only clean up what the player still holds on
-    // completion (#46: a read letter is already gone when
-    // the next visit lists it again).
-    let discard = if task.kind() == tera_datacenter::TaskKind::DeliverItem {
-        QuestItemMode::Exact
-    } else {
-        QuestItemMode::DiscardOwned
-    };
     let mut changes = Vec::new();
-    for (items, sign, mode) in [
-        (&task.consumed_items, -1, discard),
-        (&task.granted_items, 1, QuestItemMode::Exact),
-    ] {
+    for (items, sign) in [(&task.consumed_items, -1), (&task.granted_items, 1)] {
         for item in items {
             if item.item_id != 0 && item.amount > 0 {
+                // A delivery requires what it asks for. Whatever else a task lists it only cleans
+                // up on completion, as far as the player still holds it: the tool and the material
+                // of the goods it asks for (706 lists 100 of each), a letter that has been read
+                // (#46).
+                let mode = if sign > 0 || task.demands(item.item_id) {
+                    QuestItemMode::Exact
+                } else {
+                    QuestItemMode::DiscardOwned
+                };
                 let present =
                     sign > 0 && tera_assets::is_task_present(quest, task.id, item.item_id);
                 changes.push(QuestItemChange {
@@ -272,6 +270,23 @@ mod tests {
             [
                 (1, -2, QuestItemMode::DiscardOwned),
                 (2, 3, QuestItemMode::Exact)
+            ]
+        );
+        // A delivery demands the goods, not what is left of the tool and the material.
+        let task: JournalTask = serde_json::from_str(
+            r#"{"Id":7,"Kind":7,"Objectives":[{"ItemId":5026,"RequiredCount":5}],
+                "ConsumedItems":[{"ItemId":5026,"Amount":5},{"ItemId":5025,"Amount":100}]}"#,
+        )
+        .unwrap();
+        let modes: Vec<_> = task_item_changes(706, &task)
+            .iter()
+            .map(|change| (change.item, change.mode))
+            .collect();
+        assert_eq!(
+            modes,
+            [
+                (5026, QuestItemMode::Exact),
+                (5025, QuestItemMode::DiscardOwned)
             ]
         );
         // The bait of the fishing mission comes once per character.

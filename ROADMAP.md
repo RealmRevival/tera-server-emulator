@@ -109,6 +109,7 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] 2026-12-18 leads: Emun's Encouragement (`98270001`) run speed (bonus 190 = class 60 + authored 130); camera jumps on the 170/110 peace/combat speed switch after short fights.
 - [ ] Quest NPCs come and go exactly when their task is done (1,075 rows of `npc/phases.tsv`): an NPC who moves on with a task is not gone while it lasts, and nobody stands in two places. On Stepstone Isle look at Anya and Emun in the woods of the arrival, Walgrey in the village and at the camp, and the camp after the World Tree.
 - [ ] The battle of Shadetree (59906): one Argon Predator and one of each ally, also after a new login in the middle of it, and everything once more after giving the quest up inside and taking it again.
+- [ ] "Cultists' Conspiracy" (706, level 21): mix five of the goods and hand them over; the tool is gone afterwards.
 - [ ] Hand in 59906 with a full bag: Walgrey stays, also after a new login, and pays once there is room.
 - [ ] Packs of monsters beyond Velika stand around their spot, none in a wall or in the air.
 

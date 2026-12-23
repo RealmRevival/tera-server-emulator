@@ -372,6 +372,72 @@ async fn whoever_takes_a_quest_waits_until_its_reward_finds_room() {
     server.await.unwrap();
 }
 
+/// Task 7 of 706 asks for five goods and lists 100 of the tool and of the material they are made
+/// of. The player has one tool left and no material.
+#[tokio::test]
+async fn a_delivery_does_not_ask_for_what_its_goods_were_made_of() {
+    const GOODS: u32 = 5026;
+    const TOOL: u32 = 5025;
+    let dir = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let start = tera_database::QuestStart {
+        id: 706,
+        step: 7,
+        target_count: 1,
+    };
+    db.lock().accept_quest(1, start).unwrap();
+    std::fs::write(
+        dir.path().join("quests.json"),
+        r#"[{"QuestId":706,"IsMission":false,"Tasks":[
+        {"Id":7,"NextId":8,"Kind":7,"DialogTextId":3,"CompleteButton":"Okay.","Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":5,"ItemId":5026}],
+            "ConsumedItems":[{"ItemId":5026,"Amount":5},{"ItemId":5025,"Amount":100},{"ItemId":5024,"Amount":100}]},
+        {"Id":8,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":94}],"RequiredCount":1}]}
+    ]}]"#,
+    )
+    .unwrap();
+    let rules = dir.path().join("gameplay.json");
+    std::fs::write(
+        &rules,
+        r#"{"QuestActors":[{"Name":"Padraig","Template":{"HuntingZoneId":9,"TemplateId":93},
+        "Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},"Radius":350}]}"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let actor = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+
+    // Four goods are not enough, five are.
+    for (goods, step) in [(4, 7), (1, 8)] {
+        let given = [(GOODS, goods), (TOOL, 1)];
+        db.lock().exchange(1, &given, 0).unwrap().unwrap();
+        client.send(C_NPC_CONTACT { GameId: actor }).await;
+        // The menu, then what Padraig says.
+        for _ in 0..2 {
+            let frames = client.frames_so_far().await;
+            let is_page = |frame: &&Vec<u8>| field_u16(frame, 2).unwrap() == opcode::S_DIALOG;
+            let page = S_DIALOG::decode(frames.iter().rfind(is_page).unwrap()).unwrap();
+            client
+                .send(C_DIALOG {
+                    Id: page.Id,
+                    Index: page.Buttons[0].Index,
+                    ..Default::default()
+                })
+                .await;
+        }
+        client.frames_so_far().await;
+        assert_eq!(db.lock().quest_journal(1).unwrap()[0].step, step);
+    }
+    let bag = db.lock().items(1, Container::Inventory).unwrap();
+    assert!(
+        !bag.iter()
+            .any(|item| [GOODS, TOOL].contains(&item.template))
+    );
+    drop(client);
+    server.await.unwrap();
+}
+
 /// Talks to `actor` and presses the first button of each page until the quest is handed in.
 async fn turn_in(client: &mut TestClient, actor: u64) {
     client.send(C_NPC_CONTACT { GameId: actor }).await;
