@@ -19,6 +19,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Players find guilds in the guild window: by words, level, size, play style and way to join.
 - Players apply to a guild with a message, and the guild accepts or refuses them, even while they are offline.
 - Guild masters write a text for the guild finder and choose who can join. Players without a guild can register a message, and guilds invite them from the list.
+- The menu over a name opens for party members and names in the chat, also of players far away or offline.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

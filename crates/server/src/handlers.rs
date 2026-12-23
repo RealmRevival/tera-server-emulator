@@ -35,6 +35,7 @@ pub(crate) mod lobby;
 pub(crate) mod mail;
 pub(crate) mod matching;
 pub(crate) mod merchant;
+pub(crate) mod name_cards;
 pub(crate) mod options;
 pub(crate) mod paperdoll;
 pub(crate) mod party;
@@ -147,6 +148,7 @@ pub enum Handler {
     Chat,
     Channels,
     Interactions,
+    NameCards,
     Trade,
     Companions,
     /// The state of skill polishing; what changes it belongs to [`Self::Enchanting`].
@@ -195,6 +197,7 @@ impl Handler {
             Self::Chat => "session.route.chat",
             Self::Channels => "session.route.channels",
             Self::Interactions => "session.route.interactions",
+            Self::NameCards => "session.route.name_cards",
             Self::Trade => "session.route.trade",
             Self::Polishing => "session.route.polishing",
             Self::EpInfo => "session.route.ep_info",
@@ -462,7 +465,8 @@ impl Registry {
             C_WHISPER => C_WHISPER => Social,
             C_CHAT => C_CHAT => Chat,
             C_LIST_CHANNEL => C_LIST_CHANNEL => Channels,
-            C_ASK_INTERACTIVE => C_ASK_INTERACTIVE => Interactions,
+            C_ASK_INTERACTIVE => C_ASK_INTERACTIVE => NameCards,
+            C_ASK_INTERACTIVE_BY_DBID => C_ASK_INTERACTIVE_BY_DBID => NameCards,
             C_USER_AIM => C_USER_AIM => Interactions,
             C_SELECT_CHANNEL => C_SELECT_CHANNEL => Channels,
             C_CANCEL_SELECT_CHANNEL => C_CANCEL_SELECT_CHANNEL => Channels,

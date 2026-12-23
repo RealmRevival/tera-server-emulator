@@ -93,6 +93,15 @@ pub struct Store {
     guild_sizes: std::cell::RefCell<HashMap<i32, (std::time::Instant, i64, i32)>>,
 }
 
+pub struct CharacterCard {
+    pub id: i32,
+    pub name: String,
+    pub gender: i32,
+    pub race: i32,
+    pub class: i32,
+    pub level: i32,
+}
+
 pub struct Selected {
     pub character: LobbyEntry,
     pub exp: i64,
@@ -239,6 +248,26 @@ impl Store {
                 "SELECT id FROM characters WHERE name=?1 COLLATE NOCASE",
                 [name],
                 |row| row.get(0),
+            )
+            .optional()
+    }
+
+    /// Who a character is, whether it is online or not.
+    pub fn character_card(&self, id: i32) -> Result<Option<CharacterCard>> {
+        self.connection
+            .query_row(
+                "SELECT id, name, gender, race, class, level FROM characters WHERE id=?1",
+                [id],
+                |row| {
+                    Ok(CharacterCard {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        gender: row.get(2)?,
+                        race: row.get(3)?,
+                        class: row.get(4)?,
+                        level: row.get(5)?,
+                    })
+                },
             )
             .optional()
     }

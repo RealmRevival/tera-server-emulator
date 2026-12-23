@@ -230,6 +230,10 @@ The client asks the player and sends an ordinary `C_USE_ITEM`: `ItemId` and `DbI
 
 `C_REQUEST_NONDB_ITEM_INFO` names an item and the contract of an open shop, 0 without one; the number between them was 0 in every place that sends it. `S_REPLY_NONDB_ITEM_INFO` has three lists that compare the item with worn gear, then the kind, masterwork, the enchant level, the grade of an unidentified item, the gear a crystal is bound to and the seconds left (only read for items with a time). The fields were named by the places of the same model that `S_SHOW_ITEM_TOOLTIP` fills. Four fields keep `Unk` names; the client does not use the first two.
 
+## The menu over a name
+
+`C_ASK_INTERACTIVE_BY_DBID` carries where the menu opens (1 chat, 2 party window), the number of the character and its server; `C_ASK_INTERACTIVE` names the player instead. Both are answered by `S_ANSWER_INTERACTIVE`, and the client opens no menu before. It shows the invitation into a party when `HasParty` is false and the one into a guild when `HasGuild` is false; everything else follows from its own lists.
+
 ## Settings kept on the server
 
 `C_REQUEST_CLIENT_UI_SETTING` and `C_REQUEST_CLIENT_CHAT_OPTION_SETTING` carry the account of `S_LOGIN_ACCOUNT_INFO`. A save holds every window that is not at its usual place, so it replaces the last one. The entries of the save and of the answer differ for windows (a byte against 32 bits) and agree for the chat. The names of `Padding` and of the three colour bytes are Inferred. The settings for buffs are one block of data in three parts that only the client reads; `S_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION` has no reader in the client and is not sent.

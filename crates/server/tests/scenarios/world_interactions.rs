@@ -455,6 +455,78 @@ async fn name_cards_answer_and_aims_reach_the_space() {
     server.await.unwrap();
 }
 
+/// The client offers an invitation to whoever has no party or guild by this answer.
+#[tokio::test]
+async fn the_menu_over_a_name_offers_only_what_works() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    let clara = C_CREATE_USER {
+        Name: "Clara".into(),
+        ..Default::default()
+    };
+    assert!(db.lock().create("third", &clara).unwrap());
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "UPDATE characters SET zone_id=5,x=16320,y=1253,z=-4410 WHERE id=2;
+             UPDATE characters SET level=40,race=1,gender=1,class=4 WHERE id=3;",
+        )
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::default(), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let by_id = |id: u32, kind: i32| C_ASK_INTERACTIVE_BY_DBID {
+        Type: kind,
+        PlayerId: id,
+        ServerId: 2800,
+    };
+    let by_name = |name: &str| C_ASK_INTERACTIVE {
+        Name: name.into(),
+        Type: 1,
+        ServerId: 2800,
+    };
+    let shown = |card: &S_ANSWER_INTERACTIVE| {
+        let invitations = (!card.HasParty, !card.HasGuild);
+        (card.Name.clone(), card.PlayerId, card.Type, invitations)
+    };
+
+    // Far away, but there: both invitations work.
+    alice.send(by_id(2, 1)).await;
+    let card = alice.receive_next::<S_ANSWER_INTERACTIVE>().await;
+    assert_eq!(shown(&card), ("Boris".into(), 2, 1, (true, true)));
+    assert_eq!(card.ServerId, 2800);
+    // A member of a party, from the party window.
+    form_party(&mut alice, &mut boris, "Boris").await;
+    alice.send(by_id(2, 2)).await;
+    let card = alice.receive_next::<S_ANSWER_INTERACTIVE>().await;
+    assert_eq!(shown(&card), ("Boris".into(), 2, 2, (false, true)));
+    // Nobody has these numbers and this name, so the next answer is about Clara, who is offline.
+    for nobody in [0, 99, u32::MAX] {
+        alice.send(by_id(nobody, 1)).await;
+    }
+    alice.send(by_name("Nobody")).await;
+    alice.send(by_id(3, 1)).await;
+    alice.send(by_name("clara")).await;
+    for _ in 0..2 {
+        let card = alice.receive_next::<S_ANSWER_INTERACTIVE>().await;
+        assert_eq!(shown(&card), ("Clara".into(), 3, 1, (false, false)));
+        assert_eq!((card.Level, card.TemplateId), (40, 10_405));
+    }
+    // A flood is answered only in part.
+    for _ in 0..200 {
+        alice.send(by_id(3, 1)).await;
+    }
+    let frames = alice.frames_so_far().await;
+    let answers = frames
+        .iter()
+        .filter(|frame| field_u16(frame, 2).unwrap() == S_ANSWER_INTERACTIVE::OPCODE)
+        .count();
+    assert!((1..200).contains(&answers), "{answers}");
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
 #[tokio::test]
 async fn party_looting_positions_leader_changes_and_bans_reach_the_members() {
     let (address, server) = start_test_world(None).await;

@@ -86,6 +86,17 @@ pub(super) async fn run(
             session.out.send_all(frames).await?;
             Ok(Handled)
         }
+        Handler::NameCards => {
+            let Some(active) = entered(&mut session.visit) else {
+                return Ok(Handled);
+            };
+            if active.questions.allows(tokio::time::Instant::now())
+                && let Some(card) = crate::handlers::name_cards::dispatch(ctx, code, packet).await?
+            {
+                session.out.send(card).await?;
+            }
+            Ok(Handled)
+        }
         Handler::Trade => trade(session, ctx, code, packet).await,
         Handler::Companions => {
             // The client asks for the list while it still loads its first map.
