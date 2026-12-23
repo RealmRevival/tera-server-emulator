@@ -694,7 +694,7 @@ pub(crate) fn dist_sq_2d(a: [f32; 3], b: [f32; 3]) -> f32 {
     dx * dx + dy * dy
 }
 
-fn dist_sq_3d(a: [f32; 3], b: [f32; 3]) -> f32 {
+pub(crate) fn dist_sq_3d(a: [f32; 3], b: [f32; 3]) -> f32 {
     let dx = a[0] - b[0];
     let dy = a[1] - b[1];
     let dz = a[2] - b[2];

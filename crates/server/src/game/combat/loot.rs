@@ -44,14 +44,27 @@ pub(super) async fn handle_loot(
     visit: &mut Visit,
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
+    let drop = C_TRY_LOOT_DROPITEM::decode(packet)?.GameId;
+    let (_, xyz) = visit.location();
+    pick_up(db, catalog, npcs, visit, drop, xyz).await
+}
+
+/// Takes the drop `id` for the player, who reaches for it from `xyz` or sends a companion there.
+/// It stays where it is if the player may not have it or has no room.
+pub(crate) async fn pick_up(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    npcs: WorldNpcs,
+    visit: &mut Visit,
+    id: u64,
+    xyz: [f32; 3],
+) -> io::Result<Vec<Vec<u8>>> {
     if visit.vitals().hp <= 0 {
         return Ok(Vec::new());
     }
-    let req = C_TRY_LOOT_DROPITEM::decode(packet)?;
     let space = visit.world_space();
-    let (_, xyz) = visit.location();
     let owner = visit.character().Id;
-    let Some(drop) = npcs.lock().claim_drop(space, req.GameId, owner, xyz) else {
+    let Some(drop) = npcs.lock().claim_drop(space, id, owner, xyz) else {
         return Ok(Vec::new());
     };
     match visit.pick_up(drop)? {

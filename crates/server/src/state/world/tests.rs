@@ -58,6 +58,76 @@ async fn select_first(db: &Database, players: online::Players) -> std::io::Resul
     .await
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_companion_loses_energy_only_while_it_is_out_and_leaves_without_any() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let sql =
+        "INSERT INTO owned_companions (id,character_id,template,energy,active) VALUES (7,1,1,3,1)";
+    let direct = rusqlite::Connection::open(&path).unwrap();
+    direct.execute(sql, []).unwrap();
+    let file = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+    file(
+        "companions.json",
+        r#"{"Storage":10,"Templates":[{"Id":1,"Partner":false,"MaxEnergy":100,"Name":"Fetch",
+            "Npc":{"HuntingZoneId":1023,"TemplateId":84000}}]}"#,
+    );
+    file(
+        "npcs.tsv",
+        "header\n1023\t84000\t840\t1\t10\t1\t0\tFetch\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t60\t110\t[]\n",
+    );
+    let catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    let come = async |visit: &mut Visit| {
+        let come = crate::companions::enter(db.clone(), &catalog, visit).await;
+        assert_eq!(come.unwrap().len(), 1);
+    };
+    let wait = async |visit: &mut Visit, seconds: u64| {
+        tokio::time::advance(std::time::Duration::from_secs(seconds)).await;
+        let npcs = Default::default();
+        let tick = crate::companions::tick(db.clone(), catalog.clone(), npcs, visit);
+        tick.await.unwrap()
+    };
+    come(&mut visit).await;
+    assert!(wait(&mut visit, 59).await.is_empty());
+    let frames = wait(&mut visit, 1).await;
+    assert_eq!(frames.len(), 1);
+    let told = S_CHANGE_SERVANT_ENERGY::decode(&frames[0]).unwrap();
+    assert_eq!((told.CompanionId, told.Energy), (7, 2));
+    assert_eq!(visit.companion().unwrap().Energy, 2);
+
+    // An hour at home costs nothing, but going home does not start the minute anew.
+    assert!(wait(&mut visit, 50).await.is_empty());
+    crate::companions::hide(&mut visit).unwrap();
+    assert!(wait(&mut visit, 3_600).await.is_empty());
+    come(&mut visit).await;
+    assert_eq!(visit.companion().unwrap().Energy, 2);
+    assert_eq!(wait(&mut visit, 10).await.len(), 1);
+
+    let last = wait(&mut visit, 60).await;
+    let codes: Vec<_> = last
+        .iter()
+        .map(|frame| tera_protocol::field_u16(frame, 2).unwrap())
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            opcode::S_CHANGE_SERVANT_ENERGY,
+            opcode::S_SYSTEM_MESSAGE,
+            opcode::S_REQUEST_DESPAWN_SERVANT
+        ]
+    );
+    assert!(visit.companion().is_none());
+    // It does not come back by itself.
+    let come = crate::companions::enter(db.clone(), &catalog, &mut visit).await;
+    assert!(come.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_reaction_that_found_the_mailbox_full_still_ends_the_skill() {
     let dir = tempfile::tempdir().unwrap();

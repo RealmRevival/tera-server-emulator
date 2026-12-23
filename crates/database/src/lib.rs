@@ -31,7 +31,7 @@ pub use broker::{
     Withdrawal,
 };
 pub use clock::{Clock, ClockStart, computer_time};
-pub use companions::{AdoptOutcome, Companion, NewCompanion};
+pub use companions::{AdoptOutcome, Companion, Meal, MealOutcome, NewCompanion};
 pub use contacts::Contact;
 pub use crests::Crests;
 pub use dungeon_returns::Place;

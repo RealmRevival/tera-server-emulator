@@ -97,6 +97,12 @@ CREATE TABLE IF NOT EXISTS owned_companions (
     active INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_companions_char ON owned_companions(character_id);
+-- Abilities of companions that their owner has turned on.
+CREATE TABLE IF NOT EXISTS companion_switches (
+    companion_id INTEGER NOT NULL REFERENCES owned_companions(id) ON DELETE CASCADE,
+    ability INTEGER NOT NULL,
+    PRIMARY KEY (companion_id, ability)
+);
 CREATE TABLE IF NOT EXISTS character_dungeon_entries (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     continent_id INTEGER NOT NULL,

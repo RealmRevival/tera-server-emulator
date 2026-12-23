@@ -13,6 +13,10 @@ attack_stat_rate	0.01
 block_ally_damage_share	0.3
 combat_timeout_pve_ms	15000
 combat_timeout_pvp_ms	20000
+companion_energy_sec	60
+companion_least_energy	0.1
+companion_loot_range	400
+companion_switches	3
 critical_damage_rate	1
 critical_heal_chance	0.1
 critical_heal_power	1.5

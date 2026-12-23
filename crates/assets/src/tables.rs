@@ -145,6 +145,8 @@ tables! {
     TOKEN_SHOPS => "services/token_shops.tsv",
     TOKEN_MERCHANTS => "services/token_merchants.tsv",
     MERCHANT_TOKEN_SHOPS => "services/merchant_token_shops.tsv",
+    COMPANION_ABILITIES => "services/companion_abilities.tsv",
+    COMPANION_FOODS => "services/companion_foods.tsv",
     POINT_SHOPS => "services/point_shops.tsv",
     SHOP_NPCS => "services/shop_npcs.tsv",
     REPUTATION_MERCHANTS_PLACE => "services/reputation_merchants_place.tsv",

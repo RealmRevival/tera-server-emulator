@@ -10,6 +10,8 @@ use crate::{actors, online::Online};
 
 const TICK: Duration = Duration::from_millis(100);
 const STOP_RANGE: f32 = 95.0;
+/// How close a companion goes to what its owner wants.
+pub const ERRAND_RANGE: f32 = 40.0;
 const SPEED: i16 = 220;
 
 /// Why an actor appears or goes (`SPAWN_REASON` on the wire): it was summoned or dismissed.
@@ -95,16 +97,16 @@ impl Follower {
         }
     }
 
-    /// The next step toward an owner at `owner`; `None` once close enough.
-    fn step(&mut self, owner: [f32; 3]) -> io::Result<Option<Vec<u8>>> {
+    /// The next step toward `goal`; `None` once closer than `stop`.
+    fn step(&mut self, goal: [f32; 3], stop: f32) -> io::Result<Option<Vec<u8>>> {
         actor!(self, actor => {
             let from = [actor.X, actor.Y, actor.Z];
-            let delta = [owner[0] - from[0], owner[1] - from[1], owner[2] - from[2]];
+            let delta = [goal[0] - from[0], goal[1] - from[1], goal[2] - from[2]];
             let distance = delta.iter().map(|value| value.powi(2)).sum::<f32>().sqrt();
-            if distance <= STOP_RANGE + 0.01 {
+            if distance <= stop + 0.01 {
                 return Ok(None);
             }
-            let step = (f32::from(SPEED) * TICK.as_secs_f32()).min(distance - STOP_RANGE);
+            let step = (f32::from(SPEED) * TICK.as_secs_f32()).min(distance - stop);
             let offset = delta.map(|value| value * step / distance);
             let angle = delta[1].atan2(delta[0]);
             let heading = (angle * (32768.0 / std::f32::consts::PI)) as i32 as i16;
@@ -130,15 +132,24 @@ impl Follower {
 }
 
 /// Moves the followers of `owner` one tick and tells the players who see them; returns the
-/// frames for the owner, none when every follower is close enough.
-pub fn follow(online: &mut Online, owner: i32) -> io::Result<Vec<Vec<u8>>> {
+/// frames for the owner, none when every follower is close enough. The companion goes to its
+/// `errand` first.
+pub fn follow(
+    online: &mut Online,
+    owner: i32,
+    errand: Option<[f32; 3]>,
+) -> io::Result<Vec<Vec<u8>>> {
     let Some(player) = online.players.get_mut(&owner) else {
         return Ok(Vec::new());
     };
     let position = [player.x, player.y, player.z];
     let mut frames = Vec::new();
     for follower in &mut player.followers {
-        if let Some(frame) = follower.step(position)? {
+        let (goal, stop) = match errand {
+            Some(place) if follower.kind() == FollowerKind::Companion => (place, ERRAND_RANGE),
+            _ => (position, STOP_RANGE),
+        };
+        if let Some(frame) = follower.step(goal, stop)? {
             frames.push((follower.kind(), follower.id(), frame));
         }
     }

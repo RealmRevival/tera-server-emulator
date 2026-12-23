@@ -107,6 +107,35 @@ pub struct Companions {
     /// Companions a character can keep at first (`ServantConfig/Storage@initSize`).
     pub storage: u32,
     pub templates: Vec<CompanionTemplate>,
+    #[serde(default)]
+    pub abilities: Vec<CompanionAbility>,
+    #[serde(default)]
+    pub foods: Vec<CompanionFood>,
+    /// The experience a pet needs for the next level, from level 1 on (`PetLevel`).
+    #[serde(default)]
+    pub levels: Vec<i32>,
+}
+
+/// Something a companion can do for its owner (`ServantSkill/AbilityInfo`).
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct CompanionAbility {
+    pub id: i32,
+    /// What it does (`Ability@type`).
+    pub work: i32,
+    /// The player turns it on and off (`Category@type`).
+    pub switch: bool,
+    /// Only one of a kind can be on (`Category@kind`); 0 for none.
+    pub kind: i32,
+}
+
+/// What gives a companion energy back: food for pets, presents for partners.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct CompanionFood {
+    pub item: u32,
+    pub energy: i32,
+    pub partner: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -117,6 +146,8 @@ pub struct CompanionTemplate {
     pub partner: bool,
     pub npc: QuestNpc,
     pub max_energy: i32,
+    #[serde(default)]
+    pub max_level: i32,
     /// `defaultName`, a reference the client resolves (`@servant:1`).
     pub name: String,
 }
@@ -124,6 +155,16 @@ pub struct CompanionTemplate {
 impl Companions {
     pub fn get(&self, id: i32) -> Option<&CompanionTemplate> {
         self.templates.iter().find(|template| template.id == id)
+    }
+
+    pub fn ability(&self, id: i32) -> Option<&CompanionAbility> {
+        self.abilities.iter().find(|ability| ability.id == id)
+    }
+
+    /// What `item` gives back to a partner, or to a pet.
+    pub fn food(&self, item: u32, partner: bool) -> Option<&CompanionFood> {
+        let mut foods = self.foods.iter();
+        foods.find(|food| (food.item, food.partner) == (item, partner))
     }
 }
 

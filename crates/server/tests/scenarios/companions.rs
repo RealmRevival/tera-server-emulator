@@ -5,8 +5,18 @@ use super::*;
 const PET_ITEM: u32 = 92138;
 const PARTNER_ITEM: u32 = 299030;
 const TIMED_ITEM: u32 = 92139;
+/// Gives a pet that loots, loots gold, gathers, opens the bank and drinks potions.
+const HELPER_ITEM: u32 = 202365;
+const FOOD: u32 = 206046;
+const SWORD: u32 = 30_000;
+const GOLD: u32 = 20_000_000;
+/// The abilities of the helper.
+const LOOTS: i32 = 31;
+const LOOTS_GOLD: i32 = 41;
+const GATHERS: i32 = 51;
 
-/// A world where Alice holds three pet licenses, a partner and a pet for three days.
+/// A world where Alice holds three pet licenses, a partner, a pet for three days, one that
+/// helps, and four meals.
 fn companion_world(temp: &tempfile::TempDir, storage: u32) -> (Database, Arc<RuntimeCatalog>) {
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
@@ -14,16 +24,24 @@ fn companion_world(temp: &tempfile::TempDir, storage: u32) -> (Database, Arc<Run
         .unwrap()
         .execute_batch(&format!(
             "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
-             VALUES (1,{PET_ITEM},0,0,3),(1,{PARTNER_ITEM},0,1,1),(1,{TIMED_ITEM},0,2,1);"
+             VALUES (1,{PET_ITEM},0,0,3),(1,{PARTNER_ITEM},0,1,1),(1,{TIMED_ITEM},0,2,1),
+                    (1,{HELPER_ITEM},0,3,1),(1,{FOOD},0,4,4);"
         ))
         .unwrap();
     let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    file(
+        "item_metadata.json",
+        &format!(
+            r#"{{"equipment":{{}},"categories":{{}},"cooldowns":{{}},"max_stacks":{{"{FOOD}":100,"{PET_ITEM}":10}}}}"#
+        ),
+    );
     file(
         "item_use.json",
         &format!(
             r#"[{{"TemplateId":{PET_ITEM},"Category":"servant","CombatItemType":"GET_SERVANT","CompanionId":84}},
                 {{"TemplateId":{TIMED_ITEM},"Category":"servant","CombatItemType":"GET_SERVANT","CompanionId":84,"CompanionDays":3}},
-                {{"TemplateId":{PARTNER_ITEM},"Category":"servant","CombatItemType":"GET_SERVANT","CompanionId":1000}}]"#
+                {{"TemplateId":{PARTNER_ITEM},"Category":"servant","CombatItemType":"GET_SERVANT","CompanionId":1000}},
+                {{"TemplateId":{HELPER_ITEM},"Category":"servant","CombatItemType":"GET_SERVANT","CompanionId":80}}]"#
         ),
     );
     file(
@@ -31,7 +49,12 @@ fn companion_world(temp: &tempfile::TempDir, storage: u32) -> (Database, Arc<Run
         &format!(
             r#"{{"Storage":{storage},"Templates":[
                 {{"Id":84,"Partner":false,"Npc":{{"HuntingZoneId":1023,"TemplateId":84000}},"MaxEnergy":100,"Name":"@servant:84"}},
-                {{"Id":1000,"Partner":true,"Npc":{{"HuntingZoneId":1023,"TemplateId":85000}},"MaxEnergy":300,"Name":"@servant:1003"}}]}}"#
+                {{"Id":1000,"Partner":true,"Npc":{{"HuntingZoneId":1023,"TemplateId":85000}},"MaxEnergy":300,"Name":"@servant:1003"}},
+                {{"Id":80,"Partner":false,"Npc":{{"HuntingZoneId":1023,"TemplateId":84000}},"MaxEnergy":100,"MaxLevel":10,"Name":"Helper"}}],
+                "Abilities":[{{"Id":21,"Work":2,"Switch":false,"Kind":0}},{{"Id":31,"Work":3,"Switch":true,"Kind":1}},
+                {{"Id":41,"Work":4,"Switch":true,"Kind":1}},{{"Id":51,"Work":5,"Switch":true,"Kind":1}},
+                {{"Id":82,"Work":6,"Switch":true,"Kind":2}}],
+                "Foods":[{{"Item":{FOOD},"Energy":30,"Partner":false}}],"Levels":[1633,1936]}}"#
         ),
     );
     file(
@@ -330,6 +353,239 @@ async fn a_timed_companion_leaves_everyones_sight_when_its_time_is_over() {
     ping_only(&mut alice).await;
     drop((alice, boris));
     server.await.unwrap();
+}
+
+/// Alice with her helper out, and what it can do.
+struct Helped {
+    alice: TestClient,
+    db: Database,
+    address: std::net::SocketAddr,
+    server: tokio::task::JoinHandle<()>,
+    pet: ServantInfo,
+    actor: u64,
+    _temp: tempfile::TempDir,
+}
+
+impl Helped {
+    async fn new(connections: usize) -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let (db, catalog) = companion_world(&temp, 10);
+        let (address, server) = host_test_world(db.clone(), catalog, None, connections).await;
+        let mut alice = TestClient::connect(address, "first", 1).await;
+        let pet = adopt(&mut alice, HELPER_ITEM).await;
+        summon(&mut alice, &pet).await;
+        let out = alice.receive_next::<S_REQUEST_SPAWN_SERVANT>().await;
+        let ids: Vec<_> = pet
+            .Abilities
+            .iter()
+            .map(|own| (own.Id, own.Active))
+            .collect();
+        assert_eq!(ids, [21, 31, 41, 51, 82].map(|id| (id, false)));
+        assert_eq!(out.Abilities, pet.Abilities);
+        Self {
+            alice,
+            db,
+            address,
+            server,
+            pet,
+            actor: out.GameId,
+            _temp: temp,
+        }
+    }
+
+    async fn press(&mut self, ability: i32) {
+        let press = C_SERVANT_ABILITY {
+            GameId: self.actor,
+            Ability: ability,
+        };
+        self.alice.send(press).await;
+    }
+
+    /// Presses a switch; returns what is on then.
+    async fn switch(&mut self, ability: i32) -> Vec<i32> {
+        self.press(ability).await;
+        let told = self.alice.receive_next::<S_SERVANT_ABILITY>().await;
+        assert_eq!(told.GameId, self.actor);
+        let on = told.Abilities.iter().filter(|ability| ability.Active);
+        on.map(|ability| ability.Id).collect()
+    }
+
+    async fn told(&mut self, name: &str) {
+        let start = format!("@{}", tera_protocol::sysmsg::id(name).unwrap());
+        loop {
+            let text = self.alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+            if text.split('\x0b').next() == Some(&start) {
+                return;
+            }
+        }
+    }
+
+    /// Something falls where Alice stands.
+    async fn put_down(&mut self, item: u32, amount: u32) -> u64 {
+        let line = C_CHAT {
+            Message: format!("/@dropitem {item} {amount}"),
+            Channel: 0,
+        };
+        self.alice.send(line).await;
+        self.alice.receive_next::<S_SPAWN_DROPITEM>().await.GameId
+    }
+
+    async fn end(self) {
+        drop(self.alice);
+        self.server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_pet_walks_to_loot_and_takes_it_for_its_owner() {
+    let mut helped = Helped::new(1).await;
+    let x = helped.alice.entry.X;
+    let sword = helped.put_down(SWORD, 1).await;
+    // Out of the pet's reach nothing happens.
+    move_to(&mut helped.alice, x + 500.0).await;
+    assert_eq!(helped.switch(LOOTS).await, [LOOTS]);
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    assert_eq!(amount(&helped.db, SWORD), 0);
+    move_to(&mut helped.alice, x + 300.0).await;
+    let taken = helped.alice.receive_next::<S_LOOT_DROPITEM>().await;
+    assert_eq!((taken.DropId, taken.LooterId), (sword, player_game_id(1)));
+    assert_eq!(amount(&helped.db, SWORD), 1);
+
+    // Then it leaves the rest and brings gold only.
+    assert_eq!(helped.switch(LOOTS_GOLD).await, [LOOTS_GOLD]);
+    helped.put_down(SWORD, 1).await;
+    let gold = helped.put_down(GOLD, 5).await;
+    let before = helped.db.lock().money(1).unwrap();
+    let taken = helped.alice.receive_next::<S_LOOT_DROPITEM>().await;
+    assert_eq!(taken.DropId, gold);
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(helped.db.lock().money(1).unwrap(), before + 5);
+    assert_eq!(amount(&helped.db, SWORD), 1);
+    assert!(helped.switch(LOOTS_GOLD).await.is_empty());
+    helped.end().await;
+}
+
+#[tokio::test]
+async fn a_full_bag_is_told_once_and_the_loot_stays() {
+    let mut helped = Helped::new(1).await;
+    while helped
+        .db
+        .lock()
+        .grant_loot(1, SWORD, 1, 0)
+        .unwrap()
+        .is_some()
+    {}
+    let held = amount(&helped.db, SWORD);
+    for _ in 0..3 {
+        helped.put_down(SWORD, 1).await;
+    }
+    helped.switch(LOOTS).await;
+    helped.told("SMT_INVEN_FULL").await;
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    let frames = helped.alice.frames_so_far().await;
+    let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+    let loud = [opcode::S_SYSTEM_MESSAGE, opcode::S_LOOT_DROPITEM];
+    assert_eq!(codes.filter(|code| loud.contains(code)).count(), 0);
+    assert_eq!(amount(&helped.db, SWORD), held);
+    helped.end().await;
+}
+
+#[tokio::test]
+async fn switches_are_remembered_and_what_no_pet_does_yet_is_refused() {
+    let mut helped = Helped::new(2).await;
+    helped.press(GATHERS).await;
+    helped.told("SMT_PET_CANT_ACTION_ORDER").await;
+    // Neither the bank, which is no switch, nor what it cannot do, nor another actor answer.
+    helped.press(21).await;
+    helped.press(151).await;
+    helped.actor += 1;
+    helped.press(LOOTS).await;
+    helped.actor -= 1;
+    assert_eq!(helped.switch(LOOTS).await, [LOOTS]);
+    assert_eq!(helped.switch(LOOTS_GOLD).await, [LOOTS_GOLD]);
+    let Helped {
+        alice,
+        db,
+        address,
+        server,
+        _temp,
+        ..
+    } = helped;
+    drop(alice);
+    let mut alice = relog(&db, address, "first", 1).await;
+    let back = alice.receive_next::<S_REQUEST_SPAWN_SERVANT>().await;
+    let on = back.Abilities.iter().filter(|ability| ability.Active);
+    assert_eq!(on.map(|own| own.Id).collect::<Vec<_>>(), [LOOTS_GOLD]);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_tired_pet_eats_and_works_again() {
+    let mut helped = Helped::new(1).await;
+    let id = helped.pet.CompanionId;
+    let tire = |helped: &Helped, energy: i32| {
+        let sql = rusqlite::Connection::open(helped._temp.path().join("test.db")).unwrap();
+        let set = "UPDATE owned_companions SET energy=?1";
+        sql.execute(set, [energy]).unwrap();
+    };
+    let meal = |amount: i32| C_USE_SERVANT_FEED_ITEM {
+        CompanionId: id,
+        Item: i64::from(FOOD),
+        Amount: amount,
+    };
+    helped.alice.send(meal(1)).await;
+    helped.told("SMT_CANNOT_USE_PET_FEED_FULL").await;
+
+    // Under a tenth of its energy it does not work.
+    summon(&mut helped.alice, &helped.pet).await;
+    tire(&helped, 9);
+    summon(&mut helped.alice, &helped.pet).await;
+    helped.actor = helped
+        .alice
+        .receive_next::<S_REQUEST_SPAWN_SERVANT>()
+        .await
+        .GameId;
+    helped.press(LOOTS).await;
+    helped.told("SMT_PET_CANT_ACTION_NO_ENERGY").await;
+    let ask = C_REQUEST_ACTIVE_SERVANT_ENERGY::default();
+    helped.alice.send(ask).await;
+    let energy = helped
+        .alice
+        .receive_next::<S_RESPONSE_ACTIVE_SERVANT_ENERGY>()
+        .await;
+    assert_eq!(
+        (energy.CompanionId, energy.Energy, energy.MaxEnergy),
+        (id, 9, 100)
+    );
+
+    helped.alice.send(meal(2)).await;
+    helped.told("SMT_USE_PET_FEED").await;
+    helped.told("SMT_PET_LEVELUP").await;
+    let told = helped.alice.receive_next::<S_CHANGE_SERVANT_ENERGY>().await;
+    assert_eq!((told.CompanionId, told.Energy), (id, 69));
+    let shown = helped
+        .alice
+        .receive_next::<S_REQUEST_SERVANT_INFO_LIST>()
+        .await;
+    let pet = &shown.Servants[0];
+    assert_eq!(
+        (pet.Level, pet.Exp, amount(&helped.db, FOOD)),
+        (2, 1_367, 2)
+    );
+    assert_eq!(helped.switch(LOOTS).await, [LOOTS]);
+
+    // Without any energy it does not even come, but it can be fed.
+    summon(&mut helped.alice, &helped.pet).await;
+    tire(&helped, 0);
+    summon(&mut helped.alice, &helped.pet).await;
+    helped.told("SMT_CANNOT_SPAWN_PET_LACK_ENERGY").await;
+    helped.alice.send(meal(1)).await;
+    helped.told("SMT_USE_PET_FEED").await;
+    summon(&mut helped.alice, &helped.pet).await;
+    let out = helped.alice.receive_next::<S_REQUEST_SPAWN_SERVANT>().await;
+    assert_eq!(out.Energy, 30);
+    helped.end().await;
 }
 
 /// Waits until the previous session has let go of the character.
