@@ -2,7 +2,9 @@
 
 All notable changes to the TERA emulator. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). Releases stay alpha (`0.x.y-alpha`) until the roadmap's playable milestone; alpha releases are published as full GitHub releases, not pre-releases.
 
-## [Unreleased]
+## [0.5.1-alpha] - 2026-12-23
+
+This version opens databases of all earlier releases, which 0.5.0-alpha refused. If you moved your old `data/tera.db` away for 0.5.0-alpha, stop the server, move the new `tera.db` with its `-wal` and `-shm` files somewhere else, and put the old files back before you start 0.5.1-alpha. Characters made in 0.5.0-alpha stay in their own file; the two cannot be merged. The upgrade has automated tests with the database of every release, but has not been checked in the desktop client yet. The catalog format stays 119.
 
 ### Added
 - Databases of all earlier releases are brought up to date when the server starts, with their characters, items and mail. A copy of the old file stays beside it as `tera.db.before-upgrade`. Companions come back by mail, as the items they were made from.
@@ -197,6 +199,7 @@ First packaged alpha for the Gameforge EU `115.02` x64 client. It needs your own
 - Adventure coins do not regenerate; nothing spends them yet.
 - The launcher's News tab shows the Git history only in a source checkout.
 
+[0.5.1-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.5.1-alpha
 [0.5.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.5.0-alpha
 [0.4.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.4.0-alpha
 [0.3.1-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.3.1-alpha
