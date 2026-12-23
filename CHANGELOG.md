@@ -21,8 +21,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Hits push and pull: monsters, players and duelists slide as the skill says, up to walls and closed gates.
 - About 6,850 ordinary monsters stand in 71 dungeons, which were nearly empty between their bosses.
 - Plants, ores and essences grow all over the world and can be gathered by everybody, for experience and materials. Gathering takes production points, which grow back with time.
-- Fishing: rods, bait, the minigame or a longer wait, fish to sell or dismantle, and merchants for Angler Tokens.
 - Fishing quests: the mission "Let's Go Fishing" from level 68 on gives a first rod and bait, and the Vanguard asks for ten fish a day from level 65 on.
+- Fishing: rods, bait, the minigame or a longer wait, fish to dismantle, and merchants for Angler Tokens.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

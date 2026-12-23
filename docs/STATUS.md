@@ -412,9 +412,9 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Fishing (2026-12-23)
 
-- Works: rods, bait as a switch, 25 waters in six fisheries, Highwatch and Exodor, casting, bites, the minigame, catches without it, experience, Angler Tokens, and the merchants that take them. The mission "Let's Go Fishing" (61901) and the Vanguard request 98351 run; the later [Fishing] quests want dishes, which need crafting. Fish go bad after two days, sell for gold, and 23 kinds can be dismantled into fish filets for cooking and bait.
-- Unit tests cover the tables, the grades of a rod, lucky draws, bait and rods that raise a chance, big fish only for those who play, the fish of a quest's own bait, and the bag. Encrypted scenarios cover a quest for two fish, a catch without the player that another one watches, bait that is used up, a won, a lost and a much too fast minigame, everything a player may lack, a full bag with room in the mailbox and without, and each end: the player, a step, a hit, death, travel, a contract, and a rod that is gone. Unverified on desktop.
-- **What an hour brings**, computed from the tables with GF's prices, bait taken off, in Vexatus Swamp. "Plays" is somebody who wins every minigame in ten seconds, so also a bot. The first rod costs 10 gold once, the rods I cost 10 tokens. Rod VIII costs 94,200 tokens and materials that only crafting makes, so nobody has it yet.
+- Works: rods, bait as a switch, 25 waters in six fisheries, Highwatch and Exodor, casting, bites, the minigame, catches without it, experience, Angler Tokens, and the merchants that take them. The mission "Let's Go Fishing" (61901) and the Vanguard request 98351 run; the later [Fishing] quests want dishes, which need crafting. Fish go bad after two days and 23 kinds can be dismantled into fish filets for cooking and bait.
+- Unit tests cover the tables, the grades of a rod, lucky draws, bait and rods that raise a chance, big fish only for those who play, the fish of a quest's own bait, and the bag. Encrypted scenarios cover a quest for two fish, a catch without the player that another one watches, bait that is used up, a won, a lost and a too fast minigame, better bait turned on after the bite and before it, everything a player may lack, a full bag with room in the mailbox and without, and each end: the player, a step, a hit, death, travel, a contract, a duel, and a rod that is gone. Unverified on desktop.
+- **What an hour brings**, computed from the tables with GF's prices, bait taken off, in Vexatus Swamp. **The gold is valid only once merchants buy loot**: today they buy nothing but what they sell themselves, so a fish brings no gold at all. "Plays" is somebody who wins every minigame in ten seconds. A bot that wins each as fast as the client allows and never pauses makes about 110 catches an hour with the old rod, 31% more than the table. The first rod costs 10 gold once, the rods I cost 10 tokens. Rod VIII costs 94,200 tokens and materials that only crafting makes, so nobody has it yet.
 
   | Rod and bait | Waits: catches, gold, tokens | Plays: catches, gold, tokens |
   | --- | --- | --- |
@@ -424,7 +424,8 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | Xermetal Rod VIII, Bait V | 17, 383, 230 | 91, 2,058, 1,236 |
   | Old Fishing Rod in Exodor | 17, 93, none | 84, 521, none |
 
-- Experience: a player with the old rod who wins every game gains a level in about 2.6 hours at level 20, in 5.3 hours at 40 and in 53 hours at 65. Waiting takes five times as long.
+- **Experience levels fast**: a player with the old rod and Bait I who wins 84 games an hour gains a level in half an hour at level 20, in 0.8 hours at 40, in 1.9 hours at 60 and in 37 hours at 65. Such a bot needs a quarter less, waiting five times as long. A catch at level 20 is worth six monsters of that level, without any danger. The values are Inferred for this version; `fishing_experience_rate` in `combat/constants.tsv` lowers them all (1 now).
+- The shortest win is Confirmed by the client: the fish has to stay in the box for 2.5 seconds at level 0 up to 6 seconds at level 11 (`fishing/minigame.tsv`), and the server refuses earlier ones.
 
 ## Vanguard requests (2026-12-23)
 
