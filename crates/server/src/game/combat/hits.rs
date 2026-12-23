@@ -35,6 +35,22 @@ struct Struck {
     stunned: bool,
 }
 
+/// The hatred that a strike without power draws; `None` when it does nothing to its target.
+///
+/// A debuff lands whether or not its skill names any. An emulator choice: it draws one point at
+/// least, as a hit does, or the monster would walk home and lose the debuff there.
+fn provocation(template_id: u32, skill_id: u32, debuffs: bool) -> Option<tera_assets::SkillAggro> {
+    let named = tera_assets::skill_aggro(template_id, skill_id);
+    if !debuffs {
+        return named;
+    }
+    let named = named.unwrap_or_default();
+    Some(tera_assets::SkillAggro {
+        aggro: named.aggro.max(1.0),
+        ..named
+    })
+}
+
 /// Queues the skill's `second_hit` targetings around each target that a targeting with the same
 /// `Targeting@id` just struck: they start where the target stands and face as it does. Each
 /// looks for its targets anew, so in a crowd everybody is struck once for each one struck first
@@ -325,7 +341,7 @@ pub(super) async fn resolve_skill_hits(
                     xyz,
                     skill_categories,
                     scale: threat_scale,
-                    effect: tera_assets::skill_aggro(template_id, raw_skill_id),
+                    effect: provocation(template_id, raw_skill_id, !debuffs.is_empty()),
                 },
             ) else {
                 continue;
