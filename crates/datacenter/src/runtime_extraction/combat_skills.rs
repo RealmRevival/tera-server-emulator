@@ -428,7 +428,12 @@ pub(super) fn is_npc_attack(attrs: &Attributes) -> bool {
     matches!(
         attrs.text("type"),
         "normal" | "movingSkill" | "dash" | "combo" | "combo_instance" | "chaseEffect"
-    )
+    ) || is_npc_shot(attrs)
+}
+
+/// An NPC skill that shoots at its target instead of striking an area.
+fn is_npc_shot(attrs: &Attributes) -> bool {
+    attrs.text("type") == "instance"
 }
 
 /// A skill that is an object of its own once an NPC launches it.

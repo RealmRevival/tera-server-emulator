@@ -359,6 +359,28 @@ packet S_START_USER_PROJECTILE {
     float ProjectileSpeed = 1.0f;
 }
 
+struct ArrowTarget {
+    # Which of the arrows of the skill it is, from 0.
+    int32 Index = 0;
+    uint64 Target;
+}
+
+struct ArrowEnd {
+    float X;
+    float Y;
+    float Z;
+}
+
+# The arrow of an NPC's shot leaves. The client flies it to its target, for the time in the skill.
+packet S_INSTANCE_ARROW {
+    array<ArrowTarget> Targets;
+    array<ArrowEnd> Ends;
+    uint64 Source;
+    uint32 TemplateId;
+    uint64 SkillId;
+    uint32 ActionId;
+}
+
 # A projectile that is a creature-like object of its own: traps, rains and late blasts.
 packet S_SPAWN_PROJECTILE {
     uint64 Id;

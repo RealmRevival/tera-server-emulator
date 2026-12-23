@@ -719,6 +719,7 @@ impl Launched {
             target_npc: target.and_then(|target| target.1),
             areas_at: None,
             aim: self.aim,
+            arrow_at: None,
             struck: Vec::new(),
             thrown_from: Some(from),
         };

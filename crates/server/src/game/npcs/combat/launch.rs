@@ -223,6 +223,7 @@ impl SpawnedNpc {
         let cooldown =
             Duration::from_millis(self.template.behavior.attack_cooldown_ms).max(ends_at - now);
         impacts.reverse();
+        let arrow_at = skill.arrow_ms.map(|ms| clock(ms as i32));
         let categories = skill.categories.clone();
         let ignore_defence = skill.ignore_defence;
         let breaks_immunity = skill.breaks_immunity;
@@ -272,6 +273,7 @@ impl SpawnedNpc {
                 target_npc,
                 areas_at,
                 aim,
+                arrow_at,
                 struck: Vec::new(),
                 thrown_from: None,
             });
@@ -351,6 +353,7 @@ impl SpawnedNpc {
             conditions: conditions_of(&impact.areas),
             repeats: repeats(impact.delay_ms, impact.interval_ms, impact.until_ms),
             once: Some(impact.targeting_id).filter(|&id| id > 0),
+            shot: skill.arrow_ms.is_some(),
             ..NpcImpact::new(
                 clock(impact.delay_ms),
                 impact.areas.iter().map(|&area| scaled(area)).collect(),

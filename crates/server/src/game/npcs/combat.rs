@@ -27,6 +27,11 @@ use tera_datacenter::{AreasAt, NpcAttackSkill, NpcLaunch, OwnSide, SkillArea};
 use tera_protocol::{packets::*, wire::Packet};
 use tokio::time::Instant;
 
+/// How near its target a shooter needs no free sight.
+const ARROW_NEEDS_NO_SIGHT: f32 = 25.0;
+/// How far above the feet of its target an arrow ends for the client.
+const ARROW_END_RAISE: f32 = 25.0;
+
 pub struct ActiveNpcAttack {
     /// Zone of the attacker, whose ground and walls its areas meet.
     pub zone: i32,
@@ -67,6 +72,8 @@ pub struct ActiveNpcAttack {
     pub(super) areas_at: Option<[f32; 3]>,
     /// Where the middle of its target was when it began: its projectiles fly there.
     pub(super) aim: [f32; 3],
+    /// When the arrow of a shot leaves, until it has.
+    pub(super) arrow_at: Option<Instant>,
     /// Whom the areas with a shared `Targeting@id` have struck already.
     pub(super) struck: Vec<(i32, u64)>,
     /// Where a projectile started. A block faces that place, wherever the projectile is by now;
@@ -93,6 +100,8 @@ pub(super) struct NpcImpact {
     pub(super) once: Option<i32>,
     /// Set when it launches a projectile and strikes nobody itself.
     pub(super) launch: Option<NpcLaunch>,
+    /// The arrow of a shot: it strikes the target of the attack, wherever it is, and nobody else.
+    pub(super) shot: bool,
 }
 
 /// An area that takes a creature as its target.
@@ -122,6 +131,7 @@ impl NpcImpact {
             repeats: None,
             once: None,
             launch: None,
+            shot: false,
         }
     }
 
@@ -349,7 +359,10 @@ impl ActiveNpcAttack {
             if again
                 || wide.is_some_and(|scale| !area.is_wide(scale))
                 || asked.is_some_and(|(condition, subject)| !subject.is_taken(condition))
-                || !self.area_reaches(area, origin, target)
+                || !match impact.shot {
+                    true => self.arrow_reaches(area, origin, target),
+                    false => self.area_reaches(area, origin, target),
+                }
             {
                 continue;
             }
@@ -359,6 +372,13 @@ impl ActiveNpcAttack {
             });
         }
         taken
+    }
+
+    /// Whether the arrow of a shot gets from `origin` to `target`: only walls stop it, and not
+    /// right in front of the shooter.
+    fn arrow_reaches(&self, area: &SkillArea, origin: [f32; 3], target: Body) -> bool {
+        super::dist_sq_2d(origin, target.center) <= ARROW_NEEDS_NO_SIGHT.powi(2)
+            || hit_area::in_sight(self.zone, area, origin, target)
     }
 
     fn area_reaches(&self, area: &SkillArea, origin: [f32; 3], target: Body) -> bool {
@@ -652,6 +672,37 @@ impl SpawnedNpc {
                 }
             }
 
+            if attack.arrow_at.is_some_and(|at| at <= now) {
+                attack.arrow_at = None;
+                let target = match attack.target_npc {
+                    Some(id) => npc_fight.0.get(&id).map(|npc| (id, npc.xyz)),
+                    None => online.players.get(&attack.target_id).map(|player| {
+                        let at = [player.x, player.y, player.z];
+                        (game_id(attack.target_id), at)
+                    }),
+                };
+                if let Some((target, [x, y, z])) = target
+                    && let Ok(arrow) = (S_INSTANCE_ARROW {
+                        Targets: vec![ArrowTarget {
+                            Index: 0,
+                            Target: target,
+                        }],
+                        Ends: vec![ArrowEnd {
+                            X: x,
+                            Y: y,
+                            Z: z + ARROW_END_RAISE,
+                        }],
+                        Source: npc_gid,
+                        TemplateId: skills_of,
+                        SkillId: attack.skill_id,
+                        ActionId: attack.action_id,
+                    })
+                    .encode()
+                {
+                    self.broadcast(online, &arrow);
+                }
+            }
+
             while !use_deadlines && attack.impacts.last().is_some_and(|impact| impact.at <= now) {
                 let impact = attack.impacts.pop().unwrap();
                 npc_fight.3.extend(Launched::by(self, &attack, &impact));
@@ -869,6 +920,7 @@ mod tests {
             target_npc: None,
             areas_at: None,
             aim: [0.0; 3],
+            arrow_at: None,
             struck: Vec::new(),
             thrown_from: None,
         };
@@ -896,6 +948,36 @@ mod tests {
             assert!(!hits(x, 160.0) && !hits(x, -160.0), "{x}");
         }
         assert!(!hits(600.0, 0.0) && !hits(-600.0, 0.0));
+    }
+
+    #[test]
+    fn an_arrow_finds_its_target_anywhere_but_behind_a_wall() {
+        let near = SkillArea {
+            radius: 50.0,
+            angle: 0.0,
+            height: Some((29.0, 29.0)),
+            ..Default::default()
+        };
+        let (mut attack, impact) = attack(vec![near]);
+        let shot = NpcImpact {
+            shot: true,
+            ..impact
+        };
+        attack.zone = crate::game::terrain::walled_continent();
+        for at in [[600.0, 0.0, 0.0], [-600.0, 300.0, 0.0], [20.0, 0.0, 0.0]] {
+            assert!(reaches(&attack, &shot, at), "{at:?}");
+        }
+        // The wall stands at 1,000, but not between two who touch.
+        assert!(!reaches(&attack, &shot, [1_100.0, 0.0, 0.0]));
+        attack.start_xyz = [990.0, 0.0, 0.0];
+        assert!(!reaches(&attack, &shot, [1_100.0, 0.0, 0.0]));
+        assert!(reaches(&attack, &shot, [1_012.0, 0.0, 0.0]));
+        // An area does not reach that far.
+        let strike = NpcImpact {
+            shot: false,
+            ..shot
+        };
+        assert!(!reaches(&attack, &strike, [600.0, 0.0, 0.0]));
     }
 
     #[test]

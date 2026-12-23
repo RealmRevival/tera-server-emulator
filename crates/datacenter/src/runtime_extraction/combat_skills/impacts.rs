@@ -35,6 +35,7 @@ pub(super) fn read_impacts(
         return Ok(result);
     };
     let kind = fields(doc, Some(skill))?;
+    let npc_shot = npc.is_some() && is_npc_shot(&kind);
     let kind = kind.text("type");
     let shot = npc.is_none() && is_shot(kind);
     // What a projectile strikes by meeting it has an area without a size.
@@ -73,6 +74,10 @@ pub(super) fn read_impacts(
             }
             let here = (index, place);
             place += 1;
+            // Only the first area of the first targeting tells what the shot of an NPC does.
+            if npc_shot && here != (0, 0) {
+                continue;
+            }
             let attrs = fields(doc, Some(area))?;
             let radius = attrs.float("maxRadius", 0.0);
             if !valid_radius(radius) && !(collides && radius == 0.0) {
@@ -94,6 +99,7 @@ pub(super) fn read_impacts(
             // names or a lock-on collected. Without power it only picks a target.
             let aimed = angle == 0.0;
             if aimed
+                && !npc_shot
                 && (npc.is_some()
                     || !(shot
                         || collides

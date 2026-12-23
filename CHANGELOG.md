@@ -7,6 +7,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 ### Added
 - Towns are inhabited: over 700 merchants, bankers, brokers, trainers and travel guides stand where they belong, and every large map sells potions.
 - 67 side quests from level 10 to 65 have their givers, who stood nowhere before.
+- Archers, priests and mages among the monsters shoot.
 
 ### Fixed
 - Trainers open the window for learning skills.

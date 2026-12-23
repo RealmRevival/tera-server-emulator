@@ -54,7 +54,9 @@ pub(super) fn resolve_attack_hit(
                 && !(impact.harms()
                     && !attack.breaks_immunity
                     && target.incoming_stats.immunity().ignores_attacks());
-            if !exposed || attack.is_spared(impact, target.game_id()) {
+            let aimed_at =
+                !impact.shot || attack.target_npc.is_none() && target.id == attack.target_id;
+            if !exposed || !aimed_at || attack.is_spared(impact, target.game_id()) {
                 return None;
             }
             let subject = (!impact.conditions.is_empty()).then(|| Subject::player(target, catalog));
@@ -635,7 +637,8 @@ pub(super) fn npc_hits<'a>(
         subject: (!impact.conditions.is_empty()).then(|| npc.subject(Instant::now(), catalog)),
     };
     let taking = |it: Candidate| {
-        if attack.is_spared(impact, it.id) {
+        let aimed_at = !impact.shot || attack.target_npc == Some(it.id);
+        if !aimed_at || attack.is_spared(impact, it.id) {
             return None;
         }
         let taken = attack.taking(impact, it.body, it.subject.as_ref(), None);
