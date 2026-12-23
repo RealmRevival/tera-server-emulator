@@ -407,6 +407,64 @@ async fn glyphs_waive_costs_speed_up_a_skill_and_stretch_its_debuff() {
     server.await.unwrap();
 }
 
+/// #26: hits of the Lancer's combo load an effect of its own, which speeds up the next Shield
+/// Barrage (skill category 2018) alone and is used up by it.
+#[tokio::test]
+async fn combo_hits_speed_up_the_next_shield_barrage_only() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    for (name, text) in [
+        (
+            "player_skills.json",
+            r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":150,"AttackAngle":90,"Categories":[1001],
+                 "SelfAbnormalities":[{"AbnormalityId":201500,"DelayMs":0,"OnHit":true}]},
+                {"TemplateId":10101,"SkillId":180100,"AttackRange":150,"AttackAngle":90,"Categories":[2018]}]"#,
+        ),
+        (
+            "abnormalities.json",
+            r#"[{"Id":201500,"DurationMs":10000,"IsBuff":true,"Kind":70,"Level":1,
+                 "StackTriggers":[{"AbnormalityId":201550,"Threshold":8,"Method":1}]},
+                {"Id":201550,"DurationMs":10000,"IsBuff":true,"Kind":70,"Level":2,
+                 "AttackSpeedBonus":20,"BySkillCategory":[2018]}]"#,
+        ),
+        (
+            "npcs.tsv",
+            "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\n",
+        ),
+        ("spawns.tsv", "header\n5\t9\t92\t16340\t1253\t-4410\n"),
+    ] {
+        std::fs::write(temp.path().join(name), text).unwrap();
+    }
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.receive_next::<S_SPAWN_NPC>().await;
+    let cast = |id| C_START_SKILL {
+        SkillId: (1u64 << 28) | id,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    };
+    // Eight stacks load it.
+    for _ in 1..=8 {
+        client.send(cast(10100)).await;
+        assert_eq!(client.receive_next::<S_ACTION_STAGE>().await.Speed, 1.0);
+        client.receive_next::<S_ACTION_END>().await;
+    }
+    // The combo itself stays as fast as it was.
+    client.send(cast(10100)).await;
+    assert_eq!(client.receive_next::<S_ACTION_STAGE>().await.Speed, 1.0);
+    client.receive_next::<S_ACTION_END>().await;
+    client.send(cast(180100)).await;
+    assert_eq!(client.receive_next::<S_ACTION_STAGE>().await.Speed, 1.2);
+    while client.receive_next::<S_ABNORMALITY_END>().await.Id != 201550 {}
+    client.send(cast(180100)).await;
+    assert_eq!(client.receive_next::<S_ACTION_STAGE>().await.Speed, 1.0);
+    drop(client);
+    server.await.unwrap();
+}
+
 #[test]
 fn shield_barrage_speed_is_local_to_its_skill_category() {
     let temp = tempfile::tempdir().unwrap();

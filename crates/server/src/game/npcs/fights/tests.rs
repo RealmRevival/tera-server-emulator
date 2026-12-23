@@ -445,7 +445,8 @@ fn assert_assist(
         player.zone = space.zone_id();
         player.visible_npcs = visible;
         [player.x, player.y, player.z] = origin;
-        player.hp = 10000;
+        // Without armour among eight monsters: it must outlive the ally's first hit.
+        player.hp = 100_000_000;
         player.max_hp = player.hp;
         online.players.insert(1, player);
     }

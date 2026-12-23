@@ -1352,3 +1352,88 @@ async fn a_monster_comes_around_a_wall_and_goes_home_around_it() {
     drop(client);
     server.await.unwrap();
 }
+
+/// #24: an NPC with ambient lines says them to whoever stands near, without being spoken to.
+#[tokio::test]
+async fn an_idle_npc_says_its_lines_in_a_speech_bubble() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "header\n777\t77723\t100\t1\t5000\t1.0\t1\tSpeaker\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "header\n5\t777\t77723\t16300\t1253\t-4410\n",
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let speaker = client.receive_next::<S_SPAWN_NPC>().await;
+    for _ in 0..2 {
+        let line = client.receive_next::<S_QUEST_BALLOON>().await;
+        assert_eq!(line.Source, speaker.GameId);
+        // The client looks the text up by this reference.
+        assert_eq!(line.Message, "@monsterBehavior:777002");
+    }
+    drop(client);
+    server.await.unwrap();
+}
+
+/// #25: a guard, like Emun in Shadetree, attacks the monster in its view, and players see its
+/// swings and the damage. The player does nothing.
+#[tokio::test]
+async fn an_allied_guard_fights_the_monster_beside_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    for (name, text) in [
+        (
+            "npc_skills.json",
+            r#"[{"HuntingZoneId":99,"TemplateId":165,"Skills":[
+                {"SkillId":1101,"DurationMs":700,"HitDelayMs":300,"AttackRange":200.0,"TotalAtk":0.0,
+                 "MotionOnly":true,"Impacts":[{"DelayMs":300,"Areas":[{"Radius":250.0}]}]}]}]"#,
+        ),
+        (
+            "npcs.tsv",
+            "header\n99\t165\t61\t20\t4000\t1\t1\tGuard\n99\t5022\t62\t5\t3000\t1\t0\tRaider\n",
+        ),
+        (
+            "spawns.tsv",
+            "header\n5\t99\t165\t16300\t1253\t-4410\n5\t99\t5022\t16450\t1253\t-4410\n",
+        ),
+        (
+            "content.json",
+            r#"{"npcPerceptions":[{"npc":{"huntingZoneId":99,"templateId":165},"shapeId":61,
+                "perception":{"aggressive":true,"alertAngle":360,"alertRadius":300,
+                    "leashRange":2000,"viewAngle":360,"viewRadius":300}}],
+              "npcCombatAi":[{"npc":{"huntingZoneId":99,"templateId":165},
+                "attacks":[{"id":101,"action":{"skill":1101},"probability":1.0,
+                    "distanceRate":1.0,"cooldownMs":0,"conditions":[]}],"flee":null}]}"#,
+        ),
+    ] {
+        std::fs::write(temp.path().join(name), text).unwrap();
+    }
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_world_content(&temp.path().join("content.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut ids = std::collections::HashMap::new();
+    while ids.len() < 2 {
+        let npc = client.receive_next::<S_SPAWN_NPC>().await;
+        ids.insert(npc.TemplateId, npc.GameId);
+    }
+    let (guard, raider) = (ids[&165], ids[&5022]);
+    assert_eq!(client.receive_next::<S_ACTION_STAGE>().await.GameId, guard);
+    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    assert_eq!((hit.Source, hit.Target), (guard, raider));
+    assert!(hit.Value > 0);
+    let hurt = client.receive_next::<S_CREATURE_CHANGE_HP>().await;
+    assert_eq!((hurt.Target, hurt.CurHp), (raider, 3_000 - hit.Value));
+    drop(client);
+    server.await.unwrap();
+}
