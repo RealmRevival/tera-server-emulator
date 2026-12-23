@@ -432,6 +432,9 @@ impl SpawnedNpc {
                 scheduler,
                 fallback_usage,
             );
+        if held_position {
+            self.path_failures = 0;
+        }
         let approach = self.approach(held_position, dist, now) * STEP_INTO_REACH;
         if !held_position && dist > approach {
             self.chase(online, target_xyz, approach);

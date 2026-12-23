@@ -203,6 +203,9 @@ struct Queued {
 
 /// How long an NPC stands without anything to do before it comes nearer.
 const AT_A_LOSS: Duration = Duration::from_secs(1);
+/// How long nothing it could do has begun before a monster without a way to its target gives
+/// up. Longer than the pauses between attacks (emulator choice).
+const GIVE_UP_AFTER: Duration = Duration::from_secs(10);
 /// Most works a chain has.
 const LONGEST_CHAIN: u32 = 30;
 
@@ -568,6 +571,16 @@ impl SpawnedNpc {
         let near = shorter.reduce(f32::max).unwrap_or(near);
         self.combat_ai.at_a_loss = Some((now, near));
         near
+    }
+
+    /// Whether it cannot fight a target at `distance` from where it is: no work reaches so far,
+    /// or for a long time none has begun.
+    pub(super) fn is_out_of_reach(&self, distance: f32, now: Instant) -> bool {
+        let idle = self
+            .combat_ai
+            .at_a_loss
+            .is_some_and(|(since, _)| now.saturating_duration_since(since) >= GIVE_UP_AFTER);
+        idle || distance > self.combat_attack_range()
     }
 
     /// How far each skill of its pattern reaches.

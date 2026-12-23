@@ -12,6 +12,7 @@ pub mod ground;
 mod lzo;
 mod package;
 pub mod paths;
+pub mod route;
 
 use std::{
     collections::HashMap,

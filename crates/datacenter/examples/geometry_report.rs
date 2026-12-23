@@ -20,6 +20,7 @@ use tera_datacenter::{
         collision::ContinentCollision,
         ground::{ARRIVE, CLIMB, Ground},
         paths::PathGraph,
+        route::{Route, Search, Step},
     },
 };
 
@@ -81,45 +82,67 @@ fn place(report: &mut Report, ground: &Ground<'_>, group: &str, xyz: [f32; 3], n
     }
 }
 
-/// Goes home as the server does, straight and along a path once something stands in the way;
-/// whether it arrives.
-fn finds_home(
+/// Goes to `goal` as monsters of the server do, until `near` it. How that ends.
+fn goes(
     ground: &Ground<'_>,
     graph: &PathGraph,
     mut at: [f32; 3],
-    home: [f32; 3],
+    goal: [f32; 3],
     length: f32,
-) -> bool {
-    let across = |a: [f32; 3], b: [f32; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
-    let mut path = Vec::new();
-    for _ in 0..TICKS {
-        if path.is_empty() && across(at, home) <= length {
-            return true;
+    near: impl Fn([f32; 3]) -> bool,
+) -> &'static str {
+    let mut route = Route::default();
+    // Searches and failures pause for two seconds, and the third failure is the last.
+    let (mut may_search_at, mut failures, mut still) = (0, 0, 0);
+    for tick in 0..TICKS {
+        if near(at) {
+            return "gets there";
         }
-        let step = |target: [f32; 3]| {
-            let remaining = (0..3)
-                .map(|i| (target[i] - at[i]).powi(2))
-                .sum::<f32>()
-                .sqrt();
-            let ratio = (length / remaining.max(1.0)).min(1.0);
-            let next: [f32; 3] = std::array::from_fn(|i| at[i] + (target[i] - at[i]) * ratio);
-            let end = ground.walk(at, next, true).end;
-            (across(end, next) <= 1.0).then_some((target, end))
-        };
-        let mut taken = step(path.first().copied().unwrap_or(home));
-        if taken.is_none() {
-            path = graph.find(ground, at, home).unwrap_or_default();
-            taken = path.first().and_then(|&waypoint| step(waypoint));
+        let on_path = !route.is_straight();
+        let mut searched = false;
+        let step = route.step(
+            at,
+            goal,
+            length,
+            |from, to| ground.walk(from, to, true),
+            |from, to| {
+                if tick < may_search_at {
+                    return Search::Later;
+                }
+                searched = true;
+                graph
+                    .find(ground, from, to)
+                    .map_or(Search::NoWay, Search::Found)
+            },
+        );
+        if searched {
+            may_search_at = tick + 10;
         }
-        let Some((target, end)) = taken else {
-            return false;
-        };
-        if path.first() == Some(&target) && across(target, end) <= 1.0 {
-            path.remove(0);
+        match step {
+            Step::Taken { end, .. } => {
+                if on_path && !searched && route.is_straight() {
+                    failures = 0;
+                }
+                still = 0;
+                at = end;
+            }
+            Step::Arrives => return "gets there",
+            Step::Blocked => {
+                may_search_at = tick + 10;
+                failures += 1;
+                if failures == 3 {
+                    return "finds no way";
+                }
+            }
+            Step::Waiting => {
+                still += 1;
+                if still > 60 {
+                    return "stands still";
+                }
+            }
         }
-        at = end;
     }
-    false
+    "is still on its way after two minutes"
 }
 
 /// Steps straight home; whether it arrives.
@@ -172,11 +195,42 @@ fn chase(
         report.searches[1].push(timed(&|| ground.grid_path(to, home).is_some()));
         if walks_home(ground, to, home, step) {
             report.add("return", "walks straight home", example);
-        } else if finds_home(ground, graph, to, home, step) {
+        } else if goes(ground, graph, to, home, step, |_| false) == "gets there" {
             report.add("return", "goes home around a wall", example);
         } else {
             report.add("return", "is put home, without a way", example);
         }
+    }
+}
+
+/// Lets a monster chase to places around its home, on whatever storey.
+fn hunt(
+    report: &mut Report,
+    ground: &Ground<'_>,
+    graph: &PathGraph,
+    home: [f32; 3],
+    step: f32,
+    name: &str,
+) {
+    const REACH: f32 = 80.0;
+    let near =
+        |node: &[f32; 3]| (REACH..600.0).contains(&(node[0] - home[0]).hypot(node[1] - home[1]));
+    let nodes: Vec<_> = graph
+        .nodes()
+        .iter()
+        .map(|node| node.xyz)
+        .filter(near)
+        .collect();
+    for &to in (0..CHASES).filter_map(|i| nodes.get((i * 7_919 + 13) % nodes.len().max(1))) {
+        let hits =
+            |at: [f32; 3]| (0..3).map(|i| (to[i] - at[i]).powi(2)).sum::<f32>().sqrt() <= REACH;
+        let mut end = goes(ground, graph, home, to, step, hits);
+        if end == "finds no way" && graph.find(ground, home, to).is_some() {
+            end = "finds no way, though one led from its home";
+        }
+        report.add("chase", end, || {
+            format!("{name} from {home:.0?} to {to:.0?}")
+        });
     }
 }
 
@@ -294,6 +348,7 @@ fn main() -> io::Result<()> {
             if group == "monster" && index % 10 == 0 && !graph.is_empty() {
                 let step = (npc.run_speed.max(100) as f32) * TICK;
                 chase(&mut report, &ground, &graph, settled, step, &name);
+                hunt(&mut report, &ground, &graph, settled, step, &name);
             }
         }
         let mut total = total.lock().unwrap();

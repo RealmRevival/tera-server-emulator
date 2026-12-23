@@ -2,6 +2,8 @@
 //! NPC locomotion and `S_NPC_LOCATION` replication: patrol routes, random wandering, combat chase,
 //! scripted moves, flee, return-to-spawn, and `MoveType = 7` stops.
 
+use crate::game::terrain::{self, Search, Step};
+
 use super::{NpcStatus, Online, SpawnedNpc, dist_sq_2d, dist_sq_3d, heading_toward};
 use std::time::{Duration, Instant};
 use tera_protocol::{
@@ -10,9 +12,7 @@ use tera_protocol::{
 };
 
 const NPC_RUN_SPEED: i16 = 160;
-/// How far a chased target may move before the way around the walls is searched again, and
-/// how often a blocked chase searches (emulator choices).
-const PATH_GOAL_DRIFT: f32 = 150.0;
+/// How often a blocked chase searches a way around (emulator choice).
 const PATH_RETRY: Duration = Duration::from_secs(2);
 /// Failed searches in a row after which a chasing NPC gives up.
 const PATH_FAILURES_TO_RETURN: u8 = 3;
@@ -134,52 +134,30 @@ impl SpawnedNpc {
         let home = self.spawn_xyz;
         let speed = self.run_speed();
         let step = distance_per_tick(speed);
-        let next = self.way_home(step);
-        let near = self.path.is_empty() && dist_sq_2d(from, home) <= step * step;
-        let Some((target, end)) = next.filter(|_| !near) else {
-            self.path.clear();
-            self.xyz = home;
-            self.heading = self.spawn_heading;
-            self.send_move(online, from, home, speed, NPC_MOVE_STOP);
-            self.returning = false;
-            self.set_state(online, NpcStatus::Peace, 0);
-            return;
-        };
-        self.xyz = end;
-        self.heading = heading_toward(from, target);
-        self.send_move(online, from, target, speed, NPC_MOVE_WALK);
-    }
-
-    /// The point the NPC heads for on its way home and where a step of `length` toward it
-    /// ends: straight home, or along a path once something stands in the way.
-    fn way_home(&mut self, length: f32) -> Option<([f32; 3], [f32; 3])> {
-        let (zone, from, home) = (self.space.zone_id(), self.xyz, self.spawn_xyz);
-        let step = |target: [f32; 3]| {
-            let remaining = dist_sq_3d(from, target).sqrt();
-            let ratio = (length / remaining.max(1.0)).min(1.0);
-            let next = std::array::from_fn(|i| from[i] + (target[i] - from[i]) * ratio);
-            let end = crate::game::terrain::walk_reachable(zone, from, next, true).end;
-            (dist_sq_2d(end, next) <= 1.0).then_some((target, end))
-        };
-        if dist_sq_2d(self.path_goal, home) > PATH_GOAL_DRIFT * PATH_GOAL_DRIFT {
-            self.path.clear();
-        }
-        let taken = match self.path.first() {
-            Some(&waypoint) => step(waypoint),
-            None => step(home),
-        };
-        let taken = match taken {
-            Some(taken) => taken,
-            None => {
-                self.path = crate::game::terrain::find_path(zone, from, home)?;
-                self.path_goal = home;
-                step(*self.path.first()?)?
+        let zone = self.space.zone_id();
+        let taken = self.route.step(
+            from,
+            home,
+            step,
+            |from, to| terrain::walk_reachable(zone, from, to, true),
+            |from, to| terrain::find_path(zone, from, to),
+        );
+        match taken {
+            Step::Taken { toward, end } => {
+                self.xyz = end;
+                self.heading = heading_toward(from, toward);
+                self.send_move(online, from, toward, speed, NPC_MOVE_WALK);
             }
-        };
-        if self.path.first() == Some(&taken.0) && dist_sq_2d(taken.0, taken.1) <= 1.0 {
-            self.path.remove(0);
+            Step::Waiting => {}
+            Step::Arrives | Step::Blocked => {
+                self.route = Default::default();
+                self.xyz = home;
+                self.heading = self.spawn_heading;
+                self.send_move(online, from, home, speed, NPC_MOVE_STOP);
+                self.returning = false;
+                self.set_state(online, NpcStatus::Peace, 0);
+            }
         }
-        Some(taken)
     }
 
     /// One run step of a scripted move toward `dest`; returns whether the move is over: the NPC
@@ -202,15 +180,18 @@ impl SpawnedNpc {
             let ratio = step / remaining;
             std::array::from_fn(|i| from[i] + (dest[i] - from[i]) * ratio)
         };
-        self.xyz =
-            crate::game::terrain::walk_reachable(self.space.zone_id(), from, self.xyz, true).end;
+        // Straight up or down it does not walk, so no floor holds it.
+        if dist_sq_2d(from, dest) > 1.0 {
+            let zone = self.space.zone_id();
+            self.xyz = terrain::walk_reachable(zone, from, self.xyz, true).end;
+        }
         let move_type = if arrived {
             NPC_MOVE_STOP
         } else {
             NPC_MOVE_WALK
         };
         self.send_move(online, from, dest, speed, move_type);
-        arrived || dist_sq_2d(from, self.xyz) < 1.0
+        arrived || dist_sq_3d(from, self.xyz) < 1.0
     }
 
     /// Peace-state behaviour: periodic ambient speech balloons, plus `RandomMove`
@@ -280,9 +261,7 @@ impl SpawnedNpc {
                 let fraction = step / distance;
                 std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
             };
-            self.xyz =
-                crate::game::terrain::walk_reachable(self.space.zone_id(), from, self.xyz, true)
-                    .end;
+            self.xyz = terrain::walk_reachable(self.space.zone_id(), from, self.xyz, true).end;
             self.heading = heading_toward(from, target);
             if dist_sq_2d(from, self.xyz) < 1.0 {
                 // It stands at a wall: the walk ends here instead of going on against it.
@@ -365,8 +344,7 @@ impl SpawnedNpc {
             let fraction = step / distance;
             std::array::from_fn(|index| from[index] + (target[index] - from[index]) * fraction)
         };
-        self.xyz =
-            crate::game::terrain::walk_reachable(self.space.zone_id(), from, self.xyz, true).end;
+        self.xyz = terrain::walk_reachable(self.space.zone_id(), from, self.xyz, true).end;
         self.heading = heading_toward(from, target);
         self.send_move(
             online,
@@ -381,73 +359,83 @@ impl SpawnedNpc {
         );
     }
 
+    /// One run step toward a target until it is within `attack_range`, around walls and over
+    /// to its storey. A monster that finds no way three times in a row and cannot fight from
+    /// where it stands gives up and goes home.
     pub(super) fn chase(&mut self, online: &Online, target_xyz: [f32; 3], attack_range: f32) {
-        let from = self.xyz;
-        let horizontal = dist_sq_2d(from, target_xyz).sqrt();
-        if horizontal <= 1.0 {
-            return;
-        }
         if self.is_bound(online) {
             return;
         }
-        let speed = self.run_speed();
-        let remaining = (horizontal - attack_range * 0.85).max(1.0);
-        let toward = |distance: f32| {
-            let ratio = distance / horizontal;
-            [
-                from[0] + (target_xyz[0] - from[0]) * ratio,
-                from[1] + (target_xyz[1] - from[1]) * ratio,
-                from[2] + (target_xyz[2] - from[2]) * ratio,
-            ]
-        };
+        let now = Instant::now();
+        let from = self.xyz;
         let zone = self.space.zone_id();
+        // Who jumps or falls comes down again: the way leads to the ground below.
+        let ground = terrain::ground_below(zone, target_xyz).unwrap_or(target_xyz[2]);
+        let goal = [target_xyz[0], target_xyz[1], ground];
+        let horizontal = dist_sq_2d(from, goal).sqrt();
+        let speed = self.run_speed();
         let step = distance_per_tick(speed);
-        let straight = toward(step.min(remaining));
-        // A target that moved far invalidates the way around the walls.
-        if dist_sq_2d(self.path_goal, target_xyz) > PATH_GOAL_DRIFT * PATH_GOAL_DRIFT {
-            self.path.clear();
+        // Straight on it stops where the target is in reach. If it is there already and the
+        // target is not, that is higher or lower, and it goes on to its place.
+        let ahead = horizontal - attack_range * 0.85;
+        let ahead = if ahead > 1.0 { ahead } else { horizontal };
+        let length = if self.route.is_straight() {
+            step.min(ahead.max(1.0))
+        } else {
+            step
+        };
+        let on_path = !self.route.is_straight();
+        let mut searched = false;
+        let may_search = self.path_retry_at.is_none_or(|at| now >= at);
+        let taken = self.route.step(
+            from,
+            goal,
+            length,
+            |from, to| terrain::walk_reachable(zone, from, to, true),
+            |from, to| {
+                let found = if may_search {
+                    terrain::find_path(zone, from, to)
+                } else {
+                    Search::Later
+                };
+                searched = found != Search::Later;
+                found
+            },
+        );
+        if searched {
+            self.path_retry_at = Some(now + PATH_RETRY);
         }
-        if self.path.is_empty()
-            && !crate::game::terrain::walk_reachable(zone, from, straight, true).reached
-        {
-            let now = Instant::now();
-            if self.path_retry_at.is_none_or(|at| now >= at) {
+        match taken {
+            Step::Taken { toward, end } => {
+                // Finding a path is no success yet, getting to its end is.
+                if on_path && !searched && self.route.is_straight() {
+                    self.path_failures = 0;
+                }
+                let dest = if self.route.is_straight() && toward == goal {
+                    let ratio = ahead / horizontal.max(1.0);
+                    std::array::from_fn(|i| from[i] + (goal[i] - from[i]) * ratio)
+                } else {
+                    toward
+                };
+                self.xyz = end;
+                self.heading = heading_toward(from, toward);
+                self.send_move(online, from, dest, speed, NPC_MOVE_WALK);
+            }
+            // Right beside a target it cannot strike, it gives up in the same time.
+            Step::Arrives if !may_search => {}
+            Step::Arrives | Step::Blocked => {
                 self.path_retry_at = Some(now + PATH_RETRY);
-                self.path_goal = target_xyz;
-                match crate::game::terrain::find_path(zone, from, target_xyz) {
-                    Some(path) => {
-                        self.path = path;
-                        self.path_failures = 0;
-                    }
-                    None => {
-                        // The third failed search in a row
-                        // gives the fight up and sends the NPC home.
-                        self.path_failures += 1;
-                        if self.path_failures >= PATH_FAILURES_TO_RETURN {
-                            self.path_failures = 0;
-                            self.leave_combat(online);
-                            return;
-                        }
-                    }
+                let distance = dist_sq_3d(from, target_xyz).sqrt();
+                if self.is_out_of_reach(distance, now) {
+                    self.path_failures += 1;
+                }
+                if self.path_failures >= PATH_FAILURES_TO_RETURN {
+                    self.path_failures = 0;
+                    self.leave_combat(online);
                 }
             }
+            Step::Waiting => {}
         }
-        if let Some(&waypoint) = self.path.first() {
-            let distance = dist_sq_2d(from, waypoint).sqrt();
-            let next = if distance <= step {
-                self.path.remove(0);
-                waypoint
-            } else {
-                let ratio = step / distance;
-                std::array::from_fn(|i| from[i] + (waypoint[i] - from[i]) * ratio)
-            };
-            self.xyz = crate::game::terrain::walk_reachable(zone, from, next, true).end;
-            self.heading = heading_toward(from, waypoint);
-            self.send_move(online, from, waypoint, speed, NPC_MOVE_WALK);
-            return;
-        }
-        self.xyz = crate::game::terrain::walk_reachable(zone, from, straight, true).end;
-        self.send_move(online, from, toward(remaining), speed, NPC_MOVE_WALK);
     }
 
     pub(super) fn flee(&mut self, online: &Online, target: [f32; 3], remaining: f32) -> f32 {
@@ -482,7 +470,7 @@ mod tests {
 
     /// A monster at `home` in the walled continent with a player who sees it.
     fn monster(home: [f32; 3]) -> (NpcRegistry, Players, u64) {
-        let zone = crate::game::terrain::walled_continent();
+        let zone = terrain::walled_continent();
         let directory = tempfile::tempdir().unwrap();
         let rules = directory.path().join("rules.json");
         let [x, y, z] = home;
@@ -564,6 +552,75 @@ mod tests {
         for z in [-150.0, 250.0] {
             let (registry, _, id) = monster([0.0, 0.0, z]);
             assert_eq!(registry.npcs[&id].spawn_xyz, [0.0; 3]);
+        }
+    }
+
+    /// Chases as the tick does, without its pauses between searches; returns the way.
+    fn chase(npc: &mut SpawnedNpc, players: &Players, target: [f32; 3]) -> Vec<[f32; 3]> {
+        npc.state = NpcStatus::Combat;
+        let mut way = vec![npc.xyz];
+        for _ in 0..100 {
+            npc.path_retry_at = None;
+            if npc.returning || dist_sq_3d(npc.xyz, target) <= 80.0 * 80.0 {
+                break;
+            }
+            npc.chase(&players.lock(), target, 80.0);
+            way.push(npc.xyz);
+        }
+        way
+    }
+
+    #[test]
+    fn a_chase_does_not_stop_at_a_point_behind_a_wall() {
+        let (mut registry, players, id) = monster([990.0, 0.0, 0.0]);
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        // On its way around the wall it is pushed back to the middle.
+        let target = [1_100.0, 0.0, 0.0];
+        for _ in 0..4 {
+            npc.path_retry_at = None;
+            npc.chase(&players.lock(), target, 80.0);
+        }
+        assert!(!npc.route.is_straight());
+        npc.xyz = [990.0, 0.0, 0.0];
+        let way = chase(npc, &players, target);
+        assert!(dist_sq_3d(npc.xyz, target).sqrt() <= 80.0);
+        assert!(way.iter().any(|at| at[1].abs() > 200.0));
+        // It never stands still on the way.
+        assert!(
+            way.windows(2)
+                .all(|step| dist_sq_2d(step[0], step[1]) > 1.0)
+        );
+    }
+
+    #[test]
+    fn a_monster_gives_up_a_target_on_a_storey_it_cannot_get_to() {
+        for beside in [0.0, 400.0] {
+            let (mut registry, players, id) = monster([-1_250.0 + beside, -1_250.0, 0.0]);
+            let npc = registry.npcs.get_mut(&id).unwrap();
+            npc.spawn_xyz = [0.0; 3];
+            chase(npc, &players, [-1_250.0, -1_250.0, 300.0]);
+            assert!(npc.returning, "it stands at {:?}", npc.xyz);
+        }
+    }
+
+    #[test]
+    fn a_target_in_the_air_is_chased_on_the_ground() {
+        let (mut registry, players, id) = monster([0.0; 3]);
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        for _ in 0..40 {
+            npc.chase(&players.lock(), [300.0, 0.0, 120.0], 80.0);
+        }
+        assert!(!npc.returning && npc.xyz[0] > 250.0 && npc.xyz[2] == 0.0);
+    }
+
+    #[test]
+    fn a_scripted_move_goes_straight_up() {
+        for x in [0.0, 0.5] {
+            let (mut registry, players, id) = monster([0.0; 3]);
+            let npc = registry.npcs.get_mut(&id).unwrap();
+            let ticks = (1..50).find(|_| npc.step_to(&players.lock(), [x, 0.0, 200.0]));
+            assert!(ticks.is_some_and(|ticks| ticks > 1));
+            assert_eq!(npc.xyz, [x, 0.0, 200.0]);
         }
     }
 }

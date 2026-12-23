@@ -2,6 +2,10 @@
 
 ## Latest changes
 
+- **2026-12-23 monsters find their way with real walls (`terrain/route.rs` in the datacenter crate, `npcs/movement.rs`, `game/terrain.rs`)**: chase and the way home share one rule, `Route`: straight on, along a path once a wall or another storey is in the way, and a point of the path is done only when the monster got there. Before, a chasing monster could stand still until the player moved 150 units, or stand below a player on another storey for ever.
+  - The way leads to the ground below a target, so a jump changes nothing. After three searches without a way a monster goes home, unless it fights from where it is; that ends after ten seconds without an attack (emulator choice). The reach of the boss AI decides as before where a chase ends.
+  - Path searches get 10 ms per tick (emulator choice), the others wait for the next. The ground of a map is read before the monsters are locked. Scripted moves go straight up and down.
+  - Simulated on the real maps (`geometry_report`): of 12,168 chases to any place within 600 units 7,423 get there, 4,510 find no way and give up, 235 are on a long way round, none stands still.
 - **2026-12-23 the launcher builds terrain, walls and NPC paths (`launcher/src/geometry.rs`, `datacenter/src/terrain/geometry.rs`, `terrain/client.rs`; the catalog format stays, sets made before are built once more)**: they came from two optional commands, so an ordinary installation had none, and nothing stopped at walls.
   - The build runs in the background after the server has started and can be stopped. It goes on with the next map after an interruption and is used from the next server start. `tera-datacenter geometry` does the same without a launcher. Details are in ARCHITECTURE.
   - All 280 maps: 2.5 GB, about 7 minutes with 12 threads. The path graphs take 95% of it. A finer placement grid in `collision.rs` saves about a third of the time and gives the same files.

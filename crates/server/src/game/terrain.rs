@@ -6,17 +6,22 @@
 //! every move passes unchanged.
 
 use std::{
+    cell::Cell,
     collections::HashMap,
     hash::Hash,
     io,
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
+    time::{Duration, Instant},
 };
 
-use parking_lot::{Mutex, RwLock};
-pub use tera_datacenter::terrain::ground::Reach;
+use parking_lot::Mutex;
 use tera_datacenter::terrain::{
     WorldTerrain, collision::ContinentCollision, ground::Ground, paths::PathGraph,
+};
+pub use tera_datacenter::terrain::{
+    ground::Reach,
+    route::{Route, Search, Step},
 };
 
 /// Search results kept before the cache starts over.
@@ -25,16 +30,17 @@ const CACHED_PATHS: usize = 4_096;
 type Waypoints = Option<Vec<[f32; 3]>>;
 
 /// One file per continent, each read on first use (or on zone entry, see [`preload`]), since
-/// all of them together take gigabytes.
+/// all of them together take gigabytes. Whoever asks while a file is read waits for it.
 struct Files<T> {
-    paths: HashMap<i32, PathBuf>,
-    loaded: RwLock<HashMap<i32, Option<Arc<T>>>>,
+    files: HashMap<i32, (PathBuf, Loaded<T>)>,
     read: fn(&Path) -> io::Result<T>,
 }
 
+type Loaded<T> = OnceLock<Option<Arc<T>>>;
+
 impl<T> Files<T> {
     fn index(directory: &Path, read: fn(&Path) -> io::Result<T>) -> io::Result<Self> {
-        let mut paths = HashMap::new();
+        let mut files = HashMap::new();
         if let Ok(entries) = std::fs::read_dir(directory) {
             for entry in entries {
                 let path = entry?.path();
@@ -44,28 +50,25 @@ impl<T> Files<T> {
                         .and_then(|stem| stem.to_str())
                         .and_then(|stem| stem.parse().ok())
                 {
-                    paths.insert(id, path);
+                    files.insert(id, (path, OnceLock::new()));
                 }
             }
         }
-        Ok(Self {
-            paths,
-            loaded: RwLock::default(),
-            read,
-        })
+        Ok(Self { files, read })
     }
 
     fn get(&self, continent: i32) -> Option<Arc<T>> {
-        if let Some(loaded) = self.loaded.read().get(&continent) {
-            return loaded.clone();
-        }
-        let path = self.paths.get(&continent)?;
-        let loaded = (self.read)(path)
-            .inspect_err(|error| tracing::warn!(%error, path = %path.display(), "Cannot read"))
-            .ok()
-            .map(Arc::new);
-        self.loaded.write().insert(continent, loaded.clone());
+        let (path, loaded) = self.files.get(&continent)?;
         loaded
+            .get_or_init(|| {
+                (self.read)(path)
+                    .inspect_err(
+                        |error| tracing::warn!(%error, path = %path.display(), "Cannot read"),
+                    )
+                    .ok()
+                    .map(Arc::new)
+            })
+            .clone()
     }
 }
 
@@ -90,13 +93,21 @@ pub fn install(catalog: &Path) -> io::Result<(usize, usize, usize)> {
     };
     let found = (
         geo.terrain.continents(),
-        geo.collision.paths.len(),
-        geo.graphs.paths.len(),
+        geo.collision.files.len(),
+        geo.graphs.files.len(),
     );
     if (found.0, found.1) != (0, 0) {
         let _ = GEO.set(geo);
     }
     Ok(found)
+}
+
+/// Reads the collision of `continent` now. Call it before taking a lock under which monsters
+/// are placed: large maps take a quarter of a second.
+pub fn load(continent: i32) {
+    if let Some(geo) = GEO.get() {
+        geo.collision.get(continent);
+    }
 }
 
 /// Loads `continent`'s files in the background, so the first query in a zone does not wait
@@ -171,19 +182,54 @@ pub fn sees(continent: i32, from: [f32; 3], to: [f32; 3]) -> bool {
         .is_none_or(|geo| geo.with(continent, |ground| ground.sees(from, to)))
 }
 
-/// Waypoints from `from` to `to` (excluding `from`), or `None` when there is no way: the
-/// straight walk, else the continent's path graph, else a bounded grid search where no graph
-/// was built.
-pub fn find_path(continent: i32, from: [f32; 3], to: [f32; 3]) -> Waypoints {
-    let geo = GEO.get()?;
+thread_local! {
+    /// What is left of the time for path searches, on the thread and for the time of a tick.
+    static SEARCH_TIME: Cell<Option<Duration>> = const { Cell::new(None) };
+}
+
+/// Path searches of one tick start only while less than this has gone into them (emulator
+/// choice). The others wait for the next tick, so that many monsters without a way to their
+/// target do not hold up everybody else.
+const SEARCH_TIME_PER_TICK: Duration = Duration::from_millis(10);
+
+/// Limits the path searches of this thread until it is dropped.
+pub struct SearchLimit;
+
+impl SearchLimit {
+    pub fn start() -> Self {
+        SEARCH_TIME.set(Some(SEARCH_TIME_PER_TICK));
+        Self
+    }
+}
+
+impl Drop for SearchLimit {
+    fn drop(&mut self) {
+        SEARCH_TIME.set(None);
+    }
+}
+
+/// The way from `from` to `to`: the straight walk, else over the continent's path graph, else
+/// from a bounded grid search where no graph was built. Without data every way is straight.
+pub fn find_path(continent: i32, from: [f32; 3], to: [f32; 3]) -> Search {
+    let Some(geo) = GEO.get() else {
+        return Search::Found(vec![to]);
+    };
     let whole = |xyz: [f32; 3]| xyz.map(|value| value as i32);
     let ([a, b, c], [d, e, f]) = (whole(from), whole(to));
-    cached(&geo.found, (continent, [a, b, c, d, e, f]), || {
+    let key = (continent, [a, b, c, d, e, f]);
+    let left = SEARCH_TIME.get();
+    if left == Some(Duration::ZERO) && !geo.found.lock().contains_key(&key) {
+        return Search::Later;
+    }
+    let started = Instant::now();
+    let found = cached(&geo.found, key, || {
         geo.with(continent, |ground| match geo.graphs.get(continent) {
             Some(graph) => graph.find(ground, from, to),
             None => ground.grid_path(from, to),
         })
-    })
+    });
+    SEARCH_TIME.set(left.map(|left| left.saturating_sub(started.elapsed())));
+    found.map_or(Search::NoWay, Search::Found)
 }
 
 /// The cached value of `key`, worked out outside the lock when missing.
@@ -209,7 +255,7 @@ impl WorldGeo {
     /// put everybody on a bridge or in a town onto the ground below.
     fn with<R>(&self, continent: i32, query: impl FnOnce(&Ground<'_>) -> R) -> R {
         let collision = self.collision.get(continent);
-        if collision.is_none() && self.collision.paths.contains_key(&continent) {
+        if collision.is_none() && self.collision.files.contains_key(&continent) {
             return query(&Ground::default());
         }
         query(&Ground {
@@ -220,8 +266,8 @@ impl WorldGeo {
 }
 
 /// Installs a continent for the tests of this process and returns its ID: a floor at height 0
-/// from -2000 to 2000 with a wall 400 high across `x = 1000`, from `y = -200` to 200. Other
-/// continents stay without data.
+/// from -2000 to 2000 with a wall 400 high across `x = 1000`, from `y = -200` to 200, and a
+/// storey 300 above it from -1500 to -1000 without a way up. Other continents stay without data.
 #[cfg(test)]
 pub fn walled_continent() -> i32 {
     use tera_datacenter::terrain::collision::{CollisionMesh, Placement};
@@ -243,6 +289,12 @@ pub fn walled_continent() -> i32 {
         [1_000.0, 200.0, 400.0],
         [1_000.0, -200.0, 400.0],
     ]);
+    let storey = quad([
+        [-1_500.0, -1_000.0, 300.0],
+        [-1_000.0, -1_000.0, 300.0],
+        [-1_000.0, -1_500.0, 300.0],
+        [-1_500.0, -1_500.0, 300.0],
+    ]);
     let placed = |mesh| Placement {
         mesh,
         matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
@@ -253,7 +305,8 @@ pub fn walled_continent() -> i32 {
         let directory = tempfile::tempdir().unwrap();
         std::fs::create_dir(directory.path().join("collision")).unwrap();
         let file = format!("collision/{CONTINENT}.bin");
-        ContinentCollision::new(vec![floor, wall], vec![placed(0), placed(1)])
+        let meshes = vec![floor, wall, storey];
+        ContinentCollision::new(meshes, (0..3).map(placed).collect())
             .write(&directory.path().join(file))
             .unwrap();
         assert_eq!(install(directory.path()).unwrap(), (0, 1, 0));
@@ -282,7 +335,7 @@ mod tests {
             Ok(text)
         })
         .unwrap();
-        assert_eq!(files.paths.len(), 2);
+        assert_eq!(files.files.len(), 2);
         let first = files.get(5).unwrap();
         assert_eq!(*first, "five");
         assert!(Arc::ptr_eq(&first, &files.get(5).unwrap()));
@@ -325,6 +378,24 @@ mod tests {
         assert_eq!(geo.terrain.continents(), 2);
         let floor = |continent| geo.with(continent, |ground| ground.snap_z([10.0, 10.0, 5.0]));
         assert_eq!((floor(5), floor(6), floor(7)), (Some(0.0), None, None));
+    }
+
+    #[test]
+    fn searches_wait_once_the_time_of_a_tick_is_spent() {
+        let zone = walled_continent();
+        let (from, to) = ([900.0, 7.0, 0.0], [1_100.0, 7.0, 0.0]);
+        let limit = SearchLimit::start();
+        SEARCH_TIME.set(Some(Duration::ZERO));
+        assert_eq!(find_path(zone, from, to), Search::Later);
+        // The next tick has time again, and what is known costs none.
+        drop(limit);
+        let limit = SearchLimit::start();
+        assert!(matches!(find_path(zone, from, to), Search::Found(_)));
+        assert!(SEARCH_TIME.get().unwrap() < SEARCH_TIME_PER_TICK);
+        SEARCH_TIME.set(Some(Duration::ZERO));
+        assert!(matches!(find_path(zone, from, to), Search::Found(_)));
+        drop(limit);
+        assert_eq!(SEARCH_TIME.get(), None);
     }
 
     #[test]

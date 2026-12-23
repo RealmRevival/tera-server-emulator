@@ -40,6 +40,8 @@ pub fn sync_world_npcs_with(
     let (zone, origin) = visit.location();
     let space = visit.world_space();
     let known: HashMap<i32, &SavedQuest> = rows.iter().map(|row| (row.id, row)).collect();
+    // The first visitor of a map places its monsters, for which the ground has to be read.
+    crate::game::terrain::load(zone);
     let visibility =
         npcs.lock()
             .spawn_near(space, catalog, origin, &mut visit.visible_npcs, &known);
