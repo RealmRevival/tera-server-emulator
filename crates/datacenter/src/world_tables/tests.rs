@@ -257,29 +257,38 @@ fn ordinary_monsters_stand_in_their_dungeons() {
     }
 }
 
-/// Stand-ins for steps that nothing starts yet: the first phase in 3037 and what its death brings,
-/// and the first two bosses of 9710, whom a skill of the mage before them calls.
+/// A stand-in for steps that nothing starts yet: the first phase in 3037, and what its death
+/// brings.
 #[test]
-fn the_bosses_of_3037_and_9710_come() {
+fn the_boss_of_3037_comes() {
     let (events, territories) = dungeon_events();
     let first_phase = territories.iter().find(|row| row.id == 303_701_000);
     assert_eq!(first_phase.unwrap().placed_in, [3037]);
-    for (zone, hunting_zone_id, template_id, percent, brings) in [
-        (3037, 3037, 1000, 0.0, 303_702_000),
-        (9710, 710, 6001, 90.0, 71_000_001),
-        (9710, 710, 6002, 90.0, 71_000_006),
-    ] {
-        let comes = events.iter().any(|event| {
-            let starts = matches!(&event.trigger, crate::DungeonEventTrigger::NpcHp(at)
-                if at.percent == percent
-                    && at.npc.hunting_zone_id == hunting_zone_id
-                    && at.npc.template_id == template_id);
-            let spawns = |task: &crate::DungeonEventTask| {
-                matches!(task.action, crate::DungeonEventAction::Spawn(id) if id == brings)
-            };
-            event.zone_id == zone && starts && event.tasks.iter().any(spawns)
+    let comes = events.iter().any(|event| {
+        let starts = matches!(&event.trigger, crate::DungeonEventTrigger::NpcHp(at)
+            if at.percent == 0.0
+                && (at.npc.hunting_zone_id, at.npc.template_id) == (3037, 1000));
+        let spawns = |task: &crate::DungeonEventTask| {
+            matches!(task.action, crate::DungeonEventAction::Spawn(303_702_000))
+        };
+        event.zone_id == 3037 && starts && event.tasks.iter().any(spawns)
+    });
+    assert!(comes);
+}
+
+/// The first two bosses of 9710 come by a skill of the mage before them.
+#[test]
+fn skills_bring_territories_with_somebody_of_their_zone() {
+    let (_, territories) = dungeon_events();
+    let called: Vec<(u16, u32)> = tera_assets::npc_called_territories().collect();
+    assert!(called.contains(&(710, 71_000_001)) && called.contains(&(710, 71_000_006)));
+    for (zone, id) in called {
+        let territory = territories.iter().find(|row| row.id == id);
+        let there = territory.is_some_and(|territory| {
+            let mut npcs = territory.npcs.iter();
+            npcs.any(|npc| npc.npc.hunting_zone_id == zone)
         });
-        assert!(comes, "{zone}: {brings}");
+        assert!(there, "{zone}: {id}");
     }
 }
 

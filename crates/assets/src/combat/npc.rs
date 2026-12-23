@@ -252,6 +252,8 @@ pub struct CalledMember {
 pub struct SkillCall {
     pub at_ms: u32,
     pub members: Vec<CalledMember>,
+    /// Event territories of its dungeon whose NPCs come.
+    pub territories: Vec<u32>,
 }
 
 /// Whom a skill of an NPC calls (`DynamicSpawn`, `combat/npc/skill_calls.tsv`), in the order of
@@ -280,7 +282,13 @@ pub fn npc_skill_calls(
                 calls.push(SkillCall {
                     at_ms: row.get(3),
                     members: Vec::new(),
+                    territories: Vec::new(),
                 });
+            }
+            let call = calls.last_mut().unwrap();
+            if row.text(13) != "-" {
+                call.territories.push(row.get(13));
+                continue;
             }
             let flags: HashSet<&str> = row.text(12).split(',').collect();
             let facing = match row.text(11) {
@@ -291,7 +299,7 @@ pub fn npc_skill_calls(
                 }
                 other => CallFacing::Toward(place(other)),
             };
-            calls.last_mut().unwrap().members.push(CalledMember {
+            call.members.push(CalledMember {
                 template_id: row.get(5),
                 place: place(row.text(6)),
                 offset: [row.get(7), row.get(8), row.get(9)],
@@ -308,6 +316,13 @@ pub fn npc_skill_calls(
     });
     let calls = table.get(&(hunting_zone_id, template_id, skill_id));
     calls.map_or(&[], Vec::as_slice)
+}
+
+/// The event territories that skills bring, with the hunting zone of the caster.
+pub fn npc_called_territories() -> impl Iterator<Item = (u16, u32)> {
+    let rows = rows(crate::tables::NPC_SKILL_CALLS);
+    rows.filter(|row| row.text(13) != "-")
+        .map(|row| (row.get(0), row.get(13)))
 }
 
 /// The skill an object NPC repeats on its own, and the milliseconds from one start to the next

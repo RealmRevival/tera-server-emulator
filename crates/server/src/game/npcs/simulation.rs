@@ -260,6 +260,16 @@ impl NpcRegistry {
                     (catalog.as_deref(), timing),
                 );
                 let near = by_space.get(&npc.space).into_iter().flatten();
+                // Somebody called it into a fight, which is over once nobody alive is near.
+                let fights = |id: &i32| online.players.get(id).is_some_and(Player::targetable);
+                if !playing
+                    && npc.state == NpcStatus::Combat
+                    && !near
+                        .clone()
+                        .any(|&(id, xyz)| fights(&id) && !npc.out_of_view(xyz))
+                {
+                    npc.leave_combat(&online);
+                }
                 let nearest = near
                     .filter(|&&(_, xyz)| !npc.out_of_view(xyz))
                     .map(|&(id, xyz)| (id, xyz, dist_sq_2d(xyz, npc.xyz)))

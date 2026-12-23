@@ -978,6 +978,70 @@ fn a_space_opens_with_its_placed_territories_and_initialize_groups() {
     assert!(scene.flag("dead"));
 }
 
+/// A skill fills a territory: who comes joins the fight, takes no place in the party of the caller
+/// and leaves with the end of its own fight.
+#[test]
+fn a_skill_brings_a_territory() {
+    let mut scene = Scene::new(
+        &[event(r#"{"eliminate": 2}"#, &flag("beaten"))],
+        &[
+            territory(1, "", &[npc(5000, 0, "")]),
+            territory(2, "", &[npc(6000, 100, ""), npc(6000, 200, "")]),
+        ],
+    );
+    scene.spawn(1);
+    let boss = scene.living(1)[0];
+    let fighter = scene.registry.npcs.get_mut(&boss).unwrap();
+    fighter.threat.insert(1, 300.0);
+    fighter.aggro_target = Some(1);
+    fighter.state = NpcStatus::Combat;
+    let call = tera_assets::SkillCall {
+        at_ms: 0,
+        members: Vec::new(),
+        territories: vec![2],
+    };
+    let answer = |scene: &mut Scene| {
+        let online = scene.players.lock();
+        let now = scene.now;
+        scene.registry.answer_call(&online, boss, &call, 1, now);
+    };
+    answer(&mut scene);
+    let come = scene.living(2);
+    assert_eq!(come.len(), 2);
+    for id in &come {
+        let npc = &scene.registry.npcs[id];
+        assert!(npc.aggro_target == Some(1) && npc.state == NpcStatus::Combat);
+        assert!(!npc.is_companion() && npc.threat[&1] >= 300.0);
+    }
+    // It is full, so nobody comes twice.
+    answer(&mut scene);
+    assert_eq!(scene.living(2), come);
+    let end = |scene: &mut Scene| {
+        let now = scene.now;
+        let mut online = scene.players.lock();
+        scene.registry.update_summons(&mut online, now);
+    };
+    end(&mut scene);
+    scene.registry.npcs.get_mut(&come[0]).unwrap().state = NpcStatus::Peace;
+    end(&mut scene);
+    assert_eq!(scene.living(2), come[1..]);
+    // The caller can bring them again, so they are not beaten; without it they are.
+    for caller_falls in [false, true] {
+        answer(&mut scene);
+        end(&mut scene);
+        if caller_falls {
+            scene.kill(boss);
+        }
+        for id in scene.living(2) {
+            scene.registry.npcs.get_mut(&id).unwrap().state = NpcStatus::Peace;
+        }
+        end(&mut scene);
+        assert!(scene.living(2).is_empty());
+        scene.pass(10);
+        assert_eq!(scene.flag("beaten"), caller_falls);
+    }
+}
+
 /// A door or a barrel stays where it is and strikes nobody, and its end still counts.
 #[test]
 fn a_thing_takes_hits_without_moving_and_its_end_counts() {
@@ -1212,6 +1276,27 @@ fn an_event_switches_the_ai_of_a_monster_and_back() {
         let ai = boss.template.behavior.combat_ai.as_ref().unwrap();
         let ids: Vec<u32> = ai.attacks.iter().map(|attack| attack.id).collect();
         assert_eq!((ids, boss.ai_off), (works, off), "{flag}");
+    }
+}
+
+/// A device repeats its skill and fights nobody, so nothing else would end its fight.
+#[test]
+fn a_called_device_leaves_once_nobody_is_near() {
+    let mut scene = Scene::new(&[], &[territory(1, "", &[npc(5000, 0, "")])]);
+    scene.spawn(1);
+    let boss = scene.living(1)[0];
+    let device = companion(&mut scene, boss, false);
+    let npc = scene.registry.npcs.get_mut(&device).unwrap();
+    npc.repeated_skill = Some((1101, std::time::Duration::from_millis(500)));
+    let usage = crate::fallbacks::Usage::default();
+    for (alive, stays) in [(true, true), (false, false)] {
+        let hero = |online: &mut crate::online::Online| {
+            let hero = online.players.get_mut(&1).unwrap();
+            hero.hp = i32::from(alive).into();
+        };
+        hero(&mut scene.players.lock());
+        scene.registry.tick(&scene.players, &usage, None);
+        assert_eq!(scene.registry.npcs.contains_key(&device), stays);
     }
 }
 

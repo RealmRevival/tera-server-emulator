@@ -196,7 +196,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Remaining aggro rules: shared hate lists (`aggroShareGroupId`, semantics not yet traced), and territory sharing (`aggroSendToTerritory`, about 70 templates). Walls and hills hide players from NPCs. Party sharing is in place; `aggroIgnoreClanName` is unused.
 - [ ] Remaining anger rules: the template abnormalities applied on entering and leaving anger mode and anger on counter-flee. `onChangeAngerMode` and party-death anger are in place.
 - [ ] The remaining AI terms (63 of 90,005 works, 26 of them disabled with a bare `0`): `GetReactionGageRatio`, NPC skill-category selectors and reaction-gauge selectors; abnormality stacks for the `...AbnormalCount` selectors; the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
-- [ ] Remaining AI queries: territory queries and `dynamicSpawn` rows that spawn a whole territory (`territoryId`; only party-member summons are configured). `IsHit` is inferred as "the last attack landed".
+- [ ] Remaining AI queries: territory queries. `IsHit` is inferred as "the last attack landed".
 - [ ] Player-vs-player combat. Duels deal damage, with blocks and the `ignoreDefence` flag (3,604 catalog skills). Open-world PK and group duels are missing.
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), a roll for air reactions, and glyphs that add a knockdown (passivity 190).
@@ -218,7 +218,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The buffs that unlock the remaining locked skill categories (Spinning Counter, Counterpunch, the Valkyrie combos and others); those skills stay usable without them.
 - [ ] AI works that start event groups: 1,009 groups wait for works the AI tables lack, and 2,784 kinds of event NPCs have no AI profile. Skills that start events (`skill_events.tsv`) lack 54 groups.
 - [ ] Event groups that end when their NPC resets, dies or fights (`stopWhenReset`, `stopWhenDeath`, `stopWhenCombat`).
-- [ ] Monster skills that bring a territory (`DynamicSpawn`; 88 skills, 42 territories nothing else brings).
+- [ ] Works of the AI that bring a territory.
+- [x] Monster skills that bring a territory (`DynamicSpawn`).
 - [ ] Other villagers, chests, traps and barricades of ordinary dungeon territories (about 2,700 places); objects that cast a skill when they die.
 - [ ] Spawn steps that send their NPCs at a target (`startAggro`, `targetNpcId`; 607 steps), and flocks (`Party@flock`).
 - [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, work-object spawns, console events, rank and timer UI, `npcAi`).
