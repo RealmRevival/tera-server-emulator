@@ -483,9 +483,21 @@ impl AreasAt {
 }
 
 impl NpcAttackSkill {
-    /// How far away from its caster it can be used: `attackRangeMax`, or `attackRange`.
+    /// How far away from its caster it can be used: `attackRangeMax`, or `attackRange`. A
+    /// maximum of 0, with which it could never be used, counts as not given (emulator choice).
     pub fn farthest(&self) -> f32 {
-        self.attack_range_max.unwrap_or(self.attack_range)
+        let given = self.attack_range_max.filter(|&max| max > 0.0);
+        given.unwrap_or(self.attack_range)
+    }
+
+    /// From how far away it begins: `attackRange`, or all the way if it is only for targets
+    /// farther away than that.
+    pub fn begins_within(&self) -> f32 {
+        if self.attack_range_min > self.attack_range {
+            self.farthest()
+        } else {
+            self.attack_range
+        }
     }
 
     /// Makes the reach that of a monster `scale` times as large as usual.

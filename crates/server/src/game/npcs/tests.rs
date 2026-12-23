@@ -564,7 +564,7 @@ fn large_monster() -> NpcRegistry {
         "npc_skills.json",
         r#"[{"HuntingZoneId":9,"TemplateId":502,"Skills":[
             {"SkillId":1101,"AttackRange":100.0,"AttackRangeMin":40.0},
-            {"SkillId":1102,"AttackRange":100.0,"AttackRangeMin":100.0,"AttackRangeMax":300.0},
+            {"SkillId":1102,"AttackRange":80.0,"AttackRangeMin":100.0,"AttackRangeMax":300.0},
             {"SkillId":1103,"AttackRange":20.0,"AttackRangeMax":0.0}]}]"#,
     );
     let catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
@@ -582,8 +582,7 @@ fn large_monster() -> NpcRegistry {
         action: NpcAiAction::Skill(skill),
         anger_action: None,
         probability: 1.0,
-        // Far enough for the condition alone to decide.
-        distance_rate: 10.0,
+        distance_rate: 1.0,
         cooldown_ms: 0,
         conditions: vec![NpcAiCondition::InSkillRange(skill, 1.0, 1.0)],
         nexts: Vec::new(),
@@ -623,6 +622,11 @@ fn the_reach_of_a_monster_grows_with_its_size_and_has_a_near_end() {
     assert_eq!(chosen(201.0), Some(1102));
     assert_eq!(chosen(599.0), Some(1102));
     assert_eq!(chosen(601.0), None);
+    // It comes as near as its farthest attack needs, not as near as that one's `attackRange`.
+    assert_eq!(
+        registry.npcs.values().next().unwrap().combat_attack_range(),
+        600.0
+    );
 }
 
 #[test]

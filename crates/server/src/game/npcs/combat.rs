@@ -773,6 +773,19 @@ mod tests {
         let target = [300.0, 0.0, 30.0];
         let place = |skill: &NpcAttackSkill, target| launch::areas_place(skill, 5, from, target);
         assert_eq!(place(&skill, target), None);
+        // Without a farthest reach, or with one of 0, `attackRange` is the limit.
+        for max in [None, Some(0.0)] {
+            let limited = NpcAttackSkill {
+                attack_range_max: max,
+                areas_at: AreasAt::Target,
+                ..skill.clone()
+            };
+            assert_eq!(
+                place(&limited, [150.0, 0.0, 30.0]),
+                Some([150.0, 0.0, 30.0])
+            );
+            assert_eq!(place(&limited, target), Some([200.0, 0.0, 0.0]));
+        }
         for places in [AreasAt::Target, AreasAt::TowardTarget] {
             skill.areas_at = places;
             assert_eq!(place(&skill, target), Some(target));

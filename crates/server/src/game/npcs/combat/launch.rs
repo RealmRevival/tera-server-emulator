@@ -379,7 +379,7 @@ pub(super) fn areas_place(
         return None;
     }
     let away = super::super::dist_sq_2d(from, target).sqrt();
-    let farthest = skill.farthest().max(0.0);
+    let farthest = skill.farthest();
     let far = away > farthest;
     let place = if far {
         let part = farthest / away;

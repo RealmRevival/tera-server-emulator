@@ -1073,7 +1073,7 @@ fn skill_range(skills: &[tera_datacenter::NpcAttackSkill], id: u32, fallback: f3
     skills
         .iter()
         .find(|skill| skill.skill_id == id)
-        .map(|skill| skill.attack_range)
+        .map(tera_datacenter::NpcAttackSkill::begins_within)
         .filter(|&range| range > 0.0)
         .unwrap_or(fallback)
 }
@@ -1189,11 +1189,10 @@ fn evaluate(
     let reach = |skill_id: u32, nearest: f32, farthest: f32| {
         let mut skills = at.skills.iter();
         let skill = skills.find(|skill| skill.skill_id == skill_id)?;
-        // Some are never in reach (0). Then the last work of a pattern would have to be played,
-        // which does not exist yet: until then their plain reach counts.
-        let max = Some(skill.farthest()).filter(|&max| max > 0.0);
-        let max = max.unwrap_or(skill.attack_range);
-        Some((skill.attack_range_min * nearest, max * farthest))
+        Some((
+            skill.attack_range_min * nearest,
+            skill.farthest() * farthest,
+        ))
     };
     let select = |direction: i32,
                   spread: i32,
