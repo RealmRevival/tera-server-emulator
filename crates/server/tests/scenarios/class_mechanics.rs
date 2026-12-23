@@ -1106,3 +1106,77 @@ async fn backstab_resets_leaping_slash_only_on_a_marked_enemy() {
     drop(client);
     server.await.unwrap();
 }
+
+/// What `skill` does to the monster: the abnormalities it brings, and whether it draws hatred.
+async fn afflict(client: &mut TestClient, skill: u32) -> (Vec<u32>, bool) {
+    let start = C_START_SKILL {
+        SkillId: action(skill),
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    };
+    client.send(start).await;
+    let (mut begun, mut fights) = (Vec::new(), false);
+    loop {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_ABNORMALITY_BEGIN => {
+                begun.push(S_ABNORMALITY_BEGIN::decode(&packet).unwrap().Id);
+            }
+            opcode::S_NPC_STATUS => {
+                fights |= S_NPC_STATUS::decode(&packet).unwrap().Target != 0;
+            }
+            opcode::S_ACTION_END => return (begun, fights),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_strike_without_power_misses_the_untouchable_and_may_do_nothing() {
+    const VOLLEY: u32 = 230_110;
+    const GYRE: u32 = 250_400;
+    const GHOST: u32 = 90_100;
+    /// Mana Volley names it with no time at all.
+    const EMPTY: u32 = 501_100;
+    const HELD: u32 = 501_302;
+    const UNTOUCHABLE: u32 = 98_000_097;
+    let strike = |id: u32, debuff: String| {
+        format!(
+            r#"{{"TemplateId":10105,"SkillId":{id},"StageDurationsMs":[150],
+                "Impacts":[{{"DelayMs":30,"Power":0.0,"TargetingId":1,"TargetingIndex":0,
+                             "Areas":[{{"Radius":300.0,"Angle":360.0,"Atk":0.0}}]}}],
+                "TargetAbnormalities":[{{"DelayMs":30,{debuff}}}]}}"#
+        )
+    };
+    let nothing = format!(
+        r#""AbnormalityId":{EMPTY},"Landing":{{"Rate":0.0,"Forced":false,"Time":[0.0,0.0,0.0,1.0]}}"#
+    );
+    let skills = [
+        strike(VOLLEY, nothing),
+        strike(GYRE, format!(r#""AbnormalityId":{HELD}"#)),
+        strike(GHOST, format!(r#""AbnormalityId":{UNTOUCHABLE}"#)),
+    ];
+    let files = [
+        ("player_skills.json", format!("[{}]", skills.join(","))),
+        learned(SORCERER, &[VOLLEY, GYRE, GHOST]),
+        (
+            "abnormalities.json",
+            format!(
+                r#"[{{"Id":{EMPTY},"DurationMs":60000}},
+                    {{"Id":{HELD},"DurationMs":100,"Kind":1}},
+                    {{"Id":{UNTOUCHABLE},"DurationMs":60000,"IsBuff":true,"Immunity":1,"Kind":2}}]"#
+            ),
+        ),
+    ];
+    let (_temp, mut client, _, server) = before_a_target(SORCERER, &files).await;
+    assert_eq!(afflict(&mut client, VOLLEY).await, (Vec::new(), false));
+    assert_eq!(afflict(&mut client, GYRE).await, (vec![HELD], true));
+    assert_eq!(afflict(&mut client, GHOST).await.0, [UNTOUCHABLE]);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let missed = afflict(&mut client, GYRE).await;
+    assert!(missed.0.is_empty(), "{missed:?}");
+    drop(client);
+    server.await.unwrap();
+}

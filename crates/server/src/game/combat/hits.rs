@@ -323,6 +323,10 @@ pub(super) async fn resolve_skill_hits(
         {
             continue;
         }
+        // It neither marks nor pushes, and brings no debuff.
+        if npcs.lock().is_missed(space, target_id) {
+            continue;
+        }
         visit.combat.next_hit_id = visit.combat.next_hit_id.wrapping_add(1).max(1);
         let hit_id = visit.combat.next_hit_id;
         // Zero-power air-reaction-only targetings (e.g. Valkyrie Leaping Slash slam-down)
@@ -374,6 +378,12 @@ pub(super) async fn resolve_skill_hits(
                 .get(crate::stat_sheet::Stat::Threat)
                 .max(0.0)
                 * catalog.passive_skill_threat_scale(&active_passivities, skill_categories);
+            // Mana Volley names one that lasts no time: it does nothing to its targets.
+            let size = npcs.lock().attack_context(space, target_id, xyz, char_id);
+            let size = size.map(|context| context.size);
+            let afflicts = debuffs
+                .iter()
+                .any(|debuff| crate::game::landing::may_land(&debuff.landing, size));
             let Some(outcome) = npcs.lock().apply_attack_threat(
                 space,
                 target_id,
@@ -382,7 +392,7 @@ pub(super) async fn resolve_skill_hits(
                     xyz,
                     skill_categories,
                     scale: threat_scale,
-                    effect: provocation(template_id, raw_skill_id, !debuffs.is_empty()),
+                    effect: provocation(template_id, raw_skill_id, afflicts),
                 },
             ) else {
                 continue;

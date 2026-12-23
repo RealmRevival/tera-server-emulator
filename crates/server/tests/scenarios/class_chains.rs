@@ -334,3 +334,85 @@ async fn a_new_login_clears_no_cooldown_and_ends_no_debt() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn no_step_follows_itself_but_automatic_fire() {
+    // Rhythmic Blows and Burst Fire: the client data names both as their own next skill.
+    const FIRST: u32 = 11_200;
+    const AGAIN: u32 = 11_201;
+    const FIRE: u32 = 50_100;
+    const LOOP: u32 = 50_101;
+    let follows = |id: u32, more: &str| blow(10_101, id).replacen('{', &format!("{{{more},"), 1);
+    let skills = [
+        follows(FIRST, &format!(r#""IsConnect":true,"NextSkillId":{AGAIN}"#)),
+        follows(AGAIN, &format!(r#""NextSkillId":{AGAIN}"#)),
+        follows(FIRE, &format!(r#""ShotLeavesMs":0,"NextSkillId":{LOOP}"#)),
+        follows(LOOP, &format!(r#""ShotLeavesMs":0,"NextSkillId":{LOOP}"#)),
+    ];
+    let files = [
+        ("player_skills.json", format!("[{}]", skills.join(","))),
+        learned(0, &[FIRST, FIRE]),
+    ];
+    let (_temp, mut client, _, server) = before_a_target(0, &files).await;
+    for (skill, played) in [
+        (FIRST, true),
+        (AGAIN, true),
+        (AGAIN, false),
+        (FIRE, true),
+        (LOOP, true),
+        (LOOP, true),
+    ] {
+        assert_eq!(ask(&mut client, skill).await, played.then_some(skill));
+        if played {
+            client.receive_next::<S_ACTION_END>().await;
+        }
+    }
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn the_client_hears_of_every_cooldown_that_starts() {
+    let files: Vec<_> = waltz()
+        .into_iter()
+        .map(|(name, text)| {
+            let early = format!(r#""AbnormalityId":{READY},"DelayMs":0"#);
+            (name, text.replace(&early, &early.replace(":0", ":100")))
+        })
+        .collect();
+    let (_temp, mut client, _, server) = before_a_target(0, &files).await;
+    // The next press comes with the cut, before the server has looked at the chain.
+    assert_eq!(ask(&mut client, BUTTON).await, Some(WALTZ));
+    let cancel = C_CANCEL_SKILL {
+        SkillId: action(WALTZ),
+        Type: 1,
+    };
+    client.send(cancel).await;
+    client.send(press(BUTTON)).await;
+    let (mut told, mut refused) = (0, false);
+    while !refused || told == 0 {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_START_COOLTIME_SKILL => told += 1,
+            opcode::S_CANNOT_START_SKILL => refused = true,
+            _ => {}
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(3100)).await;
+
+    // A journey in the middle of a chain costs its cooldown as well.
+    assert_eq!(ask(&mut client, BUTTON).await, Some(WALTZ));
+    client
+        .send(C_CHAT {
+            Channel: 0,
+            Message: "/@teleport 5 16260 1253 -4410".into(),
+        })
+        .await;
+    let started = client.receive_next::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!(
+        (started.SkillId, started.Milliseconds),
+        (action(BUTTON), 3000)
+    );
+    drop(client);
+    server.await.unwrap();
+}

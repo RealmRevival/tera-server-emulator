@@ -12,6 +12,8 @@ const LUNGE: u32 = 10400;
 /// Gives four Edge.
 const RAIN: u32 = 360_130;
 const SCYTHE: u32 = 300_100;
+/// Has no power, but leaves a debuff.
+const SHOUT: u32 = 10600;
 /// Sends out a blade that strikes everybody once, however often it looks.
 const BLADE: u32 = 10500;
 
@@ -57,6 +59,9 @@ async fn duelists_in(
                 {{"TemplateId": 10101, "SkillId": 10520, "TotalAtk": 1.0, "LifeMs": 500,
                   "Impacts": [{{"DelayMs": 0, "IntervalMs": 100, "UntilMs": 400, "TargetingId": 1,
                     "Power": 1.0, "Areas": [{{"Radius": 300.0, "Atk": 1.0}}]}}]}},
+                {{"TemplateId": 10101, "SkillId": {SHOUT}, "StageDurationsMs": [100],
+                  "Impacts": [{{"DelayMs": 0, "Power": 0.0, "Areas": [{{"Radius": 300.0, "Atk": 0.0}}]}}],
+                  "TargetAbnormalities": [{{"DelayMs": 0, "AbnormalityId": 18806}}]}},
                 {{"TemplateId": 10101, "SkillId": {THROW}, "StageDurationsMs": [100], "TotalAtk": 1.0,
                   "Impacts": [{{"DelayMs": 0, "Power": 1.0, "TargetingId": -1, "Areas": [{{"Radius": 300.0,
                     "Atk": 1.0, "Reaction": {{"PvpBasicRate": 1000000.0, "BasicMotion": 2}}}}]}}]}},
@@ -88,7 +93,8 @@ async fn duelists_in(
     std::fs::write(
         temp.path().join("abnormalities.json"),
         r#"[{"Id":18806,"DurationMs":60000,"Kind":1},{"Id":18807,"DurationMs":60000,"Kind":2},
-            {"Id":500800,"DurationMs":60000,"Kind":3}]"#,
+            {"Id":500800,"DurationMs":60000,"Kind":3},
+            {"Id":98000097,"DurationMs":60000,"Kind":4,"IsBuff":true,"Immunity":1}]"#,
     )
     .unwrap();
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
@@ -534,6 +540,37 @@ async fn a_duelists_glyph_strengthens_the_value_of_a_linked_debuff_not_the_link(
         [stats.DefensePhysicalBonus, stats.DefenseMagicalBonus],
         [-21_500, -1_500]
     );
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_shout_misses_who_ignores_attacks() {
+    let (mut alice, mut boris, server, _temp) = duelists().await;
+    begin(&mut alice, &mut boris).await;
+    let command = |text: &str| C_CHAT {
+        Channel: 0,
+        Message: text.into(),
+    };
+    boris.send(command("/@abnormality 98000097 60000")).await;
+    assert_eq!(
+        boris.receive_next::<S_ABNORMALITY_BEGIN>().await.Id,
+        98_000_097
+    );
+    alice.send(swing(SHOUT)).await;
+    alice.receive_next::<S_ACTION_END>().await;
+    // The next thing that begins or ends for Boris is the end of the immunity.
+    boris.send(command("/@abnormality_off 98000097")).await;
+    loop {
+        let packet = boris.read().await;
+        let code = field_u16(&packet, 2).unwrap();
+        assert_ne!(code, opcode::S_ABNORMALITY_BEGIN);
+        if code == opcode::S_ABNORMALITY_END {
+            break;
+        }
+    }
+    alice.send(swing(SHOUT)).await;
+    assert_eq!(boris.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 18_806);
     drop((alice, boris));
     server.await.unwrap();
 }

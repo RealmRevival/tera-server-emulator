@@ -266,7 +266,7 @@ pub(super) fn strike_opponent(
         .is_some_and(|skill| tera_assets::blockable_all_around(template_id, skill.skill_id));
     let hurts = blow.spec.power > 0.0 || !blow.authored_power;
     let immunity = target.incoming_stats.immunity();
-    if hurts && immunity.ignores_attacks() {
+    if immunity.ignores_attacks() {
         return Ok(None);
     }
     let blocks = target.block.as_ref().is_some_and(|stance| {

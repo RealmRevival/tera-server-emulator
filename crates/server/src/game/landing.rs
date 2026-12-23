@@ -134,6 +134,23 @@ pub fn chance(attempt: &Attempt, target: &Target, property: usize) -> f64 {
         * attempt.crowd
 }
 
+/// The multiplier of the duration on a creature of this size; `None` stands for a player.
+fn time_on(landing: &AbnormalityLanding, size: Option<NpcSize>) -> f64 {
+    f64::from(
+        landing.time[match size {
+            Some(NpcSize::Small) => 0,
+            Some(NpcSize::Medium) => 1,
+            Some(NpcSize::Large) => 2,
+            None => 3,
+        }],
+    )
+}
+
+/// Whether an abnormality with this landing can work at all on a creature of this size.
+pub fn may_land(landing: &AbnormalityLanding, size: Option<NpcSize>) -> bool {
+    time_on(landing, size) > 0.0 && (landing.forced || landing.rate > 0.0)
+}
+
 /// Judges one abnormality of a hit that was not blocked.
 pub fn judge(
     catalog: &RuntimeCatalog,
@@ -144,14 +161,7 @@ pub fn judge(
     const SILENT: Verdict = Verdict::Fails(None);
     let fails = |reason| Verdict::Fails(Some(reason));
     let id = attempt.id;
-    let time = f64::from(
-        attempt.landing.time[match target.size {
-            Some(NpcSize::Small) => 0,
-            Some(NpcSize::Medium) => 1,
-            Some(NpcSize::Large) => 2,
-            None => 3,
-        }],
-    );
+    let time = time_on(&attempt.landing, target.size);
     if attempt.landing.forced {
         return if time > 0.0 {
             Verdict::Lands(time)
