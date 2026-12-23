@@ -596,12 +596,18 @@ impl RuntimeCatalog {
         passivities: &[i32],
         categories: &[i32],
     ) -> Vec<PassiveTrigger> {
-        self.passive_abnormality_triggers(
-            passivities,
-            categories,
-            tera_assets::effects::PassivityEffectType::SkillAbnormalityTrigger,
-            0,
-        )
+        // 0 always works, 35 from a share of the own HP on.
+        let on = |condition| {
+            self.passive_abnormality_triggers(
+                passivities,
+                categories,
+                tera_assets::effects::PassivityEffectType::SkillAbnormalityTrigger,
+                condition,
+            )
+        };
+        let mut triggers = on(0);
+        triggers.extend(on(35));
+        triggers
     }
 
     /// Self-abnormalities triggered when a skill with `categories` blocks an attack (type 210).
@@ -919,6 +925,30 @@ impl RuntimeCatalog {
         self.summed_shares(220, Some(0), passivities, categories)
     }
 
+    /// Whether a charge with `categories` leaves its caster its full speed (type 219).
+    pub fn passive_unhindered_charge(&self, passivities: &[i32], categories: &[i32]) -> bool {
+        self.matching(passivities, categories)
+            .any(|effect| effect.r#type == 219 && effect.skill_category.is_some())
+    }
+
+    /// Multiplier on the damage taken while a skill with `categories` runs (type 75). The first
+    /// passivity for the first of its categories counts; they do not add up.
+    pub fn passive_damage_while_casting(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        let of = |category: &i32| {
+            let effects = passivities.iter().filter_map(|id| self.passivities.get(id));
+            effects
+                .filter(|effect| {
+                    effect.r#type == 75
+                        && effect.method == 3
+                        && effect.value.is_finite()
+                        && effect.value >= 0.0
+                })
+                .find(|effect| effect.skill_category == Some(*category))
+        };
+        let found = categories.iter().find_map(of);
+        found.map_or(1.0, |effect| f64::from(effect.value))
+    }
+
     /// Targets added to those a skill can lock on (type 216). The client picks them.
     pub fn passive_lock_on_targets(&self, passivities: &[i32], categories: &[i32]) -> i32 {
         self.matching(passivities, categories)
@@ -1213,6 +1243,21 @@ mod tests {
         near(catalog.passive_charge_speed(&ids, &[1013]), 1.3);
         near(catalog.passive_charge_speed(&ids, &[1]), 1.0);
         near(catalog.passive_stamina_on_hit_scale(&ids, &[1013]), 1.5);
+        // While a skill runs, the first row for the first category counts.
+        for effect in [
+            passive(20, 75, 3, 0.5, 0, Some(3002)),
+            passive(21, 75, 3, 0.7, 0, Some(3002)),
+            passive(22, 219, 0, 0.0, 0, Some(4003)),
+        ] {
+            catalog.passivities.insert(effect.id, effect);
+        }
+        near(
+            catalog.passive_damage_while_casting(&[20, 21], &[14, 3002]),
+            0.5,
+        );
+        near(catalog.passive_damage_while_casting(&[20, 21], &[14]), 1.0);
+        assert!(catalog.passive_unhindered_charge(&[22], &[4003]));
+        assert!(!catalog.passive_unhindered_charge(&[22], &[6003]));
         // A class passive doubles it against players only.
         let mut duel = passive(11, 231, 3, 2.0, 0, Some(1013));
         duel.mob_size = Some(crate::PassiveTarget::Player);

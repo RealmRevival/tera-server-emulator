@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 66/213 | 12326/15151 effect rows | `████████████████░░░░` 81% |
-| Passivity effects | 87/154 | 23546/24263 passivities | `███████████████████░` 97% |
+| Abnormality effects | 67/213 | 12340/15151 effect rows | `████████████████░░░░` 81% |
+| Passivity effects | 89/154 | 23558/24263 passivities | `███████████████████░` 97% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **68** / 213 total authored types (73 catalogued in `AbnormalityEffectType`).
+Implemented: **69** / 213 total authored types (74 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -49,6 +49,7 @@ Implemented: **68** / 213 total authored types (73 catalogued in `AbnormalityEff
 | `104` | `DamageTaken` | Implemented |
 | `105` | `HealReceived` | Implemented |
 | `113` | `BlockValue` | Implemented |
+| `151` | `HpOnHit` | Implemented |
 | `162` | `DamageDealtMultiplier` | Implemented |
 | `167` | `CritChance` | Implemented |
 | `169` | `LinkedCooldownReset` | Implemented |
@@ -94,7 +95,7 @@ Implemented: **68** / 213 total authored types (73 catalogued in `AbnormalityEff
 
 ## Passivity effect types
 
-Implemented: **87** / 154 total authored types (88 catalogued in `PassivityEffectType`).
+Implemented: **89** / 154 total authored types (90 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -119,6 +120,7 @@ Implemented: **87** / 154 total authored types (88 catalogued in `PassivityEffec
 | `71` | `SkillCooldownScale` | Implemented |
 | `72` | `SkillMpCostDelta` | Implemented |
 | `73` | `SkillHpCostScale` | Implemented |
+| `75` | `DamageWhileCasting` | Implemented |
 | `76` | `SkillCooldownReset` | Implemented |
 | `77` | `SkillRangeScale` | Implemented |
 | `82` | `SkillStaminaCostDelta` | Implemented |
@@ -168,6 +170,7 @@ Implemented: **87** / 154 total authored types (88 catalogued in `PassivityEffec
 | `216` | `LockOnTargets` | Implemented |
 | `217` | `SkillRangeAdded` | Implemented |
 | `218` | `SkillSpeedScale` | Implemented |
+| `219` | `UnhinderedCharge` | Implemented |
 | `220` | `SkillChargeSpeed` | Implemented |
 | `221` | `ChargeHpCost` | Implemented |
 | `224` | `AbnormalityOnCrit` | Implemented |

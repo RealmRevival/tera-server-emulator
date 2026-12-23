@@ -159,6 +159,8 @@ pub struct PlayerAction {
     pub speed: f32,
     /// It gets the player up from a knockdown.
     pub gets_up: bool,
+    /// Multiplier on the damage the player takes meanwhile.
+    pub damage_rate: f64,
     /// Where it carries the player.
     pub(crate) motion: Arc<crate::combat::Motion>,
 }
@@ -432,6 +434,15 @@ pub enum WorkEvent {
         line: String,
         reply: tokio::sync::oneshot::Sender<GmReply>,
     },
+}
+
+impl Player {
+    /// Multiplier on the damage the player takes because of the skill it plays.
+    pub fn damage_while_casting(&self) -> f64 {
+        self.action
+            .as_ref()
+            .map_or(1.0, |action| action.damage_rate)
+    }
 }
 
 impl PlayerAction {

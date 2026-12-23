@@ -104,8 +104,8 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 66/213 | 12326/15151 effect rows | `████████████████░░░░` 81% |
-| Passivity effects | 87/154 | 23546/24263 passivities | `███████████████████░` 97% |
+| Abnormality effects | 67/213 | 12340/15151 effect rows | `████████████████░░░░` 81% |
+| Passivity effects | 89/154 | 23558/24263 passivities | `███████████████████░` 97% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 <details><summary>Implemented packets that still contain unknown fields (88)</summary>

@@ -17,10 +17,8 @@ use crate::{
 /// Glyphs in use that do nothing on this server yet; `docs/STATUS.md` says what is missing.
 const WITHOUT_EFFECT: &[i32] = &[
     // The type of their passivity is missing (31038: its data does not fit its text).
-    21083, 23015, 24005, 24006, 24049, 24062, 24095, 25060, 25073, 25082, 26011, 26012, 26054,
-    26055, 27014, 27015, 27076, 27078, 27081, 27092, 27098, 27099, 31004, 31038, 32033, 32058,
-    // Their buff gives or takes HP with the next skill; 29065 also asks for 5% HP first.
-    21046, 23033, 29065,
+    21083, 24006, 24049, 24062, 24095, 25060, 25073, 25082, 27014, 27076, 27078, 27081, 27098,
+    27099, 31004, 31038, 32033, 32058,
     // They ask for a hit, but their skill only helps, gives its caster something or evades.
     22036, 23011, 23072, 24011, 24016, 24060, 24061, 24092, 25005, 27058, 27064, 28040, 28041,
     28061, 28067, 28078, 33032, 33062,
@@ -124,6 +122,13 @@ impl Class<'_> {
             || !catalog.abnormality_ticks(id).is_empty()
             || stats.shield > 0
             || stats.barrier.is_some()
+            || tera_assets::abnormality_hp_on_hit(id).is_some()
+                && self.any(|skill| {
+                    let gives = |it: &skill_effects::RunningEffect| {
+                        it.hp_on_hit(&skill.categories, 1_000) != 0.0
+                    };
+                    strikes(skill) && effects.iter().any(gives)
+                })
             || stats.attack_speed_bonus != 0 && self.any(covers)
             || catalog.abnormality_immunity(id) != 0
             || catalog.abnormality_takes_control(id)
@@ -235,6 +240,15 @@ impl Class<'_> {
         .or(yes(
             "charge",
             skill.is_charge() && differs(catalog.passive_charge_speed(ids, of), 1.0),
+        ))
+        .or(yes(
+            "full speed",
+            tera_assets::charge_abnormality(template, id).is_some()
+                && catalog.passive_unhindered_charge(ids, of),
+        ))
+        .or(yes(
+            "damage taken",
+            differs(catalog.passive_damage_while_casting(ids, of), 1.0),
         ))
         .or(yes(
             "reach",

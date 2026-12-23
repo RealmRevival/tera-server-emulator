@@ -202,7 +202,7 @@ pub(super) fn resolve_attack_hit(
                 &mut crate::damage::SplitMix(seed.rotate_left(17)),
             );
             crate::stats::scaled(
-                crate::stats::scaled(amount, dealt * guards),
+                crate::stats::scaled(amount, dealt * guards * target.damage_while_casting()),
                 target.incoming_stats.damage_taken(attacked),
             )
         } else if impact.damage > 0 {

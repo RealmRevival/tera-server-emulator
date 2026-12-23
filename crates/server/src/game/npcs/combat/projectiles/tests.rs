@@ -324,6 +324,7 @@ fn a_block_faces_the_place_a_projectile_was_thrown_from() {
                 started: std::time::Instant::now(),
                 speed: 1.0,
                 gets_up: false,
+                damage_rate: 1.0,
                 motion: Default::default(),
             });
         });

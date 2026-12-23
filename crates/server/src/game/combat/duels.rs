@@ -359,6 +359,7 @@ pub(super) fn strike_opponent(
         let mut roll = crate::damage::SplitMix(seed.rotate_left(17));
         let dealt = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll)
             * crate::passive_conditions::outgoing(&passives, &attack, taken)
+            * target.damage_while_casting()
             * pvp;
         (
             crate::stats::scaled(

@@ -553,7 +553,7 @@ async fn a_glyph_lets_a_projectile_fly_farther() {
     // Three metres more than its 400 units.
     let farther = r#""Type":217,"Method":2,"Value":75.0"#;
     let bolt = r#""AttackRange":400.0,"AttackAngle":0.0,"StageDurationsMs":[300],"TotalAtk":10.0,
-        "Impacts":[{"DelayMs":100,"Power":10.0,
+        "Impacts":[{"DelayMs":100,"Power":200.0,
             "Areas":[{"Radius":400.0,"Angle":0.0,"MaxTargets":1,"Atk":1.0}]}],
         "Projectile":{"Speed":2000.0,"Range":400.0,"Radius":10.0,"LaunchDelayMs":50}"#;
     for on in [true, false] {
@@ -595,58 +595,274 @@ const THUNDER_STRIKE: &str = r#"[{"TemplateId": 10104, "SkillId": 30300, "Catego
     {"TemplateId": 10104, "SkillId": 30312, "Categories": [4003, 157, 13, 133, 102, 9011, 10003, 9999], "RedirectSkillId": 0, "MpCost": 0, "CooldownMs": 0, "MaxStacks": 1, "CooldownGroup": 0, "SharedCooldownMs": 0, "InvincibleMs": 4584, "HitDelayMs": 348, "AttackRange": 220.0, "AttackAngle": 15.0, "OffsetDistance": -145.0, "IsNonDamaging": false, "HitOnRelease": false, "MovesCaster": false, "RootMotionDistance": 69.704, "DamageMultiplier": 1.0, "PhysicalFactor": 1.77, "MagicalFactor": 0.3, "CriticalChanceBasisPoints": 2500, "TotalAtk": 234.6811, "DamageType": "Physical", "StageDurationsMs": [1848], "NextSkillId": 0, "RearCancelMs": 909, "ChainFromMs": 455},
     {"TemplateId": 10104, "SkillId": 30313, "Categories": [4003, 157, 13, 133, 102, 9011, 10004, 9999], "RedirectSkillId": 0, "MpCost": 0, "CooldownMs": 0, "MaxStacks": 1, "CooldownGroup": 0, "SharedCooldownMs": 0, "InvincibleMs": 4584, "HitDelayMs": 348, "AttackRange": 220.0, "AttackAngle": 15.0, "OffsetDistance": -145.0, "IsNonDamaging": false, "HitOnRelease": false, "MovesCaster": false, "RootMotionDistance": 69.704, "DamageMultiplier": 1.0, "PhysicalFactor": 1.77, "MagicalFactor": 0.3, "CriticalChanceBasisPoints": 2500, "TotalAtk": 166.064301, "DamageType": "Physical", "StageDurationsMs": [1848], "NextSkillId": 0, "RearCancelMs": 455, "ChainFromMs": 455}]"#;
 
-/// Alice as a Berserker of level 20 who may charge Thunder Strike, with the glyph `on` or not.
+/// Alice as a Berserker who has the glyph 7 with `passivity` on, and a client that holds Thunder
+/// Strike.
+async fn berserker(
+    on: bool,
+    passivity: &str,
+) -> (TestClient, tokio::task::JoinHandle<()>, tempfile::TempDir) {
+    let temp = tempfile::tempdir().unwrap();
+    let db: Database = Arc::new(Mutex::new(
+        Store::open(&temp.path().join("test.db")).unwrap(),
+    ));
+    let hero = C_CREATE_USER {
+        Name: "Alice".into(),
+        Class: 3,
+        ..Default::default()
+    };
+    db.lock().create("first", &hero).unwrap();
+    if on {
+        db.lock().activate_crests(1, &[7]).unwrap();
+    }
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write("player_skills.json", THUNDER_STRIKE);
+    write(
+        "crests.json",
+        r#"[{"Id":7,"CharacterClass":3,"RequiredLevel":1,"CostPoints":1,"PassivityId":7}]"#,
+    );
+    write(
+        "passivities.json",
+        &format!(r#"[{{"Id":7,"Condition":0,"SkillCategory":4003,{passivity}}}]"#),
+    );
+    write(
+        "abnormalities.json",
+        r#"[{"Id":900300,"DurationMs":2147483647,"Infinite":true,"IsBuff":true,
+             "StatEffects":[{"Type":5,"Method":4,"Value":0.5}]}]"#,
+    );
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let client = TestClient::connect(address, "first", 1).await;
+    (client, server, temp)
+}
+
+fn thunder_strike(press: bool) -> C_PRESS_SKILL {
+    C_PRESS_SKILL {
+        SkillId: (1u64 << 28) | 30_300,
+        Press: press,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        Heading: 0,
+    }
+}
+
 #[tokio::test]
 async fn a_glyph_charges_a_real_skill_faster() {
+    let faster = r#""Type":220,"Method":3,"Value":1.5"#;
     for (on, speed, strike) in [(true, 1.5, 30_311), (false, 1.0, 30_310)] {
-        let temp = tempfile::tempdir().unwrap();
-        let db: Database = Arc::new(Mutex::new(
-            Store::open(&temp.path().join("test.db")).unwrap(),
-        ));
-        let hero = C_CREATE_USER {
-            Name: "Alice".into(),
-            Class: 3,
-            ..Default::default()
-        };
-        db.lock().create("first", &hero).unwrap();
-        if on {
-            db.lock().activate_crests(1, &[24_067]).unwrap();
-        }
-        for (name, text) in [
-            ("player_skills.json", THUNDER_STRIKE),
-            (
-                "crests.json",
-                r#"[{"Id":24067,"CharacterClass":3,"RequiredLevel":1,"CostPoints":1,"PassivityId":24067}]"#,
-            ),
-            (
-                "passivities.json",
-                r#"[{"Id":24067,"Type":220,"Method":3,"Value":1.5,"Condition":0,"SkillCategory":4003}]"#,
-            ),
-        ] {
-            std::fs::write(temp.path().join(name), text).unwrap();
-        }
-        let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
-        let (address, server) = host_test_world(db, catalog, None, 1).await;
-        let mut client = TestClient::connect(address, "first", 1).await;
-        let hold = |press| C_PRESS_SKILL {
-            SkillId: (1u64 << 28) | 30_300,
-            Press: press,
-            X: 16260.0,
-            Y: 1253.0,
-            Z: -4410.0,
-            Heading: 0,
-        };
-        client.send(hold(true)).await;
+        let (mut client, server, _temp) = berserker(on, faster).await;
+        client.send(thunder_strike(true)).await;
         let stage = client.receive_next::<S_ACTION_STAGE>().await;
         assert!((stage.Speed - speed).abs() < 1e-4, "{}", stage.Speed);
         // Half a second is short of the second strike, unless it charges faster.
         tokio::time::sleep(Duration::from_millis(450)).await;
-        client.send(hold(false)).await;
+        client.send(thunder_strike(false)).await;
         let stage = client.receive_next::<S_ACTION_STAGE>().await;
         assert_eq!(stage.SkillId & 0xfff_ffff, strike);
         drop(client);
         server.await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn a_charge_slows_its_caster_until_it_ends_unless_a_glyph_says_no() {
+    let slowed = |frames: &[Vec<u8>]| {
+        let begun: Vec<S_ABNORMALITY_BEGIN> = all(frames);
+        begun.iter().filter(|it| it.Id == 900_300).count()
+    };
+    let freed = |frames: &[Vec<u8>]| {
+        let ended: Vec<S_ABNORMALITY_END> = all(frames);
+        ended.iter().filter(|it| it.Id == 900_300).count()
+    };
+    let bonus = |frames: &[Vec<u8>]| {
+        let stats = all::<S_PLAYER_STAT_UPDATE>(frames).pop().expect("stats");
+        (stats.RunSpeed, stats.RunSpeedBonus)
+    };
+    for on in [false, true] {
+        let (mut client, server, _temp) =
+            berserker(on, r#""Type":219,"Method":0,"Value":0.0"#).await;
+        let held = ask(&mut client, thunder_strike(true)).await;
+        assert_eq!((slowed(&held), freed(&held)), (usize::from(!on), 0));
+        let let_go = ask(&mut client, thunder_strike(false)).await;
+        assert_eq!((slowed(&let_go), freed(&let_go)), (0, usize::from(!on)));
+        if !on {
+            let (slow, fast) = (bonus(&held), bonus(&let_go));
+            assert_eq!(slow.0, fast.0);
+            assert!(slow.1 < fast.1, "{slow:?} {fast:?}");
+        }
+        drop(client);
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_glyph_halves_the_damage_while_its_skill_runs() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    db.lock().activate_crests(1, &[7]).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write(
+        "crests.json",
+        r#"[{"Id":7,"CharacterClass":0,"RequiredLevel":1,"CostPoints":1,"PassivityId":7}]"#,
+    );
+    write(
+        "passivities.json",
+        r#"[{"Id":7,"Type":75,"Method":3,"Value":0.5,"Condition":0,"SkillCategory":3002}]"#,
+    );
+    write(
+        "player_skills.json",
+        r#"[{"TemplateId":10101,"SkillId":10100,"Categories":[3002],"IsNonDamaging":true,
+             "StageDurationsMs":[9000]}]"#,
+    );
+    write(
+        "npcs.tsv",
+        "header\n9\t92\t31\t1\t100000000\t1\t0\tHunter\t0\t0\t0\t0\t0\t0\t0\t1000\t0\n",
+    );
+    write(
+        "gameplay.json",
+        r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":92},"Name":"Hunter","Level":1,
+             "MaxHp":100000000,"Behavior":{"Aggressive":true,"AggroRadius":900.0,"LeashRange":3000.0,
+             "AttackRange":100.0,"AttackCooldownMs":100},
+             "Spawns":[{"ZoneId":5,"X":16300.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+    );
+    write(
+        "npc_skills.json",
+        r#"[{"HuntingZoneId":9,"TemplateId":92,"Skills":[{"SkillId":1101,"DurationMs":300,
+             "AttackRange":100.0,"Impacts":[{"DelayMs":100,"Power":200.0,"Areas":[{"Radius":150.0}]}]}]}]"#,
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog
+        .load_gameplay_rules(&temp.path().join("gameplay.json"))
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    /// The damage of the next strike that is not critical.
+    async fn struck(client: &mut TestClient) -> i64 {
+        loop {
+            let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+            if hit.Target == player_game_id(1) && !hit.Crit {
+                return hit.Value;
+            }
+        }
+    }
+    let whole = struck(&mut client).await;
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16260.0,
+            Y: 1253.0,
+            Z: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    loop {
+        let stage = client.receive_next::<S_ACTION_STAGE>().await;
+        if stage.GameId == player_game_id(1) {
+            break;
+        }
+    }
+    let half = struck(&mut client).await;
+    assert!(
+        whole > 10 && (whole - 2 * half).abs() <= 1,
+        "{whole} {half}"
+    );
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_glyph_gives_hp_for_the_strike_that_follows() {
+    // Evasive Roll and Poison Blade of the Warrior, with the buff of the client data.
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    db.lock().activate_crests(1, &[7]).unwrap();
+    rusqlite::Connection::open(temp.path().join("test.db"))
+        .unwrap()
+        .execute("UPDATE characters SET hp=10", [])
+        .unwrap();
+    for (name, text) in [
+        (
+            "crests.json",
+            r#"[{"Id":7,"CharacterClass":0,"RequiredLevel":1,"CostPoints":1,"PassivityId":7}]"#,
+        ),
+        (
+            "passivities.json",
+            r#"[{"Id":7,"Type":209,"Method":4,"Value":21140.0,"Condition":0,"SkillCategory":1002}]"#,
+        ),
+        (
+            "abnormalities.json",
+            r#"[{"Id":21140,"DurationMs":30000,"IsBuff":true,"BySkillCategory":[1011],
+                 "SkillEffects":[{"Type":151,"Method":3,"Value":1.03}]}]"#,
+        ),
+        (
+            "player_skills.json",
+            r#"[{"TemplateId":10101,"SkillId":20100,"Categories":[1002],"IsNonDamaging":true,
+                 "StageDurationsMs":[50]},
+                {"TemplateId":10101,"SkillId":110100,"Categories":[1011],"AttackRange":300.0,
+                 "AttackAngle":360.0,"DamageMultiplier":1.0,"StageDurationsMs":[100]}]"#,
+        ),
+        (
+            "npcs.tsv",
+            "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+             827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
+        ),
+        (
+            "spawns.tsv",
+            "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+             5\t827\t5017\t16290.0\t1253.0\t-4410.0\n\
+             5\t827\t5017\t16230.0\t1253.0\t-4410.0\n",
+        ),
+    ] {
+        std::fs::write(temp.path().join(name), text).unwrap();
+    }
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let cast = |skill: u64| C_START_SKILL {
+        SkillId: (1 << 28) | skill,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16290.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    };
+    // Without the buff a strike gives nothing.
+    for (first, healed) in [(None, false), (Some(20_100), true)] {
+        if let Some(first) = first {
+            client.send(cast(first)).await;
+            client.receive_next::<S_ACTION_END>().await;
+        }
+        client.send(cast(110_100)).await;
+        let mut frames = Vec::new();
+        loop {
+            let frame = client.read().await;
+            let ends = field_u16(&frame, 2).unwrap() == opcode::S_ACTION_END;
+            frames.push(frame);
+            if ends {
+                break;
+            }
+        }
+        frames.extend(client.frames_so_far().await);
+        let own: Vec<S_CREATURE_CHANGE_HP> = all(&frames);
+        let own = own
+            .iter()
+            .filter(|it| it.Target == player_game_id(1) && it.Diff > 0);
+        let gains: Vec<_> = own.map(|it| (it.Diff, it.MaxHp)).collect();
+        // Both monsters together give the 3% once.
+        let share = |max: i64| (max as f64 * 0.03).round() as i64;
+        assert_eq!(!gains.is_empty(), healed, "{gains:?}");
+        assert!(
+            gains
+                .iter()
+                .all(|&(gain, max)| (gain - share(max)).abs() <= 1),
+            "{gains:?}"
+        );
+        assert!(gains.len() <= 1, "{gains:?}");
+    }
+    drop(client);
+    server.await.unwrap();
 }
 
 #[tokio::test]
