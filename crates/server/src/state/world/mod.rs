@@ -423,9 +423,9 @@ impl Visit {
     /// Returns the party drops that no longer reached the session.
     pub async fn close(mut self) -> Vec<crate::npcs::LootDrop> {
         let ward = self.crystal_ward();
+        self.closed = true;
         let mut farewell = self.leave();
         let drops = std::mem::take(&mut farewell.drops);
-        self.closed = true;
         // Whoever leaves in the moment of death pays for it all the same.
         let dying =
             farewell.phase == VisitPhase::Present && farewell.hp <= 0 && !self.death_settled;
@@ -454,7 +454,14 @@ impl Visit {
             if self.entered() {
                 self.unpublish();
             }
-            self.parties.lock().disconnect(id);
+            let dropout = self.parties.lock().disconnect(id);
+            // A server that shuts down drops its visits instead of closing them.
+            if dropout
+                && self.closed
+                && let Some(saved) = &mut abnormalities
+            {
+                saved.extend(self.dropout_label());
+            }
             self.online.lock().instances.remove(&id);
         }
         // A killing hit may not have reached this session yet.

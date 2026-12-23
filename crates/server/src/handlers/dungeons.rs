@@ -377,21 +377,23 @@ pub async fn leave(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> 
     crate::teleports::travel(db, visit, zone, xyz, heading).await
 }
 
-/// Takes a player who has left its matched party out of the party's dungeon. The dead stay
-/// until they are alive again.
-pub async fn put_out(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+/// Does what follows when a player has left a party: nobody stays in the dungeon of a matched
+/// party it is not in, the dead until they are alive again, and who left one too early is a
+/// dropout for a while.
+pub async fn settle_party_leave(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     if !visit.entered() || !visit.left_party {
         return Ok(Vec::new());
     }
+    let mut frames = visit.label_dropout()?;
     let inside = visit.in_party_dungeon();
     if inside && visit.vitals().hp <= 0 {
-        return Ok(Vec::new());
+        return Ok(frames);
     }
     visit.left_party = false;
-    if !inside {
-        return Ok(Vec::new());
+    if inside {
+        frames.extend(leave(db, visit).await?);
     }
-    leave(db, visit).await
+    Ok(frames)
 }
 
 /// The dungeon window: daily entries left for every dungeon with a limit.

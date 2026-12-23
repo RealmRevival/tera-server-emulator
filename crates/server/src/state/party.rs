@@ -7,6 +7,7 @@
 mod board;
 mod loot;
 mod matched;
+mod queue;
 mod ready;
 mod rolls;
 
@@ -16,7 +17,7 @@ pub use matched::Content;
 use parking_lot::Mutex;
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     io,
     sync::Arc,
     time::{Duration, Instant},
@@ -67,6 +68,11 @@ pub struct Directory {
     next_copy: u64,
     /// Copies of dungeons whose runs have ended.
     ended_copies: Vec<u64>,
+    /// Those who wait to be matched, by ID and as they were when they asked.
+    pool: crate::matching::Pool<Content>,
+    waiting: HashMap<i32, Player>,
+    /// Who has left a party that the pool made too early.
+    dropouts: HashSet<i32>,
 }
 
 pub type Parties = Arc<Mutex<Directory>>;
@@ -301,8 +307,11 @@ impl Directory {
         .encode()?;
         send(&sender, accepted.clone());
         send(&recipient, accepted);
-        // A player who joins another party no longer looks for one.
+        // A player who joins another party no longer looks for one, and neither side waits to
+        // be matched any more.
         self.board.joined(recipient.id);
+        self.leave_queue(sender.id, "SMT_DUNGEONMATCHING_CANCEL2")?;
+        self.leave_queue(recipient.id, "SMT_DUNGEONMATCHING_CANCEL2")?;
         let group = self.group(sender.id).unwrap_or(u64::from(id));
         let members = self.groups.entry(group).or_insert_with(|| vec![sender]);
         members.push(recipient);
@@ -531,7 +540,9 @@ impl Directory {
         Ok(true)
     }
 
-    pub fn disconnect(&mut self, player: i32) {
+    /// `player` logs out. Whether that makes it a dropout, as leaving its party would.
+    pub fn disconnect(&mut self, player: i32) -> bool {
+        self.desert(player);
         self.positions_sent.remove(&player);
         self.heirs.remove(&player);
         self.board.forget(player);
@@ -541,9 +552,11 @@ impl Directory {
         if let Err(error) = self.leave(player) {
             tracing::warn!("Could not publish party update: {error}");
         }
+        self.take_dropout(player)
     }
 
     fn leave(&mut self, player: i32) -> io::Result<()> {
+        self.leave_queue(player, "SMT_DUNGEONMATCHING_CANCEL2")?;
         let Some(id) = self.group(player) else {
             return Ok(());
         };
@@ -611,6 +624,9 @@ impl Directory {
 
     /// Ends party `id` for the members still in it.
     fn dissolve(&mut self, id: u64) -> io::Result<()> {
+        if let Some(player) = self.groups[&id].first().map(|member| member.id) {
+            self.leave_queue(player, "SMT_DISSOLUTION_MATCHING_CANCEL")?;
+        }
         self.quest_shares.retain(|_, share| share.group != id);
         self.looting.remove(&id);
         self.turns.remove(&id);
@@ -643,6 +659,7 @@ impl Directory {
     /// markers).
     pub(crate) fn manage(&mut self, code: u16, player: i32, packet: &[u8]) -> io::Result<()> {
         if code == opcode::C_LEAVE_PARTY {
+            self.desert(player);
             return self.leave(player);
         }
         if code == opcode::C_CHECK_TO_READY_PARTY_ANSWER {
@@ -660,6 +677,10 @@ impl Directory {
             // Ending the party would count missing answers as passes, for the good of whoever
             // has rolled already.
             opcode::C_DISMISS_PARTY if self.rolls.running(id) => refuse_division(&members[0])?,
+            // Nobody ends a party the pool has made for the others.
+            opcode::C_DISMISS_PARTY if self.runs.get(&id).is_some_and(|run| run.made) => {
+                rolls::notice(&members[0], "SMT_DUNGEONMATCHING_CANNOT", &[])?;
+            }
             opcode::C_DISMISS_PARTY => self.dissolve(id)?,
             opcode::C_CHECK_TO_READY_PARTY => self.start_check(id)?,
             opcode::C_BAN_PARTY_MEMBER => {
@@ -668,11 +689,7 @@ impl Directory {
                     return Ok(());
                 }
                 if !may_kick {
-                    let refusal = system_message("SMT_CAN_PARTY_BAN_ONLY_IN_DUNGEON", &[])?;
-                    refusal.into_iter().for_each(|frame| {
-                        send(&members[0], frame);
-                    });
-                    return Ok(());
+                    return rolls::notice(&members[0], "SMT_CAN_PARTY_BAN_ONLY_IN_DUNGEON", &[]);
                 }
                 if self.rolls.takes_part(id, target) {
                     // Nobody loses a roll by being kicked: the kick waits for its end.

@@ -19,6 +19,8 @@ const PRICE: i32 = 40;
 const MOST: i32 = 100;
 /// Where Alice stands in the world.
 const OUTSIDE: (i32, [f32; 3]) = (5, [16_260.0, 1_253.0, -4_410.0]);
+/// The label of those who leave a matched party too early.
+const DROPOUT: u32 = 999_994;
 /// Whose entrance is not known.
 const LABORATORY: i32 = 3105;
 
@@ -92,6 +94,11 @@ fn window(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
     }
     std::fs::write(temp.path().join("npcs.tsv"), npcs).unwrap();
     std::fs::write(temp.path().join("spawns.tsv"), spawns).unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        format!(r#"[{{"Id":{DROPOUT},"DurationMs":900000,"IsBuff":false,"Kind":22439,"Level":99,"Priority":1}}]"#),
+    )
+    .unwrap();
     Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap())
 }
 
@@ -463,6 +470,121 @@ async fn an_option_lets_small_parties_and_lone_players_in() {
     scene.server.await.unwrap();
 }
 
+/// Waits until `client` hears that it waits, and for what.
+async fn waits(client: &mut TestClient) -> Vec<(i32, Vec<(u32, i32)>)> {
+    let pool = client.receive_next::<S_ADD_INTER_PARTY_MATCH_POOL>().await;
+    let roles = |content: &MatchPoolContent| {
+        let members = content.Members.iter();
+        members
+            .map(|member| (member.PlayerId, member.Role))
+            .collect()
+    };
+    let contents = pool.Contents.iter();
+    contents
+        .map(|content| (content.Id, roles(content)))
+        .collect()
+}
+
+fn leave_it(dungeon: i32) -> C_MATCH_DEL {
+    C_MATCH_DEL {
+        Contents: vec![MatchContent {
+            Id: dungeon,
+            ..Default::default()
+        }],
+    }
+}
+
+#[tokio::test]
+async fn a_pair_and_a_healer_are_matched_by_role_while_too_much_damage_waits() {
+    let scene = scene(4, false).await;
+    let (mut alice, mut boris) = scene.pair().await;
+    let mut clara = scene.clara().await;
+    let mut doran = TestClient::connect(scene.address, "fourth", 4).await;
+
+    alice.send(wish(TRIO, &[(1, TANK), (2, DAMAGE)])).await;
+    for client in [&mut alice, &mut boris] {
+        assert_eq!(waits(client).await, [(TRIO, vec![(1, TANK), (2, DAMAGE)])]);
+        told(client, "SMT_DUNGEONMATCHING_PARTYREQUEST").await;
+    }
+    doran.send(wish(TRIO, &[(4, DAMAGE)])).await;
+    waits(&mut doran).await;
+    alice.send(wish(TRIO, &[(1, TANK), (2, DAMAGE)])).await;
+    told(&mut alice, "SMT_DUNGEONMATCHING_ALREADYREQUEST").await;
+
+    // Clara makes a party of the pair, and would like to lead it.
+    let mut lead = wish(TRIO, &[(3, HEALER)]);
+    lead.Contents[0].WantsLead = true;
+    clara.send(lead).await;
+    for client in [&mut alice, &mut boris, &mut clara] {
+        let gone = client.receive_next::<S_DEL_INTER_PARTY_MATCH_POOL>().await;
+        assert_eq!(gone.Contents[0].Id, TRIO);
+        let (roster, mut roles) = asked(client, TRIO).await;
+        roles.sort_unstable();
+        assert_eq!((roster.LeaderPlayerId, roster.MemberLimit), (3, 3));
+        assert_eq!(roles, [(1, TANK), (2, DAMAGE), (3, HEALER)]);
+        told(client, "SMT_DUNGEONMATCHING_SECESSION_PENALTY").await;
+    }
+    enter(&mut alice, TRIO).await;
+    enter(&mut clara, TRIO).await;
+    let seen = spawned(&clara.frames_so_far().await);
+    assert_eq!(seen, ["Alice"]);
+
+    // Boris leaves instead: a dropout, who may not ask for a while.
+    boris.send(C_LEAVE_PARTY {}).await;
+    let label = boris.receive_next::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!((label.Id, label.Duration), (DROPOUT, 900_000));
+    boris.send(wish(HIDEOUT, &[(2, DAMAGE)])).await;
+    told(&mut boris, "SMT_CANT_DUNGEONMATCHING_PENALTY_BUFF").await;
+    boris.send(C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST {}).await;
+    told(&mut boris, "SMT_CANT_DUNGEONMATCHING_PENALTY_BUFF").await;
+    // Nor does anybody else ask with him.
+    form_party_of(&mut doran, "Doran", &mut boris, "Boris").await;
+    doran.send(leave_it(TRIO)).await;
+    told(&mut doran, "SMT_PARTYMATCHING_CANT_CANCEL").await;
+    doran.send(wish(HIDEOUT, &[(4, DAMAGE), (2, DAMAGE)])).await;
+    let reason = told(&mut doran, "SMT_DUNGEONMATCHING_CANT_REQUEST4").await;
+    assert_eq!(reason, "\x0bUserName\x0bBoris");
+    drop((alice, boris, clara, doran));
+    scene.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn waiting_can_be_cancelled_and_ends_with_the_party_or_in_a_dungeon() {
+    let scene = scene(2, false).await;
+    let (mut alice, mut boris) = scene.pair().await;
+    let request = |dungeon| wish(dungeon, &[(1, TANK), (2, DAMAGE)]);
+    // Any three will do for the hideout; both dungeons wait side by side.
+    alice.send(request(HIDEOUT)).await;
+    waits(&mut boris).await;
+    alice.send(request(TRIO)).await;
+    assert_eq!(waits(&mut boris).await[0].0, TRIO);
+
+    boris.send(leave_it(TRIO)).await;
+    told(&mut boris, "SMT_CANT_DUNGEONMATCHING_CANCEL_PARTY_MEMBER").await;
+    alice.send(leave_it(TRIO)).await;
+    let gone = boris.receive_next::<S_DEL_INTER_PARTY_MATCH_POOL>().await;
+    assert_eq!(gone.Contents.len(), 1);
+    told(&mut boris, "SMT_DUNGEONMATCHING_CANCEL").await;
+    alice.send(leave_it(TRIO)).await;
+    told(&mut alice, "SMT_PARTYMATCHING_CANT_CANCEL").await;
+
+    // Boris goes into a dungeon through a portal: the pair no longer waits.
+    command(&mut boris, &format!("/@teleport {DAILY} 68482 125779 776")).await;
+    let gone = alice.receive_next::<S_DEL_INTER_PARTY_MATCH_POOL>().await;
+    assert_eq!(gone.Contents[0].Id, HIDEOUT);
+    arrive(&mut boris).await;
+    alice.send(request(HIDEOUT)).await;
+    told(&mut alice, "SMT_DUNGEONMATCHING_CANT_REQUEST4").await;
+
+    // Alone Alice may wait; when she logs out nobody finds her there.
+    alice.send(C_LEAVE_PARTY {}).await;
+    alice.receive_next::<S_LEAVE_PARTY>().await;
+    alice.send(wish(HIDEOUT, &[(1, TANK)])).await;
+    assert_eq!(waits(&mut alice).await, [(HIDEOUT, vec![(1, TANK)])]);
+    drop((alice, boris));
+    scene.server.await.unwrap();
+}
+
 /// Alice, who leads Boris, and Boris 100 units further; both are asked for the dungeon.
 async fn asked_pair(scene: &Scene) -> (TestClient, TestClient) {
     let (mut alice, mut boris) = scene.pair().await;
@@ -557,6 +679,48 @@ async fn the_door_looks_again_at_entries_and_levels() {
     assert_eq!(arrive(&mut alice).await.0, 7015);
     enter(&mut alice, TEMPLE).await;
     drop(alice);
+    scene.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn neither_a_logout_nor_a_higher_level_slips_through() {
+    let scene = scene(4, false).await;
+    let (mut alice, mut boris) = (scene.alice().await, scene.boris().await);
+    for client in [&mut alice, &mut boris] {
+        command(client, "/@level 60").await;
+        client.frames_so_far().await;
+    }
+    // Alice outgrows the temple while she waits, so Boris does not find her there.
+    alice.send(wish(TEMPLE, &[(1, TANK)])).await;
+    waits(&mut alice).await;
+    command(&mut alice, "/@level 66").await;
+    let gone = alice.receive_next::<S_DEL_INTER_PARTY_MATCH_POOL>().await;
+    assert_eq!(gone.Contents[0].Id, TEMPLE);
+    told(&mut alice, "SMT_DUNGEONMATCHING_CANCEL").await;
+    boris.send(wish(TEMPLE, &[(2, DAMAGE)])).await;
+    waits(&mut boris).await;
+    boris.send(leave_it(TEMPLE)).await;
+    told(&mut boris, "SMT_DUNGEONMATCHING_CANCEL").await;
+
+    // Boris logs out of a matched party: a dropout when he is back.
+    let mut clara = scene.clara().await;
+    for (client, id, role) in [
+        (&mut alice, 1, TANK),
+        (&mut boris, 2, DAMAGE),
+        (&mut clara, 3, HEALER),
+    ] {
+        client.send(wish(TRIO, &[(id, role)])).await;
+        waits(client).await;
+    }
+    asked(&mut boris, TRIO).await;
+    let lobby = frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap();
+    boris.write(lobby).await;
+    while field_u16(&boris.read().await, 2).unwrap() != opcode::S_RETURN_TO_LOBBY {}
+    drop(boris);
+    let mut boris = scene.boris().await;
+    boris.send(wish(HIDEOUT, &[(2, DAMAGE)])).await;
+    told(&mut boris, "SMT_CANT_DUNGEONMATCHING_PENALTY_BUFF").await;
+    drop((alice, boris, clara));
     scene.server.await.unwrap();
 }
 

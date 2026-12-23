@@ -431,6 +431,7 @@ impl Registry {
             C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => Matching,
             C_DUNGEON_UI_OPENED => C_DUNGEON_UI_OPENED => Ignore,
             C_MATCH_ADD => C_MATCH_ADD => Matching,
+            C_MATCH_DEL => C_MATCH_DEL => Matching,
             C_ENTER_DUNGEON => C_ENTER_DUNGEON => Matching,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Party,
             C_REPLY_THROUGH_ARBITER_CONTRACT => C_REPLY_THROUGH_ARBITER_CONTRACT => Party,

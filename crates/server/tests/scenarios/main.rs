@@ -430,7 +430,17 @@ fn arbiter_reply(
 
 /// `alice`, who is called Alice, invites `guest` to her party, and the guest accepts.
 async fn form_party(alice: &mut TestClient, guest: &mut TestClient, name: &str) {
-    alice
+    form_party_of(alice, "Alice", guest, name).await;
+}
+
+/// `leader` invites `guest` to its party, and the guest accepts.
+async fn form_party_of(
+    leader: &mut TestClient,
+    leader_name: &str,
+    guest: &mut TestClient,
+    name: &str,
+) {
+    leader
         .send(C_REQUEST_CONTRACT {
             Name: name.into(),
             Type: 4,
@@ -440,8 +450,10 @@ async fn form_party(alice: &mut TestClient, guest: &mut TestClient, name: &str) 
     let question = guest
         .receive_next::<S_BEGIN_THROUGH_ARBITER_CONTRACT>()
         .await;
-    guest.send(arbiter_reply("Alice", &question, true)).await;
-    alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    guest
+        .send(arbiter_reply(leader_name, &question, true))
+        .await;
+    leader.receive_next::<S_PARTY_MEMBER_LIST>().await;
     guest.receive_next::<S_PARTY_MEMBER_LIST>().await;
 }
 
