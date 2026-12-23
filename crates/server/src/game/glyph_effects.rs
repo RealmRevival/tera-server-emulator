@@ -20,11 +20,9 @@ const WITHOUT_EFFECT: &[i32] = &[
     // The type of their passivity is missing (31038: its data does not fit its text).
     21083, 24006, 24049, 24062, 24095, 25060, 25073, 25082, 27014, 27076, 27078, 27081, 27098,
     27099, 31038, 32033, 32058,
-    // They ask for a hit, but their skill only helps, gives its caster something or evades.
-    22036, 23011, 23072, 24011, 24016, 24060, 24061, 24092, 25005, 27058, 27064, 28040, 28041,
-    28061, 28067, 28078, 33032, 33062,
-    // They belong to shouts that strike without power.
-    21093, 22006, 22053, 31073, // The HP a charge costs while it is held.
+    // They ask for a perfect evasion, which the server does not recognise.
+    33032, 33062,
+    // The HP a charge costs while it is held.
     26063, // "No longer used", as their own text says.
     25021, 27019, 28020,
 ];
@@ -219,6 +217,23 @@ impl Class<'_> {
             area.side != FriendlySide::Caster && area.area.radius > 0.0
         };
         let landed = strikes(skill) || !skill.target_abnormalities.is_empty();
+        // Skills that only help, and shouts: `Visit::glyphs_without_a_blow`.
+        let shouts = !skill.impacts.is_empty()
+            && (tera_assets::skill_aggro(template, id).is_some()
+                || !skill.target_abnormalities.is_empty());
+        let helped = !skill.hurts()
+            && (skill.self_abnormalities.iter().any(|it| !it.on_hit)
+                || skill.friendly.iter().any(helps));
+        let soft_own = helped
+            && catalog
+                .passive_on_hit_abnormalities(ids, of)
+                .iter()
+                .any(|it| it.other.is_none() && acts(it.abnormality));
+        let soft_theirs = (helped || shouts && !strikes(skill))
+            && catalog
+                .passive_target_abnormalities_on_hit(ids, of)
+                .iter()
+                .any(|it| (shouts || it.other.is_none()) && acts(it.abnormality));
 
         yes(
             "cooldown",
@@ -304,9 +319,10 @@ impl Class<'_> {
             "strength of a buff",
             given(|class, id, _, strength| differs(strength, 1.0) && class.acts(id, 0)),
         ))
+        .or(yes("help or shout", soft_own || soft_theirs))
         .or(yes(
             "healing on hit",
-            landed && !catalog.passive_hit_restores(ids, of).is_empty(),
+            (landed || helped) && !catalog.passive_hit_restores(ids, of).is_empty(),
         ))
         .or(yes(
             "MP on hit",

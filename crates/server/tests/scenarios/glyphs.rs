@@ -887,6 +887,184 @@ async fn glyphs_halve_a_flat_hp_cost() {
     }
 }
 
+/// Everything that begins on `target` in `frames`.
+fn begun_on(frames: &[Vec<u8>], target: u64) -> Vec<u32> {
+    let begun: Vec<S_ABNORMALITY_BEGIN> = all(frames);
+    let begun = begun.iter().filter(|it| it.Target == target);
+    let mut ids: Vec<_> = begun.map(|it| it.Id).collect();
+    ids.sort_unstable();
+    ids
+}
+
+#[tokio::test]
+async fn glyphs_of_a_party_buff_help_its_caster_and_everybody_it_reaches() {
+    // Kaia's Shield of the Priest as the client data has it: for the caster by itself, and for
+    // the others of its party around it.
+    const SHIELD: u32 = 800_300;
+    const FOR_CASTER: u32 = 28_030;
+    const FOR_ALL: u32 = 28_100;
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db: Database = Arc::new(Mutex::new(Store::open(&path).unwrap()));
+    for (account, name, class) in [("first", "Alice", 6), ("second", "Boris", 0)] {
+        let hero = C_CREATE_USER {
+            Name: name.into(),
+            Class: class,
+            ..Default::default()
+        };
+        db.lock().create(account, &hero).unwrap();
+    }
+    // A passive skill of a crystal's kind, which wants a hit as well, stays silent.
+    db.lock().activate_crests(1, &[1, 2]).unwrap();
+    for (name, text) in [
+        (
+            "crests.json",
+            r#"[{"Id":1,"CharacterClass":6,"RequiredLevel":1,"CostPoints":1,"PassivityId":1},
+                {"Id":2,"CharacterClass":6,"RequiredLevel":1,"CostPoints":1,"PassivityId":2}]"#,
+        ),
+        (
+            "class_skills.json",
+            r#"{"6":[{"SkillId":3,"RequiredLevel":1,"Race":-1,"Gender":-1,"IsActive":false,
+                 "AutoLearn":true}]}"#,
+        ),
+        (
+            "passivities.json",
+            r#"[{"Id":1,"Type":157,"Method":4,"Value":28030.0,"Condition":25,"SkillCategory":7022},
+                {"Id":2,"Type":156,"Method":4,"Value":28100.0,"Condition":25,"SkillCategory":7022},
+                {"Id":3,"Type":157,"Method":4,"Value":900.0,"Condition":25}]"#,
+        ),
+        (
+            "abnormalities.json",
+            r#"[{"Id":800300,"DurationMs":20000,"IsBuff":true},{"Id":900,"DurationMs":20000,"IsBuff":true},
+                {"Id":28030,"DurationMs":12000,"IsBuff":true},{"Id":28100,"DurationMs":6000,"IsBuff":true}]"#,
+        ),
+        (
+            "player_skills.json",
+            r#"[{"TemplateId":10107,"SkillId":220100,"Categories":[7022],"SparesEnemies":true,
+                 "StageDurationsMs":[300],"SelfAbnormalities":[{"DelayMs":100,"AbnormalityId":800300}],
+                 "Friendly":[{"TargetingId":1,"DelayMs":100,"Side":"Party","OthersOnly":true,
+                     "Area":{"Radius":450.0,"Angle":360.0,"MaxTargets":4},"Abnormalities":[800300]}]}]"#,
+        ),
+    ] {
+        std::fs::write(temp.path().join(name), text).unwrap();
+    }
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db, catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let shield = || C_START_SKILL {
+        SkillId: (1 << 28) | 220_100,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    };
+    // Alone it has both, and the stranger beside it nothing.
+    alice.send(shield()).await;
+    alice.receive_next::<S_ACTION_END>().await;
+    let seen = boris.frames_after(&mut alice).await;
+    assert_eq!(
+        begun_on(&seen, player_game_id(1)),
+        [FOR_CASTER, FOR_ALL, SHIELD]
+    );
+    assert!(begun_on(&seen, player_game_id(2)).is_empty());
+    form_party(&mut alice, &mut boris, "Boris").await;
+    alice.send(shield()).await;
+    alice.receive_next::<S_ACTION_END>().await;
+    let seen = boris.frames_after(&mut alice).await;
+    assert_eq!(begun_on(&seen, player_game_id(2)), [FOR_ALL, SHIELD]);
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_shout_without_power_brings_the_debuff_of_its_glyph() {
+    // Infuriate of the Warrior as the client data has it.
+    let slow = r#""Type":156,"Method":4,"Value":21200.0,"Once":true"#;
+    let infuriate = |on: bool| async move {
+        let temp = tempfile::tempdir().unwrap();
+        let db = test_store(&temp.path().join("test.db"));
+        if on {
+            db.lock().activate_crests(1, &[7]).unwrap();
+        }
+        for (name, text) in [
+            (
+                "crests.json",
+                r#"[{"Id":7,"CharacterClass":0,"RequiredLevel":1,"CostPoints":1,"PassivityId":7}]"#
+                    .to_string(),
+            ),
+            (
+                "passivities.json",
+                format!(r#"[{{"Id":7,"Condition":25,"SkillCategory":1035,{slow}}}]"#),
+            ),
+            (
+                "abnormalities.json",
+                r#"[{"Id":21200,"DurationMs":60000,
+                     "StatEffects":[{"Type":5,"Method":4,"Value":0.5}]}]"#
+                    .to_string(),
+            ),
+            (
+                "player_skills.json",
+                r#"[{"TemplateId":10101,"SkillId":350100,"Categories":[1035],"AttackRange":250.0,
+                     "AttackAngle":360.0,"StageDurationsMs":[300],
+                     "Impacts":[{"DelayMs":100,"Power":0.0,"TargetingId":1,"TargetingIndex":0,
+                         "Areas":[{"Radius":250.0,"Angle":360.0,"MaxTargets":20,"Atk":0.0}]}]}]"#
+                    .to_string(),
+            ),
+            (
+                "npcs.tsv",
+                "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+                 827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n"
+                    .to_string(),
+            ),
+            (
+                "spawns.tsv",
+                "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+                 5\t827\t5017\t16360.0\t1253.0\t-4410.0\n"
+                    .to_string(),
+            ),
+        ] {
+            std::fs::write(temp.path().join(name), text).unwrap();
+        }
+        let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+        let (address, server) = host_test_world(db, catalog, None, 1).await;
+        let mut client = TestClient::connect(address, "first", 1).await;
+        let monster = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+        // The debuff may be resisted.
+        let mut landed = 0;
+        for _ in 0..12 {
+            client
+                .send(C_START_SKILL {
+                    SkillId: (1 << 28) | 350_100,
+                    X: 16260.0,
+                    Y: 1253.0,
+                    Z: -4410.0,
+                    ..Default::default()
+                })
+                .await;
+            let mut frames = Vec::new();
+            loop {
+                let frame = client.read().await;
+                let ended = field_u16(&frame, 2).unwrap() == opcode::S_ACTION_END
+                    && S_ACTION_END::decode(&frame).unwrap().GameId == player_game_id(1);
+                frames.push(frame);
+                if ended {
+                    break;
+                }
+            }
+            landed += begun_on(&frames, monster).len();
+            if landed > 0 {
+                break;
+            }
+        }
+        drop(client);
+        server.await.unwrap();
+        landed
+    };
+    assert_eq!(infuriate(true).await, 1);
+    assert_eq!(infuriate(false).await, 0);
+}
+
 #[tokio::test]
 async fn an_item_without_an_answer_says_so_and_stays() {
     let world = world(20, &[], 1).await;

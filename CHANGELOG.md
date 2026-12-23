@@ -43,6 +43,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Glyphs that lower the damage taken while casting, and glyphs that give HP for a follow-up skill, work.
 - Stuns, sleep, slows and poisons of skills without damage work on monsters that are not immune, among them Time Gyre, Mire and Mindblast.
 - 25 learned passive skills that did nothing work, and combos such as Blade Waltz and Shining Crescent keep all their steps.
+- Glyphs of buffs, heals and shouts work, such as Pumped Fiery Rage, Grounded Kaia's Shield and Slowing Infuriate.
 
 ## [0.5.1-alpha] - 2026-12-23
 

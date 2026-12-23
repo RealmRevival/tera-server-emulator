@@ -259,6 +259,9 @@ fn apply_cast_abnormalities(
     {
         if buff.delay_ms == 0 {
             frames.extend(visit.receive_from_skill(buff.abnormality_id, categories)?);
+            if let Some(skill) = skill_info {
+                support::glyphs_help_caster(visit, skill, action_id, frames)?;
+            }
         } else {
             visit.combat.pending_self_buffs.push((
                 action_id,

@@ -71,7 +71,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [x] Merchants that take tokens.
 - [x] Costumes for Vanguard points in the dressing room.
 - [x] Glyphs: learned by level and item, points, checks on every request.
-- [ ] The 40 glyphs that do nothing yet (`docs/STATUS.md`), first those of support skills and shouts.
+- [ ] The 20 glyphs that do nothing yet (`docs/STATUS.md`): overcharge damage, thralls and totems, the HP of held charges, a perfect evasion.
 - [ ] Glyphs on desktop: the window, sets, a glyph item, the notice after a level.
 - [ ] Mystery merchants: a stock that changes, and limits per account.
 - [ ] Reputation shops on desktop: the dressing room, both windows of Highwatch, a second purchase, the button of the request window. Elite points, which many requests pay.

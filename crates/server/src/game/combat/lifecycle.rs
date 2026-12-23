@@ -113,11 +113,14 @@ pub async fn tick(
                     .as_ref()
                     .filter(|action| action.action_id == action_id)
             {
-                let categories = catalog
+                let skill = catalog
                     .combat
-                    .player_skill(visit.template_id(), skill_template(action.skill_id))
-                    .map_or(&[][..], |skill| &skill.categories);
+                    .player_skill(visit.template_id(), skill_template(action.skill_id));
+                let categories = skill.map_or(&[][..], |skill| &skill.categories);
                 frames.extend(visit.receive_from_skill(abnormality, categories)?);
+                if let Some(skill) = skill {
+                    support::glyphs_help_caster(visit, skill, action_id, &mut frames)?;
+                }
             }
         }
     }

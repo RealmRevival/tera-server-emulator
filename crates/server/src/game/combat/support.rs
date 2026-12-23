@@ -400,6 +400,9 @@ pub(super) fn support(
         restore(npcs, visit, (skill, area), &ids, frames)?;
     }
     bless(visit, (skill, area), &ids, frames)?;
+    if let Some(action_id) = action_id.filter(|_| !skill.hurts()) {
+        glyphs_help(visit, &skill.categories, &ids, action_id, frames)?;
+    }
     if let Some(amount) = tera_assets::support_aggro(skill.template_id, skill.skill_id) {
         let amount = amount * visit.stat_sheet().get(crate::stat_sheet::Stat::Threat);
         let (own_id, space) = (visit.character().Id, visit.world_space());
@@ -497,6 +500,86 @@ fn cleanse_all(
         }
     }
     Ok(())
+}
+
+/// What the glyphs of the caster add when a skill with `categories` has reached `targets`: for the
+/// caster, and for each of them, once for a use of the skill.
+pub(super) fn glyphs_help(
+    visit: &mut Visit,
+    categories: &[i32],
+    targets: &[i32],
+    action_id: u32,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<()> {
+    let mut glyphs = visit.glyphs_without_a_blow(categories);
+    for triggers in [&mut glyphs.own, &mut glyphs.theirs] {
+        // One that wants a monster or an opponent has nothing here.
+        triggers.retain(|trigger| trigger.other.is_none());
+    }
+    let own_id = visit.character().Id;
+    let mut roll = SplitMix((u64::from(action_id) << 32) ^ visit.game_id());
+    let once = Some(action_id);
+    for &target in targets {
+        // Numbers of characters and of monsters do not meet.
+        let key = target as u64;
+        for trigger in &glyphs.own {
+            if visit.combat.may_judge(trigger.passivity, true, once, key) {
+                frames.extend(visit.fire_triggers([*trigger], &mut roll)?);
+            }
+        }
+        for trigger in &glyphs.theirs {
+            if !visit.combat.may_judge(trigger.passivity, true, once, key)
+                || !visit.combat.trigger_fires(trigger, &mut roll)
+            {
+                continue;
+            }
+            if target == own_id {
+                frames.extend(visit.receive_from_skill(trigger.abnormality, categories)?);
+            } else {
+                send_support(visit, target, trigger.abnormality, categories);
+            }
+        }
+    }
+    if !targets.is_empty() && !glyphs.restores.is_empty() {
+        for restore in &mut glyphs.restores {
+            restore.once = true;
+        }
+        let keys: Vec<u64> = targets.iter().map(|&id| id as u64).collect();
+        frames.extend(visit.restore_on_hit(&glyphs.restores, &keys, once)?);
+    }
+    Ok(())
+}
+
+/// Sends abnormality `id` of a skill with `categories` to the player `target`.
+fn send_support(visit: &Visit, target: i32, id: u32, categories: &[i32]) {
+    let Some((duration_ms, links, potency)) = visit.support_for_ally(id, categories) else {
+        return;
+    };
+    let space = visit.world_space();
+    if let Some(target) = visit.online().lock().players.get(&target) {
+        let _ = target.work_mailbox.try_send(WorkEvent::Support {
+            space,
+            id,
+            duration_ms,
+            links,
+            potency,
+        });
+    }
+}
+
+/// What the glyphs add to a skill that gives its caster something. One that hurts somebody has it
+/// with its hits, and not when it misses.
+pub(super) fn glyphs_help_caster(
+    visit: &mut Visit,
+    skill: &PlayerSkill,
+    action_id: u32,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<()> {
+    if skill.hurts() {
+        return Ok(());
+    }
+    let own_id = visit.character().Id;
+    glyphs_help(visit, &skill.categories, &[own_id], action_id, frames)
 }
 
 /// Gives the abnormalities of `area` to `targets`.

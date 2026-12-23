@@ -831,6 +831,15 @@ pub struct PlayerSkill {
 }
 
 impl PlayerSkill {
+    /// Whether it, or something it sends out, hurts whom it reaches.
+    pub fn hurts(&self) -> bool {
+        self.total_atk > 0.0
+            || self.impacts.iter().any(|impact| impact.power > 0.0)
+            || self.projectile.is_some()
+            || !self.launches.is_empty()
+            || !self.placements.is_empty()
+    }
+
     /// Whether it gets stronger while its button is held, and strikes when that is let go.
     pub fn is_charge(&self) -> bool {
         self.is_held && self.hit_on_release
