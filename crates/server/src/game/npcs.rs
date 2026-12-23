@@ -318,10 +318,8 @@ pub struct SpawnedNpc {
     /// A player's summon that drew this monster away from its owner; it fights the decoy
     /// while the decoy lives.
     decoy: Option<u64>,
-    /// Waypoints around walls toward a chased target, the target spot they lead to, and
-    /// when a blocked chase may search again.
-    path: Vec<[f32; 3]>,
-    path_goal: [f32; 3],
+    /// The way to a chased target or home, and when a blocked chase may search again.
+    route: crate::game::terrain::Route,
     path_retry_at: Option<Instant>,
     /// Failed path searches in a row.
     path_failures: u8,
@@ -418,6 +416,8 @@ impl SpawnedNpc {
         self.hitters.clear();
         self.clear_aggro();
         self.end_anger();
+        self.route = Default::default();
+        self.path_failures = 0;
         let carried = self.abnormalities.iter().map(|&(id, _)| id);
         self.left_behind = carried.collect();
         if dist_sq_3d(self.xyz, self.spawn_xyz) > 4.0 {

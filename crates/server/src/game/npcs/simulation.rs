@@ -79,6 +79,7 @@ impl NpcRegistry {
         timing: Option<&crate::timing::Trace>,
     ) {
         let _tick = emu_telemetry::scope!("npc.tick");
+        let _searches = crate::game::terrain::SearchLimit::start();
         let now = Instant::now();
         let lock = emu_telemetry::scope!("npc.tick.lock_players");
         let mut online = players.lock();

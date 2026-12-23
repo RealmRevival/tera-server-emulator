@@ -11,6 +11,7 @@ mod state;
 mod timing;
 
 pub use config::ServerConfig;
+pub use game::terrain::install as install_geometry;
 pub use persistence::Database;
 pub use runtime::{RunningServer, spawn_server};
 

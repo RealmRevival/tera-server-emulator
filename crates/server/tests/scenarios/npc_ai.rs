@@ -1241,3 +1241,114 @@ async fn a_new_target_cuts_the_attack_of_a_monster_for_everyone() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+/// Writes the ground of `continent`, which has a floor at height 0 and a wall across `x = 200`
+/// from `y = -150` to 150, for all servers of this process. The folder has to stay until
+/// somebody has entered the continent.
+fn install_wall(continent: i32) -> tempfile::TempDir {
+    use tera_datacenter::terrain::collision::{CollisionMesh, ContinentCollision, Placement};
+    let quad = |vertices: [[f32; 3]; 4]| CollisionMesh {
+        vertices: vertices.to_vec(),
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        invisible: false,
+    };
+    let floor = [
+        [-1_500.0, 1_500.0, 0.0],
+        [1_500.0, 1_500.0, 0.0],
+        [1_500.0, -1_500.0, 0.0],
+        [-1_500.0, -1_500.0, 0.0],
+    ];
+    let wall = [
+        [200.0, -150.0, 0.0],
+        [200.0, 150.0, 0.0],
+        [200.0, 150.0, 400.0],
+        [200.0, -150.0, 400.0],
+    ];
+    let placed = |mesh| Placement {
+        mesh,
+        matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        translation: [0.0; 3],
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let catalog = directory.path();
+    std::fs::create_dir(catalog.join("collision")).unwrap();
+    ContinentCollision::new(vec![quad(floor), quad(wall)], vec![placed(0), placed(1)])
+        .write(&catalog.join(format!("collision/{continent}.bin")))
+        .unwrap();
+    assert_eq!(tera_server::install_geometry(catalog).unwrap(), (0, 1, 0));
+    directory
+}
+
+#[tokio::test]
+async fn a_monster_comes_around_a_wall_and_goes_home_around_it() {
+    const CONTINENT: i32 = 990_002;
+    let _ground = install_wall(CONTINENT);
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    db.lock()
+        .save_location(1, CONTINENT, [100.0, 0.0, 0.0], 0)
+        .unwrap();
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        format!(
+            r#"{{"Npcs":[{{
+            "Npc": {{"HuntingZoneId": 9, "TemplateId": 502}},
+            "Name": "Fierce Wolf", "Level": 5, "MaxHp": 5000,
+            "Behavior": {{"Aggressive": true, "AggroRadius": 400.0, "AttackRange": 80.0,
+                "AttackDamage": 99999, "AttackCooldownMs": 500}},
+            "Spawns": [{{"ZoneId": {CONTINENT}, "X": -100.0, "Y": 0.0, "Z": 0.0}}]
+        }}]}}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npc_skills.json"),
+        r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 80.0}]}]"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    // The wolf has noticed the player, who gets behind the wall.
+    let aggro = client.receive_next::<S_NPC_TARGET_USER>().await;
+    assert_eq!(aggro.Status, 1);
+    client
+        .send(C_PLAYER_LOCATION {
+            X: 300.0,
+            DestX: 300.0,
+            ..Default::default()
+        })
+        .await;
+
+    // It comes around the wall, bites once and goes back, seen by the dead player.
+    let (mut widest, mut dead, mut from) = ([0.0f32; 2], false, None::<[f32; 2]>);
+    let home = loop {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_CREATURE_LIFE => {
+                dead |= !S_CREATURE_LIFE::decode(&packet).unwrap().Alive;
+            }
+            opcode::S_NPC_LOCATION => {
+                let step = S_NPC_LOCATION::decode(&packet).unwrap();
+                assert_eq!(step.GameId, aggro.Target);
+                if let Some([x, y]) = from {
+                    let crossed = (x < 200.0) != (step.X < 200.0);
+                    assert!(!crossed || y.abs() > 140.0, "through the wall at {y}");
+                }
+                from = Some([step.X, step.Y]);
+                let side = &mut widest[usize::from(dead)];
+                *side = side.max(step.Y.abs());
+                if dead && step.MoveType == 7 && step.DestX == -100.0 {
+                    break step;
+                }
+            }
+            _ => {}
+        }
+    };
+    assert_eq!([home.DestX, home.DestY, home.DestZ], [-100.0, 0.0, 0.0]);
+    assert!(widest.iter().all(|&side| side > 150.0), "{widest:?}");
+    drop(client);
+    server.await.unwrap();
+}

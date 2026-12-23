@@ -224,8 +224,15 @@ impl Ground<'_> {
             reached: true,
             end: to,
         };
-        if length < f32::EPSILON || !self.known(from[0], from[1]) {
+        if !self.known(from[0], from[1]) {
             return free;
+        }
+        if length < f32::EPSILON {
+            // Straight up or down is no walk, but nothing on the ground stops it either.
+            return Reach {
+                reached: (to[2] - from[2]).abs() < ARRIVE,
+                end: to,
+            };
         }
         let (sx, sy) = (dx / length * STEP, dy / length * STEP);
         let mut at = from;
