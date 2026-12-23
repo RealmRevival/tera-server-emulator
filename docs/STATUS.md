@@ -464,11 +464,11 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - **Inferred:** a better glyph replaces all lower grades of its family and stays on if the old one was; nothing but the family keeps two glyphs of one skill apart; changes need peace, but no place, fee or pause.
 - **Emulator choices:** saved glyphs that break the rules are switched off once, with a chat message. Below the level of its item a learned glyph rests, and the one it improves is back.
 - What glyphs do goes by the type of their passivity. That each type is evaluated does not mean that each glyph has been tried. New are 26, 177, 178, 210, 217, 220, 221, 231 and the units of 77, and of the buffs they give 29, 236, 280, 169 and 261. **Inferred:** charge speeds add up with the attack speed and shorten every stage; 169 ends the cooldown of a skill category when the buff begins, which the server does for the buffs of glyphs only. When 261 does so is in `combat/abnormality_cooldowns.tsv`.
-- **Do nothing yet, 40.** An ignored test switches on every glyph of a local GF catalog and looks for a skill or stat of its class that changes; it knows this list. Those that come with a level reach every character of the class:
+- **Do nothing yet, 20.** An ignored test switches on every glyph of a local GF catalog and looks for a skill or stat of its class that changes; it knows this list. Those that come with a level reach every character of the class:
 
   | What is missing | With a level | By item |
   | --- | --- | --- |
-  | A support skill that reaches somebody counts as no hit, and a shout without power brings no debuff of a glyph | 21093, 22006, 22036, 23011, 24011, 24016, 25005, 27058, 28040, 28041, 31073, 33032 | 22053, 23072, 24060, 24061, 24092, 27064, 28061, 28067, 28078, 33062 |
+  | A perfect evasion, which the server does not recognise | 33032 | 33062 |
   | 222: overcharge damage | 24006 | 24049, 24095 |
   | 229: debuffs on several targets | 25060 | 25073 |
   | 236 | 32033 | 32058 |
@@ -478,6 +478,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | 31038 has data that does not fit its text | 31038 | |
 
   Three more (25021, 27019, 28020) are called "no longer used" by their own text.
+- **Glyphs that ask for a hit also answer skills without a blow:** a skill that only helps counts for its caster and for everybody it reaches, once for a use, and a shout without power brings the debuff of its glyph (156, 157, 158). **Inferred** from their texts, which name such skills. Only glyphs do; crystals, gear and class passives still ask for a real hit, and so does a glyph whose skill can hurt somebody. Skills that lie in the world and help again and again do not count.
 - **Charges slow their caster** (`combat/skills/charge_abnormalities.tsv`): from rank III on, Thunder Strike, Cyclone and Vampiric Blow of the Berserker and Radiant Arrow and Penetrating Arrow of the Archer halve the run speed as long as they are held, and so does the charge after Evasive Smash. The buff (900300, half the speed) and the glyphs that lift it are in the client data. **Inferred:** which charges and ranks give it; GF does not ship that. The glyphs Slick Thunder Strike (24005), Slick Radiant Arrow (26011, 26055) and Slick Penetrating Arrow (26012, 26054) lift it (219); the client data has none for the other three.
 - 75 multiplies the damage taken from monsters and in duels while a skill of its category runs; several do not add up. It also serves options of skill polishing. Not modelled: some skills halve damage by themselves (among them Counter Attack of the Berserker and Riposte of the Lancer), which GF does not ship.
 - 151 gives or takes HP for the strike of a follow-up skill, once for all targets together (`combat/abnormality_hp_on_hit.tsv`). Pumped Whipsaw (29065) works from 5% HP on. The buffs last their full time; that two of them should end with the skill that struck is open. The same effect on debuffs of bosses is not evaluated.

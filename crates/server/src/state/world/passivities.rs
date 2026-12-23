@@ -51,6 +51,15 @@ impl Regeneration {
     }
 }
 
+/// What glyphs give for a skill that reached somebody without a blow.
+pub(crate) struct SoftHit {
+    /// Abnormalities for the caster.
+    pub own: Vec<PassiveTrigger>,
+    /// Abnormalities for whom the skill reached.
+    pub theirs: Vec<PassiveTrigger>,
+    pub restores: Vec<tera_datacenter::HitRestore>,
+}
+
 impl Visit {
     /// Takes over the periodic passivities the character has now. Those it had before start to
     /// count anew when any of them changed.
@@ -209,6 +218,21 @@ impl Visit {
             links,
             potency,
         ))
+    }
+
+    /// What the active glyphs do when a skill with `categories` reaches somebody without hurting
+    /// it: they ask for a hit, and their text names a skill that only helps, or a shout. Other
+    /// passivities do nothing then, least of all those that want an enemy.
+    pub(crate) fn glyphs_without_a_blow(&self, categories: &[i32]) -> SoftHit {
+        let glyphs = self.crest_passivities();
+        let mut ids = self.active_passivity_ids();
+        ids.retain(|id| glyphs.contains(id));
+        let catalog = &self.catalog;
+        SoftHit {
+            own: catalog.passive_on_hit_abnormalities(&ids, categories),
+            theirs: catalog.passive_target_abnormalities_on_hit(&ids, categories),
+            restores: catalog.passive_hit_restores(&ids, categories),
+        }
     }
 
     /// Puts abnormality `id` of an own passivity on the character. A debuff has to land like

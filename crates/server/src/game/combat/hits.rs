@@ -474,6 +474,26 @@ pub(super) async fn resolve_skill_hits(
                 }
             }
             notices.send(visit, target_id, &mut frames);
+            let shouted = visit.glyphs_without_a_blow(skill_categories).theirs;
+            if !shouted.is_empty() {
+                let size = Some(outcome.template.size);
+                let prey = Prey {
+                    npcs: &npcs,
+                    space,
+                    id: target_id,
+                    strength,
+                    caster_stats: &sheet,
+                };
+                for trigger in shouted {
+                    let (id, once) = (trigger.passivity, trigger.once);
+                    if trigger.meets(size)
+                        && visit.combat.may_judge(id, once, cast, target_id)
+                        && visit.combat.trigger_fires(&trigger, &mut roll)
+                    {
+                        prey.afflict(visit, trigger.abnormality, &mut roll, &mut frames);
+                    }
+                }
+            }
             // A shout can throw its target down, which answers like any hit that does.
             if reacted && !triggers.is_empty() {
                 let hit = Landed {
@@ -1311,7 +1331,7 @@ impl Visit {
     }
 
     /// Gives back the HP and MP `restores` promise for the `struck` targets of a landed hit.
-    fn restore_on_hit(
+    pub(super) fn restore_on_hit(
         &mut self,
         restores: &[tera_datacenter::HitRestore],
         struck: &[u64],
