@@ -35,6 +35,7 @@ use tokio::sync::mpsc;
 use crate::inventory::crystals::{self, Loss, Ward};
 
 mod abnormalities;
+mod auras;
 mod flight;
 mod movement;
 pub(crate) use movement::FALL_SPEED;
@@ -197,6 +198,11 @@ pub(super) struct Abnormalities {
     /// The newest abnormality that changes MP costs (effect 230); older ones do nothing, and
     /// the end of any of them clears it.
     pub(super) mp_cost: Option<u32>,
+    /// What an abnormality promised to offer when the character dies (effect 229). A second one
+    /// adds nothing, and the end of any of them takes it back, unless it is death itself.
+    promise: Option<tera_assets::Resurrection>,
+    auras: Vec<auras::HeldAura>,
+    givers: auras::Givers,
 }
 
 /// Contracts the character holds with NPC services.
@@ -706,6 +712,8 @@ impl Visit {
                 in_combat: self.combat.in_combat(),
                 pve_damaged_at: None,
                 pve_cleared_at: None,
+                resurrection: None,
+                getting_up: false,
                 recent_skills: Default::default(),
                 duel: None,
             },

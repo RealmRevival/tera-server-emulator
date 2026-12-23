@@ -7,7 +7,7 @@ use std::{
 
 use serde::Serialize;
 
-use super::{fields, quest_objects, rows, sheets};
+use super::{combat_skills, fields, quest_objects, rows, sheets};
 use crate::{
     Document,
     catalog::references::{Key, MissingReference},
@@ -131,7 +131,7 @@ fn source_keys(doc: &Document, target: &str, wanted: &HashSet<Key>) -> io::Resul
                     } else {
                         Key::Pair([template, id])
                     };
-                    let gap = (!(10_000..=20_000).contains(&template))
+                    let gap = (!combat_skills::is_player_skill(template as u32, id as u32))
                         .then_some(ProjectionGap::OutsidePlayerTemplateRange);
                     record(key, gap);
                 }

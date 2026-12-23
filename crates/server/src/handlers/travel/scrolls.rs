@@ -12,7 +12,7 @@ use tera_protocol::{packets::*, wire::Packet};
 
 use crate::{
     achievements,
-    combat::Reading,
+    combat::{Reading, ScrollEffect},
     persistence::{Database, with_database},
     social::system_message,
     world::{ItemCooldown, Visit},
@@ -56,7 +56,7 @@ fn destination(visit: &Visit, target: RecallTarget) -> Option<Destination> {
     }
 }
 
-pub(super) async fn holds(
+pub(crate) async fn holds(
     db: Database,
     visit: &Visit,
     item: u32,
@@ -101,7 +101,7 @@ pub(super) async fn describe(
 }
 
 /// Whether the living player may use `item` again.
-pub(super) fn ready(catalog: &RuntimeCatalog, visit: &Visit, item: u32) -> bool {
+pub(crate) fn ready(catalog: &RuntimeCatalog, visit: &Visit, item: u32) -> bool {
     visit.vitals().hp > 0 && !visit.flying() && visit.item_ready(cooldown_key(catalog, item))
 }
 
@@ -155,7 +155,7 @@ pub(super) fn cast(
     let reading = Reading {
         item,
         db_id,
-        target,
+        effect: ScrollEffect::Teleport(target),
     };
     crate::combat::read_scroll(visit, skill, recall.cast_ms, reading)
 }
@@ -172,19 +172,16 @@ pub(crate) async fn arrive(
     db: Database,
     catalog: &RuntimeCatalog,
     visit: &mut Visit,
-    reading: Reading,
+    (item, db_id): (u32, Option<i64>),
+    target: RecallTarget,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let item = reading.item;
-    let Some(place) = destination(visit, reading.target) else {
+    let Some(place) = destination(visit, target) else {
         return system_message("SMT_TOWN_TELEPORT_CANT_USE", &[]);
     };
     let fare = if tera_assets::is_reusable_travel_item(item) {
         Fare::Pass(item)
     } else {
-        Fare::Item {
-            item,
-            db_id: reading.db_id,
-        }
+        Fare::Item { item, db_id }
     };
     let heading = visit.heading();
     let Some(travel) =
@@ -193,24 +190,33 @@ pub(crate) async fn arrive(
     else {
         return system_message("SMT_NO_ITEM", &[]);
     };
-    let mut frames = Vec::new();
-    let cooldown = catalog.items.cooldown_sec(item);
-    if cooldown > 0 {
-        visit.start_item_cooldown(
-            cooldown_key(catalog, item),
-            Duration::from_secs(cooldown as u64),
-        );
-        frames.push(
-            S_START_COOLTIME_ITEM {
-                ItemId: item,
-                Cooldown: cooldown,
-            }
-            .encode()?,
-        );
-    }
+    let mut frames = used(catalog, visit, item)?;
+    frames.extend(travel);
+    Ok(frames)
+}
+
+/// What the use of `item` starts: its cooldown, and achievements that count it.
+pub(crate) fn used(
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    item: u32,
+) -> io::Result<Vec<Vec<u8>>> {
     visit
         .achievement_events
         .push(achievements::Event::ItemUsed(item));
-    frames.extend(travel);
-    Ok(frames)
+    let cooldown = catalog.items.cooldown_sec(item);
+    if cooldown <= 0 {
+        return Ok(Vec::new());
+    }
+    visit.start_item_cooldown(
+        cooldown_key(catalog, item),
+        Duration::from_secs(cooldown as u64),
+    );
+    Ok(vec![
+        S_START_COOLTIME_ITEM {
+            ItemId: item,
+            Cooldown: cooldown,
+        }
+        .encode()?,
+    ])
 }

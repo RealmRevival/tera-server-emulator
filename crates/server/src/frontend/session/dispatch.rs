@@ -235,6 +235,19 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 {
                                     active.receive_support(id, duration_ms, links, potency)?
                                 }
+                                online::WorkEvent::Aura { space, holder, effect, lasts, links }
+                                    if active.vitals().hp > 0 && active.world_space() == space =>
+                                {
+                                    active.receive_aura(holder, effect, Some(lasts), links)?
+                                }
+                                online::WorkEvent::AuraGone { holder, effect } => {
+                                    active.aura_gone(holder, effect)?
+                                }
+                                online::WorkEvent::Cleanse { space, cleanse }
+                                    if active.vitals().hp > 0 && active.world_space() == space =>
+                                {
+                                    combat::cleanse(active, cleanse)?
+                                }
                                 online::WorkEvent::TerritoryAbnormality { id, duration_ms }
                                     if active.vitals().hp > 0 =>
                                 {
@@ -504,7 +517,8 @@ async fn settle_death(
     frames.extend(handlers::enchanting::end_on_death(active)?);
     frames.extend(handlers::dismantling::end_on_death(active)?);
     frames.extend(crystals::settle_death(ctx.db.clone(), ctx.catalog.clone(), active).await?);
-    out.send_all(frames).await
+    out.send_all(frames).await?;
+    active.keep_promise()
 }
 
 /// Party rosters reach the members through their mailboxes. The first roster after being

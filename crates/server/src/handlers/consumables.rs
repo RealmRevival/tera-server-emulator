@@ -254,6 +254,9 @@ async fn use_configured_item(
     {
         return Ok(Some(frames));
     }
+    if let Some(frames) = super::resurrection::read(db.clone(), &catalog, visit, item, id).await? {
+        return Ok(Some(frames));
+    }
     if tera_assets::token_shop(item).is_some() || catalog.items.is_token(item) {
         return token_shop::open(db, &catalog, visit, item, id)
             .await

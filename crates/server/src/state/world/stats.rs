@@ -725,6 +725,10 @@ impl Visit {
         }
         player.hp = vitals.hp;
         player.mp = vitals.mp;
+        if player.hp > 0 {
+            player.resurrection = None;
+            player.getting_up = false;
+        }
     }
 
     /// Tells the client, its viewers and the party about changed HP and MP.

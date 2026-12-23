@@ -360,6 +360,15 @@ impl Directory {
         Ok(())
     }
 
+    /// Sends `frame` to the other members of `player`'s party.
+    pub(crate) fn tell_others(&self, player: i32, frame: &[u8]) {
+        for member in self.members(player) {
+            if member.id != player {
+                send(member, frame.to_vec());
+            }
+        }
+    }
+
     /// Shows `player`'s active abnormalities (ID, remaining milliseconds) under their HP bar
     /// in the other members' party window.
     pub fn update_buffs(&mut self, player: i32, active: &[(u32, u64)]) -> io::Result<()> {
@@ -970,6 +979,8 @@ mod testing {
             in_combat: false,
             pve_damaged_at: None,
             pve_cleared_at: None,
+            resurrection: None,
+            getting_up: false,
             recent_skills: Default::default(),
             duel: None,
         };

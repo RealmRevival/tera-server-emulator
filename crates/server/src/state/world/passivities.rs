@@ -168,6 +168,12 @@ impl Visit {
         self.receive_abnormality(id, duration_ms, potency, links)
     }
 
+    /// The share of HP and MP that glyphs give whom a skill with `categories` raises (174).
+    pub(crate) fn resurrection_share(&self, categories: &[i32]) -> Option<f64> {
+        self.catalog
+            .passive_resurrection_share(&self.active_passivity_ids(), categories)
+    }
+
     /// What an own skill with `categories` makes of abnormality `id` for an ally: how long it
     /// runs, what it draws from the character's stats, and its strength without what the ally
     /// adds.

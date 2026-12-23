@@ -161,7 +161,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), a roll for air reactions, and glyphs that add a knockdown (passivity 190).
 - [ ] Remaining per-skill abnormality conditions.
 - [ ] Links of 22 abnormalities to a stat of the caster in periodic damage and healing, shields (227, 228) and damage multipliers (162); list in `docs/GF_115_DIFFERENCES.md`. The stats of a caster still around should count at every change of the holder's stats.
-- [ ] Healing by player skills: charged heals, allied NPCs and summons; skills that take harmful effects off, raise the dead or give the party an aura.
+- [x] Resurrection by skills, scrolls and Vow of Rebirth; skills that take debuffs off; Divine Charge.
+- [ ] Items that raise their own holder (`C_REVIVE_NOW` type 3), skills that take buffs off enemies, and the MP of the stages of other charges.
 - [ ] Abnormalities monsters put on themselves (shields, moods): the AI asks for them, and the works that depend on them never come.
 - [ ] AI works with several possible next works (454 works of 222 monsters): the tables hold one next work only, so these chains end.
 - [ ] AI data for the bosses that have none (3047:1000, 3055:1000, Kelsaik, Lumikan): they rotate through their avoidable attacks.
@@ -171,7 +172,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Walls that shelter from ordinary monster areas, and heights counted from the ground (GF ships neither flag; only the areas in `combat/npc/wide_areas.tsv` have them).
 - [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; shove immunity (287) and the equipment lock (338).
 - [ ] Cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.
-- [ ] `canHold` buffs that wait behind a stronger one of their kind, critical periodic damage, party auras (226).
+- [ ] `canHold` buffs that wait behind a stronger one of their kind, critical periodic damage, auras whose radius is unknown (226) and what changes a radius (314).
 - [ ] The buffs that unlock the remaining locked skill categories (Spinning Counter, Counterpunch, the Valkyrie combos and others); those skills stay usable without them.
 - [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, work-object spawns, console events, rank and timer UI, `npcAi`).
 - [ ] Aggro-rank or skill-used target expressions in `ShorttermTarget` triggers.

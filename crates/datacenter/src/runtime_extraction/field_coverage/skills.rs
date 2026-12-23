@@ -6,7 +6,9 @@ use crate::{Document, Element, PlayerSkill, cache::read_json, combat::NpcSkillGr
 
 use super::{
     super::{
-        combat_skills::{impact_reach, is_npc_attack, read_stages, time_rate, valid_radius},
+        combat_skills::{
+            impact_reach, is_npc_attack, is_player_skill, read_stages, time_rate, valid_radius,
+        },
         fields, first_child, sheets,
     },
     Records, Section, Source, Status, status,
@@ -115,7 +117,7 @@ pub(super) fn report(doc: &Document, directory: &Path) -> io::Result<(Section, S
                 continue;
             }
             if zone == 0 {
-                if !(10_000..=20_000).contains(&template) {
+                if !is_player_skill(template, id) {
                     continue;
                 }
             } else if template == 0 || u16::try_from(id).is_err() || !is_npc_attack(&attrs) {

@@ -432,7 +432,7 @@ fn a_friendly_second_hit_knows_what_strikes_first() {
         "maxRadius",
     ];
     let doc = document(elements, attributes, &names, text);
-    let areas = friendly_areas(&doc, doc.root().unwrap(), 1.0, (10_107, 350_110)).unwrap();
+    let areas = friendly_areas(&doc, doc.root().unwrap(), 1.0, (10_107, 350_110), false).unwrap();
     let [area] = &areas[..] else {
         panic!("{areas:?}")
     };
@@ -448,4 +448,85 @@ fn a_friendly_second_hit_knows_what_strikes_first() {
         .map(|strike| (strike.delay_ms, strike.locked, strike.area.radius))
         .collect();
     assert_eq!(strikes, [(100, false, 60.0)]);
+}
+
+/// The friendly areas of `skill` with one targeting (ID 1, 3,500 ms) and one area of `kind` that
+/// has no effect the client knows of.
+fn areas_without_effect(kind: &str, skill: (u32, u32)) -> Vec<FriendlyArea> {
+    let attribute = |name: u32, kind: u32, value: u32| [name | kind << 16, value, 0];
+    let elements = vec![
+        element(1, 0, 0, 1, 1),
+        element(2, 0, 0, 2, 1),
+        element(3, 0, 2, 3, 1),
+        element(4, 0, 0, 4, 1),
+        element(5, 2, 2, 0, 0),
+    ];
+    let attributes = vec![
+        attribute(6, 1, 1),
+        attribute(7, 1, 3_500),
+        attribute(8, 3, 0),
+        attribute(9, 2, 70.0_f32.to_bits()),
+    ];
+    let names = [
+        "Skill",
+        "TargetingList",
+        "Targeting",
+        "AreaList",
+        "Area",
+        "id",
+        "time",
+        "type",
+        "maxRadius",
+    ];
+    let doc = document(elements, attributes, &names, kind);
+    friendly_areas(&doc, doc.root().unwrap(), 0.68, skill, false).unwrap()
+}
+
+#[test]
+fn areas_for_the_dead_and_cleanses_come_from_the_tables() {
+    let areas = areas_without_effect("allyOnDeath", (10_107, 120_100));
+    let [area] = &areas[..] else {
+        panic!("{areas:?}")
+    };
+    assert_eq!((area.side, area.delay_ms), (FriendlySide::Dead, 5_147));
+    assert_eq!(area.area.radius, 70.0);
+    let areas = areas_without_effect("ally", (10_107, 100_100));
+    assert_eq!(areas.len(), 1);
+    assert_eq!(areas[0].side, FriendlySide::Allies);
+    // Whether any other skill does something there, the client data does not tell.
+    assert!(areas_without_effect("allyOnDeath", (10_107, 30_730)).is_empty());
+    assert!(areas_without_effect("ally", (10_107, 30_730)).is_empty());
+
+    assert!(is_player_skill(9_999, 60_410_100), "a scroll");
+    assert!(!is_player_skill(9_999, 60_401_100));
+}
+
+#[test]
+fn the_stages_of_a_charge_share_its_mp() {
+    let attribute = |name: u32, kind: u32, value: u32| [name | kind << 16, value, 0];
+    let elements = vec![
+        element(1, 0, 0, 1, 1),
+        element(2, 0, 1, 2, 2),
+        element(3, 1, 2, 0, 0),
+        element(3, 3, 2, 0, 0),
+    ];
+    let attributes = vec![
+        attribute(4, 1, 1_500),
+        attribute(5, 1, 900),
+        attribute(6, 2, 0.2_f32.to_bits()),
+        attribute(5, 1, 3_200),
+        attribute(6, 2, 0.3_f32.to_bits()),
+    ];
+    let names = [
+        "Skill",
+        "ChargingStageList",
+        "ChargeStage",
+        "costTotalMp",
+        "duration",
+        "costMpRate",
+    ];
+    let doc = document(elements, attributes, &names, "");
+    let stages = charge_stages(&doc, doc.root().unwrap(), 1.0).unwrap();
+    let stages: Vec<_> = stages.iter().map(|it| (it.duration_ms, it.mp)).collect();
+    assert_eq!(stages, [(900, 300), (3_200, 450)]);
 }

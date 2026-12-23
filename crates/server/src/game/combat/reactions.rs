@@ -15,6 +15,8 @@ const GOT_UP: u32 = 7;
 /// A skill took the place of the reaction: one that gets the player up, or any other.
 const STOOD_UP_BY_SKILL: u32 = 5;
 const CUT_BY_SKILL: u32 = 6;
+/// The skill of an ally ended the reaction.
+const ENDED_BY_ALLY: u32 = 8;
 
 impl Visit {
     /// Starts `active` and tells other actors, whose hits may interrupt it.
@@ -169,6 +171,14 @@ pub(super) fn replaced_by_skill(visit: &mut Visit, gets_up: bool) -> io::Result<
         CUT_BY_SKILL
     };
     end_reaction(visit, end_type)
+}
+
+/// The skill of an ally ends the reaction, if there is one.
+pub(super) fn ended_by_ally(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    if visit.reacting().is_none() {
+        return Ok(Vec::new());
+    }
+    end_reaction(visit, ENDED_BY_ALLY)
 }
 
 /// The player moves to get up, which works once it has lain on the ground for a moment.

@@ -116,6 +116,34 @@ pub(crate) struct AbnormalityEntry {
     blocks_skills: bool,
     #[serde(default)]
     block_scale: Option<f32>,
+    #[serde(default)]
+    rebirth: Option<Rebirth>,
+    #[serde(default)]
+    auras: Vec<Aura>,
+}
+
+/// What an abnormality gives to the party around its holder (type 226).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct Aura {
+    pub abnormality_id: u32,
+    pub radius: f32,
+    /// Seconds between two looks at who stands in it.
+    pub interval: u32,
+    /// The holder has it too.
+    #[serde(default)]
+    pub own: bool,
+}
+
+/// The resurrection an abnormality offers its holder on death (type 229).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct Rebirth {
+    /// Of the maximum HP.
+    pub share: f32,
+    /// MP come back by the same share; without it none do.
+    #[serde(default)]
+    pub mp: bool,
 }
 
 /// An HP change an abnormality makes when it runs out (`AbnormalityEffect` type 221): method
@@ -337,6 +365,37 @@ impl RuntimeCatalog {
         self.abnormalities
             .get(&id)
             .is_some_and(|entry| entry.is_buff)
+    }
+
+    /// What abnormality `id` offers its holder on death (effect 229).
+    pub fn abnormality_rebirth(&self, id: u32) -> Option<tera_assets::Resurrection> {
+        let rebirth = self.abnormalities.get(&id)?.rebirth?;
+        let share = f64::from(rebirth.share);
+        Some(tera_assets::Resurrection {
+            hp: share,
+            mp: if rebirth.mp { share } else { 0.0 },
+        })
+    }
+
+    /// Whether `cleanse` takes `id` off.
+    pub fn abnormality_cleansed(&self, id: u32, cleanse: &tera_assets::Cleanse) -> bool {
+        self.abnormalities.get(&id).is_some_and(|entry| {
+            cleanse
+                .level
+                .is_some_and(|level| entry.stats.level <= level)
+                && if cleanse.kinds.is_empty() {
+                    !entry.is_buff && !tera_assets::uncleansable(id)
+                } else {
+                    cleanse.kinds.contains(&entry.stats.kind)
+                }
+        })
+    }
+
+    /// What abnormality `id` gives to the party around its holder (effect 226).
+    pub fn abnormality_auras(&self, id: u32) -> &[Aura] {
+        self.abnormalities
+            .get(&id)
+            .map_or(&[], |entry| entry.auras.as_slice())
     }
 
     /// Whether abnormality `id` takes control of its holder: a stun (effect 211) or one of the

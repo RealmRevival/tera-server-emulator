@@ -776,6 +776,8 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             in_combat: false,
             pve_damaged_at: None,
             pve_cleared_at: None,
+            resurrection: None,
+            getting_up: false,
             recent_skills: Default::default(),
             duel: None,
         },

@@ -7,8 +7,8 @@ mod player;
 mod reactions;
 
 use effects::{
-    ally_abnormalities, ally_zone, charge_limit_ms, friendly_areas, skill_abnormalities,
-    skill_placements, stamina_drain,
+    ally_abnormalities, ally_zone, charge_limit_ms, charge_stages, friendly_areas,
+    skill_abnormalities, skill_placements, stamina_drain,
 };
 
 use impacts::{Impacts, read_impacts, repetition, strikes_enemies, targeting_list};
@@ -115,7 +115,7 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
                 continue;
             }
             if zone == 0 {
-                if (10_000..=20_000).contains(&template_id) {
+                if is_player_skill(template_id, skill_id) {
                     let row = player(doc, skill, &attrs, template_id, skill_id, &animations)?;
                     let next = attrs.integer("connectNextSkill", 0);
                     if row.show_cooldown_ms > 0 && next > 0 {
@@ -190,6 +190,14 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
         npcs: npcs.into_values().collect(),
         reactions: reactions::read(doc, &animations)?,
     })
+}
+
+/// Whether the catalog lists a skill with those of the player: the skills of the classes, and
+/// of the common ones those of the scrolls that raise the dead.
+pub(super) fn is_player_skill(template_id: u32, skill_id: u32) -> bool {
+    (10_000..=20_000).contains(&template_id)
+        || (template_id == tera_assets::COMMON_TEMPLATE
+            && tera_assets::resurrection(template_id, skill_id).is_some())
 }
 
 impl Attributes {
@@ -366,9 +374,6 @@ pub(super) fn valid_radius(radius: f32) -> bool {
 fn area_offset(attrs: &Attributes) -> f32 {
     finite(attrs.float("offsetDistance", 0.0), 0.0).clamp(-WORLD_SPAN, WORLD_SPAN)
 }
-
-/// Skills of items and other common ones belong to this template.
-const COMMON_TEMPLATE: u32 = 9_999;
 
 /// Largest `HpDiff` that means a share of the maximum HP; greater values are points. GF ships
 /// the value without its meaning.

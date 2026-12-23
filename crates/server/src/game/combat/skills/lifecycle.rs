@@ -46,7 +46,11 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
         let held_ms = tokio::time::Instant::now()
             .saturating_duration_since(finished.started_at)
             .as_millis() as u32;
-        let max_tier = (held_ms / 600).min(3);
+        let max_tier = if info.charge_stages.is_empty() {
+            (held_ms / 600).min(3)
+        } else {
+            visit.combat.paid_stages.saturating_sub(1)
+        };
         let release_skill_id = (0..=max_tier)
             .rev()
             .map(|tier| player_skill_id + 10 + tier)

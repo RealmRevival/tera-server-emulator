@@ -38,8 +38,8 @@ mod skills;
 
 pub(crate) use abnormalities::AbnormalityEntry;
 pub use abnormalities::{
-    AbnormalityStackTrigger, AbnormalityTick, AbnormalityTooltipValue, Companion, FollowUp,
-    FollowUpTime, HpChange, SkillEffect, StatEffect, StatLink, TickResource,
+    AbnormalityStackTrigger, AbnormalityTick, AbnormalityTooltipValue, Aura, Companion, FollowUp,
+    FollowUpTime, HpChange, Rebirth, SkillEffect, StatEffect, StatLink, TickResource,
 };
 pub(crate) use gear::{
     EnchantEffect, EnchantProfile, EquipmentSet, GearStat, PassivityPool, SetEffect, StatRate,

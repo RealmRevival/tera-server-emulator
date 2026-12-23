@@ -84,6 +84,16 @@ pub struct TargetingCost {
     pub until_ms: i32,
 }
 
+/// A stage of a charge that helps the caster's side while it is held.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct ChargeStage {
+    pub duration_ms: i32,
+    /// Due when the stage begins.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub mp: i32,
+}
+
 /// Whom of the caster's side an area reaches (`Area@type`). A raid counts as a party: there are
 /// no larger groups.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -95,10 +105,13 @@ pub enum FriendlySide {
     Allies,
     /// `party` and `raid`.
     Party,
+    /// `allyOnDeath`: every dead player who is no opponent. The skill offers them a
+    /// resurrection ([`tera_assets::resurrection`]).
+    Dead,
 }
 
-/// An area of a player skill that restores HP or MP, or gives abnormalities, to its caster's
-/// side.
+/// An area of a player skill that restores HP or MP, gives abnormalities or takes them off
+/// ([`tera_assets::cleanse`]), or raises the dead on its caster's side.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct FriendlyArea {
@@ -607,6 +620,10 @@ pub struct PlayerSkill {
     /// What the skill does for its caster's side.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub friendly: Vec<FriendlyArea>,
+    /// The stages of a charge whose [`Self::friendly`] areas work while it is held: those with
+    /// targeting ID `n` when stage `n` begins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub charge_stages: Vec<ChargeStage>,
     /// MP its targetings cost besides `mp_cost`, each time they work.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub targeting_costs: Vec<TargetingCost>,

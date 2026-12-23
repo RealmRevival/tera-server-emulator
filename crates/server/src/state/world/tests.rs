@@ -385,12 +385,27 @@ async fn a_dead_player_revives_alone_after_thirty_minutes() {
     assert_eq!(visit.death_window().MinutesRemaining, 2);
 
     assert!(visit.settle_death(), "as the session does at once");
+    // A resurrection nobody answers does not hold it up.
+    let offer = tera_assets::Resurrection { hp: 1.0, mp: 1.0 };
+    let id = visit.character().Id;
+    let asked = |visit: &Visit| {
+        let mut online = visit.online().lock();
+        crate::combat::offer_resurrection(&mut online, id, "Boris", offer).unwrap()
+    };
+    // Whoever is about to get up is not asked any more, so no scroll is used up for it.
+    visit.set_getting_up(true);
+    assert!(!asked(&visit));
+    visit.set_getting_up(false);
+    assert!(asked(&visit) && !asked(&visit), "one at a time");
+    assert!(visit.revival_deadline().is_some());
     crate::combat::return_and_revive(db.clone(), Default::default(), &mut visit)
         .await
         .unwrap();
     let vitals = visit.vitals();
     assert_eq!((vitals.hp, vitals.mp), (vitals.max_hp * 3 / 10, 7));
     assert_eq!(visit.revival_deadline(), None);
+    assert!(visit.take_resurrection().is_none(), "the living have none");
+    assert!(!asked(&visit));
 }
 
 #[tokio::test]
@@ -758,7 +773,7 @@ async fn a_scroll_read_to_its_end_leaves_no_action_behind() {
     let reading = crate::combat::Reading {
         item: 160,
         db_id: None,
-        target: tera_datacenter::RecallTarget::Haven,
+        effect: crate::combat::ScrollEffect::Teleport(tera_datacenter::RecallTarget::Haven),
     };
     crate::combat::read_scroll(&mut visit, 60_130_100, 0, reading).unwrap();
     assert!(visit.published_action().is_some());
@@ -1285,4 +1300,128 @@ async fn a_passivity_goes_on_resting_after_a_new_login() {
     // Leaving without having entered keeps what was saved.
     drop(visit);
     assert_eq!(db.lock().passivity_cooldowns(1).unwrap()[1], *kaia);
+}
+
+#[tokio::test]
+async fn an_ally_ends_a_knockdown() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut visit) = entered_with(&dir, &Default::default(), "[]").await;
+    let body = tera_datacenter::BodyReaction {
+        npc: false,
+        body: 10101,
+        motion: 2,
+        reaction_id: 1_010_102,
+        duration_ms: 60_000,
+        front_ms: 100,
+        distance: 0.0,
+    };
+    let arise = tera_assets::cleanse(10_107, 60_100, 1).unwrap();
+    assert!(
+        crate::combat::cleanse(&mut visit, arise)
+            .unwrap()
+            .is_empty()
+    );
+    {
+        let mut online = visit.online().lock();
+        let player = online.players.get_mut(&1).unwrap();
+        let cause = crate::game::reactions::Cause {
+            by: Default::default(),
+            id: 7,
+            knockdown: true,
+            at: [player.x, player.y, player.z],
+            heading: player.heading,
+            from: [0.0; 3],
+            attacker_heading: 0,
+            direction: 1,
+        };
+        let now = std::time::Instant::now();
+        player.reaction = Some(crate::game::reactions::Reaction::new(&body, &cause, now));
+    }
+    crate::combat::reacted(&mut visit).unwrap();
+    // Skills that take debuffs off leave it down.
+    let circle = tera_assets::cleanse(10_107, 100_100, 1).unwrap();
+    assert!(
+        crate::combat::cleanse(&mut visit, circle)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(visit.reacting().is_some());
+    let frames = crate::combat::cleanse(&mut visit, arise).unwrap();
+    assert_eq!(S_ACTION_END::decode(&frames[0]).unwrap().Type, 8);
+    assert!(visit.reacting().is_none());
+}
+
+const AURAS: &str = r#"[
+    {"Id":1,"DurationMs":31536000000,"IsBuff":true,"Infinite":true,"KeptOnDeath":true,
+     "Auras":[{"AbnormalityId":2,"Radius":0.0,"Interval":1,"Own":true}]},
+    {"Id":2,"DurationMs":31536000000,"IsBuff":true,"Infinite":true}]"#;
+
+#[tokio::test]
+async fn the_dead_do_not_look_around_with_their_auras() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut visit) = entered_with(&dir, &Default::default(), AURAS).await;
+    visit.apply_abnormality(1, 60_000_000).unwrap();
+    let second = std::time::Duration::from_millis(1_050);
+    tokio::time::sleep(second).await;
+    visit.expire_abnormalities().unwrap();
+    assert_eq!(carried(&visit), [1, 2]);
+
+    let full = visit.vitals();
+    visit
+        .apply_vitals(crate::vitals::Vitals { hp: 0, ..full })
+        .unwrap();
+    visit.show_death().unwrap();
+    assert_eq!(carried(&visit), [1]);
+    tokio::time::sleep(second).await;
+    visit.expire_abnormalities().unwrap();
+    // The session sleeps until the next deadline: one in the past would keep it awake for good.
+    let now = tokio::time::Instant::now();
+    assert!(visit.abnormality_deadline().is_none_or(|due| due > now));
+    visit.apply_vitals(full).unwrap();
+    visit.expire_abnormalities().unwrap();
+    assert_eq!(carried(&visit), [1, 2]);
+    assert!(visit.abnormality_deadline().unwrap() > now);
+}
+
+#[tokio::test]
+async fn an_aura_effect_lasts_as_long_as_somebody_gives_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut visit) = entered_with(&dir, &Default::default(), AURAS).await;
+    let lasts = std::time::Duration::from_millis(300);
+    let second = std::time::Duration::from_millis(1_050);
+    let stand_in = |visit: &mut Visit, holder| {
+        visit
+            .receive_aura(holder, 2, Some(lasts), Vec::new())
+            .unwrap()
+    };
+    stand_in(&mut visit, 8);
+    stand_in(&mut visit, 9);
+    visit.aura_gone(8, 2).unwrap();
+    assert_eq!(carried(&visit), [2], "the other one goes on");
+    visit.aura_gone(9, 2).unwrap();
+    assert!(carried(&visit).is_empty());
+
+    // Its end got lost on the way.
+    stand_in(&mut visit, 9);
+    tokio::time::sleep(lasts).await;
+    visit.expire_abnormalities().unwrap();
+    assert!(carried(&visit).is_empty());
+
+    // The character's own aura gives the same.
+    visit.apply_abnormality(1, 60_000_000).unwrap();
+    tokio::time::sleep(second).await;
+    visit.expire_abnormalities().unwrap();
+    stand_in(&mut visit, 9);
+    visit.end_abnormalities(|id| id == 1).unwrap();
+    assert_eq!(carried(&visit), [2]);
+
+    // Nobody hears of its end between two zones.
+    let here = visit.location().0;
+    let frames = visit.teleport_to(here, [0.0; 3], 0).unwrap();
+    let ended = frames
+        .iter()
+        .filter(|frame| tera_protocol::field_u16(frame, 2).unwrap() == opcode::S_ABNORMALITY_END);
+    assert_eq!(ended.count(), 1);
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    assert!(carried(&visit).is_empty());
 }

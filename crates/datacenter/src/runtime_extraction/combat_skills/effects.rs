@@ -179,12 +179,14 @@ fn first_strikes(
     Ok(strikes)
 }
 
-/// The areas of a player skill for its caster's side that do something for it.
+/// The areas of a player skill for its caster's side that do something for it. The abnormalities
+/// of the caster itself are among them only when the areas work `in_stages`.
 pub(super) fn friendly_areas(
     doc: &Document,
     skill: Element<'_>,
     rate: f32,
     (template_id, skill_id): (u32, u32),
+    in_stages: bool,
 ) -> io::Result<Vec<FriendlyArea>> {
     let mut found = Vec::new();
     let Some(targetings) = targeting_list(doc, skill)? else {
@@ -193,11 +195,12 @@ pub(super) fn friendly_areas(
     let rule = tera_assets::friendly_rule(template_id, skill_id);
     // The skills of a class name points, however few; common skills may name a share.
     let points = tera_assets::HpRule {
-        points: template_id > COMMON_TEMPLATE,
+        points: template_id > tera_assets::COMMON_TEMPLATE,
         split: false,
         ..Default::default()
     };
     let strikes = first_strikes(doc, targetings, rate)?;
+    let raises = tera_assets::resurrection(template_id, skill_id).is_some();
     let mut index = 0;
     for targeting in doc.children(targetings)? {
         if doc.name(targeting)? != "Targeting" {
@@ -210,6 +213,8 @@ pub(super) fn friendly_areas(
             continue;
         };
         let (interval_ms, until_ms) = repetition(&timing, rate);
+        let targeting_id = timing.integer("id", 0);
+        let cleanses = tera_assets::cleanse(template_id, skill_id, targeting_id).is_some();
         for area in doc.children(areas)? {
             let attrs = fields(doc, Some(area))?;
             let kind = attrs.text("type").to_ascii_lowercase();
@@ -219,6 +224,7 @@ pub(super) fn friendly_areas(
                 "allyexceptme" => (FriendlySide::Allies, true),
                 "party" | "raid" => (FriendlySide::Party, false),
                 "partyexceptme" | "raidexceptme" => (FriendlySide::Party, true),
+                "allyondeath" if raises => (FriendlySide::Dead, true),
                 _ => continue,
             };
             let radius = attrs.float("maxRadius", 0.0);
@@ -234,19 +240,20 @@ pub(super) fn friendly_areas(
                     let value = fields(doc, Some(node))?;
                     match doc.name(node)?.as_str() {
                         "MpDiff" => mp += value.precise("value"),
-                        "AbnormalityOnCommon" if side != FriendlySide::Caster => {
+                        "AbnormalityOnCommon" if in_stages || side != FriendlySide::Caster => {
                             abnormalities.extend(Some(value.number("id")).filter(|&id| id != 0));
                         }
                         _ => {}
                     }
                 }
             }
-            if gains.is_none() && mp <= 0.0 && abnormalities.is_empty() {
+            let helps = cleanses || side == FriendlySide::Dead;
+            if gains.is_none() && mp <= 0.0 && abnormalities.is_empty() && !helps {
                 continue;
             }
-            let after_hit = (timing.text("type") == "second_hit").then(|| timing.integer("id", 0));
+            let after_hit = (timing.text("type") == "second_hit").then_some(targeting_id);
             found.push(FriendlyArea {
-                targeting_id: timing.integer("id", 0),
+                targeting_id,
                 delay_ms: round_ms(timing.integer("time", 0) as f32 / rate).clamp(0, 30_000),
                 interval_ms,
                 until_ms,
@@ -349,6 +356,32 @@ pub(super) fn charge_limit_ms(doc: &Document, skill: Element<'_>, rate: f32) -> 
         return Ok(0);
     }
     Ok(round_ms(total_ms / rate).clamp(500, 30_000) as u32)
+}
+
+/// The stages of a charge, each with its part of the MP.
+pub(super) fn charge_stages(
+    doc: &Document,
+    skill: Element<'_>,
+    rate: f32,
+) -> io::Result<Vec<crate::combat::ChargeStage>> {
+    let mut stages = Vec::new();
+    let Some(list) = first_child(doc, Some(skill), "ChargingStageList")? else {
+        return Ok(stages);
+    };
+    let total = fields(doc, Some(list))?.float_or_text("costTotalMp");
+    for child in doc.children(list)? {
+        if doc.name(child)? != "ChargeStage" {
+            continue;
+        }
+        let stage = fields(doc, Some(child))?;
+        let duration = finite(stage.float_or_text("duration"), 0.0).max(0.0);
+        let share = finite(stage.float_or_text("costMpRate"), 0.0).max(0.0);
+        stages.push(crate::combat::ChargeStage {
+            duration_ms: round_ms(duration / rate).clamp(0, 30_000),
+            mp: (finite(total, 0.0).max(0.0) * share) as i32,
+        });
+    }
+    Ok(stages)
 }
 
 /// The zone in which a block shelters allies: the first area of its first `Targeting`, unless

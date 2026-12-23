@@ -879,6 +879,19 @@ impl RuntimeCatalog {
         self.summed_shares(166, Some(25), passivities, categories)
     }
 
+    /// The share of HP and MP that whom a skill with `categories` raises gets up with, instead of
+    /// the skill's own (type 174, method 3).
+    pub fn passive_resurrection_share(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+    ) -> Option<f64> {
+        self.matching(passivities, categories)
+            .filter(|effect| effect.r#type == 174 && effect.method == 3 && effect.condition == 25)
+            .map(|effect| f64::from(effect.value).clamp(0.0, 1.0))
+            .reduce(f64::max)
+    }
+
     /// Heal multiplier for matching skill categories (`SkillHealScale`, type 165).
     pub fn passive_skill_heal_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         self.summed_shares(165, Some(25), passivities, categories)
@@ -1038,6 +1051,12 @@ mod tests {
             .insert(14, passive(14, 166, 3, 1.1, 25, Some(5005)));
         assert!((catalog.passive_skill_mp_scale(&[14], &[5005]) - 1.1).abs() < 1e-6);
         assert!((catalog.passive_skill_mp_scale(&[14], &[7018]) - 1.0).abs() < 1e-6);
+        // 28079: whom Resurrect raises gets up with everything.
+        catalog
+            .passivities
+            .insert(14, passive(14, 174, 3, 1.0, 25, Some(7012)));
+        let share = |category| catalog.passive_resurrection_share(&[11, 14], &[category]);
+        assert_eq!((share(7012), share(7018)), (Some(1.0), None));
         // Two shares of the same effect add up: 1 + 1.0 + 0.5.
         catalog
             .passivities

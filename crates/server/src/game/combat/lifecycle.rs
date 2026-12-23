@@ -82,6 +82,8 @@ pub async fn tick(
     frames.extend(costs::tick(visit, now)?);
     frames.extend(tick_stamina(&catalog, visit, now)?);
     frames.extend(target_bars::tick(&npcs, visit, now)?);
+    // The old stance goes before the new one comes.
+    frames.extend(support::tick(&catalog, &npcs, visit, now, true)?);
     if visit
         .combat
         .pending_self_buffs
@@ -146,9 +148,24 @@ pub async fn tick(
             .is_some_and(|action| action.action_id == action_id)
     {
         frames.extend(end_cast(visit)?);
-        frames.extend(
-            crate::handlers::travel::scrolls::arrive(db.clone(), &catalog, visit, reading).await?,
-        );
+        frames.extend(match reading.effect {
+            ScrollEffect::Teleport(target) => {
+                let scroll = (reading.item, reading.db_id);
+                crate::handlers::travel::scrolls::arrive(
+                    db.clone(),
+                    &catalog,
+                    visit,
+                    scroll,
+                    target,
+                )
+                .await?
+            }
+            ScrollEffect::Resurrection(skill) => {
+                let scroll = (reading.item, reading.db_id);
+                crate::handlers::resurrection::raise(db.clone(), &catalog, visit, scroll, skill)
+                    .await?
+            }
+        });
         if !visit.entered() {
             return Ok(frames);
         }
@@ -218,7 +235,7 @@ pub async fn tick(
         }
     }
 
-    frames.extend(support::tick(&catalog, &npcs, visit, now)?);
+    frames.extend(support::tick(&catalog, &npcs, visit, now, false)?);
     frames.extend(support::tick_flying(&catalog, &npcs, visit, now)?);
     frames.extend(placed::tick(&db, &catalog, &npcs, visit, now).await?);
 

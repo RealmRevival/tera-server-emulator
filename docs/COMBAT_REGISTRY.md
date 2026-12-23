@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 55/213 | 12012/15151 effect rows | `███████████████░░░░░` 79% |
-| Passivity effects | 72/154 | 23407/24263 passivities | `███████████████████░` 96% |
+| Abnormality effects | 57/213 | 12122/15151 effect rows | `████████████████░░░░` 80% |
+| Passivity effects | 73/154 | 23411/24263 passivities | `███████████████████░` 96% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **57** / 213 total authored types (61 catalogued in `AbnormalityEffectType`).
+Implemented: **59** / 213 total authored types (63 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -58,7 +58,9 @@ Implemented: **57** / 213 total authored types (61 catalogued in `AbnormalityEff
 | `211` | `Stun` | Implemented |
 | `221` | `HpChange` | Implemented |
 | `223` | `ApplyAbnormality` | Implemented |
+| `226` | `PartyAura` | Implemented |
 | `227` | `Shield` | Implemented |
+| `229` | `Rebirth` | Implemented |
 | `230` | `SkillMpCost` | Implemented |
 | `234` | `CategoryImmunity` | Implemented |
 | `235` | `SkillAttackSpeed` | Implemented |
@@ -82,7 +84,7 @@ Implemented: **57** / 213 total authored types (61 catalogued in `AbnormalityEff
 
 ## Passivity effect types
 
-Implemented: **72** / 154 total authored types (73 catalogued in `PassivityEffectType`).
+Implemented: **73** / 154 total authored types (74 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -130,6 +132,7 @@ Implemented: **72** / 154 total authored types (73 catalogued in `PassivityEffec
 | `167` | `ConditionalCritPower` | Implemented |
 | `168` | `HealPower` | Implemented |
 | `169` | `HealPowerScale` | Implemented |
+| `174` | `ResurrectionShare` | Implemented |
 | `176` | `PvpAttack` | Implemented |
 | `179` | `AirTargetCritMultiplier` | Implemented |
 | `182` | `CooldownCut` | Implemented |

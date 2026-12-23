@@ -9,7 +9,7 @@ mod target_bars;
 use target_bars::TargetBars;
 mod dispatch;
 pub use dispatch::dispatch;
-pub use skills::{Reading, play_item_skill, read_scroll, settle_block};
+pub use skills::{Reading, ScrollEffect, play_item_skill, read_scroll, settle_block};
 mod costs;
 mod effects;
 mod reactions;
@@ -59,8 +59,9 @@ use loot::*;
 pub(crate) use loot::{loot_item_popup, take_drop};
 use placed::{Place, Placed, Placement};
 use revive::*;
-pub(crate) use revive::{death_window, return_and_revive, revival_time};
+pub(crate) use revive::{death_window, offer_resurrection, return_and_revive, revival_time};
 use skills::*;
+pub(crate) use support::{cleanse, raise_by_scroll, withdraw_resurrection};
 
 /// Packed skill IDs carry the skill type in the high nibble above the template ID.
 const SKILL_TEMPLATE_MASK: u64 = 0x0FFF_FFFF;
@@ -83,6 +84,8 @@ pub struct CombatState {
     pending_costs: Vec<costs::PendingCost>,
     /// What the targets that the running lock-on skill picks will cost.
     lock_mp: i32,
+    /// Stages the last charge with [`tera_datacenter::PlayerSkill::charge_stages`] has begun.
+    paid_stages: u32,
     /// Projectiles in the air that help the caster's side.
     flying: Vec<support::Flying>,
     flights: Vec<Flight>,

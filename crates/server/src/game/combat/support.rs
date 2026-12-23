@@ -18,7 +18,7 @@ use crate::{
     },
     online::{Player, WorkEvent},
 };
-use tera_assets::FriendlyOrder;
+use tera_assets::{COMMON_TEMPLATE, Cleanse, FriendlyOrder};
 use tera_datacenter::{FriendlyArea, FriendlySide, FriendlyStrike, PlayerSkill, SelfAbnormality};
 
 mod flying;
@@ -152,12 +152,55 @@ pub(super) fn schedule(
         }));
 }
 
-/// Runs what is due. A cut action does not reach its targeting time.
+/// The areas of a charge that is held from `now` on work when the stage with the number of their
+/// targeting begins, the first of them at once.
+pub(super) fn schedule_stages(
+    visit: &mut Visit,
+    skill: &PlayerSkill,
+    (action_id, skill_id): (u32, u64),
+    now: tokio::time::Instant,
+    speed: f32,
+) {
+    let mut begins = 0;
+    for (number, stage) in (1..).zip(&skill.charge_stages) {
+        let areas = skill.friendly.iter().enumerate();
+        let due = areas.filter(|(_, area)| area.targeting_id == number);
+        let steps = due.map(|(index, _)| PendingSupport {
+            due_at: now + Duration::from_millis(scale_ms(begins, speed).max(0) as u64),
+            action_id,
+            skill_id,
+            step: Step::Area(index, None),
+        });
+        visit.combat.pending_support.extend(steps);
+        begins += stage.duration_ms;
+    }
+}
+
+impl PendingSupport {
+    /// Whether it takes a stance or an aura off, which makes room for what the skill gives.
+    fn switches(&self, catalog: &RuntimeCatalog, template_id: u32) -> bool {
+        let Step::Area(index, _) = self.step else {
+            return false;
+        };
+        let skill_id = skill_template(self.skill_id);
+        catalog
+            .combat
+            .player_skill(template_id, skill_id)
+            .and_then(|skill| {
+                tera_assets::cleanse(template_id, skill_id, skill.friendly[index].targeting_id)
+            })
+            .is_some_and(|cleanse| !cleanse.kinds.is_empty())
+    }
+}
+
+/// Runs what is due, or of that only what takes a stance or an aura off. A cut action does not
+/// reach its targeting time.
 pub(super) fn tick(
     catalog: &RuntimeCatalog,
     npcs: &WorldNpcs,
     visit: &mut Visit,
     now: tokio::time::Instant,
+    switches_only: bool,
 ) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = Vec::new();
     if !visit
@@ -168,9 +211,12 @@ pub(super) fn tick(
     {
         return Ok(frames);
     }
+    let template_id = visit.template_id();
     let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut visit.combat.pending_support)
         .into_iter()
-        .partition(|pending| pending.due_at <= now);
+        .partition(|pending| {
+            pending.due_at <= now && (!switches_only || pending.switches(catalog, template_id))
+        });
     visit.combat.pending_support = waiting;
     for pending in due {
         let running = visit
@@ -333,6 +379,13 @@ pub(super) fn support(
         targets.truncate(most);
     }
     let ids: Vec<i32> = targets.iter().map(|target| target.id).collect();
+    if area.side == FriendlySide::Dead {
+        raise(visit, skill, &ids)?;
+        return Ok(Vec::new());
+    }
+    if let Some(what) = tera_assets::cleanse(skill.template_id, skill.skill_id, area.targeting_id) {
+        cleanse_all(visit, what, &ids, frames)?;
+    }
     if !ids.is_empty() && (area.area.hp_change.is_some() || area.mp > 0) {
         restore(npcs, visit, (skill, area), &ids, frames)?;
     }
@@ -353,6 +406,87 @@ pub(super) fn support(
             heading: target.heading,
         })
         .collect())
+}
+
+/// Offers the dead `targets` the resurrection of `skill`; returns whom it asked.
+fn raise(visit: &Visit, skill: &PlayerSkill, targets: &[i32]) -> io::Result<Vec<i32>> {
+    let Some(mut offer) = tera_assets::resurrection(skill.template_id, skill.skill_id) else {
+        return Ok(Vec::new());
+    };
+    if let Some(share) = visit.resurrection_share(&skill.categories) {
+        (offer.hp, offer.mp) = (share, share);
+    }
+    let mut online = visit.online().lock();
+    let mut asked = Vec::new();
+    for &target in targets {
+        if offer_resurrection(&mut online, target, &visit.character().Name, offer)? {
+            asked.push(target);
+        }
+    }
+    Ok(asked)
+}
+
+/// The end of the scroll with the common skill `skill_id`: offers a dead player before the
+/// reader to get up. Returns whom it asked.
+pub(crate) fn raise_by_scroll(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    skill_id: u32,
+) -> io::Result<Option<i32>> {
+    let Some(skill) = catalog.combat.player_skill(COMMON_TEMPLATE, skill_id) else {
+        return Ok(None);
+    };
+    let own = Center {
+        xyz: visit.location().1,
+        heading: visit.heading(),
+    };
+    let order = tera_assets::friendly_rule(skill.template_id, skill.skill_id).order;
+    for area in &skill.friendly {
+        let targets = reached(visit, None, area, order, Spot::Caster(own));
+        let most = area.area.max_targets.max(1) as usize;
+        let ids: Vec<i32> = targets.iter().take(most).map(|target| target.id).collect();
+        if let Some(&asked) = raise(visit, skill, &ids)?.first() {
+            return Ok(Some(asked));
+        }
+    }
+    Ok(None)
+}
+
+/// Takes back what [`raise_by_scroll`] offered `target`.
+pub(crate) fn withdraw_resurrection(visit: &Visit, target: i32) {
+    if let Some(player) = visit.online().lock().players.get_mut(&target) {
+        player.resurrection = None;
+    }
+}
+
+/// Takes `what` off the player.
+pub(crate) fn cleanse(visit: &mut Visit, what: &Cleanse) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = visit.cleanse(what)?;
+    if what.reactions {
+        frames.extend(reactions::ended_by_ally(visit)?);
+    }
+    Ok(frames)
+}
+
+/// Takes `what` off `targets`.
+fn cleanse_all(
+    visit: &mut Visit,
+    what: &'static Cleanse,
+    targets: &[i32],
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<()> {
+    let (own_id, space) = (visit.character().Id, visit.world_space());
+    for &target in targets {
+        if target == own_id {
+            frames.extend(cleanse(visit, what)?);
+        } else if let Some(target) = visit.online().lock().players.get(&target) {
+            let _ = target.work_mailbox.try_send(WorkEvent::Cleanse {
+                space,
+                cleanse: what,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Gives the abnormalities of `area` to `targets`.
@@ -535,6 +669,7 @@ fn reached(
 ) -> Vec<Candidate> {
     let own_id = visit.character().Id;
     let itself = area.side == FriendlySide::Caster;
+    let dead = area.side == FriendlySide::Dead;
     let center = spot.center();
     let party = visit.party_members();
     let (space, now) = (visit.world_space(), Instant::now());
@@ -545,13 +680,16 @@ fn reached(
             .players
             .values()
             .filter(|player| {
-                player.targetable()
-                    && space.contains_player(player.id, player.zone)
+                (if dead {
+                    player.hp <= 0
+                } else {
+                    player.targetable()
+                }) && space.contains_player(player.id, player.zone)
                     && Some(player.id) != opponent
                     && if itself || player.id == own_id {
                         player.id == own_id && !area.others_only
                     } else {
-                        area.side == FriendlySide::Allies || party.contains(&player.id)
+                        dead || area.side == FriendlySide::Allies || party.contains(&player.id)
                     }
                     && (!area.locked || visit.combat.fired_locks.holds(action_id, player.game_id()))
             })

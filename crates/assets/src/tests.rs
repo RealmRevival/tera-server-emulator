@@ -109,6 +109,25 @@ fn abnormality_rules_the_client_data_lacks() {
 }
 
 #[test]
+fn skills_take_off_debuffs_or_what_they_switch() {
+    let circle = cleanse(10_107, 100_100, 1).unwrap();
+    assert!(circle.kinds.is_empty() && circle.level == Some(30) && !circle.reactions);
+    let arise = cleanse(10_207, 60_200, 1).unwrap();
+    assert!(arise.level.is_none() && arise.reactions);
+    // Aura of the Merciless: on and off.
+    for skill in [130_100, 130_150] {
+        assert_eq!(cleanse(10_108, skill, 0).unwrap().kinds, [32]);
+    }
+    assert_eq!(cleanse(10_108, 130_100, 1), None);
+    assert_eq!(cleanse(10_101, 100_100, 1), None, "another class");
+    let raised = |template, skill| resurrection(template, skill).map(|it| (it.hp, it.mp));
+    assert_eq!(raised(10_107, 120_100), Some((0.5, 0.5)));
+    assert_eq!(raised(10_108, 100_100), Some((0.2, 0.2)));
+    assert_eq!(raised(COMMON_TEMPLATE, 60_410_101), Some((1.0, 1.0)));
+    assert_eq!(raised(10_107, 60_410_101), None);
+}
+
+#[test]
 fn some_passivities_rest_after_they_worked() {
     // "The cooldown of the effect is 60 seconds."
     assert_eq!(passivity_cooldown(5_012_237), 60_000);

@@ -70,6 +70,12 @@ pub(super) struct Abnormality {
     /// `by_skill_category`, or against every attack without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     block_scale: Option<f32>,
+    /// What it offers its holder on death (type 229).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rebirth: Option<crate::Rebirth>,
+    /// What it gives to the party around its holder (type 226).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    auras: Vec<crate::Aura>,
     /// A marker without effect of its own (type 241), still shown and held.
     #[serde(skip)]
     marker: bool,
@@ -161,6 +167,12 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                                 .map_or(value, |scale| scale + value - 1.0),
                         );
                     }
+                    if kind == Effect::Rebirth.id() && value.is_finite() && value > 0.0 {
+                        abnormality.rebirth = Some(crate::Rebirth {
+                            share: value.min(1.0),
+                            mp: attrs.integer("method", 0) == 1,
+                        });
+                    }
                     if kind == Effect::HpChange.id()
                         && let method @ 1..=3 = attrs.integer("method", 0)
                         && let Ok(value) = attrs.text("value").trim().parse::<f64>()
@@ -198,6 +210,19 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                                     ends_with_owner: variation == Some(1.0),
                                 });
                                 true
+                            }
+                            // Method 2 is for friends who were recruited. The radius is not in
+                            // the client data.
+                            Some(Effect::PartyAura) if method != 2 => {
+                                if let Some(radius) = variation {
+                                    abnormality.auras.push(crate::Aura {
+                                        abnormality_id: target,
+                                        radius: radius as f32,
+                                        interval: attrs.integer("tickInterval", 1).max(1) as u32,
+                                        own: matches!(method, 1 | 4),
+                                    });
+                                }
+                                variation.is_some()
                             }
                             Some(Effect::StackTrigger) => {
                                 let threshold =
@@ -257,6 +282,8 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                 || abnormality.cooldown_scale.is_some()
                 || abnormality.blocks_skills
                 || abnormality.block_scale.is_some()
+                || abnormality.rebirth.is_some()
+                || !abnormality.auras.is_empty()
                 || abnormality.marker
                 || abnormality.shield > 0;
             durations.insert(id as u32, abnormality.duration_ms);

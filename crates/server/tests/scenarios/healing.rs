@@ -117,6 +117,27 @@ fn skills(class: i32) -> String {
                 {what},"Friendly":[{party}]}}"#
         )
     };
+    let of_stage = |stage: i64| {
+        format!(
+            r#"{{"TargetingId":{stage},"Side":"Party","OthersOnly":true,
+                "Area":{{"Radius":200.0,"MaxTargets":5,"HpChange":{{"Points":{}.0}}}}}}"#,
+            100 * stage
+        )
+    };
+    // The caster cannot pay the third stage.
+    let charge = format!(
+        r#"{{"TemplateId":{template},"SkillId":{CHARGE},"SparesEnemies":true,"IsHeld":true,
+            "HitOnRelease":true,"MaxChargeMs":9000,"Friendly":[{},{},{},{}],
+            "ChargeStages":[{{"DurationMs":200,"Mp":10}},{{"DurationMs":200,"Mp":15}},
+                            {{"DurationMs":200,"Mp":45}},{{"DurationMs":200}}]}},
+            {{"TemplateId":{template},"SkillId":280210,"StageDurationsMs":[300]}},
+            {{"TemplateId":{template},"SkillId":280211,"StageDurationsMs":[300]}},
+            {{"TemplateId":{template},"SkillId":280212,"StageDurationsMs":[300]}}"#,
+        of_stage(1),
+        of_stage(2),
+        of_stage(3),
+        of_stage(4)
+    );
     let locks_on = |id: u32, shot: u32| {
         odd(id, &format!(r#""LocksOn":true,"NextSkillId":{shot}"#)).replace(party, "")
     };
@@ -148,7 +169,7 @@ fn skills(class: i32) -> String {
         locks_on(LOCK, FOCUS),
         locks_on(IMMERSION_LOCK, IMMERSION),
         odd(UNLEARNED, r#""MpCost":0"#),
-        odd(CHARGE, r#""IsHeld":true,"HitOnRelease":true"#),
+        charge,
         odd(BOLT, r#""LifeMs":0"#),
         skill(
             STARS,
@@ -347,7 +368,11 @@ async fn watch(client: &mut TestClient, wait_ms: u64) -> Seen {
             }
             opcode::S_ABNORMALITY_REFRESH => seen.refreshed += 1,
             opcode::S_ACTION_STAGE => {
-                running.insert(S_ACTION_STAGE::decode(&packet).unwrap().ActionId);
+                // A charge lasts until its key is released.
+                let stage = S_ACTION_STAGE::decode(&packet).unwrap();
+                if stage.SkillId != action(CHARGE) {
+                    running.insert(stage.ActionId);
+                }
             }
             opcode::S_ACTION_END => {
                 running.remove(&S_ACTION_END::decode(&packet).unwrap().ActionId);
@@ -505,6 +530,35 @@ async fn nobody_heals_with_a_skill_it_did_not_learn_or_a_charge_it_did_not_hold(
     assert!(results.is_empty(), "{results:?}");
     alice.send(cast(PARTY)).await;
     assert_eq!(seen(&mut alice).await.0.len(), 1);
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_held_charge_heals_with_each_stage_until_one_is_not_paid() {
+    let (_temp, mut alice, mut boris, server) = healer_and_warrior(PRIEST, 100.0, [200, 100]).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    let key = |down: bool| C_PRESS_SKILL {
+        SkillId: action(CHARGE),
+        Press: down,
+        X: AT[0],
+        Y: AT[1],
+        Z: AT[2],
+        Heading: 0,
+    };
+    alice.send(key(true)).await;
+    let seen = watch(&mut alice, 1_000).await;
+    let healed = player_game_id(2);
+    assert_eq!(seen.heals(), [(healed, 100), (healed, 200), (healed, 300)]);
+    // It stopped in its second stage, and fires the shot of that one.
+    alice.send(key(false)).await;
+    let shot = loop {
+        let stage = alice.receive_next::<S_ACTION_STAGE>().await;
+        if stage.SkillId != action(CHARGE) {
+            break stage.SkillId;
+        }
+    };
+    assert_eq!(shot, action(280_211));
     drop((alice, boris));
     server.await.unwrap();
 }

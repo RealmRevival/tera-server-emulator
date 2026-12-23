@@ -85,7 +85,7 @@ pub(super) fn player(
     // Keep the first authored area if multiple areas have the same maximum radius.
     let largest_area = areas.iter().rev().max_by(|a, b| a.0.total_cmp(&b.0));
     let type_factors = type_factors(attrs);
-    let (self_abnormalities, target_abnormalities) = skill_abnormalities(
+    let (mut self_abnormalities, target_abnormalities) = skill_abnormalities(
         doc,
         skill,
         attrs,
@@ -94,6 +94,17 @@ pub(super) fn player(
         false,
     )?;
     let max_charge_ms = charge_limit_ms(doc, skill, rate)?;
+    let mut friendly = friendly_areas(doc, skill, rate, (template_id, skill_id), false)?;
+    let mut stages_of_charge = Vec::new();
+    if matches!(kind, "charge" | "movingCharge")
+        && friendly
+            .iter()
+            .any(|area| area.side != FriendlySide::Caster)
+    {
+        stages_of_charge = charge_stages(doc, skill, rate)?;
+        friendly = friendly_areas(doc, skill, rate, (template_id, skill_id), true)?;
+        self_abnormalities.clear();
+    }
     let is_projectile = matches!(kind, "projectile" | "userslug" | "chainProjectile");
     Ok(PlayerSkill {
         template_id,
@@ -216,7 +227,8 @@ pub(super) fn player(
         life_ms: is_projectile
             .then(|| projectile_life(doc, skill, rate))
             .transpose()?,
-        friendly: friendly_areas(doc, skill, rate, (template_id, skill_id))?,
+        friendly,
+        charge_stages: stages_of_charge,
         ally_abnormalities: if is_projectile {
             ally_abnormalities(doc, skill, rate)?
         } else {

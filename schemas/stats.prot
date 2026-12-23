@@ -147,10 +147,14 @@ packet S_SHOW_DEAD_UI {
     int32 Unknown = 0;
 }
 
-# S_SHOW_REVIVE_UI.1, with the implicit string offset before the fixed body.
+# GF names whoever offers the resurrection. Without a name the window says that one may get up
+# at once.
 packet S_SHOW_REVIVE_UI {
     string Name = "";
-    int32 Unknown = 0;
+    # 0 offers a resurrection; the others belong to battlefields.
+    int32 Kind = 0;
+    # Another server than the player's own is shown behind the name.
+    int32 ServerId = 2800;
 }
 
 packet S_USER_LEVELUP {

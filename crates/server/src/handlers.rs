@@ -26,6 +26,7 @@ pub(crate) mod party;
 pub(crate) mod peers;
 pub(crate) mod quests;
 pub(crate) mod repair;
+pub(crate) mod resurrection;
 pub(crate) mod services;
 pub(crate) mod social;
 pub(crate) mod teleports;

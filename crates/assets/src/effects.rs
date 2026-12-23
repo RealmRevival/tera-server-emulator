@@ -80,8 +80,13 @@ pub enum AbnormalityEffectType {
     HpChange = 221,
     /// Applies the abnormality named by its value when this one ends.
     ApplyAbnormality = 223,
+    /// Gives the abnormality named by its value to the party around its holder.
+    PartyAura = 226,
     /// Absorbs incoming damage up to a flat pool before HP drops.
     Shield = 227,
+    /// Offers its holder a resurrection when it dies, with a share of its HP and, by method 1,
+    /// of its MP.
+    Rebirth = 229,
     /// MP cost of the skills in the abnormality's `bySkillCategory`; the newest one counts.
     SkillMpCost = 230,
     /// Keeps away the debuffs of the category its value names, or all of them (`0`).
@@ -167,7 +172,9 @@ impl AbnormalityEffectType {
         Self::Stun,
         Self::HpChange,
         Self::ApplyAbnormality,
+        Self::PartyAura,
         Self::Shield,
+        Self::Rebirth,
         Self::SkillMpCost,
         Self::CategoryImmunity,
         Self::SkillAttackSpeed,
@@ -232,7 +239,9 @@ impl AbnormalityEffectType {
             211 => Some(Self::Stun),
             221 => Some(Self::HpChange),
             223 => Some(Self::ApplyAbnormality),
+            226 => Some(Self::PartyAura),
             227 => Some(Self::Shield),
+            229 => Some(Self::Rebirth),
             230 => Some(Self::SkillMpCost),
             234 => Some(Self::CategoryImmunity),
             235 => Some(Self::SkillAttackSpeed),
@@ -303,7 +312,9 @@ impl AbnormalityEffectType {
             Self::Stun => "Stun",
             Self::HpChange => "HpChange",
             Self::ApplyAbnormality => "ApplyAbnormality",
+            Self::PartyAura => "PartyAura",
             Self::Shield => "Shield",
+            Self::Rebirth => "Rebirth",
             Self::SkillMpCost => "SkillMpCost",
             Self::CategoryImmunity => "CategoryImmunity",
             Self::SkillAttackSpeed => "SkillAttackSpeed",
@@ -371,6 +382,8 @@ impl AbnormalityEffectType {
                 | Self::PeriodicStaminaChange
                 | Self::StaminaRecovery
                 | Self::Shield
+                | Self::PartyAura
+                | Self::Rebirth
                 | Self::SkillMpCost
                 | Self::CategoryImmunity
                 | Self::CrystalWard
@@ -460,6 +473,8 @@ pub enum PassivityEffectType {
     HealPower = 168,
     /// Heal power of the skills it names.
     HealPowerScale = 169,
+    /// The shares of HP and MP whoever the holder resurrects gets up with.
+    ResurrectionShare = 174,
     PvpAttack = 176,
     AirTargetCritMultiplier = 179,
     /// Milliseconds each struck target takes off another skill's cooldown.
@@ -546,6 +561,7 @@ impl PassivityEffectType {
         Self::ConditionalCritPower,
         Self::HealPower,
         Self::HealPowerScale,
+        Self::ResurrectionShare,
         Self::PvpAttack,
         Self::AirTargetCritMultiplier,
         Self::CooldownCut,
@@ -623,6 +639,7 @@ impl PassivityEffectType {
             167 => Some(Self::ConditionalCritPower),
             168 => Some(Self::HealPower),
             169 => Some(Self::HealPowerScale),
+            174 => Some(Self::ResurrectionShare),
             176 => Some(Self::PvpAttack),
             179 => Some(Self::AirTargetCritMultiplier),
             182 => Some(Self::CooldownCut),
@@ -706,6 +723,7 @@ impl PassivityEffectType {
             Self::ConditionalCritPower => "ConditionalCritPower",
             Self::HealPower => "HealPower",
             Self::HealPowerScale => "HealPowerScale",
+            Self::ResurrectionShare => "ResurrectionShare",
             Self::PvpAttack => "PvpAttack",
             Self::AirTargetCritMultiplier => "AirTargetCritMultiplier",
             Self::CooldownCut => "CooldownCut",
@@ -769,6 +787,7 @@ impl PassivityEffectType {
                 | Self::SkillHealScale
                 | Self::ConditionalCritPower
                 | Self::HealPower
+                | Self::ResurrectionShare
                 | Self::PvpAttack
                 | Self::SkillCooldownScale
                 | Self::SkillMpCostDelta

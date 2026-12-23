@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Revive requests.
+//! How the dead get up: at the revive point, or where they lie when they accept another
+//! player's resurrection.
 
 use super::*;
+use crate::online::Online;
+use tera_assets::Resurrection;
 
 /// The window a dead character chooses its revival in: the minutes until it revives on its own
 /// and the region it returns to. `S_SHOW_REVIVE_UI` instead offers another player's resurrection.
@@ -21,17 +24,80 @@ pub(crate) fn revival_time() -> std::time::Duration {
     std::time::Duration::from_secs_f64(tera_assets::constant("revival_auto_min") * 60.0)
 }
 
-/// `C_REVIVE_NOW`. Type 0 returns the player to the revive point of the section. The other types
-/// (dungeon retry, battlefield, revival items, guild wars) belong to systems that are not
-/// modelled, so they count as the ordinary one.
+/// `C_REVIVE_NOW` type that accepts a resurrection.
+const ACCEPT: u32 = 1;
+
+/// Asks the dead player `target` whether it wants to be raised, by `from` or, without a name, by
+/// an abnormality it died with. A player considers one offer at a time: the next one does
+/// nothing. Returns whether it was asked.
+pub(crate) fn offer_resurrection(
+    online: &mut Online,
+    target: i32,
+    from: &str,
+    offer: Resurrection,
+) -> io::Result<bool> {
+    let Some(player) = online
+        .players
+        .get_mut(&target)
+        .filter(|player| player.hp <= 0 && !player.getting_up && player.resurrection.is_none())
+    else {
+        return Ok(false);
+    };
+    let window = S_SHOW_REVIVE_UI {
+        Name: from.to_owned(),
+        ..Default::default()
+    };
+    let asked = player.mailbox.try_send(window.encode()?).is_ok();
+    if asked {
+        player.resurrection = Some(offer);
+    }
+    Ok(asked)
+}
+
+/// `C_REVIVE_NOW`. Type 0 returns the player to the revive point of the section, type 1 accepts a
+/// resurrection. The other types (dungeon retry, battlefield, revival items, guild wars) belong
+/// to systems that are not modelled, so they count as the ordinary one.
 pub(super) async fn handle_revive(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
-    C_REVIVE_NOW::decode(packet)?;
-    return_and_revive(db, catalog, visit).await
+    match C_REVIVE_NOW::decode(packet)?.Type {
+        ACCEPT => accept(db, catalog, visit).await,
+        _ => return_and_revive(db, catalog, visit).await,
+    }
+}
+
+/// Gets the dead player up where it lies, with the shares it was offered. Whoever offered it need
+/// not be there any more, and nothing is worn out.
+async fn accept(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let current = visit.vitals();
+    if current.hp > 0 {
+        return system_message("SMT_BATTLE_CANNOT_RESURRECT", &[]);
+    }
+    if visit.death_pending() {
+        return Ok(Vec::new());
+    }
+    let Some(offer) = visit.take_resurrection() else {
+        return system_message("SMT_CANNOT_RESURRECT", &[]);
+    };
+    let hp = ((current.max_hp as f32 * offer.hp as f32) as i64).clamp(1, current.max_hp);
+    let mp = ((current.max_mp as f32 * offer.mp as f32) as i32).clamp(0, current.max_mp);
+    let mut frames = get_up(db, catalog, visit, (hp, mp), 0).await?;
+    let name = visit.character().Name.clone();
+    frames.extend(system_message(
+        "SMT_BATTLE_RESURRECT",
+        &[("UserName", &name)],
+    )?);
+    for notice in system_message("SMT_BATTLE_PARTY_RESURRECT", &[("PartyPlayerName", &name)])? {
+        visit.tell_party(&notice);
+    }
+    Ok(frames)
 }
 
 /// Revives a dead player at the revive point of the section it died in, or where it lies when
@@ -46,31 +112,51 @@ pub(crate) async fn return_and_revive(
     if current.hp > 0 || visit.death_pending() {
         return Ok(Vec::new());
     }
-    visit.combat.clear_skill_connection();
     // `Revival@recoveryRateHp`: revival restores a fraction of maximum HP.
     // MP stays as it was at the death.
     let revived_hp =
         ((current.max_hp as f32 * tera_assets::constant("revival_hp_rate") as f32) as i64).max(1);
-    let (hp, mp, max_hp, max_mp) = (
-        revived_hp.min(current.max_hp),
-        current.mp,
-        current.max_hp,
-        current.max_mp,
-    );
+    let pools = (revived_hp.min(current.max_hp), current.mp);
+    let wear = catalog.workshop.revive_wear;
+    let mut frames = get_up(db.clone(), catalog, visit, pools, wear).await?;
+    let (zone, xyz) = visit.location();
+    if let Some(point) = tera_assets::revive_point(zone, xyz) {
+        let heading = visit.heading();
+        frames.extend(
+            crate::teleports::travel(db, visit, point.continent, point.xyz, heading).await?,
+        );
+        // The dungeon run goes on: no new entry, and its kills still count.
+        visit.reviving_here = point.continent == zone;
+    }
+    Ok(frames)
+}
+
+/// Gets a dead player up where it lies, with `hp` and `mp`. Its equipment loses `wear` points.
+async fn get_up(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    (hp, mp): (i64, i32),
+    wear: u32,
+) -> io::Result<Vec<Vec<u8>>> {
+    visit.combat.clear_skill_connection();
     let restored = Vitals {
         hp,
         mp,
-        max_hp,
-        max_mp,
+        ..visit.vitals()
     };
     let owner = visit.character().Id;
-    let wear = catalog.workshop.revive_wear;
-    with_database(db.clone(), move |store| {
+    visit.set_getting_up(true);
+    let stored = with_database(db.clone(), move |store| {
         store
             .revive_with_wear(owner, hp, mp, wear)
             .map_err(io::Error::other)
     })
-    .await?;
+    .await;
+    if stored.is_err() {
+        visit.set_getting_up(false);
+    }
+    stored?;
     let mut frames = visit.apply_vitals(restored)?;
     let (_, [x, y, z]) = visit.location();
     let life = S_CREATURE_LIFE {
@@ -98,14 +184,5 @@ pub(crate) async fn return_and_revive(
         )
         .await?,
     );
-    let (zone, xyz) = visit.location();
-    if let Some(point) = tera_assets::revive_point(zone, xyz) {
-        let heading = visit.heading();
-        frames.extend(
-            crate::teleports::travel(db, visit, point.continent, point.xyz, heading).await?,
-        );
-        // The dungeon run goes on: no new entry, and its kills still count.
-        visit.reviving_here = point.continent == zone;
-    }
     Ok(frames)
 }

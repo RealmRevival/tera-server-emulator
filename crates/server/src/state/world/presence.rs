@@ -7,6 +7,7 @@ impl Visit {
     /// Finish visible effects in the departing space before peers see the despawn.
     /// Snapshot the live pools under the same lock for both transfer and logout.
     pub(super) fn unpublish(&mut self) {
+        self.leave_auras_behind();
         let endings = self.combat.leave_space();
         if !self.entered() {
             return;
@@ -35,6 +36,25 @@ impl Visit {
                 .or_else(|| Some(tokio::time::Instant::now() + crate::combat::revival_time()))
         };
         self.revives_at
+    }
+
+    /// The open resurrection offer, which the character answers now.
+    pub(crate) fn take_resurrection(&mut self) -> Option<tera_assets::Resurrection> {
+        let mut online = self.online.lock();
+        let player = online.players.get_mut(&self.state.character.Id)?;
+        player.resurrection.take()
+    }
+
+    /// Whether the dead character is about to get up, so that no offer reaches it any more.
+    pub(crate) fn set_getting_up(&self, getting_up: bool) {
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            player.getting_up = getting_up;
+        }
+    }
+
+    /// Tells the other members of the character's party.
+    pub(crate) fn tell_party(&self, frame: &[u8]) {
+        self.parties.lock().tell_others(self.character().Id, frame);
     }
 
     /// The death window with the time that is left until the player revives on its own.

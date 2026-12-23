@@ -182,6 +182,15 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Catalog format 68 adds the fixed enchant effects (`EquipmentEnchantData`, categories of one passivity) and equipment sets (`EquipmentSetData`). A worn item grants its effects from their enchant level on, a set those of every piece count reached; all of them add up. Steps that draw from several passivities are left out, because the drawn one belongs to the item instance. Unit tests cover thresholds, piece counts, equal passivities and the fixed/random split; an encrypted scenario enchants, equips and unequips and checks `S_PLAYER_STAT_UPDATE`. Unverified on desktop, including how the client's tooltips mark active effects. Many PvP and proc types among these passivities have no effect yet.
 
+## Party auras and switches (2026-12-22)
+
+- Catalog format 108 also holds effect 226. Encrypted scenarios with two clients cover an aura alone and in a party, its range, a holder who leaves the game, leaving the party, a stronger and a weaker aura of the same kind in both directions, and the skill that switches it off. White-box tests cover a dead holder, two holders, a lost message and a teleport. All 84 targetings of `skills/cleanses.tsv` were found in the real catalog. Unverified on desktop.
+
+## Resurrection, cleanses, Divine Charge (2026-12-22)
+
+- Catalog format 108 holds the areas for the dead of player skills and of six common skills of scrolls, the stages of Divine Charge and effect 229. Shares and cleanses come from two tables, because GF does not ship them.
+- Encrypted scenarios with two and three clients cover accepting, refusing, the safe place meanwhile, two offers, a caster who leaves, reach, instances, scrolls, Vow of Rebirth, Purifying Circle and a charge that runs out of MP. White-box tests cover the 30 minutes under an open offer and a knockdown that Arise ends. Unit tests cover the extraction and the glyph. Unverified on desktop.
+
 ## MP costs of targetings, hatred for help, blocked recovery (2026-12-22)
 
 - Catalog format 105 also holds the MP costs of the targetings of player skills and effect 202 of abnormalities. Unit tests cover the extraction. White-box tests cover the hatred at full HP and its range, and gains and losses under a blocked recovery. An encrypted scenario pays for a heal when it works and ends one that cannot be paid. Unverified on desktop, above all how long the MP of each class lasts in a fight.

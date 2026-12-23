@@ -71,6 +71,10 @@ pub struct Player {
     /// selectors.
     pub recent_skills: std::collections::VecDeque<SkillUse>,
     pub duel: Option<crate::duel::Duel>,
+    /// The resurrection the dead player is asked about. The living have none.
+    pub resurrection: Option<tera_assets::Resurrection>,
+    /// The player has chosen how to get up and is about to; nobody can offer it anything more.
+    pub getting_up: bool,
 }
 
 /// A skill the player started: its categories, when, and when its action ends.
@@ -302,6 +306,25 @@ pub enum WorkEvent {
         duration_ms: u64,
         links: Vec<crate::stat_sheet::LinkedStat>,
         potency: crate::world::Potency,
+    },
+    /// The player stands in an aura of `holder`. The effect lasts until all who give it take it
+    /// back, or are not heard of for as long as `lasts`.
+    Aura {
+        space: crate::npcs::WorldSpace,
+        holder: i32,
+        effect: u32,
+        lasts: std::time::Duration,
+        links: Vec<crate::stat_sheet::LinkedStat>,
+    },
+    /// The player has `effect` from `holder` no more.
+    AuraGone {
+        holder: i32,
+        effect: u32,
+    },
+    /// A player's skill takes debuffs off its ally in `space`, or gets it up again.
+    Cleanse {
+        space: crate::npcs::WorldSpace,
+        cleanse: &'static tera_assets::Cleanse,
     },
     /// A scripted event killed an NPC this player fought or saw: credit the kill as if the
     /// player had landed the final hit.

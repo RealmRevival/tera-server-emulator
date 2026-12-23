@@ -72,6 +72,8 @@ pub(super) fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         in_combat: false,
         pve_damaged_at: None,
         pve_cleared_at: None,
+        resurrection: None,
+        getting_up: false,
         recent_skills: Default::default(),
         duel: None,
     }

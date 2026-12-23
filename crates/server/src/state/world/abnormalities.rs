@@ -132,6 +132,8 @@ impl Visit {
         self.share_abnormality(id, deadline);
         self.fill_shield(id);
         self.note_mp_cost(id);
+        self.note_promise(id);
+        self.hold_auras(id);
         let frame = self.abnormality_begin(id, duration_ms, stacks)?;
         self.broadcast_space_except(&frame);
         self.publish_party_buffs()?;
@@ -281,6 +283,29 @@ impl Visit {
         {
             self.abnormalities.mp_cost = Some(id);
         }
+    }
+
+    /// Remembers the resurrection that `id` promises, unless there is one already.
+    fn note_promise(&mut self, id: u32) {
+        self.abnormalities.promise = self
+            .abnormalities
+            .promise
+            .or_else(|| self.catalog.abnormality_rebirth(id));
+    }
+
+    /// Offers the dead character what an abnormality promised, once.
+    pub(crate) fn keep_promise(&mut self) -> io::Result<()> {
+        if let Some(offer) = self.abnormalities.promise.take() {
+            let mut online = self.online.lock();
+            crate::combat::offer_resurrection(&mut online, self.character().Id, "", offer)?;
+        }
+        Ok(())
+    }
+
+    /// Takes off what `cleanse` covers.
+    pub(crate) fn cleanse(&mut self, cleanse: &tera_assets::Cleanse) -> io::Result<Vec<Vec<u8>>> {
+        let catalog = self.catalog.clone();
+        self.end_abnormalities(|id| catalog.abnormality_cleansed(id, cleanse))
     }
 
     pub(crate) fn abnormality_stacks(&self, id: u32) -> u32 {
@@ -717,6 +742,8 @@ impl Visit {
             self.abnormalities.strengthen(saved.id, potency);
             self.schedule_abnormality_ticks(saved.id, now, until);
             self.note_mp_cost(saved.id);
+            self.note_promise(saved.id);
+            self.hold_auras(saved.id);
         }
     }
 
@@ -784,6 +811,7 @@ impl Visit {
             .chain(self.abnormalities.ticks.values())
             .chain(self.abnormalities.ending.iter().map(|(due, _)| due))
             .copied()
+            .chain(self.aura_deadline())
             .min()
     }
 
@@ -840,6 +868,7 @@ impl Visit {
         });
         frames.extend(self.finish_abnormalities(&due)?);
         self.start_follow_ups(&mut frames)?;
+        frames.extend(self.tick_auras()?);
         Ok(frames)
     }
 
@@ -984,9 +1013,16 @@ impl Visit {
         let stacks = self.abnormalities.levels.remove(&id).unwrap_or(1);
         self.abnormalities.links.remove(id);
         self.abnormalities.potency.remove(&id);
+        self.abnormalities.givers.remove(&id);
+        if self.catalog.abnormality_rebirth(id).is_some() && self.vitals().hp > 0 {
+            self.abnormalities.promise = None;
+        }
         self.abnormalities
             .ticks
             .retain(|&(tick_id, _), _| tick_id != id);
+        for effect in self.drop_auras(id) {
+            self.take_abnormality(effect, EndReason::Removed, ended);
+        }
         let catalog = self.catalog.clone();
         for companion in catalog.abnormality_companions(id) {
             if companion.ends_with_owner {

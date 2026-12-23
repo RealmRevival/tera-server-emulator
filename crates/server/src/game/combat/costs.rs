@@ -5,6 +5,9 @@
 //!
 //! A lock-on skill pays for the targets it picked when it goes over into its shot: once, however
 //! many they are, and nothing without any.
+//!
+//! A charge that helps while it is held pays each stage as it begins. Without the MP for one the
+//! charge goes on, but gets no further.
 
 use super::*;
 use tera_datacenter::{PlayerSkill, TargetingCost};
@@ -19,6 +22,69 @@ pub(super) struct PendingCost {
     mp: i32,
     /// Pause until it is due again, and when it no longer is.
     again: Option<(Duration, Option<tokio::time::Instant>)>,
+    /// It is the price of a stage of a charge.
+    stage: bool,
+}
+
+/// Puts the stages of a charge that starts at `now` on their time, `free` ones without a cost.
+pub(super) fn schedule_stages(
+    visit: &mut Visit,
+    skill: &PlayerSkill,
+    action_id: u32,
+    now: tokio::time::Instant,
+    speed: f32,
+    free: bool,
+) {
+    visit.combat.paid_stages = 0;
+    let mut begins = 0;
+    for stage in &skill.charge_stages {
+        visit.combat.pending_costs.push(PendingCost {
+            due_at: now + Duration::from_millis(scale_ms(begins, speed).max(0) as u64),
+            action_id,
+            mp: if free { 0 } else { stage.mp },
+            again: None,
+            stage: true,
+        });
+        begins += stage.duration_ms;
+    }
+}
+
+/// Begins the stages due by `now`. The first that cannot be paid ends the row, and what would
+/// follow it does not work.
+fn begin_stages(visit: &mut Visit, now: tokio::time::Instant) -> io::Result<Vec<Vec<u8>>> {
+    let running = visit
+        .combat
+        .active_skill
+        .as_ref()
+        .map(|active| active.action_id);
+    let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut visit.combat.pending_costs)
+        .into_iter()
+        .partition(|pending| pending.stage && pending.due_at <= now);
+    visit.combat.pending_costs = waiting;
+    let mut frames = Vec::new();
+    for stage in due
+        .into_iter()
+        .filter(|stage| running == Some(stage.action_id))
+    {
+        let mut short = false;
+        let paid = visit.change_vitals(|vitals| {
+            short = stage.mp > vitals.mp;
+            if !short {
+                vitals.mp -= stage.mp;
+            }
+        })?;
+        if short {
+            visit.combat.pending_costs.retain(|pending| !pending.stage);
+            visit
+                .combat
+                .pending_support
+                .retain(|pending| pending.due_at <= stage.due_at);
+            break;
+        }
+        visit.combat.paid_stages += 1;
+        frames.extend(paid.into_iter().flatten());
+    }
+    Ok(frames)
 }
 
 /// Puts the costs of a skill that starts at `now` on their time.
@@ -41,6 +107,7 @@ pub(super) fn schedule(
                 until,
             )
         }),
+        stage: false,
     };
     visit
         .combat
@@ -94,6 +161,7 @@ pub(super) fn tick(visit: &mut Visit, now: tokio::time::Instant) -> io::Result<V
     {
         return Ok(frames);
     }
+    frames.extend(begin_stages(visit, now)?);
     let running = visit
         .combat
         .active_skill

@@ -81,6 +81,8 @@ pub async fn dispatch(
             if visit.vitals().hp > 0 {
                 return Ok(Vec::new());
             }
+            // The offer is gone; the time until the character revives on its own goes on.
+            visit.take_resurrection();
             Ok(vec![visit.death_window().encode()?])
         }
         opcode::C_REQUEST_ABNORMALITY_TOOLTIP_VALUE => {

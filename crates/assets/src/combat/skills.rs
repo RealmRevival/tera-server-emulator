@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use crate::table::rows;
+use crate::table::{Row, rows};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 /// Aggro effects of a player skill's hit areas (`Area/Effect`).
@@ -209,17 +209,108 @@ pub fn support_aggro(template_id: u32, skill_id: u32) -> Option<f64> {
             let mut table = HashMap::new();
             for row in rows(crate::tables::SKILL_SUPPORT_AGGRO) {
                 let (class, amount) = (row.get(0), row.get(1));
-                let skills = row.text(2).split(',').map(|id| {
-                    id.parse()
-                        .unwrap_or_else(|_| panic!("{}:{}: invalid skill", row.name, row.line))
-                });
-                table.extend(skills.map(|skill| ((class, skill), amount)));
+                table.extend(ids(&row, 2).map(|skill| ((class, skill), amount)));
             }
             table
         })
         .get(&(class_of(template_id), skill_id))
         .copied()
 }
+
+/// The shares of its maximum HP and MP a dead player gets up with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Resurrection {
+    pub hp: f64,
+    pub mp: f64,
+}
+
+/// What `skill_id` offers a dead player (`combat/skills/resurrections.tsv`). The skills of
+/// scrolls belong to no class.
+pub fn resurrection(template_id: u32, skill_id: u32) -> Option<Resurrection> {
+    static TABLE: OnceLock<HashMap<(i32, u32), Resurrection>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table = HashMap::new();
+            for row in rows(crate::tables::SKILL_RESURRECTIONS) {
+                let class = match row.text(0) {
+                    "common" => class_of(COMMON_TEMPLATE),
+                    _ => row.get(0),
+                };
+                let offer = Resurrection {
+                    hp: row.get(1),
+                    mp: row.get(2),
+                };
+                table.extend(ids(&row, 3).map(|skill| ((class, skill), offer)));
+            }
+            table
+        })
+        .get(&(class_of(template_id), skill_id))
+        .copied()
+}
+
+/// What a skill takes off its targets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cleanse {
+    /// The kinds of abnormalities it takes off, buffs too: a stance or an aura that is switched
+    /// off or makes room for another. Without any it takes off all debuffs.
+    pub kinds: Vec<i32>,
+    /// The highest level it takes off, if it takes any.
+    pub level: Option<i32>,
+    /// It ends staggers and knockdowns.
+    pub reactions: bool,
+}
+
+/// Whether no skill takes debuff `id` off, although its level would allow it
+/// (`combat/skills/uncleansable.tsv`).
+pub fn uncleansable(id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::UNCLEANSABLE)
+                .map(|row| row.get(0))
+                .collect()
+        })
+        .contains(&id)
+}
+
+/// What the targeting `targeting_id` of `skill_id` takes off (`combat/skills/cleanses.tsv`).
+pub fn cleanse(template_id: u32, skill_id: u32, targeting_id: i32) -> Option<&'static Cleanse> {
+    static TABLE: OnceLock<HashMap<(i32, u32, i32), Cleanse>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table = HashMap::new();
+            for row in rows(crate::tables::SKILL_CLEANSES) {
+                let class: i32 = row.get(0);
+                let kinds = match row.text(1) {
+                    "-" => Vec::new(),
+                    _ => ids(&row, 1).collect(),
+                };
+                let cleanse = Cleanse {
+                    kinds,
+                    level: (row.text(2) != "-").then(|| row.get(2)),
+                    reactions: row.get::<u8>(3) != 0,
+                };
+                for skill in ids(&row, 5) {
+                    for targeting in ids(&row, 4) {
+                        table.insert((class, skill, targeting), cleanse.clone());
+                    }
+                }
+            }
+            table
+        })
+        .get(&(class_of(template_id), skill_id, targeting_id))
+}
+
+/// The IDs a cell lists.
+fn ids<T: std::str::FromStr>(row: &Row, column: usize) -> impl Iterator<Item = T> {
+    row.text(column).split(',').map(|id| {
+        id.parse()
+            .unwrap_or_else(|_| panic!("{}:{}: invalid ID", row.name, row.line))
+    })
+}
+
+/// The template of the skills of items and other common ones.
+pub const COMMON_TEMPLATE: u32 = 9_999;
 
 /// The skill that turns off what the common skill `skill_id` turned on: the catalog holds no
 /// common skills, and a skill book teaches only the first of the two.

@@ -965,7 +965,7 @@ pub(in crate::game::combat) async fn play_skill(
         &mut frames,
     )?;
     // What the skill does at once has to be paid first. The stages of a charge have costs of
-    // their own.
+    // their own; most charges do not pay them yet.
     if !free_mp
         && let Some(skill) = skill_info
             .as_ref()
@@ -1039,10 +1039,15 @@ pub(in crate::game::combat) async fn play_skill(
         );
     }
 
-    if !cast.held_input
-        && let Some(skill) = skill_info.as_ref()
-    {
-        support::schedule(visit, skill, (action_id, cast.skill_id), now_stage, speed);
+    if let Some(skill) = skill_info.as_ref() {
+        let action = (action_id, cast.skill_id);
+        if !cast.held_input {
+            support::schedule(visit, skill, action, now_stage, speed);
+        } else if !skill.charge_stages.is_empty() {
+            costs::schedule_stages(visit, skill, action_id, now_stage, speed, free_mp);
+            frames.extend(costs::tick(visit, now_stage)?);
+            support::schedule_stages(visit, skill, action, now_stage, speed);
+        }
     }
     // Held press inputs (block stances and charge-ups) never deal damage on press.
     let non_damaging =
@@ -1175,12 +1180,19 @@ pub fn play_item_skill(visit: &mut Visit, raw_skill_id: u32) -> io::Result<Vec<V
     cast_item_skill(visit, raw_skill_id, 1_000)
 }
 
-/// A teleport scroll being read.
+/// A scroll being read.
 #[derive(Clone, Copy)]
 pub struct Reading {
     pub item: u32,
     pub db_id: Option<i64>,
-    pub target: tera_datacenter::RecallTarget,
+    pub effect: ScrollEffect,
+}
+
+#[derive(Clone, Copy)]
+pub enum ScrollEffect {
+    Teleport(tera_datacenter::RecallTarget),
+    /// Raises a dead player with this common skill.
+    Resurrection(u32),
 }
 
 /// Casts a scroll's skill. `reading` takes effect after `cast_ms`, unless another action, a

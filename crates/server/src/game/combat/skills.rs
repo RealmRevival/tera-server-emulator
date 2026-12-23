@@ -14,7 +14,7 @@ mod connections;
 use connections::chains_from_previous;
 pub(super) use connections::connected_cast;
 mod execution;
-pub use execution::{Reading, play_item_skill, read_scroll};
+pub use execution::{Reading, ScrollEffect, play_item_skill, read_scroll};
 pub(super) use execution::{end_cast, play_skill, scale_ms};
 pub use lifecycle::settle_block;
 mod motion;
