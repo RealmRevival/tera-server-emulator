@@ -80,13 +80,13 @@ impl NpcRegistry {
                 .partition(|summon| summon.due <= now);
             self.summons = waiting;
             for summon in due {
-                if !self
-                    .npcs
-                    .get(&summon.summoner)
-                    .is_some_and(|owner| owner.alive)
-                {
+                let owner = self.npcs.get(&summon.summoner);
+                let Some((territory, party)) = owner
+                    .filter(|owner| owner.alive)
+                    .map(|owner| (owner.event_territory, owner.event_party))
+                else {
                     continue;
-                }
+                };
                 let spawn = NpcSpawn {
                     zone_id: summon.space.zone_id(),
                     npc: summon.member.npc.key(),
@@ -100,6 +100,8 @@ impl NpcRegistry {
                         id: summon.summoner,
                         leaves_with_owner: summon.member.despawn_with_owner,
                     });
+                    npc.event_territory = territory;
+                    npc.event_party = party;
                     if let Some(target) = summon.target {
                         npc.add_aggro(target, f64::from(summon.member.extra_aggro).max(1.0));
                     }
@@ -262,6 +264,8 @@ mod tests {
         let now = Instant::now();
         let npc = registry.npcs.get_mut(&chieftain).unwrap();
         npc.aggro_target = Some(7);
+        let party = Some(super::super::events::PartyKey::new(npc.space, 99, 3));
+        (npc.event_territory, npc.event_party) = (Some(4), party);
         // `GetDynamicSpawnCount() < 1`: the work runs once, then waits.
         assert!(matches!(
             npc.choose_work(20.0, now),
@@ -290,6 +294,14 @@ mod tests {
         assert_eq!(first[0].2, Some(7), "a summon fights the summoner's target");
         registry.update_summons(&mut online, now + Duration::from_millis(60));
         assert_eq!(cubs(&registry).len(), 2);
+        for (id, ..) in cubs(&registry) {
+            let cub = &registry.npcs[&id];
+            assert!(
+                cub.event_party == party,
+                "a summon joins the summoner's party"
+            );
+            assert_eq!(cub.event_territory, Some(4));
+        }
         // The summoner dies: the first cub leaves with it, the second stays; neither respawns.
         registry.npcs.get_mut(&chieftain).unwrap().alive = false;
         registry.update_summons(&mut online, now + Duration::from_millis(70));

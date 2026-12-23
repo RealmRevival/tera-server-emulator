@@ -36,6 +36,8 @@ mod crystals;
 mod dismantling;
 mod dressing_room;
 mod duels;
+mod dungeon_visits;
+mod dungeon_waves;
 mod enchanting;
 mod fallback_usage;
 mod fixed_damage;

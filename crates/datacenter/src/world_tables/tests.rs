@@ -163,3 +163,75 @@ fn regenerate_embedded_world() {
     let world = embedded().unwrap();
     assert_eq!(write(&world, dir.path()).unwrap().len(), EMBEDDED.len());
 }
+
+/// The tracked dungeon events, as the server loads them.
+fn dungeon_events() -> (Vec<crate::DungeonEvent>, Vec<crate::EventTerritory>) {
+    let world = embedded().unwrap();
+    let section = |name: &str| world[name].clone();
+    (
+        serde_json::from_value(section("dungeonEvents")).unwrap(),
+        serde_json::from_value(section("eventTerritories")).unwrap(),
+    )
+}
+
+#[test]
+fn event_territories_hold_their_parties() {
+    let (_, territories) = dungeon_events();
+    let of = |id: u32, zone: u16| {
+        let territory = territories.iter().find(|row| row.id == id).unwrap();
+        let mut npcs: Vec<_> = territory
+            .npcs_of(&[zone])
+            .map(|row| (row.npc.hunting_zone_id, row.npc.template_id, row.party))
+            .collect();
+        npcs.sort_unstable();
+        npcs
+    };
+    // The room of Fulminar: he alone, as his orbs only come when he summons them.
+    assert_eq!(of(45_400_001, 454), [(454, 1002, Some(45_400_001))]);
+    assert_eq!(of(45_400_001, 754), [(754, 1002, Some(45_400_001))]);
+    let with_parties = territories
+        .iter()
+        .filter(|row| row.npcs.iter().any(|npc| npc.party.is_some()));
+    assert!(with_parties.count() > 1_500);
+    for territory in &territories {
+        for npc in &territory.npcs {
+            assert!(npc.count > 0, "{}", territory.id);
+            if npc.random || npc.formation {
+                let placed = territory.fence.len() >= 3 || !territory.spots.is_empty();
+                assert!(placed, "{}: no room for a random place", territory.id);
+            }
+            if npc.formation || npc.respawn.is_some_and(|respawn| respawn.party) {
+                assert!(npc.party.is_some(), "{}", territory.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn event_steps_name_their_alternatives_and_the_territories_they_wait_for() {
+    let (events, territories) = dungeon_events();
+    let known: std::collections::HashSet<u32> = territories.iter().map(|row| row.id).collect();
+    let (mut waits, mut choices) = (0, 0);
+    for event in &events {
+        let place = format!("{}: {:?}", event.zone_id, event.trigger);
+        if let crate::DungeonEventTrigger::EliminateAll(ids) = &event.trigger {
+            assert!(ids.len() > 1, "{place}");
+        }
+        choices += usize::from(!event.chances.is_empty());
+        let sum: f32 = event.chances.iter().sum();
+        assert!(event.chances.is_empty() || sum > 0.9, "{place}: {sum}");
+        let mut spawned = Vec::new();
+        for task in &event.tasks {
+            let last = event.chances.len().max(1);
+            assert!(usize::from(task.choice) < last, "{place}");
+            if let crate::DungeonEventAction::Spawn(id) = task.action {
+                spawned.push(id);
+            }
+            waits += usize::from(!task.wait_cleared.is_empty());
+            for id in &task.wait_cleared {
+                assert!(spawned.contains(id) || !known.contains(id), "{place}: {id}");
+            }
+        }
+    }
+    assert!(waits > 100 && choices > 300, "{waits} {choices}");
+}

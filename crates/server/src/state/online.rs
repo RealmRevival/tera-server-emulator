@@ -393,6 +393,8 @@ pub enum WorkEvent {
         xyz: [f32; 3],
         heading: i16,
     },
+    /// The dungeon in this continent closes: who is still inside has to leave.
+    DungeonClosed(i32),
     /// Another player or a GM offers this player a teleport (`S_ASK_TELEPORT`).
     TeleportOffer {
         from: String,

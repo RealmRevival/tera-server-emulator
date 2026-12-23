@@ -57,19 +57,18 @@ impl NpcRegistry {
             .encounter_stages(space.zone_id())
             .flat_map(|(_, spawns)| spawns.iter().map(|spawn| spawn.npc))
             .collect();
-        let event_only = catalog
-            .combat
-            .dungeon_events()
-            .event_only_npcs(space.zone_id());
+        let events = catalog.combat.dungeon_events();
+        let event_only = events.event_only_territories(space.zone_id());
         for spawn in catalog.combat.spawns(space.zone_id()) {
-            let suppressed_by_event = event_only.iter().any(|row| {
-                row.npc.key() == spawn.npc
-                    && (row.x - spawn.xyz[0]).hypot(row.y - spawn.xyz[1]) <= 100.0
+            let suppressed_by_event = event_only.iter().any(|territory| {
+                let mut rows = territory.npcs.iter();
+                rows.any(|row| territory.stands_at(row, spawn.npc, spawn.xyz, 100.0))
             });
             if !encounter_npcs.contains(&spawn.npc) && !suppressed_by_event {
                 self.insert_spawn(space, catalog, spawn, None);
             }
         }
+        self.open_events(space, catalog);
     }
 
     pub(super) fn insert_spawn(
@@ -150,6 +149,8 @@ impl NpcRegistry {
                 anger: 0,
                 enraged_until: None,
                 event_territory: None,
+                event_place: None,
+                event_party: None,
                 hp_events_fired: Vec::new(),
                 npc_target: None,
                 dialog_partners: Default::default(),

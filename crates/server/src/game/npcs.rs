@@ -296,8 +296,12 @@ pub struct SpawnedNpc {
     anger: i64,
     /// When the current anger mode ends.
     enraged_until: Option<Instant>,
-    /// Event territory whose `spawn` step created the NPC; it does not respawn.
+    /// Event territory whose `spawn` step created the NPC.
     event_territory: Option<u32>,
+    /// Its place in that territory, which also says whether it respawns.
+    event_place: Option<tera_datacenter::EventTerritoryNpc>,
+    /// Its party there. Its summons belong to the same territory and party.
+    event_party: Option<events::PartyKey>,
     /// Health-threshold events this life of the NPC already started.
     hp_events_fired: Vec<usize>,
     /// The NPC this one fights (guards and companions against monsters, and back).
@@ -591,9 +595,9 @@ impl NpcRegistry {
         (self.next_rand() >> 40) as f32 / 16_777_216.0
     }
 
-    /// Drops everything in the spaces that are over.
+    /// Forgets everything in these spaces; the next visit finds them new.
     fn forget_spaces(&mut self, gone: impl Fn(WorldSpace) -> bool) {
-        self.initialized_spaces.retain(|&space| !gone(space));
+        self.initialized_spaces.retain(|space| !gone(*space));
         self.npcs.retain(|_, npc| !gone(npc.space));
         self.drops.retain(|_, drop| !gone(drop.space));
         self.events.forget_spaces(&gone);

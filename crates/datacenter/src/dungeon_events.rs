@@ -18,7 +18,23 @@ pub struct DungeonEvent {
     /// Whether the group may run again once it has run in a world space.
     #[serde(default, skip_serializing_if = "is_false")]
     pub repeat: bool,
+    /// Chances of its alternatives (`EventTaskGroup@probability`), of which a start picks one.
+    /// Without any, every task runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chances: Vec<f32>,
     pub tasks: Vec<DungeonEventTask>,
+}
+
+impl DungeonEvent {
+    /// The alternative a `roll` from 0 to 1 picks.
+    pub fn choose(&self, roll: f32) -> u16 {
+        let mut reached = 0.0;
+        let picked = self.chances.iter().position(|chance| {
+            reached += chance;
+            roll < reached
+        });
+        picked.unwrap_or(self.chances.len().saturating_sub(1)) as u16
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -28,10 +44,17 @@ pub enum DungeonEventTrigger {
     Group(u32),
     /// Started when an NPC's HP falls to `percent` or below; 0 is its death.
     NpcHp(NpcHpTrigger),
-    /// Started when a `flag` task sets this name to a non-zero value.
+    /// Started when a `flag` task sets this name to a non-zero value. Several names, divided
+    /// by commas, all have to be set.
     Flag(String),
-    /// Started when all living NPCs spawned by this event territory are defeated.
+    /// Started when the last living NPC of this event territory dies.
     Eliminate(u32),
+    /// Started when the last living NPC of these event territories dies, whatever the order
+    /// (`eliminate` with several territories).
+    EliminateAll(Vec<u32>),
+    /// Started each time the last living NPC of this event territory dies
+    /// (`eliminateRepeatly`).
+    EliminateRepeatedly(u32),
     /// Started when a named `timer` task expires.
     Timer(String),
     /// Started when the matching NPC leaves combat and resets.
@@ -158,8 +181,15 @@ pub struct NpcHpTrigger {
 #[serde(rename_all = "camelCase")]
 pub struct DungeonEventTask {
     pub action: DungeonEventAction,
+    /// The alternative it belongs to, of those of [`DungeonEvent::chances`].
+    #[serde(default, skip_serializing_if = "is_first")]
+    pub choice: u16,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wait_ms: u32,
+    /// The next task waits until the last NPC of each of these territories has died
+    /// (`next="complete"`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wait_cleared: Vec<u32>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -356,7 +386,7 @@ pub struct EventTurnAi {
 
 /// The NPCs an event `spawn` or `despawn` task names through their territory, and the fence a
 /// territory trigger watches.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventTerritory {
     pub id: u32,
@@ -379,6 +409,17 @@ pub struct EventTerritory {
     /// `DungeonTrigger@cameraCurrentZoom` and `cameraMaxZoom`, for `cameraSet`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera: Option<[u32; 2]>,
+    /// Places its randomly placed NPCs take, one each (`RandomSpawn@fixedPos`); without any,
+    /// they stand anywhere inside the fence.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spots: Vec<[f32; 3]>,
+    /// The dungeons in which its NPCs stand from the start, if events name the territory or
+    /// wait for one of its NPCs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placed_in: Vec<i32>,
+    /// The least distance between randomly placed NPCs (`randomPosMinDist`).
+    #[serde(default, skip_serializing_if = "is_none_distance")]
+    pub spacing: f32,
 }
 
 impl EventTerritory {
@@ -398,6 +439,20 @@ impl EventTerritory {
         })
     }
 
+    /// Whether a placed NPC is the one of `row`: the same template within `distance` of its
+    /// place, or anywhere inside the fence if that place is random.
+    pub fn stands_at(
+        &self,
+        row: &EventTerritoryNpc,
+        npc: QuestNpc,
+        xyz: [f32; 3],
+        distance: f32,
+    ) -> bool {
+        row.npc.key() == npc
+            && ((row.x - xyz[0]).hypot(row.y - xyz[1]) <= distance
+                || (row.random || row.formation) && self.contains(xyz))
+    }
+
     /// Whether `xyz` lies inside the fence and its vertical bounds.
     pub fn contains(&self, xyz: [f32; 3]) -> bool {
         self.fence.len() >= 3
@@ -406,7 +461,9 @@ impl EventTerritory {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+/// One place of a territory (`Npc`), of the territory itself or of a `Party` in it. A spawn step
+/// fills every place: no party is chosen over another, and all members come at once.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventTerritoryNpc {
     pub npc: EventNpc,
@@ -415,6 +472,50 @@ pub struct EventTerritoryNpc {
     pub z: f32,
     #[serde(default)]
     pub heading: i16,
+    /// How many of it live at once (`spawnCount`).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub count: u16,
+    /// Stands at a random place of the territory (`randomPos`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub random: bool,
+    /// Its party (`Party@id`), unique in its hunting zone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub party: Option<u32>,
+    /// The party comes to a random place of the territory in formation
+    /// (`randomFormationSpawn`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub formation: bool,
+    /// When it comes back after its death; without it, only another spawn step brings it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub respawn: Option<EventRespawn>,
+}
+
+impl EventTerritoryNpc {
+    pub fn xyz(&self) -> [f32; 3] {
+        [self.x, self.y, self.z]
+    }
+}
+
+/// `respawnTime` and `respawnRandomTime`, or those of the party.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventRespawn {
+    pub after_ms: u32,
+    /// The time varies by up to this much either way.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub spread_ms: u32,
+    /// The whole party comes back once its last member is dead (`partySpawn`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub party: bool,
+}
+
+impl EventRespawn {
+    /// The time until the respawn for a `roll` from 0 to 1.
+    pub fn delay_ms(self, roll: f64) -> u64 {
+        let spread = f64::from(self.spread_ms);
+        let ms = f64::from(self.after_ms) - spread + 2.0 * spread * roll;
+        ms.max(0.0) as u64
+    }
 }
 
 /// The loaded events, indexed for the runtime.
@@ -423,6 +524,8 @@ pub struct DungeonEvents {
     events: Vec<DungeonEvent>,
     by_zone: HashMap<i32, Vec<usize>>,
     territories: HashMap<u32, EventTerritory>,
+    /// Territories by the dungeons of [`EventTerritory::placed_in`].
+    placed: HashMap<i32, Vec<u32>>,
 }
 
 impl DungeonEvents {
@@ -454,6 +557,9 @@ impl DungeonEvents {
             }
         }
         for territory in territories {
+            for &zone in &territory.placed_in {
+                self.placed.entry(zone).or_default().push(territory.id);
+            }
             self.territories.insert(territory.id, territory);
         }
     }
@@ -479,22 +585,36 @@ impl DungeonEvents {
         self.territories.get(&id)
     }
 
-    /// NPC placements belonging to `event_only` territories spawned by dungeon events in `zone`.
-    pub fn event_only_npcs(&self, zone: i32) -> Vec<EventTerritoryNpc> {
-        let mut seen = HashSet::new();
-        let mut npcs = Vec::new();
-        for (_, event) in self.in_zone(zone) {
-            for task in &event.tasks {
-                if let DungeonEventAction::Spawn(territory) = task.action
-                    && seen.insert(territory)
-                    && let Some(row) = self.territories.get(&territory)
-                    && row.event_only
-                {
-                    npcs.extend_from_slice(&row.npcs);
-                }
-            }
-        }
-        npcs
+    /// Every place authored for NPCs of these hunting zones, and the spots of their territories:
+    /// points known to have ground.
+    pub fn authored_places(&self, hunting_zones: &[u16]) -> impl Iterator<Item = [f32; 3]> {
+        self.territories.values().flat_map(move |territory| {
+            let own =
+                move |row: &&EventTerritoryNpc| hunting_zones.contains(&row.npc.hunting_zone_id);
+            let spots = territory.npcs.iter().any(|row| own(&row));
+            let spots = spots.then_some(territory.spots.iter().copied());
+            let places = territory.npcs.iter().filter(own).map(|row| row.xyz());
+            let placed = places.filter(|[x, y, _]| (*x, *y) != (0.0, 0.0));
+            placed.chain(spots.into_iter().flatten())
+        })
+    }
+
+    /// The territories of `zone` whose NPCs stand there from the start.
+    pub fn placed_territories(&self, zone: i32) -> &[u32] {
+        self.placed.get(&zone).map_or(&[], Vec::as_slice)
+    }
+
+    /// The territories of `zone` whose NPCs only its spawn steps bring.
+    pub fn event_only_territories(&self, zone: i32) -> Vec<&EventTerritory> {
+        let mut seen = std::collections::HashSet::new();
+        self.in_zone(zone)
+            .flat_map(|(_, event)| &event.tasks)
+            .filter_map(|task| match task.action {
+                DungeonEventAction::Spawn(id) if seen.insert(id) => self.territories.get(&id),
+                _ => None,
+            })
+            .filter(|territory| territory.event_only)
+            .collect()
     }
 
     /// The NPCs players can meet in `zone`, given those `placed` there: also all that events
@@ -507,7 +627,14 @@ impl DungeonEvents {
         placed: HashSet<QuestNpc>,
     ) -> HashSet<QuestNpc> {
         let mut met = placed;
-        let (mut brought, mut named) = (HashSet::new(), HashSet::new());
+        let npcs_of = |territory: u32| {
+            let rows = self.territory(territory).into_iter();
+            let rows = rows.flat_map(|territory| territory.npcs_of(hunting_zones));
+            rows.map(|row| row.npc.key())
+        };
+        let mut brought: HashSet<u32> = self.placed_territories(zone).iter().copied().collect();
+        met.extend(brought.iter().flat_map(|&territory| npcs_of(territory)));
+        let mut named = HashSet::new();
         let mut asleep: Vec<&DungeonEvent> = self.in_zone(zone).map(|(_, event)| event).collect();
         loop {
             let (started, rest): (Vec<_>, Vec<_>) =
@@ -519,10 +646,17 @@ impl DungeonEvents {
                     DungeonEventTrigger::Group(_) | DungeonEventTrigger::KillCount { .. } => {
                         !met.is_empty()
                     }
-                    DungeonEventTrigger::Eliminate(territory) => brought.contains(territory),
-                    DungeonEventTrigger::Flag(name) | DungeonEventTrigger::Timer(name) => {
-                        named.contains(name.as_str())
+                    DungeonEventTrigger::Eliminate(territory)
+                    | DungeonEventTrigger::EliminateRepeatedly(territory) => {
+                        brought.contains(territory)
                     }
+                    DungeonEventTrigger::EliminateAll(territories) => {
+                        territories.iter().all(|it| brought.contains(it))
+                    }
+                    DungeonEventTrigger::Flag(names) => {
+                        names.split(',').all(|name| named.contains(name.trim()))
+                    }
+                    DungeonEventTrigger::Timer(name) => named.contains(name.trim()),
                     DungeonEventTrigger::QuestProgress(_)
                     | DungeonEventTrigger::EnterTerritory { quest: Some(_), .. } => false,
                     _ => true,
@@ -534,13 +668,13 @@ impl DungeonEvents {
                 match &task.action {
                     DungeonEventAction::Spawn(territory) => {
                         brought.insert(*territory);
-                        let npcs = self.territory(*territory).into_iter();
-                        let npcs = npcs.flat_map(|territory| territory.npcs_of(hunting_zones));
-                        met.extend(npcs.map(|row| row.npc.key()));
+                        met.extend(npcs_of(*territory));
                     }
-                    DungeonEventAction::Flag(EventFlag { name, .. })
-                    | DungeonEventAction::Timer(EventTimer { name, .. }) => {
-                        named.insert(name.as_str());
+                    DungeonEventAction::Flag(EventFlag { name, value }) if *value != 0 => {
+                        named.insert(name.trim());
+                    }
+                    DungeonEventAction::Timer(EventTimer { name, .. }) => {
+                        named.insert(name.trim());
                     }
                     _ => {}
                 }
@@ -593,6 +727,22 @@ fn is_zero(value: &u32) -> bool {
     *value == 0
 }
 
+fn is_first(value: &u16) -> bool {
+    *value == 0
+}
+
+fn is_none_distance(value: &f32) -> bool {
+    *value == 0.0
+}
+
+fn one() -> u16 {
+    1
+}
+
+fn is_one(value: &u16) -> bool {
+    *value == 1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -619,57 +769,80 @@ mod tests {
 
     #[test]
     fn only_events_that_something_starts_bring_npcs() {
-        let npc = |template| EventNpc {
-            hunting_zone_id: 447,
-            template_id: template,
-        };
-        let spawn = |trigger, territory, flag: &str| DungeonEvent {
-            zone_id: 9047,
-            trigger,
-            repeat: false,
-            tasks: [
-                DungeonEventAction::Spawn(territory),
-                DungeonEventAction::Flag(EventFlag {
-                    name: flag.into(),
-                    value: 1,
-                }),
-            ]
-            .map(|action| DungeonEventTask { action, wait_ms: 0 })
-            .into(),
-        };
-        let territory = |id| EventTerritory {
-            id,
-            npcs: vec![EventTerritoryNpc {
-                npc: npc(id),
-                x: 0.0,
-                y: 0.0,
-                z: 0.0,
-                heading: 0,
-            }],
-            fence: Vec::new(),
-            min_z: 0.0,
-            max_z: 0.0,
-            event_only: true,
-            abnormality: None,
-            camera: None,
-        };
-        // Talking to 200 brings 1, whose death brings 2, whose flag brings the boss 3.
-        let chain = vec![
-            spawn(DungeonEventTrigger::Flag("won".into()), 3, "over"),
-            spawn(DungeonEventTrigger::Eliminate(1), 2, "won"),
-            spawn(DungeonEventTrigger::TalkNpc(npc(200)), 1, "begun"),
-        ];
         let mut events = DungeonEvents::default();
-        events.extend(chain, [1, 2, 3].map(territory).into());
+        let spawn = |trigger: &str, territory: u32, flag: &str| -> DungeonEvent {
+            serde_json::from_str(&format!(
+                r#"{{"zoneId": 9047, "trigger": {trigger}, "tasks": [
+                    {{"action": {{"spawn": {territory}}}}},
+                    {{"action": {{"flag": {{"name": "{flag}", "value": 1}}}}}}]}}"#
+            ))
+            .unwrap()
+        };
+        let territory = |id: u32, more: &str| -> EventTerritory {
+            serde_json::from_str(&format!(
+                r#"{{"id": {id}{more}, "npcs": [{{"npc": {{"huntingZoneId": 447,
+                    "templateId": {id}}}, "x": 0.0, "y": 0.0, "z": 0.0}}]}}"#
+            ))
+            .unwrap()
+        };
+        // Talking to 200 brings 1. The deaths of 1 and of 4, which stands there anyway, bring 2.
+        // Two flags together bring the boss 3; nobody sets "never", so 5 stays away.
+        let talk = r#"{"talkNpc": {"huntingZoneId": 447, "templateId": 200}}"#;
+        let chain = vec![
+            spawn(r#"{"flag": "won, begun"}"#, 3, "over"),
+            spawn(r#"{"eliminateAll": [1, 4]}"#, 2, "won"),
+            spawn(talk, 1, "begun"),
+            spawn(r#"{"flag": "won,never"}"#, 5, "x"),
+        ];
+        let mut territories: Vec<_> = [1, 2, 3, 5].map(|id| territory(id, "")).into();
+        territories.push(territory(4, r#", "placedIn": [9047]"#));
+        events.extend(chain, territories);
         let met = |placed: &[u32]| {
-            let placed = placed.iter().map(|&template| npc(template).key());
+            let placed = placed.iter().map(|&template_id| QuestNpc {
+                hunting_zone_id: 447,
+                template_id,
+            });
             let met = events.npcs_met(9047, &[447], placed.collect());
             let mut met: Vec<u32> = met.iter().map(|npc| npc.template_id).collect();
             met.sort_unstable();
             met
         };
-        assert_eq!(met(&[200]), [1, 2, 3, 200]);
-        assert!(met(&[]).is_empty(), "nobody to talk to");
-        assert_eq!(met(&[7]), [7]);
+        assert_eq!(met(&[200]), [1, 2, 3, 4, 200]);
+        assert_eq!(met(&[]), [4], "nobody to talk to");
+        assert_eq!(met(&[7]), [4, 7]);
+    }
+
+    #[test]
+    fn respawn_times_vary_around_the_middle_and_never_go_below_zero() {
+        let respawn = |after_ms, spread_ms| EventRespawn {
+            after_ms,
+            spread_ms,
+            party: false,
+        };
+        let steady = respawn(90_000, 0);
+        assert_eq!(
+            (steady.delay_ms(0.0), steady.delay_ms(0.9)),
+            (90_000, 90_000)
+        );
+        let varied = respawn(10_000, 5_000);
+        let times = [0.0, 0.5, 1.0].map(|roll| varied.delay_ms(roll));
+        assert_eq!(times, [5_000, 10_000, 15_000]);
+        assert_eq!(respawn(1_000, 5_000).delay_ms(0.0), 0);
+    }
+
+    #[test]
+    fn a_roll_picks_an_alternative_by_its_chance() {
+        let event = |chances: &str| -> DungeonEvent {
+            serde_json::from_str(&format!(
+                r#"{{"zoneId":1,"trigger":"initialize","tasks":[],"chances":{chances}}}"#
+            ))
+            .unwrap()
+        };
+        let three = event("[0.33, 0.33, 0.34]");
+        let picks = [0.0, 0.32, 0.34, 0.65, 0.67, 0.999].map(|roll| three.choose(roll));
+        assert_eq!(picks, [0, 0, 1, 1, 2, 2]);
+        // Chances that do not add up to one leave the rest to the last.
+        assert_eq!(event("[0.2, 0.2]").choose(0.9), 1);
+        assert_eq!(event("[]").choose(0.9), 0);
     }
 }

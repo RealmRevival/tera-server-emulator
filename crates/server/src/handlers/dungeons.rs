@@ -19,13 +19,14 @@
 use std::{io, time::Duration};
 
 use tera_assets::effects::AbnormalityEffectType;
-use tera_database::{Clock, RunBar, RunKill, RunStep, RunTerms};
+use tera_database::{Clock, Place, RunBar, RunKill, RunStep, RunTerms};
 use tera_datacenter::{QuestNpc, RuntimeCatalog};
 use tera_protocol::{packets::*, wire::Packet};
 use tokio::time::Instant;
 
 use crate::{
     handlers::coins,
+    npcs::WorldNpcs,
     persistence::{Database, with_database},
     services::safe_village,
     social::{system_chat, system_message},
@@ -141,6 +142,7 @@ pub(crate) async fn refusal(
 pub async fn on_arrival(
     db: Database,
     catalog: std::sync::Arc<RuntimeCatalog>,
+    npcs: &WorldNpcs,
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
     let zone = visit.location().0;
@@ -192,7 +194,30 @@ pub async fn on_arrival(
             return refuse(db, visit, system_chat(&reason)?).await;
         }
     }
-    enter(db, &catalog, visit, 0, None).await
+    // A run ends with the dungeon it was in: nobody goes on with it once that has started over.
+    let admission = npcs.lock().admit(visit.world_space(), owner);
+    let again = admission.started_over.then_some(false);
+    let mut frames = enter(db, &catalog, visit, 0, again).await?;
+    if let Some(notice) = admission.notice.filter(|_| arrived) {
+        frames.extend(system_chat(notice)?);
+    }
+    Ok(frames)
+}
+
+/// Before the world loads for a player who logs in: one who was inside a dungeon that has started
+/// over since begins outside of it (an emulator choice). The monsters would stand around it.
+pub async fn before_login(db: Database, npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<()> {
+    let owner = visit.character().Id;
+    if !npcs.lock().is_stranded(visit.world_space(), owner) {
+        return Ok(());
+    }
+    let dungeon = visit.location().0;
+    if exit_of(dungeon).0 == dungeon {
+        return Ok(());
+    }
+    let (zone, xyz, heading) = move_out(db, owner, dungeon).await?;
+    visit.begin_at(zone, xyz, heading);
+    Ok(())
 }
 
 /// Puts the player onto its run in the dungeon it stands in: **the one place that lets anybody
@@ -360,21 +385,31 @@ async fn refuse(
     Ok(frames)
 }
 
-/// Takes the player out of the dungeon it is in: back to where it entered through the matching
-/// window, otherwise to the dungeon's exit, and to the safe village when that is not known.
-pub async fn leave(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    let (owner, dungeon) = (visit.character().Id, visit.location().0);
+/// Where the way out of `dungeon` leads: its exit, or the safe village when that is not known.
+fn exit_of(dungeon: i32) -> Place {
     let exit = tera_assets::dungeon_place(dungeon).and_then(|place| place.exit);
-    let exit = exit.unwrap_or_else(|| {
+    exit.unwrap_or_else(|| {
         let (zone, xyz) = safe_village();
         (zone, xyz, 0)
-    });
+    })
+}
+
+/// Moves a character out of `dungeon`: back to where it entered through the matching window,
+/// otherwise to the exit.
+async fn move_out(db: Database, owner: i32, dungeon: i32) -> io::Result<Place> {
+    let exit = exit_of(dungeon);
     let place = with_database(db, move |store| {
         let place = store.leave_dungeon(owner, dungeon, Some(exit));
         place.map_err(io::Error::other)
     })
     .await?;
-    let (zone, xyz, heading) = place.unwrap_or(exit);
+    Ok(place.unwrap_or(exit))
+}
+
+/// Takes the player out of the dungeon it is in.
+pub async fn leave(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let (owner, dungeon) = (visit.character().Id, visit.location().0);
+    let (zone, xyz, heading) = move_out(db, owner, dungeon).await?;
     visit.teleport_to(zone, xyz, heading)
 }
 

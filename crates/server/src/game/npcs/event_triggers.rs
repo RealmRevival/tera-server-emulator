@@ -150,8 +150,14 @@ impl NpcRegistry {
 
     /// The death of an NPC in `space`: elimination of its event territory and kill counters.
     /// Tells the living members of a dead NPC's `TerritoryData` party in the same space
-    /// (see `on_party_member_death`).
-    pub(super) fn notify_party_death(&mut self, space: WorldSpace, key: QuestNpc) {
+    /// (see `on_party_member_death`). `party` is its party in an event territory, whose copies
+    /// in other territories do not care.
+    pub(super) fn notify_party_death(
+        &mut self,
+        space: WorldSpace,
+        key: QuestNpc,
+        party: Option<super::events::PartyKey>,
+    ) {
         let now = std::time::Instant::now();
         for npc in self.npcs.values_mut() {
             let member = npc.alive
@@ -162,7 +168,8 @@ impl NpcRegistry {
                     .party
                     .as_ref()
                     .is_some_and(|party| party.members.iter().any(|m| m.key() == key));
-            if member {
+            let same = party.is_none() || npc.event_party.is_none() || npc.event_party == party;
+            if member && same {
                 npc.on_party_member_death(now);
             }
         }
@@ -173,11 +180,13 @@ impl NpcRegistry {
         space: WorldSpace,
         key: QuestNpc,
         event_territory: Option<u32>,
+        party: Option<super::events::PartyKey>,
     ) {
         if let Some(territory) = event_territory {
             self.check_eliminate_trigger(space, territory);
         }
-        self.notify_party_death(space, key);
+        self.notify_party_death(space, key, party);
+        self.note_clear(space, key);
         let reached: Vec<(String, u32)> = self
             .events
             .triggers

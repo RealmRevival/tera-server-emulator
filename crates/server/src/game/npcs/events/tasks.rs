@@ -52,15 +52,7 @@ impl NpcRegistry {
                 }
             }
             DungeonEventAction::Flag(flag) => {
-                self.events
-                    .flags
-                    .insert((space, flag.name.clone()), flag.value);
-                if flag.value != 0 {
-                    let name = flag.name.clone();
-                    self.queue_matching(space, |trigger| {
-                        matches!(trigger, DungeonEventTrigger::Flag(flag) if *flag == name)
-                    });
-                }
+                self.set_event_flag(space, &flag.name, flag.value);
             }
             DungeonEventAction::Timer(timer) => {
                 self.events.timers.insert(

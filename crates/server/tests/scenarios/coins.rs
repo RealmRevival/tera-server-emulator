@@ -52,6 +52,7 @@ fn vanguard() -> String {
 
 struct World {
     db: Database,
+    catalog: Arc<RuntimeCatalog>,
     sql: rusqlite::Connection,
     address: std::net::SocketAddr,
     server: tokio::task::JoinHandle<()>,
@@ -154,15 +155,35 @@ impl World {
         catalog
             .load_gameplay_rules(&temp.path().join("gameplay.json"))
             .unwrap();
+        // An event makes the dungeon one that starts over.
+        let events = format!(
+            r#"{{"dungeonEvents": [{{"zoneId": {LOK}, "trigger": "initialize", "tasks": [
+                {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}}]}}"#
+        );
+        catalog.apply_world_content(&events).unwrap();
+        let catalog = Arc::new(catalog);
         let (address, server) =
-            host_test_world(db.clone(), Arc::new(catalog), None, connections).await;
+            host_test_world(db.clone(), catalog.clone(), None, connections).await;
         db.lock().add_coins(1, coins - MOST).unwrap();
         Self {
             db,
+            catalog,
             sql,
             address,
             server,
             _temp: temp,
+        }
+    }
+
+    /// The same store in a server that starts anew, once the last client of this one has left.
+    async fn started_again(self, connections: usize) -> Self {
+        self.server.await.unwrap();
+        let (address, server) =
+            host_test_world(self.db.clone(), self.catalog.clone(), None, connections).await;
+        Self {
+            address,
+            server,
+            ..self
         }
     }
 
@@ -442,6 +463,28 @@ async fn an_npc_leads_back_into_the_paid_copy_of_the_party() {
     let frames = swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
     assert!(all::<S_PLAYER_LACK_OF_ACTPOINT>(&frames).is_empty());
     assert_eq!((world.coins(), world.entries()), (0, 1));
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+/// Everybody is gone and the dungeon has started over: nobody stands among its new monsters, and
+/// nobody plays them for the price of the last run.
+#[tokio::test]
+async fn a_dungeon_that_started_over_is_another_run() {
+    let world = World::new(MOST, 100_000_000, 1).await;
+    let mut alice = world.alice().await;
+    enter(&mut alice).await;
+    swing_until(&mut alice, opcode::S_PLAYER_CHANGE_ACTPOINT).await;
+    drop(alice);
+
+    let world = world.started_again(1).await;
+    let mut alice = world.alice().await;
+    assert_eq!(alice.entry.Zone, EXIT);
+    assert_eq!((world.coins(), world.entries()), (60, 1));
+    enter(&mut alice).await;
+    let frames = swing_until(&mut alice, opcode::S_PLAYER_CHANGE_ACTPOINT).await;
+    assert_eq!(told(&frames), [(20, 100)]);
+    assert_eq!((world.coins(), world.entries()), (20, 2));
     drop(alice);
     world.server.await.unwrap();
 }
