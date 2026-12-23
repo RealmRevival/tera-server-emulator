@@ -14,12 +14,18 @@ struct Trio {
     alice: TestClient,
     boris: TestClient,
     clara: TestClient,
+    address: std::net::SocketAddr,
     server: tokio::task::JoinHandle<()>,
     _temp: tempfile::TempDir,
 }
 
 /// Alice leads Boris (both Warriors) and Clara, a Lancer.
 async fn trio() -> Trio {
+    trio_and(0).await
+}
+
+/// The same with room for `more` connections.
+async fn trio_and(more: usize) -> Trio {
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
     db.lock()
@@ -49,7 +55,7 @@ async fn trio() -> Trio {
     )
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
-    let (address, server) = host_test_world(db, catalog, None, 3).await;
+    let (address, server) = host_test_world(db, catalog, None, 3 + more).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let mut boris = TestClient::connect(address, "second", 2).await;
     let mut clara = TestClient::connect(address, "third", 3).await;
@@ -60,6 +66,7 @@ async fn trio() -> Trio {
         alice,
         boris,
         clara,
+        address,
         server,
         _temp: temp,
     }
@@ -495,7 +502,8 @@ async fn a_member_who_leaves_ends_their_part_in_the_roll() {
         .receive_next::<S_RESULT_BIDDING_DICE_THROW>()
         .await;
     drop(party.alice);
-    party.boris.receive_next::<S_LEAVE_PARTY>().await;
+    let gone = party.boris.receive_next::<S_LOGOUT_PARTY_MEMBER>().await;
+    assert_eq!(gone.PlayerId, 1);
     assert_eq!(looted(&mut party.boris).await, BOUND as i32);
     drop((party.boris, party.clara));
     party.server.await.unwrap();
@@ -612,5 +620,70 @@ async fn leaving_or_disconnecting_counts_as_not_ready() {
         .await;
     assert!(!end.Ready);
     drop((party.boris, party.clara));
+    party.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn whoever_loses_the_connection_keeps_the_place_in_the_party() {
+    fn shown(roster: &S_PARTY_MEMBER_LIST) -> Vec<(u32, bool)> {
+        let members = roster.Members.iter();
+        members
+            .map(|member| (member.PlayerId, member.Online))
+            .collect()
+    }
+
+    let mut party = trio_and(3).await;
+    party.set_rule(rule(1)).await;
+    let address = party.address;
+
+    // The line of the leader breaks: the next one leads.
+    drop(party.alice);
+    for client in [&mut party.boris, &mut party.clara] {
+        let gone = client.receive_next::<S_LOGOUT_PARTY_MEMBER>().await;
+        assert_eq!((gone.ServerId, gone.PlayerId), (2800, 1));
+        let leader = client.receive_next::<S_CHANGE_PARTY_MANAGER>().await;
+        assert_eq!(leader.PlayerId, 2);
+        let roster = client.receive_next::<S_PARTY_MEMBER_LIST>().await;
+        assert_eq!(shown(&roster), [(2, true), (1, false), (3, true)]);
+    }
+    let lead = C_CHANGE_PARTY_MANAGER {
+        PlayerId: 1,
+        ..Default::default()
+    };
+    party.boris.send(lead).await;
+    message(&mut party.boris, "SMT_PARTY_SET_MANAGER_ONLY_WORLD").await;
+
+    // Clara logs in while her old session is still there, and finds the party as it was.
+    let mut clara = TestClient::connect(address, "third", 3).await;
+    let roster = clara.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    assert_eq!(shown(&roster), [(2, true), (1, false), (3, true)]);
+    assert_eq!((roster.LeaderPlayerId, roster.LootMethod), (2, 1));
+
+    // So does Alice, but the lead stays with Boris.
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let roster = alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    assert_eq!(shown(&roster), [(2, true), (1, true), (3, true)]);
+    assert_eq!((roster.LeaderPlayerId, roster.LootMethod), (2, 1));
+    let hello = C_CHAT {
+        Message: "back".into(),
+        Channel: 1,
+    };
+    alice.send(hello).await;
+    assert_eq!(clara.receive_next::<S_CHAT>().await.Message, "back");
+
+    // A character that is deleted does not keep its place.
+    drop(alice);
+    clara.receive_next::<S_LOGOUT_PARTY_MEMBER>().await;
+    let mut lobby = TestClient::login(address, "first").await;
+    let delete = frame(opcode::C_DELETE_USER, &1_i32.to_le_bytes()).unwrap();
+    loop {
+        lobby.write(delete.clone()).await;
+        if lobby.expect(opcode::S_DELETE_USER).await[4..] == [1] {
+            break;
+        }
+    }
+    let left = clara.receive_next::<S_LEAVE_PARTY_MEMBER>().await;
+    assert_eq!((left.Name.as_str(), left.PlayerId), ("Alice", 1));
+    drop((party.boris, party.clara, clara, lobby));
     party.server.await.unwrap();
 }

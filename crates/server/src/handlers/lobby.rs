@@ -2,6 +2,7 @@
 use crate::{
     handlers::guild,
     online::Players,
+    party::Parties,
     persistence::{Database, with_database},
 };
 use std::{io, sync::Arc};
@@ -10,7 +11,7 @@ use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{frame, invalid, opcode, packets::*, wire::Packet};
 pub async fn dispatch(
     db: Database,
-    players: Players,
+    (players, parties): (Players, Parties),
     catalog: Arc<RuntimeCatalog>,
     account: String,
     code: u16,
@@ -101,8 +102,11 @@ pub async fn dispatch(
                     None => None,
                 };
                 let deleted = db.delete(&account, id).map_err(io::Error::other)?;
-                if deleted && let Some(left) = left {
-                    guild::after_deletion(db, &players, &catalog, &left, id)?;
+                if deleted {
+                    parties.lock().forget(id)?;
+                    if let Some(left) = left {
+                        guild::after_deletion(db, &players, &catalog, &left, id)?;
+                    }
                 }
                 frame(opcode::S_DELETE_USER, &[deleted as u8])?
             }

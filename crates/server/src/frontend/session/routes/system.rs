@@ -261,7 +261,7 @@ pub(super) async fn lobby(
     if let Some(owner) = session.account.clone()
         && let Some(reply) = lobby::dispatch(
             ctx.db.clone(),
-            ctx.players.clone(),
+            (ctx.players.clone(), ctx.parties.clone()),
             ctx.catalog.clone(),
             owner,
             code,

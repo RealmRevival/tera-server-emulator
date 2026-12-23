@@ -354,7 +354,7 @@ async fn a_ready_party_has_the_dungeon_to_itself_and_returns_to_where_it_came_fr
 
 #[tokio::test]
 async fn a_party_goes_on_without_the_member_who_refuses_or_logs_out() {
-    let scene = scene(3, false).await;
+    let scene = scene(6, false).await;
     let (mut alice, mut boris) = scene.pair().await;
     let wish = || wish(DAILY, &[(1, DAMAGE), (2, DAMAGE)]);
     alice.send(wish()).await;
@@ -379,27 +379,55 @@ async fn a_party_goes_on_without_the_member_who_refuses_or_logs_out() {
     alice.receive_next::<S_LEAVE_PARTY>().await;
     assert_eq!(arrive(&mut alice).await.0, 5);
 
-    // The same when he logs out during the question.
+    // Nobody asks for a party with a member who is offline.
     form_party(&mut alice, &mut boris, "Boris").await;
+    drop(boris);
+    alice.receive_next::<S_LOGOUT_PARTY_MEMBER>().await;
+    alice.send(wish()).await;
+    told(&mut alice, "SMT_CANT_REQUEST_PARTYWAITING_OFFLINE").await;
+    let mut boris = scene.boris().await;
+    for client in [&mut alice, &mut boris] {
+        client.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    }
+
+    // It goes on without him when he logs out during the question.
     alice.send(wish()).await;
     asked(&mut alice, DAILY).await;
     asked(&mut boris, DAILY).await;
     drop(boris);
-    let left = alice.receive_next::<S_LEAVE_PARTY_MEMBER>().await;
-    assert_eq!(left.Name, "Boris");
+    let gone = alice.receive_next::<S_LOGOUT_PARTY_MEMBER>().await;
+    assert_eq!(gone.PlayerId, 2);
     enter(&mut alice, DAILY).await;
     assert_eq!(scene.entries(1, DAILY), 2);
     assert_eq!(scene.entries(2, DAILY), 0);
+    // He is asked again when he is back.
+    let mut boris = scene.boris().await;
+    let (roster, _) = asked(&mut boris, DAILY).await;
+    assert_eq!(roster.LeaderPlayerId, 1);
+    enter(&mut boris, DAILY).await;
+    assert_eq!(spawned(&boris.frames_so_far().await), ["Alice"]);
 
-    // Whoever comes back into the world finds its party's dungeon gone.
+    // Alice logs out inside and comes back to where she stood, without a third entry.
+    drop(alice);
+    let leader = boris.receive_next::<S_CHANGE_PARTY_MANAGER>().await;
+    assert_eq!(leader.PlayerId, 2);
+    let mut alice = TestClient::select(scene.address, "first", 1).await;
+    assert_eq!(alice.entry.Zone, DAILY);
+    alice.enter().await;
+    assert_eq!(spawned(&alice.frames_so_far().await), ["Boris"]);
+    assert_eq!(scene.entries(1, DAILY), 2);
+
+    // Whoever comes back when the party has ended finds its dungeon gone.
     let lobby = frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap();
     alice.write(lobby).await;
     while field_u16(&alice.read().await, 2).unwrap() != opcode::S_RETURN_TO_LOBBY {}
     drop(alice);
+    boris.send(C_DISMISS_PARTY {}).await;
+    boris.receive_next::<S_LEAVE_PARTY>().await;
     let mut alice = TestClient::select(scene.address, "first", 1).await;
     assert_eq!(alice.entry.Zone, 5);
     alice.enter().await;
-    drop(alice);
+    drop((alice, boris));
     scene.server.await.unwrap();
 }
 
@@ -761,6 +789,28 @@ async fn the_door_looks_again_at_entries_and_levels() {
 }
 
 #[tokio::test]
+async fn a_party_that_ends_while_a_member_logs_in_leaves_nobody_in_its_dungeon() {
+    let scene = scene(3, false).await;
+    let (mut alice, mut boris) = scene.pair().await;
+    alice.send(wish(DAILY, &[(1, DAMAGE), (2, DAMAGE)])).await;
+    for client in [&mut alice, &mut boris] {
+        asked(client, DAILY).await;
+        enter(client, DAILY).await;
+    }
+    drop(alice);
+    boris.receive_next::<S_CHANGE_PARTY_MANAGER>().await;
+    let mut alice = TestClient::select(scene.address, "first", 1).await;
+    assert_eq!(alice.entry.Zone, DAILY);
+    boris.send(C_DISMISS_PARTY {}).await;
+    boris.receive_next::<S_LEAVE_PARTY>().await;
+    let loaded = frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    alice.write(loaded).await;
+    assert_eq!(arrive(&mut alice).await, OUTSIDE);
+    drop((alice, boris));
+    scene.server.await.unwrap();
+}
+
+#[tokio::test]
 async fn neither_a_logout_nor_a_higher_level_slips_through() {
     let scene = scene(4, false).await;
     let (mut alice, mut boris) = (scene.alice().await, scene.boris().await);
@@ -780,7 +830,7 @@ async fn neither_a_logout_nor_a_higher_level_slips_through() {
     boris.send(leave_it(TEMPLE)).await;
     told(&mut boris, "SMT_DUNGEONMATCHING_CANCEL").await;
 
-    // Boris logs out of a matched party: a dropout when he is back.
+    // Boris logs out of a matched party: it waits for him, and he is asked again.
     let mut clara = scene.clara().await;
     for (client, id, role) in [
         (&mut alice, 1, TANK),
@@ -796,6 +846,14 @@ async fn neither_a_logout_nor_a_higher_level_slips_through() {
     while field_u16(&boris.read().await, 2).unwrap() != opcode::S_RETURN_TO_LOBBY {}
     drop(boris);
     let mut boris = scene.boris().await;
+    let (roster, _) = asked(&mut boris, TRIO).await;
+    let online = roster.Members.iter().filter(|member| member.Online);
+    assert_eq!((roster.Members.len(), online.count()), (3, 3));
+    enter(&mut boris, TRIO).await;
+    // Leaving on purpose makes him a dropout at once.
+    boris.send(C_LEAVE_PARTY {}).await;
+    boris.receive_next::<S_LEAVE_PARTY>().await;
+    arrive(&mut boris).await;
     boris.send(wish(HIDEOUT, &[(2, DAMAGE)])).await;
     told(&mut boris, "SMT_CANT_DUNGEONMATCHING_PENALTY_BUFF").await;
     drop((alice, boris, clara));
@@ -872,7 +930,7 @@ async fn who_is_short_of_coins_is_named_before_anybody_is_asked() {
 }
 
 #[tokio::test]
-async fn a_cleared_copy_costs_nothing_more_and_a_relog_leads_outside() {
+async fn a_cleared_copy_costs_nothing_more_and_a_relog_leads_back_into_it() {
     let scene = scene(2, true).await;
     let mut alice = scene.alice().await;
     alice.send(wish(TRIO, &[(1, DAMAGE)])).await;
@@ -905,11 +963,18 @@ async fn a_cleared_copy_costs_nothing_more_and_a_relog_leads_outside() {
     drop(alice);
     let mut alice = TestClient::select(scene.address, "first", 1).await;
     let entry = &alice.entry;
-    assert_eq!((entry.Zone, [entry.X, entry.Y, entry.Z]), OUTSIDE);
+    assert_eq!((entry.Zone, [entry.X, entry.Y, entry.Z]), (TRIO, [x, y, z]));
     alice.enter().await;
-    alice.frames_so_far().await;
+    let frames = alice.frames_so_far().await;
+    let spawns = frames
+        .iter()
+        .filter(|frame| field_u16(frame, 2).unwrap() == opcode::S_SPAWN_NPC);
+    assert_eq!(spawns.count(), 0, "the monster is as dead as before");
     assert_eq!((clears(), scene.coins(1)), (vec![(TRIO, 1)], MOST - PRICE));
-    // The next run is another one, in a new copy.
+    // Outside the run is over. The next one is another, in a new copy.
+    command(&mut alice, "/@leave_dungeon").await;
+    assert_eq!(arrive(&mut alice).await, OUTSIDE);
+    alice.receive_next::<S_LEAVE_PARTY>().await;
     alice.send(wish(TRIO, &[(1, DAMAGE)])).await;
     asked(&mut alice, TRIO).await;
     drop(alice);

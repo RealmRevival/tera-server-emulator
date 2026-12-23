@@ -127,6 +127,12 @@ packet S_PARTY_INFO {
 packet S_LEAVE_PARTY {
 }
 
+# The member goes on in the window, but as somebody who is not there.
+packet S_LOGOUT_PARTY_MEMBER {
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+}
+
 struct PartyMemberAbnormality {
     uint32 Id;
     int32 Duration;

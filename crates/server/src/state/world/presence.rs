@@ -175,6 +175,21 @@ impl Visit {
         self.parties.lock().look_again(self.character().Id, may)
     }
 
+    /// Takes the character's place in its party again, if it has kept one.
+    pub(crate) fn rejoin_party(&mut self) -> io::Result<()> {
+        let me = self
+            .online
+            .lock()
+            .players
+            .get(&self.character().Id)
+            .cloned();
+        if let Some(me) = me {
+            // It has joined before: no achievement counts it again.
+            self.party_size = self.parties.lock().rejoin(me)?;
+        }
+        Ok(())
+    }
+
     /// Labels the character a dropout if it has left a matched party too early.
     pub(crate) fn label_dropout(&mut self) -> io::Result<Vec<Vec<u8>>> {
         let id = self.character().Id;

@@ -267,6 +267,10 @@ async fn request(ctx: &ServerContext, visit: &Visit, request: C_MATCH_ADD) -> Fr
     {
         return refuse("SMT_CANT_DUNGEONMATCHING_PARTY_MEMBER");
     }
+    if ctx.parties.lock().misses_somebody(me) {
+        return refuse("SMT_CANT_REQUEST_PARTYWAITING_OFFLINE");
+    }
+    // Somebody may be loading a map.
     let absent = candidates.len() < party.max(1);
     if absent || ctx.parties.lock().is_away(me) {
         return refuse("SMT_CANT_DUNGEONMATCHING_CURRENT_SITUATION");

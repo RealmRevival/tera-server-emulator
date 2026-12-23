@@ -370,10 +370,9 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
         alice.receive::<S_DESPAWN_USER>().await.GameId,
         boris_actor.GameId
     );
-    // The remaining member hears who left before the two-person party dissolves.
-    assert_eq!(alice.receive::<S_LEAVE_PARTY_MEMBER>().await.Name, "Boris");
-    alice.expect(opcode::S_LEAVE_PARTY).await;
-    assert_eq!(alice.receive::<S_PARTY_INFO>().await.PartyId, 0);
+    // The remaining member hears who is offline, and the party lasts.
+    let gone = alice.receive::<S_LOGOUT_PARTY_MEMBER>().await;
+    assert_eq!(gone.PlayerId, 2);
     drop(alice);
     server.await.unwrap();
 }
@@ -516,14 +515,14 @@ async fn a_new_login_takes_the_character_over_from_an_old_session() {
     boris.enter().await;
     form_party(&mut old, &mut boris, "Boris").await;
 
-    let new = TestClient::connect(address, "first", 1).await;
+    let mut new = TestClient::connect(address, "first", 1).await;
     // The old session has saved the character before.
     assert_eq!(new.entry.X, 16_300.0);
-    // It has left the party like anybody who logs out, and has told its client why.
-    assert_eq!(
-        boris.receive_next::<S_LEAVE_PARTY_MEMBER>().await.Name,
-        "Alice"
-    );
+    // Its place in the party has passed over, and it has told its client why.
+    let gone = boris.receive_next::<S_LOGOUT_PARTY_MEMBER>().await;
+    assert_eq!(gone.PlayerId, 1);
+    let party = new.receive_next::<S_PARTY_MEMBER_LIST>().await.Members;
+    assert!(party.len() == 2 && party.iter().all(|member| member.Online));
     while !old
         .receive_next::<S_CHAT>()
         .await
