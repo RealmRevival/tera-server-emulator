@@ -554,6 +554,15 @@ CREATE TABLE IF NOT EXISTS guild_applications (
     PRIMARY KEY (character_id, guild_id)
 );
 CREATE INDEX IF NOT EXISTS idx_guild_applications ON guild_applications(guild_id);
+-- Players who look for a guild.
+CREATE TABLE IF NOT EXISTS guild_adverts (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    message TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    play_style INTEGER NOT NULL,
+    registered INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guild_adverts ON guild_adverts(registered);
 -- When a character last left a guild or was removed from one.
 CREATE TABLE IF NOT EXISTS guild_departures (
     character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,

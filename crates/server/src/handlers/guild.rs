@@ -4,6 +4,7 @@
 //! everyone concerned leave while the store is still held, so they arrive in the order of the
 //! changes.
 
+mod adverts;
 mod applications;
 mod frames;
 mod manage;
@@ -351,6 +352,21 @@ pub async fn dispatch(
             })
             .await
         }
+        opcode::C_SET_GUILD_JOIN_CONDITION => {
+            let request = C_SET_GUILD_JOIN_CONDITION::decode(packet)?;
+            in_hall(ctx, move |hall| hall.recruit(player, request)).await
+        }
+        opcode::C_REQUEST_SET_GUILD_WANTED_WRITING => {
+            let request = C_REQUEST_SET_GUILD_WANTED_WRITING::decode(packet)?;
+            in_hall(ctx, move |hall| hall.advertise(player, request)).await
+        }
+        opcode::C_REQUEST_GUILD_WANTED_WRITING_LIST => {
+            in_hall(ctx, move |hall| hall.adverts(player, 1)).await
+        }
+        opcode::C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE => {
+            let page = C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE::decode(packet)?.Page;
+            in_hall(ctx, move |hall| hall.adverts(player, page)).await
+        }
         opcode::C_APPLY_GUILD => {
             let request = C_APPLY_GUILD::decode(packet)?;
             in_hall(ctx, move |hall| {
@@ -598,6 +614,34 @@ impl Hall<'_> {
         Ok(())
     }
 
+    /// Whom an invitation names, by ID or name, or the message about nobody. Players who are
+    /// offline can be invited as long as their advert is shown.
+    fn invitee(&self, target: i32, name: &str) -> io::Result<Result<(i32, String), &'static str>> {
+        let online = if target == 0 {
+            find_player(self.players, name)
+        } else {
+            self.players.lock().players.get(&target).cloned()
+        };
+        if let Some(player) = online {
+            return Ok(Ok((player.id, player.name)));
+        }
+        let (id, missing) = if target == 0 {
+            let known = self.store.character_named(name).map_err(io::Error::other)?;
+            (known, "SMT_INVITE_GUILD_FAIL_MSG")
+        } else {
+            let gone = "SMT_INVITE_GUILD_FAIL_BECAUSE_NOT_EXIST_WANTEDWRITING";
+            (Some(target), gone)
+        };
+        let Some(id) = id else {
+            return Ok(Err(missing));
+        };
+        let advert = self.store.has_advert(id, unix_now());
+        if !advert.map_err(io::Error::other)? {
+            return Ok(Err(missing));
+        }
+        Ok(Ok((id, self.name(id)?)))
+    }
+
     fn invite(&mut self, inviter: i32, target: i32, name: &str) -> io::Result<Frames> {
         let guild = self.store.guild_of(inviter).map_err(io::Error::other)?;
         if guild.is_none() {
@@ -606,25 +650,21 @@ impl Hall<'_> {
         if !self.store.may_invite(inviter).map_err(io::Error::other)? {
             return refusal_message(GuildRefusal::NoAuthority);
         }
-        let target = if target == 0 {
-            find_player(self.players, name)
-        } else {
-            self.players.lock().players.get(&target).cloned()
-        };
-        let Some(target) = target else {
-            return system_message("SMT_INVITE_GUILD_FAIL_MSG", &[]);
+        let (target, target_name) = match self.invitee(target, name)? {
+            Ok(found) => found,
+            Err(refusal) => return system_message(refusal, &[]),
         };
         let blocked = self
             .store
-            .blocks(target.id, &self.name(inviter)?)
+            .blocks(target, &self.name(inviter)?)
             .map_err(io::Error::other)?;
         if blocked {
             return system_message("SMT_FRIEND_BLOCKED_USER", &[]);
         }
-        let user = [("userName", target.name.as_str())];
+        let user = [("userName", target_name.as_str())];
         let invited = self
             .store
-            .invite_to_guild(inviter, target.id)
+            .invite_to_guild(inviter, target)
             .map_err(io::Error::other)?;
         let guild = match invited {
             Ok(guild) => guild,
@@ -633,12 +673,12 @@ impl Hall<'_> {
             }
             Err(refusal) => return refusal_message(refusal),
         };
-        let mut news = vec![frames::invitation_count(self.invitations(target.id)?)?];
+        let mut news = vec![frames::invitation_count(self.invitations(target)?)?];
         news.extend(system_message(
             "SMT_INVITE_GUILD_SUCCESS_MSG_FOR_INVITEE",
             &[("guildName", &guild)],
         )?);
-        self.tell(target.id, &news);
+        self.tell(target, &news);
         system_message("SMT_INVITE_GUILD_SUCCESS_MSG_FOR_INVITOR", &user)
     }
 

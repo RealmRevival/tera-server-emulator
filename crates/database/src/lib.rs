@@ -42,8 +42,9 @@ pub use dungeon_returns::Place;
 pub use ep::{EpChange, EpCost, EpDay, EpState};
 pub use friends::{AskFriend, EndedFriend, Friend, FriendKind, FriendLimits, Peer};
 pub use guilds::{
-    Application, Applied, Departure, FoundGuild, FoundGuilds, Guild, GuildAnswer, GuildLimits,
-    GuildMember, GuildRank, GuildRefusal, GuildSearch, GuildTag, JoinMethod, NewGuild, Recruiting,
+    Advert, Adverts, Application, Applied, Departure, FoundGuild, FoundGuilds, Guild, GuildAnswer,
+    GuildLimits, GuildMember, GuildRank, GuildRefusal, GuildSearch, GuildTag, JoinMethod, NewGuild,
+    Recruiting, Wish,
 };
 pub use inventory::{
     Combined, Container, Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput,

@@ -13,7 +13,7 @@ const PER_PAGE: usize = 6;
 /// The client's field for keywords holds no more.
 const KEYWORDS: usize = 30;
 /// The play styles of the client's three boxes.
-const PLAY_STYLES: i32 = 7;
+pub(super) const PLAY_STYLES: i32 = 7;
 /// The shortest time between two searches of one player, as at the trade broker. It counts from
 /// the last answer.
 const PAUSE: Duration = Duration::from_millis(250);

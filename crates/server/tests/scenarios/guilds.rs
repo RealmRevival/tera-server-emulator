@@ -1051,3 +1051,160 @@ async fn a_guild_refuses_applicants_is_closed_or_lets_everybody_in() {
     read_message(&mut clara, "SMT_GC_SYSMSG_ALREADY_IN_GUILD", &[]).await;
     world.end(vec![alice, boris, clara]).await;
 }
+
+#[tokio::test]
+async fn the_leader_changes_what_the_guild_finder_shows() {
+    let world = GuildWorld::host(3).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let mut clara = world.clara().await;
+    let said = || C_SET_GUILD_JOIN_CONDITION {
+        Introduction: "Quiet <b>evenings</b>".into(),
+        MinLevel: 5,
+        MaxLevel: 60,
+        JoinMethod: 3,
+        PlayStyle: 5,
+    };
+    // Only the leader, and only what the window can send.
+    boris.send(said()).await;
+    assert!(!boris.receive_next::<S_SET_GUILD_JOIN_CONDITION>().await.Set);
+    for forged in [
+        C_SET_GUILD_JOIN_CONDITION {
+            JoinMethod: 0,
+            ..said()
+        },
+        C_SET_GUILD_JOIN_CONDITION {
+            JoinMethod: 4,
+            ..said()
+        },
+        C_SET_GUILD_JOIN_CONDITION {
+            PlayStyle: 8,
+            ..said()
+        },
+        C_SET_GUILD_JOIN_CONDITION {
+            MinLevel: 61,
+            ..said()
+        },
+        C_SET_GUILD_JOIN_CONDITION {
+            MinLevel: 0,
+            ..said()
+        },
+        C_SET_GUILD_JOIN_CONDITION {
+            MaxLevel: 71,
+            ..said()
+        },
+    ] {
+        alice.send(forged).await;
+        assert!(!alice.receive_next::<S_SET_GUILD_JOIN_CONDITION>().await.Set);
+    }
+    alice.send(said()).await;
+    assert!(alice.receive_next::<S_SET_GUILD_JOIN_CONDITION>().await.Set);
+    let shown = "Quiet &lt;b&gt;evenings&lt;/b&gt;";
+    let info = boris.receive_next::<S_GUILD_INFO>().await;
+    assert_eq!((&*info.Introduction, info.JoinMethod), (shown, 3));
+    clara
+        .send(C_REQUEST_GUILD_LIST {
+            Keywords: "evenings".into(),
+            Size: -1,
+            ..Default::default()
+        })
+        .await;
+    let list = clara.receive_next::<S_REPLY_GUILD_LIST>().await;
+    let wolves = &list.Guilds[0];
+    assert_eq!((&*wolves.Introduction, wolves.PlayStyle), (shown, 5));
+    assert_eq!((wolves.MinLevel, wolves.MaxLevel), (5, 60));
+    clara.send(application("Please")).await;
+    read_message(&mut clara, "SMT_GUILD_CANNOT_APPLY", &[]).await;
+    world.end(vec![alice, boris, clara]).await;
+}
+
+#[tokio::test]
+async fn a_guild_invites_a_player_who_looks_for_one_and_is_offline() {
+    let world = GuildWorld::host(4).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let mut clara = world.clara().await;
+    let wish = |size: i32, style: i32| C_REQUEST_SET_GUILD_WANTED_WRITING {
+        Message: "I tank".into(),
+        Size: size,
+        PlayStyle: style,
+    };
+    let list = async |client: &mut TestClient| {
+        send_empty(client, opcode::C_REQUEST_GUILD_WANTED_WRITING_LIST).await;
+        client
+            .receive_next::<S_REPLY_GUILD_WANTED_WRITING_LIST>()
+            .await
+    };
+    let answer = async |client: &mut TestClient| {
+        client
+            .receive_next::<S_REPLY_SET_GUILD_WANTED_WRITING>()
+            .await
+            .Set
+    };
+    let empty = list(&mut clara).await;
+    assert_eq!((empty.MayRegister, empty.MayInvite), (true, false));
+    assert_eq!((empty.Adverts.len(), empty.Page, empty.Pages), (0, 1, 0));
+    // Nobody in a guild, and nothing the window cannot send.
+    alice.send(wish(0, 1)).await;
+    assert!(!answer(&mut alice).await);
+    for (size, style) in [(4, 1), (-1, 1), (0, 8), (0, -1)] {
+        clara.send(wish(size, style)).await;
+        assert!(!answer(&mut clara).await);
+    }
+    // An invitation from the list needs an advert.
+    let invitation = || C_INVITE_USER_TO_GUILD {
+        Name: "Clara".into(),
+        PlayerId: 3,
+        ..Default::default()
+    };
+    clara.send(wish(2, 5)).await;
+    assert!(answer(&mut clara).await);
+    let own = list(&mut clara).await;
+    assert!(!own.MayRegister && (1..=600).contains(&own.Pause));
+    clara.send(wish(1, 1)).await;
+    assert!(!answer(&mut clara).await, "too soon");
+    drop(clara);
+
+    let seen = list(&mut boris).await;
+    assert_eq!((seen.MayRegister, seen.MayInvite), (false, false));
+    let seen = list(&mut alice).await;
+    assert!(seen.MayInvite);
+    let [advert] = &seen.Adverts[..] else {
+        panic!("{seen:?}");
+    };
+    assert_eq!((&*advert.Name, &*advert.Message), ("Clara", "I tank"));
+    assert_eq!((advert.PlayerId, advert.Level, advert.Free), (3, 8, true));
+    assert_eq!((advert.Size, advert.PlayStyle), (2, 5));
+    alice.send(invitation()).await;
+    let user = [("userName", "Clara")];
+    read_message(
+        &mut alice,
+        "SMT_INVITE_GUILD_SUCCESS_MSG_FOR_INVITOR",
+        &user,
+    )
+    .await;
+    assert!(!list(&mut alice).await.Adverts[0].Free);
+
+    let mut clara = world.clara().await;
+    let tag = clara.receive_next::<S_REQUEST_INVITE_GUILD_TAG>().await;
+    assert_eq!(tag.Invitations, 1);
+    clara
+        .send(C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
+            Name: "Wolves".into(),
+            GuildId: 0,
+        })
+        .await;
+    assert_eq!(clara.receive_next::<S_GUILD_INFO>().await.Name, "Wolves");
+    // The advert went with the search, so nobody can use the old list.
+    assert!(list(&mut alice).await.Adverts.is_empty());
+    world.sql("DELETE FROM guild_members WHERE character_id = 3");
+    drop(clara);
+    let gone = "SMT_INVITE_GUILD_FAIL_BECAUSE_NOT_EXIST_WANTEDWRITING";
+    loop {
+        // Until the server has noticed that Clara left.
+        alice.send(invitation()).await;
+        let message = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        if message == tera_protocol::sysmsg::format(gone, &[]) {
+            break;
+        }
+    }
+    world.end(vec![alice, boris]).await;
+}

@@ -2,8 +2,10 @@
 //! Guilds: founding, membership, ranks and invitations. Every change checks the acting
 //! character's guild and rank inside its own transaction, never what a client claims.
 
+mod adverts;
 mod applications;
 
+pub use adverts::{Advert, Adverts, Wish};
 pub use applications::{Application, Applied};
 
 use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, params};
@@ -334,7 +336,7 @@ fn enroll(db: &Connection, character: i32, guild: i32, rank: i32) -> Result<()> 
         "INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES (?1, ?2, ?3)",
         params![character, guild, rank],
     )?;
-    for ended in ["guild_invitations", "guild_applications"] {
+    for ended in ["guild_invitations", "guild_applications", "guild_adverts"] {
         db.execute(
             &format!("DELETE FROM {ended} WHERE character_id = ?1"),
             [character],

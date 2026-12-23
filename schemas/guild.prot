@@ -227,6 +227,37 @@ packet S_GUILD_APPLY_COUNT {
     int32 Applications;
 }
 
+packet S_SET_GUILD_JOIN_CONDITION {
+    bool Set;
+}
+
+packet S_REPLY_SET_GUILD_WANTED_WRITING {
+    bool Set;
+}
+
+# Free is false for somebody the reader's guild has invited already.
+struct AdvertEntry {
+    string Name;
+    string Message;
+    int32 PlayerId;
+    int32 Level;
+    int32 Class;
+    int32 PlayStyle;
+    int32 Size;
+    int64 Registered;
+    bool Free;
+}
+
+# Eight adverts a page. Pause counts the seconds until the player may register again.
+packet S_REPLY_GUILD_WANTED_WRITING_LIST {
+    array<AdvertEntry> Adverts;
+    bool MayRegister;
+    bool MayInvite;
+    int64 Pause;
+    int32 Page;
+    int32 Pages;
+}
+
 packet S_REQUEST_INVITE_GUILD_TAG {
     int32 Invitations;
 }
@@ -305,6 +336,25 @@ packet C_REQUEST_INVITE_GUILD_LIST_PAGE {
 packet C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
     string Name;
     int32 GuildId;
+}
+
+packet C_SET_GUILD_JOIN_CONDITION {
+    string Introduction;
+    int32 MinLevel;
+    int32 MaxLevel;
+    int32 JoinMethod;
+    int32 PlayStyle;
+}
+
+# The advert of a player who looks for a guild. Size 0 stands for any.
+packet C_REQUEST_SET_GUILD_WANTED_WRITING {
+    string Message;
+    int32 Size;
+    int32 PlayStyle;
+}
+
+packet C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE {
+    int32 Page;
 }
 
 packet C_APPLY_GUILD {

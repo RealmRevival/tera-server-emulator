@@ -22,9 +22,9 @@ use super::{
 /// The longest announcement, in UTF-16 units.
 const ANNOUNCEMENT: usize = 200;
 
-/// An announcement as it is stored and shown: with plain line feeds, without markup of its
-/// own, cut to the longest length.
-fn announcement(text: &str) -> String {
+/// A text as it is stored and shown where the client draws markup: with plain line feeds, without
+/// markup of its own, cut to `most` UTF-16 units.
+pub(super) fn escaped(text: &str, most: usize) -> String {
     let mut shown = String::new();
     let mut length = 0;
     let letters = text.chars();
@@ -36,7 +36,7 @@ fn announcement(text: &str) -> String {
             letter => letter.encode_utf8(&mut own),
         };
         length += part.encode_utf16().count();
-        if length > ANNOUNCEMENT {
+        if length > most {
             break;
         }
         shown.push_str(part);
@@ -77,7 +77,8 @@ impl Hall<'_> {
                 }
             }
             opcode::C_REQUEST_UPDATE_ANNOUNCE => {
-                let text = announcement(&C_REQUEST_UPDATE_ANNOUNCE::decode(packet)?.Text);
+                let text = C_REQUEST_UPDATE_ANNOUNCE::decode(packet)?.Text;
+                let text = escaped(&text, ANNOUNCEMENT);
                 let changed = self.store.set_guild_announcement(player, &text);
                 if let Ok(guild) = changed.map_err(io::Error::other)? {
                     let frame = S_UPDATE_GUILD_ANNOUNCE { Text: text }.encode()?;
@@ -218,6 +219,10 @@ impl Hall<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn announcement(text: &str) -> String {
+        escaped(text, ANNOUNCEMENT)
+    }
 
     #[test]
     fn announcements_keep_lines_lose_markup_and_end_at_the_limit() {
