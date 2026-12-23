@@ -11,6 +11,7 @@ mod contacts;
 mod crafting;
 mod crests;
 mod dungeon_returns;
+mod ep;
 mod friends;
 mod gm;
 mod guilds;
@@ -38,6 +39,7 @@ pub use contacts::Contact;
 pub use crafting::{KnownRecipe, Lesson, Work, Worked};
 pub use crests::Crests;
 pub use dungeon_returns::Place;
+pub use ep::{EpChange, EpCost, EpDay, EpState};
 pub use friends::{AskFriend, EndedFriend, Friend, FriendKind, FriendLimits, Peer};
 pub use guilds::{
     Departure, Guild, GuildAnswer, GuildLimits, GuildMember, GuildRank, GuildRefusal, GuildTag,

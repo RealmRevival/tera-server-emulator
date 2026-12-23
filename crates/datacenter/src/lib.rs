@@ -39,6 +39,8 @@ pub use cache::{
 };
 pub use cache::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recipients};
 pub use cache::{Material, Recipe};
+
+pub use cache::{EpEffect, EpLevel, EpOwner, EpPage, EpPerk, EpPerkLevel, EpSystem};
 pub use combat::{
     AbnormalityLanding, AreaHpChange, AreaReaction, BodyReaction, Burst, ChargeStage,
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, FriendlyArea, FriendlySide,

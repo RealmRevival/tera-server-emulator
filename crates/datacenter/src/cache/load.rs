@@ -164,11 +164,19 @@ impl RuntimeCatalog {
         let recipes = read_json::<Vec<Recipe>>(&directory.join("crafting_recipes.json"))?;
         let designs = recipes.iter().map(|made| (made.design_item_id, made.id));
         let designs = designs.filter(|&(item, _)| item > 0).collect();
+        let mut passivities: HashMap<_, _> =
+            read_json::<Vec<Passivity>>(&directory.join("passivities.json"))?
+                .into_iter()
+                .map(|effect| (effect.id, effect))
+                .collect();
+        let mut ep: EpSystem = read_json(&directory.join("ep.json"))?;
+        ep.bind(&mut passivities);
         let mut catalog = Self {
             decompositions,
             boxes: boxes.into_iter().map(|known| (known.id, known)).collect(),
             recipes: recipes.into_iter().map(|made| (made.id, made)).collect(),
             designs,
+            ep,
             inventory_expansion,
             option_changes: read_json(&directory.join("option_changes.json"))?,
             companions: read_json(&directory.join("companions.json"))?,
@@ -208,10 +216,7 @@ impl RuntimeCatalog {
                 .into_iter()
                 .map(|crest| (crest.id, crest))
                 .collect(),
-            passivities: read_json::<Vec<Passivity>>(&directory.join("passivities.json"))?
-                .into_iter()
-                .map(|effect| (effect.id, effect))
-                .collect(),
+            passivities,
             skill_polishings: read_json::<Vec<SkillPolishing>>(
                 &directory.join("skill_polishing.json"),
             )?

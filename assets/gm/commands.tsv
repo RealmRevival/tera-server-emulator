@@ -307,7 +307,7 @@ set_npcguild_exp	std	achievements	in		<faction> <level> <exp>	Set a faction's re
 set_npcguild_point	std	achievements	in	faction:int:1:2000000000:609;points:int:0:2000000000:1000	<faction> <points>	Set a faction's reputation points.
 add_battlepass_exp	std	progression	in			Add battle pass experience.
 add_battlepass_token	std	progression	in			Add battle pass tokens.
-add_ep	std	progression	in			Add EP points.
+add_ep	std	progression	in	points:int:-500:500:10	<points>	Add or take enhancement points beyond those of the level.
 add_epexp	std	progression	in		<exp>	Add EP experience.
 add_route_epexp	std	progression	in			Add route EP experience.
 add_skill_polishing_exp	std	progression	in	amount:int:1:2000000000:100000	<amount>	Add skill advancement experience.
@@ -321,13 +321,13 @@ epexp_tsrev	std	progression	in			Toggle the time-based EP experience bonus.
 force_do_ep_passive	std	progression	in			Force EP passives.
 get_rune	std	progression	in			Receive a rune.
 learn_all_epperk	std	progression	in			Learn every EP perk.
-learn_epperk	std	progression	in			Learn an EP perk.
+learn_epperk	std	progression	in	perk:int:1:2000000000:111000;level:int:1:100:1	<perk> <level>	Learn an EP perk up to a level, if class and points allow it.
 learn_recommended_ep	std	progression	in			Learn the recommended EP perks.
 perfect_skillPolishing	std	progression	in			Max out skill advancement.
 register_card	std	progression	in			Register a card.
 reset_daily_epexp	std	progression	in			Reset daily EP experience.
-reset_ep	std	progression	in			Reset EP.
-reset_epperk	std	progression	in			Reset EP perks.
+reset_ep	std	progression	in			Begin anew with EP: experience, points, perks and pages.
+reset_epperk	std	progression	in			Clear the page of EP perks in use.
 tba_account_level	std	progression	in			Set the account level.
 tba_add_account_exp	std	progression	in			Add account experience.
 toggle_epInfo	std	progression	in			Show EP information.

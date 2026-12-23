@@ -2,7 +2,7 @@
 
 use std::io;
 
-use tera_database::{Container, Item, PolishingState, Store};
+use tera_database::{Container, EpState, Item, PolishingState, Store};
 use tera_datacenter::{EquipmentCombatStats, RuntimeCatalog, WornItem};
 
 use crate::{
@@ -24,6 +24,9 @@ pub(crate) struct Inputs {
     pub polishing: PolishingState,
     /// Passivities of the reached levels and the active options.
     pub polishing_passives: Vec<i32>,
+    pub ep: EpState,
+    /// Passivities of the perks on the page in use.
+    pub ep_passives: Vec<i32>,
 }
 
 impl Inputs {
@@ -43,9 +46,12 @@ impl Inputs {
             })
             .flat_map(|effect| effect.passivities.iter().copied())
             .collect();
+        let ep = store.ep(owner).map_err(io::Error::other)?;
         Ok(Self {
             polishing,
             polishing_passives,
+            ep_passives: catalog.ep().passivities(ep.perks()),
+            ep,
             gear: catalog.gear_stats(&worn),
             item_level: item_level(catalog, &equipment),
             crests: store.crests(owner).map_err(io::Error::other)?,

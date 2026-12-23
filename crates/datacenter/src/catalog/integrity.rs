@@ -28,6 +28,7 @@ pub(super) const TABLE_FILES: &[&str] = &[
     "decompositions.json",
     "dungeon_matching.json",
     "enchant_profiles.json",
+    "ep.json",
     "equipment_sets.json",
     "equipment_stats.json",
     "flight_paths.json",
@@ -258,6 +259,7 @@ mod tests {
             "decompositions",
             "dungeon_matching",
             "enchant_profiles",
+            "ep",
             "equipment_sets",
             "flight_paths",
             "guild_rules",
@@ -281,6 +283,7 @@ mod tests {
         for &file in TABLE_FILES {
             let content = match file {
                 "class_skills.json" | "crest_max_points.json" | "hunting_zones.json" => "{}\n",
+                "ep.json" => "{}\n",
                 "companions.json" => r#"{"Storage":10,"Templates":[]}"#,
                 "dungeon_matching.json" => r#"{"Dungeons":[],"Compositions":[],"ClassRoles":[]}"#,
                 "option_changes.json" => r#"{"MaterialsPerLine":1,"Materials":[],"Tokens":[]}"#,

@@ -218,6 +218,8 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         ingame_store,
         dressing_room,
         polishing,
+        ep,
+        ep_reset,
         travel: _,
         pegasus_map: _,
         merchant: _,
@@ -244,6 +246,11 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         (mail::CONTRACT, parcel.map(|open| open.id)),
         (crate::handlers::dressing_room::CONTRACT_TYPE, dressing_room),
         (ingame_store::CONTRACT_TYPE, ingame_store),
+        (crate::handlers::ep::CONTRACT, ep),
+        (
+            crate::handlers::ep::RESET_CONTRACT,
+            ep_reset.map(|open| open.id),
+        ),
     ] {
         if let Some(id) = open {
             frames.push(enchanting::cancelled(visit, kind, id)?);

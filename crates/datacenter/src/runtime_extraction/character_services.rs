@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::{
     CompanionAbility, CompanionFood, CompanionTemplate, Companions, Decomposition, Document,
-    Element, FixedOutput, PolishingEffect, PolishingScroll, QuestNpc, SkillPolishing,
+    Element, EpSystem, FixedOutput, PolishingEffect, PolishingScroll, QuestNpc, SkillPolishing,
     cache::QuestItemAmount, export::write_json,
 };
 
@@ -24,7 +24,10 @@ pub(crate) fn write(
     let crest_costs = crest_costs(doc)?;
     let gear = GearTables::read(doc)?;
     let polishing = skill_polishing(doc)?;
-    let (crests, passivities) = crests_and_passivities(doc, &gear, &polishing)?;
+    let ep = super::ep::ep_system(doc)?;
+    let (crests, passivities) = crests_and_passivities(doc, &gear, &polishing, &ep)?;
+    write_json(&directory.join("ep.json"), &ep)?;
+    counts.insert("ep", ep.perks.len());
     write_json(&directory.join("crest_max_points.json"), &crest_costs)?;
     counts.insert("crest_max_points", crest_costs.len());
     write_table(directory, counts, "crests", &crests)?;
@@ -174,6 +177,7 @@ fn crests_and_passivities(
     doc: &Document,
     gear: &GearTables,
     polishing: &[SkillPolishing],
+    ep: &EpSystem,
 ) -> io::Result<(Vec<Crest>, Vec<Passivity>)> {
     let mut crests = BTreeMap::new();
     let mut referenced: HashSet<_> = super::skills(doc)?
@@ -187,6 +191,12 @@ fn crests_and_passivities(
                 .iter()
                 .flat_map(|polishing| &polishing.effects)
                 .flat_map(|effect| effect.passivities.iter().copied()),
+        )
+        .chain(
+            ep.perks
+                .iter()
+                .flat_map(|perk| &perk.levels)
+                .flat_map(|level| level.effects.iter().map(|effect| effect.passivity)),
         )
         .collect();
     // The lowest level at which an item teaches a glyph.

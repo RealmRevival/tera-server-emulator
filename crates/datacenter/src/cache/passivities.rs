@@ -30,13 +30,14 @@ impl SkillReach {
     }
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct Passivity {
     pub(crate) id: i32,
     pub(crate) r#type: i32,
     pub(crate) method: i32,
-    pub(crate) value: f32,
+    /// Exact for the IDs of abnormalities too, which `f32` rounds.
+    pub(crate) value: f64,
     #[serde(default)]
     pub(crate) kind: i32,
     pub(crate) condition: i32,
@@ -253,7 +254,7 @@ impl RuntimeCatalog {
     /// The type and value of a passivity, by which players look for items.
     pub fn passivity_value(&self, id: i32) -> Option<(i32, f32)> {
         let passivity = self.passivities.get(&id)?;
-        Some((passivity.r#type, passivity.value))
+        Some((passivity.r#type, passivity.value as f32))
     }
 
     /// The stat change passivity `id` applies to a character of `level`: unconditional or limited
@@ -287,7 +288,7 @@ impl RuntimeCatalog {
         .then_some(crate::StatEffect {
             kind: kind as u16,
             method: effect.method as u8,
-            value: effect.value,
+            value: effect.value as f32,
             stat_link: None,
         })
     }
@@ -328,7 +329,7 @@ impl RuntimeCatalog {
             crate::ConditionalPassive {
                 kind: effect.r#type as u16,
                 method: effect.method as u8,
-                value: effect.value,
+                value: effect.value as f32,
                 condition: effect.condition,
                 condition_value: effect.condition_value,
                 mob_size: effect.mob_size,
@@ -420,7 +421,7 @@ impl RuntimeCatalog {
                 passivity: effect.id,
                 hp: effect.r#type == 158,
                 method: effect.method,
-                value: effect.value,
+                value: effect.value as f32,
                 balanced: effect.balanced,
                 once: effect.once,
             })
@@ -433,7 +434,7 @@ impl RuntimeCatalog {
             .filter(|effect| effect.r#type == 203 && effect.condition == 0 && effect.value > 0.0)
             .map(|effect| Reflection {
                 from: effect.mob_size,
-                share: effect.value,
+                share: effect.value as f32,
             })
             .collect()
     }
@@ -451,7 +452,7 @@ impl RuntimeCatalog {
                 passivity: effect.id,
                 hp: effect.r#type == 51,
                 method: effect.method,
-                value: effect.value,
+                value: effect.value as f32,
                 interval: effect.tick_interval,
                 below: (effect.condition == 1).then_some(effect.condition_value),
             })
@@ -493,7 +494,7 @@ impl RuntimeCatalog {
                     && effect.abnormality_kind != 0
                     && effect.abnormality_kind == kind
             })
-            .map(|effect| f64::from(effect.value) - 1.0)
+            .map(|effect| effect.value - 1.0)
             .sum();
         (1.0 + share).max(0.0)
     }
@@ -543,7 +544,7 @@ impl RuntimeCatalog {
             let sum: f64 = self
                 .matching(passivities, categories)
                 .filter(|effect| effect.r#type == 227 && effect.method == method)
-                .map(|effect| f64::from(effect.value))
+                .map(|effect| effect.value)
                 .sum();
             if sum > -1.0 { 1.0 + sum } else { 1.0 }
         };
@@ -568,7 +569,7 @@ impl RuntimeCatalog {
             .map(|effect| ReceivedAbnormality {
                 kind: effect.abnormality_kind,
                 category: effect.abnormality_category,
-                share: f64::from(effect.value) - 1.0,
+                share: effect.value - 1.0,
             })
     }
 
@@ -734,7 +735,7 @@ impl RuntimeCatalog {
                     .skill_category
                     .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
             {
-                mul *= f64::from(effect.value);
+                mul *= effect.value;
             }
         }
         mul
@@ -794,8 +795,8 @@ impl RuntimeCatalog {
                 continue;
             }
             match (effect.r#type, effect.method) {
-                (77, 3) => reach.scale *= effect.value,
-                (77 | 217, 2) => reach.added += effect.value,
+                (77, 3) => reach.scale *= effect.value as f32,
+                (77 | 217, 2) => reach.added += effect.value as f32,
                 _ => {}
             }
         }
@@ -847,7 +848,7 @@ impl RuntimeCatalog {
                         .skill_category
                         .is_none_or(|cat| cat == 9999 || categories.contains(&cat))
             })
-            .map(|effect| f64::from(effect.value) - 1.0)
+            .map(|effect| effect.value - 1.0)
             .sum();
         (1.0 + sum).max(0.0)
     }
@@ -901,7 +902,7 @@ impl RuntimeCatalog {
                         .skill_category
                         .is_none_or(|cat| cat == 9999 || categories.contains(&cat))
             })
-            .map(|effect| f64::from(effect.value) - 1.0)
+            .map(|effect| effect.value - 1.0)
             .sum();
         (1.0 + shares).max(0.0)
     }
@@ -965,7 +966,7 @@ impl RuntimeCatalog {
                 .find(|effect| effect.skill_category == Some(*category))
         };
         let found = categories.iter().find_map(of);
-        found.map_or(1.0, |effect| f64::from(effect.value))
+        found.map_or(1.0, |effect| effect.value)
     }
 
     /// Targets added to those a skill can lock on (type 216). The client picks them.
@@ -991,7 +992,7 @@ impl RuntimeCatalog {
     pub fn passive_block_mp(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         self.matching(passivities, categories)
             .filter(|effect| effect.r#type == 210 && effect.method == 2 && effect.value > 0.0)
-            .map(|effect| f64::from(effect.value))
+            .map(|effect| effect.value)
             .sum()
     }
 
@@ -1009,7 +1010,7 @@ impl RuntimeCatalog {
     ) -> Option<f64> {
         self.matching(passivities, categories)
             .filter(|effect| effect.r#type == 174 && effect.method == 3 && effect.condition == 25)
-            .map(|effect| f64::from(effect.value).clamp(0.0, 1.0))
+            .map(|effect| effect.value.clamp(0.0, 1.0))
             .reduce(f64::max)
     }
 
@@ -1035,7 +1036,7 @@ mod tests {
             id,
             r#type,
             method,
-            value,
+            value: f64::from(value),
             condition,
             condition_value: 0.0,
             skill_category,

@@ -139,11 +139,13 @@ pub(crate) fn end_on_death(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let binding = visit.contracts.binding.take().map(|open| open.id);
     let options = visit.contracts.options.take();
     let boxes = visit.contracts.boxes.take().map(|open| open.id);
+    let ep_reset = visit.contracts.ep_reset.take().map(|open| open.id);
     [
         (CONTRACT, enchant),
         (super::repair::CONTRACT, repair),
         (super::binding::CONTRACT, binding),
         (super::boxes::CONTRACT, boxes),
+        (super::ep::RESET_CONTRACT, ep_reset),
         (
             options.map_or(0, |open| open.kind),
             options.map(|open| open.id),

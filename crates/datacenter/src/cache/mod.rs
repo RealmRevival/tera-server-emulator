@@ -24,6 +24,7 @@ use crate::{
 
 mod abnormalities;
 mod dungeon_matching;
+mod ep;
 mod gear;
 pub use gear::WornItem;
 mod journal;
@@ -58,6 +59,7 @@ pub use crests::{Crest, CrestOwner};
 pub use dungeon_matching::{
     ClassRole, Composition, DungeonMatching, MatchRole, MatchedDungeon, RoleCounts,
 };
+pub use ep::{EpEffect, EpLevel, EpOwner, EpPage, EpPerk, EpPerkLevel, EpSystem};
 pub(crate) use gear::{
     EnchantEffect, EnchantProfile, EquipmentSet, GearStat, PassivityPool, SetEffect, StatRate,
 };
@@ -239,6 +241,8 @@ pub struct RuntimeCatalog {
     recipes: HashMap<i32, Recipe>,
     /// The recipe each design teaches.
     designs: HashMap<u32, i32>,
+
+    ep: EpSystem,
     pub inventory_expansion: InventoryExpansion,
     pub option_changes: OptionChanges,
     pub companions: Companions,
@@ -423,6 +427,7 @@ impl RuntimeCatalog {
             ("CrestData", self.crests.len()),
             ("Passivity", self.passivities.len()),
             ("SkillPolishingList", self.skill_polishings.len()),
+            ("EpPerk", self.ep.perks.len()),
             ("EventMatching", self.vanguard.requests.len()),
             ("Abnormality", self.abnormalities.len()),
             ("WorkObjectData", self.work_objects.len()),

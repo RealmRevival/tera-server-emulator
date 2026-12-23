@@ -267,6 +267,27 @@ CREATE TABLE IF NOT EXISTS character_crest_points (
     character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     points INTEGER NOT NULL
 );
+-- Enhancement points: total experience, points from items, the pages of perks a character owns and
+-- the one in use, what its player saw last, and the experience of the day.
+CREATE TABLE IF NOT EXISTS character_ep (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    exp INTEGER NOT NULL CHECK(exp >= 0),
+    extra_points INTEGER NOT NULL,
+    pages INTEGER NOT NULL,
+    page INTEGER NOT NULL CHECK(page >= 0 AND page < pages),
+    seen_level INTEGER NOT NULL,
+    seen_points INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    gained INTEGER NOT NULL,
+    saved INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS character_ep_perks (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    page INTEGER NOT NULL,
+    perk_id INTEGER NOT NULL,
+    level INTEGER NOT NULL CHECK(level > 0),
+    PRIMARY KEY (character_id, page, perk_id)
+);
 -- Tutorial tips a character asked not to see again (C_SIMPLE_TIP_DONT_REPEAT).
 CREATE TABLE IF NOT EXISTS character_hidden_tips (
     character_id INTEGER NOT NULL,

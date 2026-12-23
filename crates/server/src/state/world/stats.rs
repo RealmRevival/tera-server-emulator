@@ -435,6 +435,7 @@ impl Visit {
                 .chain(crests)
                 .chain(self.stat_inputs.passives.iter().copied())
                 .chain(self.stat_inputs.polishing_passives.iter().copied())
+                .chain(self.ep_passives().iter().copied())
                 .chain(self.combat.gm_passivities.iter().copied()),
         )
     }
@@ -453,6 +454,19 @@ impl Visit {
         self.catalog
             .passivity_needs(id)
             .is_none_or(|needed| self.abnormalities.active.contains_key(&needed))
+    }
+
+    /// Enhancement points and the perks bought with them.
+    pub(crate) fn ep(&self) -> &tera_database::EpState {
+        &self.stat_inputs.ep
+    }
+
+    /// Passivities of the perks. They rest while the character is below the level that opens them.
+    fn ep_passives(&self) -> &[i32] {
+        if self.character().Level < crate::handlers::ep::from_level() {
+            return &[];
+        }
+        &self.stat_inputs.ep_passives
     }
 
     /// Skill polishing experience, levels and options.

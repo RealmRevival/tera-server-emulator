@@ -13,6 +13,7 @@ mod boxes;
 pub(crate) mod character_services;
 pub(crate) mod combat_skills;
 mod dungeon_matching;
+mod ep;
 pub(crate) mod field_coverage;
 mod gear;
 pub(crate) mod gm_names;

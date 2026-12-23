@@ -406,6 +406,8 @@ pub enum WorkEvent {
     },
     /// A party teammate picked up skill polishing experience for the whole party.
     PolishingExp(i64),
+    /// The player has reached the level from which on it has enhancement points.
+    EpBegins,
     /// The player stands in a territory whose abnormality is on. It ends with the territory
     /// or the zone.
     TerritoryAbnormality {

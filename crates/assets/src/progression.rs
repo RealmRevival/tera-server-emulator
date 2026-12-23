@@ -175,6 +175,30 @@ pub fn skill_polishing_progress(exp: i64) -> PolishingProgress {
     }
 }
 
+/// What an item does to enhancement points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EpItem {
+    /// Clears the page of perks in use.
+    Reset,
+}
+
+/// What `item` does to enhancement points (`progression/ep_items.tsv`).
+pub fn ep_item(item: u32) -> Option<EpItem> {
+    static TABLE: OnceLock<HashMap<u32, EpItem>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::EP_ITEMS)
+            .map(|row| {
+                let does = match row.get::<String>(1).as_str() {
+                    "reset" => EpItem::Reset,
+                    other => panic!("unknown use of an EP item {other}"),
+                };
+                (row.get(0), does)
+            })
+            .collect()
+    });
+    table.get(&item).copied()
+}
+
 /// How an item gives skill polishing experience.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolishingSource {

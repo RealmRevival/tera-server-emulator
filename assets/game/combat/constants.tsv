@@ -37,6 +37,8 @@ edge_period_ms	8000
 element_full	4
 element_passivity	15050
 endurance_defence_rate	0.01
+ep_first_exp	300
+ep_from_level	65
 fishing_automatic_sec	180
 fishing_bite_sec	30
 fishing_bite_spread_sec	10

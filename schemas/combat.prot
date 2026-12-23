@@ -598,3 +598,66 @@ struct ClassEnhanceSkillEntry {
 packet S_CLASS_ENHANCE_SKILL_LIST {
     array<ClassEnhanceSkillEntry> Skills;
 }
+
+# Enhancement points, EP (GF 115.02): perks bought with the points of a second kind of level.
+struct EpPerkEntry {
+    int32 Id;
+    int32 Level;
+}
+
+# The state of the window: the client asks for it while it enters the world. Pages count from 0,
+# and Pages is the number of the last one. SeenLevel and SeenPoints are the level and points when
+# the window was last open.
+packet S_LOAD_EP_INFO {
+    array<EpPerkEntry> Perks;
+    # The client does not read it.
+    int32 Unk = 0;
+    int32 Level;
+    int64 Exp;
+    int32 Points;
+    int32 PointsUsed;
+    int32 GainedToday;
+    int32 DailyLimit;
+    int32 SeenLevel;
+    int32 SeenPoints;
+    int32 Page;
+    int32 Pages;
+}
+
+packet S_LOAD_EP_PAGE {
+    array<EpPerkEntry> Perks;
+    int32 PointsUsed;
+    int32 Page;
+    int32 Pages;
+}
+
+# All perks of the page after it.
+packet S_LEARN_EP_PERK {
+    array<EpPerkEntry> Perks;
+    bool Success;
+    int32 PointsUsed;
+}
+
+packet S_OPEN_EPPERK_RESET_POPUP {
+}
+
+packet S_RESET_EP_PERK {
+    bool Success;
+}
+
+# Each perk with the level it shall have. The four layouts below are inferred.
+packet C_LEARN_EP_PERK {
+    pad<8> Prefix;
+    array<EpPerkEntry> Perks;
+}
+
+packet C_LOAD_EP_PAGE {
+    int32 Page;
+}
+
+packet C_EXPAND_EP_PAGE {
+}
+
+packet C_REQUEST_RESET_EPPERK {
+    pad<8> Prefix;
+}

@@ -105,6 +105,16 @@ pub(super) async fn run(
             session.out.send_all(frames).await?;
             Ok(Handled)
         }
+        Handler::EpInfo => {
+            let Some(active) = &mut session.visit else {
+                return Ok(Pass);
+            };
+            session
+                .out
+                .send(crate::handlers::ep::info(&ctx.catalog, active)?)
+                .await?;
+            Ok(Handled)
+        }
         Handler::Vanguard => {
             let Some(active) = entered(&mut session.visit) else {
                 return Ok(Pass);
@@ -395,6 +405,7 @@ async fn world_visit(
         replies.extend(v.switch_notices()?);
         replies.extend(crate::handlers::vanguard::enter(db.clone(), catalog, v).await?);
         replies.extend(crate::handlers::glyphs::settle(db.clone(), catalog, v).await?);
+        replies.extend(crate::handlers::ep::settle(db.clone(), catalog, v).await?);
         // Push the achievement list on every spawn; the GF window
         // shows nothing without it and does not request it on open.
         replies.extend(crate::achievements::record(db.clone(), catalog.clone(), v, &[]).await?);

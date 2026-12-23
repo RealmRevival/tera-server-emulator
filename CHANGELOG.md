@@ -30,6 +30,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Crafting works: designs teach recipes, and materials and production points become dishes, jewels, ingots and Mahtnan's gear. Craft shops sell the designs for that gear.
 - Proficiency tests raise a crafting profession to the next grade, which opens its better recipes. A character can have one profession of each grade.
 - 224 teleporters stand in 151 dungeons; most of them lead out.
+- Enhancement points (EP) from level 65 on: large monsters, Vanguard requests and items give experience, and the points buy perks that work in fights.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

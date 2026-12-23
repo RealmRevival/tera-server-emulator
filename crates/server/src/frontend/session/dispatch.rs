@@ -413,6 +413,14 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     )
                                     .await?
                                 }
+                                online::WorkEvent::EpBegins => {
+                                    crate::handlers::ep::settle(
+                                        ctx.db.clone(),
+                                        &ctx.catalog,
+                                        active,
+                                    )
+                                    .await?
+                                }
                                 online::WorkEvent::PolishingExp(exp) => {
                                     crate::handlers::polishing::gain(
                                         ctx.db.clone(),

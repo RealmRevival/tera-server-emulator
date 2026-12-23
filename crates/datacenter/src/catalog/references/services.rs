@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 26, manifest.service_tables.len())?;
+    count("service tables", 27, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("inventory_expansion", "inventory_expansion.json", "Id"),
         ("flight_paths", "flight_paths.json", "Id"),
@@ -261,6 +261,25 @@ pub(super) fn check(
             granted(sets.name, id(row.id), "Effects", *passivity);
         }
     }
+    let ep = service(directory, manifest, "ep", "ep.json")?;
+    let system: crate::EpSystem = read_json(directory, ep.name)?;
+    ep.count(system.perks.len())?;
+    let mut keys = Keys::new();
+    for perk in &system.perks {
+        let key = id(perk.id);
+        ep.unique(&mut keys, key)?;
+        for level in &perk.levels {
+            for effect in &level.effects {
+                granted(ep.name, key, "Effects", effect.passivity);
+            }
+            for &(need, _) in &level.needs {
+                if system.perk(need).is_none() {
+                    let problem = format!("EP perk {} needs unknown perk {need}", perk.id);
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, problem));
+                }
+            }
+        }
+    }
     let polishings = service(
         directory,
         manifest,
@@ -287,6 +306,7 @@ pub(super) fn check(
             ("item index", id(item), &index.items),
         );
     }
+
     let crests = service(directory, manifest, "crests", "crests.json")?;
     let mut keys = Keys::new();
     for row in crests.json::<Value>()? {

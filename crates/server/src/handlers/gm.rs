@@ -218,6 +218,7 @@ async fn set_level(ctx: &ServerContext, visit: &mut Visit, level: i32) -> io::Re
     let mut frames = visit.apply_progression(updated, 0)?;
     if level < previous {
         frames.extend(crate::handlers::glyphs::settle(ctx.db.clone(), &ctx.catalog, visit).await?);
+        frames.extend(crate::handlers::ep::settle(ctx.db.clone(), &ctx.catalog, visit).await?);
         frames.push(visit.build_stat_update().encode()?);
     }
     frames.extend(visit.apply_vitals(vitals)?);

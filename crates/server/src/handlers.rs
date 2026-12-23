@@ -15,6 +15,7 @@ pub(crate) mod dressing_room;
 pub(crate) mod duel;
 pub(crate) mod dungeons;
 pub(crate) mod enchanting;
+pub(crate) mod ep;
 pub(crate) mod evolution;
 pub(crate) mod expansion;
 pub(crate) mod fishing;
@@ -100,6 +101,7 @@ type AchievementListPacket = RawPacket<{ opcode::C_REQUEST_ACHIEVEMENT_LIST }>;
 type SkillLearnListPacket = RawPacket<{ opcode::C_SKILL_LEARN_LIST }>;
 type SkillPolishingListPacket = RawPacket<{ opcode::C_RQ_SKILL_POLISHING_LIST }>;
 type SkillPolishingExpPacket = RawPacket<{ opcode::C_RQ_SKILL_POLISHING_EXP_INFO }>;
+type EpInfoPacket = RawPacket<{ opcode::C_LOAD_EP_INFO }>;
 type ClassEnhanceListPacket = RawPacket<{ opcode::C_CLASS_ENHANCE_SKILL_LIST }>;
 type StoreProductsPacket = RawPacket<{ opcode::C_REQUEST_INGAMESTORE_PRODUCT_LIST }>;
 type FacialPacket = RawPacket<{ opcode::C_FACIAL_ATTACHMENT }>;
@@ -141,6 +143,8 @@ pub enum Handler {
     Companions,
     /// The state of skill polishing; what changes it belongs to [`Self::Enchanting`].
     Polishing,
+    /// The state of enhancement points, as [`Self::Polishing`].
+    EpInfo,
     /// Vanguard requests and reputation.
     Vanguard,
     Party,
@@ -184,6 +188,7 @@ impl Handler {
             Self::Interactions => "session.route.interactions",
             Self::Trade => "session.route.trade",
             Self::Polishing => "session.route.polishing",
+            Self::EpInfo => "session.route.ep_info",
             Self::Vanguard => "session.route.vanguard",
             Self::Companions => "session.route.companions",
             Self::Party => "session.route.party",
@@ -283,6 +288,11 @@ impl Registry {
             C_RQ_SKILL_POLISHING_UNLOCK_OPTION => C_RQ_SKILL_POLISHING_UNLOCK_OPTION => Enchanting,
             C_RQ_SKILL_POLISHING_UPGRADE_LEVEL => C_RQ_SKILL_POLISHING_UPGRADE_LEVEL => Enchanting,
             C_RQ_SKILL_POLISHING_CHANGE_OPTION => C_RQ_SKILL_POLISHING_CHANGE_OPTION => Enchanting,
+            C_LOAD_EP_INFO => EpInfoPacket => EpInfo,
+            C_LEARN_EP_PERK => C_LEARN_EP_PERK => Enchanting,
+            C_LOAD_EP_PAGE => C_LOAD_EP_PAGE => Enchanting,
+            C_EXPAND_EP_PAGE => C_EXPAND_EP_PAGE => Enchanting,
+            C_REQUEST_RESET_EPPERK => C_REQUEST_RESET_EPPERK => Enchanting,
             C_EXPAND_INVEN_POCKET => C_EXPAND_INVEN_POCKET => Enchanting,
             C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT => C_RQ_ADD_ITEM_TO_DECOMPOSITION_CONTRACT => Enchanting,
             C_RQ_UPDATE_ITEM_TO_DECOMPOSITION_CONTRACT => C_RQ_UPDATE_ITEM_TO_DECOMPOSITION_CONTRACT => Enchanting,

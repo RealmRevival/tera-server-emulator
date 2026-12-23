@@ -2,6 +2,7 @@
 //! Character state: level, experience, vitals, guards, skills, cooldowns, abnormalities, speed, stamina, passivities and glyphs.
 
 use super::*;
+use crate::handlers::ep::GmChange;
 
 pub(super) async fn run(
     ctx: &ServerContext,
@@ -68,6 +69,34 @@ pub(super) async fn run(
                 ),
                 frames,
             ))
+        }
+        "add_ep" | "reset_ep" | "reset_epperk" => {
+            let change = match name {
+                "add_ep" => GmChange::Points(int(args, 0) as i32),
+                "reset_ep" => GmChange::Restart,
+                _ => GmChange::Clear,
+            };
+            let changed =
+                crate::handlers::ep::gm_change(ctx.db.clone(), &ctx.catalog, visit, change).await?;
+            Ok(match changed {
+                Some(frames) => Outcome::done("Enhancement points changed.".to_owned(), frames),
+                None => Outcome::fail("The character has no enhancement points yet."),
+            })
+        }
+        "learn_epperk" => {
+            let wanted = vec![(int(args, 0) as i32, int(args, 1) as i32)];
+            let learned =
+                crate::handlers::ep::buy(ctx.db.clone(), &ctx.catalog, visit, wanted).await?;
+            if !learned {
+                return Ok(Outcome::fail(
+                    "The perk belongs to another class or needs more points, levels or perks.",
+                ));
+            }
+            let frames = vec![
+                crate::handlers::ep::info(&ctx.catalog, visit)?,
+                visit.build_stat_update().encode()?,
+            ];
+            Ok(Outcome::done("Perk learned.".to_owned(), frames))
         }
         "add_hp" | "add_mp" | "mpfull" => {
             let mut vitals = visit.vitals();
