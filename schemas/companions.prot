@@ -162,3 +162,49 @@ packet S_DELETE_SERVANT {
     uint64 CompanionId;
     bool Success = true;
 }
+
+# The windows for automatic food and automatic potions. The first place is food for pets or a
+# potion for HP, the second a present for partners or a potion for MP; each with the percentage
+# below which it is used. 0 is an empty place. The settings belong to the character.
+packet C_REQUEST_SERVANT_AUTO_FEED_INFO {
+}
+
+packet S_REQUEST_SERVANT_AUTO_FEED_INFO {
+    int32 FirstItem;
+    int32 FirstPercent;
+    int32 SecondItem;
+    int32 SecondPercent;
+}
+
+packet C_CONFIRM_SERVANT_AUTO_FEED_INFO {
+    stamp Stamp;
+    int32 FirstItem;
+    int32 FirstPercent;
+    int32 SecondItem;
+    int32 SecondPercent;
+}
+
+# Closes the window.
+packet S_CONFIRM_SERVANT_AUTO_FEED_INFO {
+}
+
+packet C_REQUEST_SERVANT_AUTO_POTION_INFO {
+}
+
+packet S_REQUEST_SERVANT_AUTO_POTION_INFO {
+    int32 FirstItem;
+    int32 FirstPercent;
+    int32 SecondItem;
+    int32 SecondPercent;
+}
+
+packet C_CONFIRM_SERVANT_AUTO_POTION_INFO {
+    stamp Stamp;
+    int32 FirstItem;
+    int32 FirstPercent;
+    int32 SecondItem;
+    int32 SecondPercent;
+}
+
+packet S_CONFIRM_SERVANT_AUTO_POTION_INFO {
+}

@@ -9,9 +9,9 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    CompanionAbility, CompanionFood, CompanionTemplate, Companions, Decomposition, Document,
-    Element, EpSystem, FixedOutput, PolishingEffect, PolishingScroll, QuestNpc, SkillPolishing,
-    cache::QuestItemAmount, export::write_json,
+    CareSlot, CompanionAbility, CompanionFood, CompanionTemplate, Companions, Decomposition,
+    Document, Element, EpSystem, FixedOutput, PolishingEffect, PolishingScroll, QuestNpc,
+    SkillPolishing, cache::QuestItemAmount, export::write_json,
 };
 
 use super::{Attributes, class_index, fields, first_child, gear::GearTables, rows, sheets};
@@ -468,22 +468,66 @@ fn companions(doc: &Document) -> io::Result<Companions> {
             let category = row.integer("categoryId", 0);
             let mut all = categories.iter();
             let category = all.find(|entry| entry.integer("id", 0) == category);
+            let work = row.integer("type", 0);
+            // The values of other abilities mean something else.
+            let drinks = matches!(work, 6 | 7);
             let ability = CompanionAbility {
+                potions: if drinks {
+                    super::option_changes::item_ids(&row, "value1")
+                } else {
+                    Vec::new()
+                },
+                below: if drinks { row.precise("value2") } else { 0.0 },
                 id: row.integer("id", 0),
-                work: row.integer("type", 0),
+                work,
                 switch: category.is_some_and(|entry| entry.text("type") == "switch"),
                 kind: category.map_or(0, |entry| entry.integer("kind", 0)),
             };
             abilities.insert(ability.id, ability);
         }
     }
+    let (mut auto_meals, mut auto_potions) = (Vec::new(), Vec::new());
+    for sheet in sheets(doc, "ServantConfig")? {
+        auto_meals.extend(care_slots(doc, sheet, "AutoFeedPresentAbility")?);
+        auto_potions.extend(care_slots(doc, sheet, "AutoPotionAbility")?);
+    }
+    // The client's list names a scroll as well, which nobody eats.
+    for (slot, partner) in auto_meals.iter_mut().zip([false, true]) {
+        let known = |item: &u32| {
+            let mut foods = foods.iter();
+            foods.any(|food| food.item == *item && food.partner == partner)
+        };
+        slot.items.retain(known);
+    }
     Ok(Companions {
+        auto_meals,
+        auto_potions,
         storage,
         templates: templates.into_values().collect(),
         abilities: abilities.into_values().collect(),
         foods,
         levels: levels.into_values().collect(),
     })
+}
+
+/// The places of a window for what companions use by themselves, in order.
+fn care_slots(doc: &Document, sheet: Element<'_>, window: &str) -> io::Result<Vec<CareSlot>> {
+    let Some(window) = first_child(doc, Some(sheet), window)? else {
+        return Ok(Vec::new());
+    };
+    let mut slots = Vec::new();
+    for slot in doc.children(window)? {
+        let row = fields(doc, Some(slot))?;
+        let percent = |name| (row.precise(name) * 100.0).round() as i32;
+        let slot = CareSlot {
+            items: super::option_changes::item_ids(&row, "templateId"),
+            least: percent("min"),
+            most: percent("max"),
+        };
+        slots.push((row.integer("index", 0), slot));
+    }
+    slots.sort_by_key(|&(index, _)| index);
+    Ok(slots.into_iter().map(|(_, slot)| slot).collect())
 }
 
 /// The entries of the list at `path` in `sheet`.

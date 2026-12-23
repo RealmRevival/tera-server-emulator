@@ -76,6 +76,9 @@ pub enum RenameOutcome {
     Nothing,
 }
 
+/// Two items, 0 for none, each with the percentage below which a companion uses it.
+pub type CompanionCare = [(u32, i32); 2];
+
 const COLUMNS: &str = "id,template,name,level,exp,energy,fellowship,expires_at,slot_order,
     (SELECT group_concat(ability) FROM companion_switches WHERE companion_id=id)";
 
@@ -300,6 +303,28 @@ impl Store {
             params![companion, owner],
         )?;
         Ok(gone == 1)
+    }
+
+    /// What companions of `owner` use by themselves, as items and percentages.
+    pub fn companion_care(&self, owner: i32, kind: u8) -> Result<Option<CompanionCare>> {
+        self.connection
+            .prepare_cached(
+                "SELECT first_item,first_percent,second_item,second_percent
+                 FROM character_companion_care WHERE character_id=?1 AND kind=?2",
+            )?
+            .query_row(params![owner, kind], |row| {
+                Ok([(row.get(0)?, row.get(1)?), (row.get(2)?, row.get(3)?)])
+            })
+            .optional()
+    }
+
+    pub fn set_companion_care(&self, owner: i32, kind: u8, care: CompanionCare) -> Result<()> {
+        let [first, second] = care;
+        self.connection.execute(
+            "INSERT OR REPLACE INTO character_companion_care VALUES (?1,?2,?3,?4,?5,?6)",
+            params![owner, kind, first.0, first.1, second.0, second.1],
+        )?;
+        Ok(())
     }
 
     /// Remembers `companion` as the active one, or that none is.

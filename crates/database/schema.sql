@@ -103,6 +103,17 @@ CREATE TABLE IF NOT EXISTS owned_companions (
     active INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_companions_char ON owned_companions(character_id);
+-- What the companions of a character use by themselves, for a kind (0 food, 1 potions): two items
+-- and the percentage below which each is used.
+CREATE TABLE IF NOT EXISTS character_companion_care (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    kind INTEGER NOT NULL,
+    first_item INTEGER NOT NULL,
+    first_percent INTEGER NOT NULL,
+    second_item INTEGER NOT NULL,
+    second_percent INTEGER NOT NULL,
+    PRIMARY KEY (character_id, kind)
+);
 -- Abilities of companions that their owner has turned on.
 CREATE TABLE IF NOT EXISTS companion_switches (
     companion_id INTEGER NOT NULL REFERENCES owned_companions(id) ON DELETE CASCADE,
