@@ -7,7 +7,7 @@ use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, para
 use std::collections::HashSet;
 
 use crate::{
-    NewParcel, QuestEffects, QuestStart, Store,
+    NewParcel, QuestEffects, QuestStart, ShopPurchase, Store,
     inventory::changes::add_item,
     parcels::mail_copies,
     quest_progress::{apply_effects, insert_quest},
@@ -350,6 +350,34 @@ impl Store {
             )?
             .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect()
+    }
+
+    /// Pays `cost` points of a reputation for `goods` (items with their amounts), all or nothing.
+    pub fn buy_with_points(
+        &mut self,
+        owner: i32,
+        reputation: i32,
+        cost: u32,
+        goods: &[(u32, u32)],
+    ) -> Result<ShopPurchase> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let paid = tx.execute(
+            "UPDATE character_reputations SET points=points-?3
+             WHERE character_id=?1 AND reputation_id=?2 AND points>=?3",
+            params![owner, reputation, cost],
+        )?;
+        if cost == 0 || paid == 0 {
+            return Ok(ShopPurchase::TooLittle);
+        }
+        for &(item, amount) in goods {
+            if !add_item(&tx, owner, item, amount)? {
+                return Ok(ShopPurchase::BagFull);
+            }
+        }
+        tx.commit()?;
+        Ok(ShopPurchase::Bought)
     }
 
     /// Sets the points of a reputation, for GM commands.

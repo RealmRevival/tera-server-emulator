@@ -23,11 +23,11 @@ pub struct SaleStack {
     pub amount: u32,
 }
 
-/// How a purchase in a token shop ended. Only `Bought` changes the bag.
+/// How a purchase for something else than gold ended. Only `Bought` changes anything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TokenPurchase {
+pub enum ShopPurchase {
     Bought,
-    TooFewTokens,
+    TooLittle,
     BagFull,
 }
 
@@ -251,21 +251,21 @@ impl Store {
         token: u32,
         cost: u32,
         goods: &[(u32, u32)],
-    ) -> Result<TokenPurchase> {
+    ) -> Result<ShopPurchase> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let unpaid = remove_from(&tx, owner, Container::Inventory, token, cost)?;
         if cost == 0 || remove_from(&tx, owner, Container::Pocket, token, unpaid)? > 0 {
-            return Ok(TokenPurchase::TooFewTokens);
+            return Ok(ShopPurchase::TooLittle);
         }
         for &(item, amount) in goods {
             if !add_item(&tx, owner, item, amount)? {
-                return Ok(TokenPurchase::BagFull);
+                return Ok(ShopPurchase::BagFull);
             }
         }
         tx.commit()?;
-        Ok(TokenPurchase::Bought)
+        Ok(ShopPurchase::Bought)
     }
 
     /// Apply inventory deltas and currency together, or roll back the entire exchange.

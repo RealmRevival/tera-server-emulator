@@ -194,7 +194,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         travel: _,
         pegasus_map: _,
         merchant: _,
-        token_shop: _,
+        currency_shop: _,
         broker: _,
         broker_asked,
         pending_recipe: _,

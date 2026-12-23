@@ -527,26 +527,34 @@ pub fn trade_broker() -> TradeBroker {
     })
 }
 
-/// The shop a token opens when it is used from the bag (`services/token_shops.tsv`). Everything
-/// in it is paid with that token.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TokenShop {
-    pub token_id: u32,
-    /// Client menu that titles the window (`MenuList`).
-    pub menu_id: i32,
-    pub tabs: Vec<TokenShopTab>,
+/// What a shop takes instead of gold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Currency {
+    /// Copies of an item.
+    Token(u32),
+    /// Points of a reputation.
+    Reputation(i32),
 }
 
-/// One tab of a token shop, with its goods in shop order.
+/// A shop that takes something else than gold.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TokenShopTab {
+pub struct CurrencyShop {
+    pub currency: Currency,
+    /// Client menu that titles the window (`MenuList`).
+    pub menu_id: i32,
+    pub tabs: Vec<ShopTab>,
+}
+
+/// One tab of such a shop, with its goods in shop order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShopTab {
     /// `StrSheet_Npc` string that names the tab.
     pub name_id: i32,
-    /// Items with their price in tokens.
+    /// Items with their price; 0 when the client data has it, as for all that points buy.
     pub goods: Vec<(u32, i32)>,
 }
 
-impl TokenShop {
+impl CurrencyShop {
     /// What one `item` costs here, if the shop sells it.
     pub fn price(&self, item: u32) -> Option<i32> {
         self.tabs
@@ -555,35 +563,93 @@ impl TokenShop {
             .find(|&&(id, _)| id == item)
             .map(|&(_, price)| price)
     }
+
+    fn add(&mut self, name_id: i32, offer: (u32, i32)) {
+        match self.tabs.last_mut().filter(|tab| tab.name_id == name_id) {
+            Some(tab) => tab.goods.push(offer),
+            None => self.tabs.push(ShopTab {
+                name_id,
+                goods: vec![offer],
+            }),
+        }
+    }
 }
 
-fn token_shops() -> &'static HashMap<u32, TokenShop> {
-    static TABLE: OnceLock<HashMap<u32, TokenShop>> = OnceLock::new();
+fn token_shops() -> &'static HashMap<u32, CurrencyShop> {
+    static TABLE: OnceLock<HashMap<u32, CurrencyShop>> = OnceLock::new();
     TABLE.get_or_init(|| {
-        let mut table: HashMap<u32, TokenShop> = HashMap::new();
+        let mut table = HashMap::new();
         for row in rows(crate::tables::TOKEN_SHOPS) {
-            let (token_id, name_id) = (row.get(0), row.get(2));
-            let shop = table.entry(token_id).or_insert_with(|| TokenShop {
-                token_id,
+            let token_id = row.get(0);
+            let shop = table.entry(token_id).or_insert_with(|| CurrencyShop {
+                currency: Currency::Token(token_id),
                 menu_id: row.get(1),
                 tabs: Vec::new(),
             });
-            let offer = (row.get(3), row.get(4));
-            match shop.tabs.last_mut().filter(|tab| tab.name_id == name_id) {
-                Some(tab) => tab.goods.push(offer),
-                None => shop.tabs.push(TokenShopTab {
-                    name_id,
-                    goods: vec![offer],
-                }),
+            shop.add(row.get(2), (row.get(3), row.get(4)));
+        }
+        table
+    })
+}
+
+/// The shop that using token `token_id` opens, if it has one (`services/token_shops.tsv`).
+pub fn token_shop(token_id: u32) -> Option<&'static CurrencyShop> {
+    token_shops().get(&token_id)
+}
+
+/// The shops of merchants by menu (`services/point_shops.tsv`). Goods that nothing on the server
+/// can use yet are held back; a shop whose goods all are stays without tabs.
+fn merchant_shops() -> &'static HashMap<i32, CurrencyShop> {
+    static TABLE: OnceLock<HashMap<i32, CurrencyShop>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table: HashMap<i32, CurrencyShop> = HashMap::new();
+        for row in rows(crate::tables::POINT_SHOPS) {
+            let menu_id = row.get(1);
+            let shop = table.entry(menu_id).or_insert_with(|| CurrencyShop {
+                currency: Currency::Reputation(row.get(0)),
+                menu_id,
+                tabs: Vec::new(),
+            });
+            if row.text(5).is_empty() {
+                shop.add(row.get(2), (row.get(3), 0));
             }
         }
         table
     })
 }
 
-/// The shop that using token `token_id` opens, if it has one.
-pub fn token_shop(token_id: u32) -> Option<&'static TokenShop> {
-    token_shops().get(&token_id)
+/// Merchants that take something else than gold, with the menu of their shop.
+fn shop_npcs() -> impl Iterator<Item = ((u16, u32), &'static CurrencyShop)> {
+    rows(crate::tables::SHOP_NPCS).map(|row| {
+        let menu: i32 = row.get(2);
+        ((row.get(0), row.get(1)), &merchant_shops()[&menu])
+    })
+}
+
+/// The shop of the NPC `hunting_zone_id:template_id` that takes something else than gold.
+pub fn merchant_shop(hunting_zone_id: u16, template_id: u32) -> Option<&'static CurrencyShop> {
+    static TABLE: OnceLock<HashMap<(u16, u32), &'static CurrencyShop>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| shop_npcs().collect());
+    table.get(&(hunting_zone_id, template_id)).copied()
+}
+
+/// Where the button of the request window leads that takes a player to the merchants for points,
+/// and from which level on (`services/reputation_merchants_place.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MerchantsPlace {
+    pub min_level: i32,
+    pub zone_id: i32,
+    pub xyz: [f32; 3],
+}
+
+pub fn reputation_merchants_place() -> MerchantsPlace {
+    let mut rows = rows(crate::tables::REPUTATION_MERCHANTS_PLACE);
+    let row = rows.next().expect("one place");
+    MerchantsPlace {
+        min_level: row.get(0),
+        zone_id: row.get(1),
+        xyz: [row.get(2), row.get(3), row.get(4)],
+    }
 }
 
 /// Whether an NPC merchant should take `token_id` as payment

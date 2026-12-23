@@ -20,7 +20,7 @@ use tera_datacenter::{
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
-pub(crate) use reputation::gm_set_points;
+pub(crate) use reputation::{gm_set_points, points};
 
 use crate::{
     game::vanguard::{self as rules, Held},
@@ -99,8 +99,9 @@ pub async fn dispatch(
         }
         opcode::C_NPCGUILD_LIST => {
             let name = C_NPCGUILD_LIST::decode(packet)?.Name;
-            reputation::list(db, visit, &name).await
+            reputation::list(db, &catalog, visit, &name).await
         }
+        opcode::C_REQUEST_REPUTATION_STORE_TELEPORT => to_merchants(db, visit).await,
         _ => Ok(Vec::new()),
     }
 }
@@ -477,7 +478,7 @@ fn pay(
         match pay.kind {
             PayKind::Item => items.push((pay.item_id, pay.amount as u32)),
             PayKind::Reputation => {
-                let known = tera_assets::reputation(pay.reputation);
+                let known = catalog.reputation(pay.reputation);
                 reputation.extend(known.map(|known| ReputationPay {
                     reputation: pay.reputation,
                     points: pay.amount as i32,
@@ -547,7 +548,7 @@ async fn report(
         frames.extend(crate::handlers::polishing::gained(&catalog, visit).await?);
     }
     for gained in &paid.given.reputation {
-        frames.extend(reputation::paid(visit, gained)?);
+        frames.extend(reputation::paid(&catalog, visit, gained)?);
     }
     let title = catalog.quest(request.quest_id).map(|quest| &quest.title);
     frames.extend(item_messages(
@@ -723,11 +724,30 @@ async fn teleport(
     let Some(place) = places.find(|place| place.id == wanted.Place) else {
         return Ok(Vec::new());
     };
+    leave_for(db, visit, place.zone_id, [place.x, place.y, place.z]).await
+}
+
+/// Takes the player to the merchants for points, by the button of the window.
+async fn to_merchants(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let place = tera_assets::reputation_merchants_place();
+    if visit.character().Level < place.min_level {
+        // The client offers it only from this level on.
+        return Ok(Vec::new());
+    }
+    leave_for(db, visit, place.zone_id, place.xyz).await
+}
+
+async fn leave_for(
+    db: Database,
+    visit: &mut Visit,
+    zone: i32,
+    xyz: [f32; 3],
+) -> io::Result<Vec<Vec<u8>>> {
     if crate::handlers::travel::occupied(visit) || visit.combat.in_combat() {
         return system_message("SMT_TELEPORT_CANNOT_TELEPORT_IN_COMBAT_OR_PEGASUS", &[]);
     }
-    let (heading, xyz) = (visit.heading(), [place.x, place.y, place.z]);
-    crate::teleports::travel(db, visit, place.zone_id, xyz, heading).await
+    let heading = visit.heading();
+    crate::teleports::travel(db, visit, zone, xyz, heading).await
 }
 
 /// Starts the day of the character over, for GM commands.

@@ -345,8 +345,38 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - The weekly bonus needs 16 counted reports. Levels 65 to 67 have 4 a day from item level 439 on (2331, 2332, twice Celestial Arena), 2 a day from 410 to 438, which reach 16 only when the entries of eight calendar days fall into one week, and none below 410.
 - Works: the window, assignment by level and item level, progress alone and in a party, the tracker over relogs, the report, 16 counted reports a day with reduced pay afterwards, the resets, the weekly bonus, the teleport of a request, pay by mail for a full bag, reputation points and skill polishing experience. A request with progress outlasts a change of gear, the last report with full pay and the new day.
 - A kill in a party counts for the quests and requests of each member that took HP from the monster itself, at any distance, dead or alive. Emulator choices: the living members in the same space share the experience whether they struck or not, and without a party the last hit decides.
-- Confirmed by the client data and texts: limits, pay, levels, the reset on Wednesday, and that reports beyond the limit pay less and do not count for the week. Inferred: the hour of the reset (07:00), one report a day for requests without `repeat`, counts per character, who shares a kill, and the values in `progression/reputations.tsv`. Unknown: bonuses for a day, and the unnamed fields in `schemas/requests.prot`. Emulator choices: UTC, a look once a minute and within 30 seconds after the reset, no teleport in a fight or during a cast.
+- Confirmed by the client data and texts: limits, pay, levels, the reset on Wednesday, and that reports beyond the limit pay less and do not count for the week. Inferred: the hour of the reset (07:00), one report a day for requests without `repeat`, counts per character, and who shares a kill. Unknown: bonuses for a day, and the unnamed fields in `schemas/requests.prot`. Emulator choices: UTC, a look once a minute and within 30 seconds after the reset, no teleport in a fight or during a cast.
 - Unit tests cover the periods, limits, assignment, ways between continents, transactions, a clock that had run ahead and the extraction. Encrypted scenarios cover a hunt alone and in a party, a member far away, a dead and an idle one, a full bag, gear taken off, forged, early and repeated reports, relogs in between, a new day and week, the tracker, the teleport and a level that is too high. Ignored tests check the requests of a local GF catalog. Nothing is verified on desktop.
+
+## Shops for reputation points (2026-12-23)
+
+- Merchants that take points open contract 49. Prices, the grade an item takes, the first grade and the most points come from the client data (`ReputationItem`, `ReputationSystem`; catalog format 121). Which merchant sells what is in `services/point_shops.tsv` and `services/shop_npcs.tsv`. For 22 goods the client data has a price but the tab is not known (`tab_known` is `no`): they stand in the first tab of the only shop of their reputation, or with the consumables of the quartermaster. **Inferred.**
+- Shops: 609 Vanguard Initiative, glyph tokens and scrolls (183:2056, 183:2058); 6090 Vanguard Initiative, crystals (183:2057, 183:2059); 6160 Free Exodor (2000:60001, 2003:6000); 6170 Exodor Justicars (2000:60000).
+- Left out without a price in GF: 90168, 89787, 200940 to 200943 and 139096 to 139099 (609), 98681, 89739, 98676 and 206062 (616), 98681, 89738 and 98675 (617).
+- What the points of a day buy. A day is every request with full pay that the server hands out, at item level 446 or above:
+
+  | Level | Vanguard points | Free Exodor | Exodor Justicars |
+  | --- | ---: | ---: | ---: |
+  | 62 to 64 | 800 (16 hunts of 50) | - | - |
+  | 65 to 67 | 110 | - | - |
+  | 68, 69 | 110 | 1,000 | 1,000 |
+  | 70 | 50 | 1,750 | 1,750 |
+
+  | Goods | Points | Days at 65 to 69 | Days at 70 |
+  | --- | ---: | ---: | ---: |
+  | Glyph token of a class | 300 | 2.7 | 6 |
+  | Fine niveots, such as Focused or Savage | 400 | 3.6 | 8 |
+  | Vyrsks, such as Powerful or Keen | 600 | 5.5 | 12 |
+  | Mahtnan Option Change Scroll, weapon | 2,000 | 18 | 40 |
+  | Mahtnan Option Change Scroll, armour | 1,000 | 9 | 20 |
+  | Improved Dark Shard Feedstock (616, 617) | 400 | 0.4 | 0.2 |
+  | Skill Advancement Scroll III (616, 617) | 49, 48 | 0.05 | 0.03 |
+  | Skill Advancement Scrolls I and II (616) | 14 | 0.01 | 0.01 |
+  | Skill Optimization Scrolls I and II (617) | 32 | 0.03 | 0.02 |
+  | Held back: Tyrant's Soul (616), Lumikan's Horn Piece (617) | 9,600 | 9.6 | 5.5 |
+
+  The skill scrolls are cheap: one day at level 70 pays 35 of the best. That is the price in the client data. At another reputation (611, whose shop is not here) the same scrolls cost 1,000 to 4,000 points.
+- Unit tests cover the transaction, goods that do not fit, range and the extraction. Encrypted scenarios cover a purchase with the bytes of both windows, two commits at once, the next contract, too few points, a grade that is too low, goods that are not on offer, foreign contracts and requests of the other shop type, a full bag, walking away and the button of the request window. An ignored test finds a price for everything on offer in a local GF catalog. The windows are unverified on desktop.
 
 ## Skill polishing (2026-12-22)
 

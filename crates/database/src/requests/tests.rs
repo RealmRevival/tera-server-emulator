@@ -233,3 +233,41 @@ fn the_tracker_shows_only_held_requests() {
     assert!(store.request_state(1, TODAY).unwrap().tracked.is_empty());
     assert!(store.quest_journal(1).unwrap().is_empty());
 }
+
+#[test]
+fn points_and_goods_change_hands_together_or_not_at_all() {
+    let mut store = store();
+    store.limit_stacks(|_| 10).unwrap();
+    store.set_reputation(1, 609, 1_000).unwrap();
+    store.set_reputation(1, 616, 5_000).unwrap();
+    store.set_reputation(2, 609, 5_000).unwrap();
+    let held = |store: &Store| -> u32 {
+        let items = store.items(1, crate::Container::Inventory).unwrap();
+        let bought = items.iter().filter(|item| item.template == 50);
+        bought.map(|item| item.amount).sum()
+    };
+    // Too few, although another reputation and another character have the rest. A free purchase
+    // does not exist, and neither does one with a reputation nobody has.
+    for (reputation, cost) in [(609, 1_001), (609, u32::MAX), (609, 0), (617, 1)] {
+        let outcome = store.buy_with_points(1, reputation, cost, &[(50, 1)]);
+        assert_eq!(outcome.unwrap(), crate::ShopPurchase::TooLittle);
+    }
+    // The first item would fit, all of them do not.
+    let slots = store
+        .container_slots(1, crate::Container::Inventory)
+        .unwrap();
+    let goods = [(50, 1), (51, slots * 10)];
+    let outcome = store.buy_with_points(1, 609, 400, &goods).unwrap();
+    assert_eq!(outcome, crate::ShopPurchase::BagFull);
+    assert_eq!(held(&store), 0);
+    assert_eq!(store.reputations(1).unwrap(), [(609, 1_000), (616, 5_000)]);
+    // Two purchases that each could pay alone: the second finds too few.
+    let outcomes = [(); 2].map(|()| store.buy_with_points(1, 609, 600, &[(50, 3)]).unwrap());
+    assert_eq!(
+        outcomes,
+        [crate::ShopPurchase::Bought, crate::ShopPurchase::TooLittle]
+    );
+    assert_eq!(held(&store), 3);
+    assert_eq!(store.reputations(1).unwrap(), [(609, 400), (616, 5_000)]);
+    assert_eq!(store.reputations(2).unwrap(), [(609, 5_000)]);
+}

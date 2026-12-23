@@ -163,7 +163,8 @@ Server-side combat and world rules live in curated TSV tables in `assets/game` a
   walls or go to every player (`combat/npc/projectiles.tsv`). GF ships their speed, distance, muzzle,
   life time and areas.
 - **Shops:** what merchants and tokens sell, and for how much. The client ships only the titles of
-  windows and tabs (`assets/game/services/`).
+  windows and tabs (`assets/game/services/`), and for reputation points also price and grade
+  (`ReputationItem`), but not the shop. GF adds 65 goods and takes the price of 41 away.
 - **Quest & world tasks:** quest movie/teleport/item-use stages, work-object effects,
   teleport coordinates, and NPC quest phase windows (`assets/world/`).
 - **Dungeons:** GF ships the dungeons of the matching window with levels, item level, coins and

@@ -176,7 +176,7 @@ fn tokens_open_the_shop_that_takes_them() {
         let mut prices = HashMap::new();
         for &(item, price) in shop.tabs.iter().flat_map(|tab| &tab.goods) {
             rows += 1;
-            assert!(item > 0 && price > 0, "{}: {item}", shop.token_id);
+            assert!(item > 0 && price > 0, "{:?}: {item}", shop.currency);
             // Requests name only the item, so it has one price in every tab.
             assert_eq!(*prices.entry(item).or_insert(price), price);
         }
@@ -211,6 +211,36 @@ fn tokens_open_the_shop_that_takes_them() {
     assert_eq!(taken, [true, true, true, false]);
     let both = |&token: &u32| merchant_takes_token(token) && token_shop(token).is_some();
     assert_eq!((0..1_000_000).find(both), None);
+}
+
+#[test]
+fn merchants_take_points_for_what_can_be_used() {
+    // Both quartermasters of Highwatch have the same shop, the crystal merchants another one.
+    let shop = merchant_shop(183, 2058).unwrap();
+    assert_eq!(merchant_shop(183, 2056), Some(shop));
+    assert_eq!(
+        (shop.currency, shop.menu_id),
+        (Currency::Reputation(609), 609)
+    );
+    assert_eq!(merchant_shop(183, 2059).unwrap().menu_id, 6090);
+    // The client data has the prices.
+    assert_eq!((shop.price(97000), shop.price(98423)), (Some(0), None));
+    assert_eq!(merchant_shop(183, 2045), None);
+    // Every item stands once in its shop, whether it is held back or not.
+    let mut seen = std::collections::HashSet::new();
+    let (mut sold, mut held) = (0, 0);
+    for row in crate::table::rows(tables::POINT_SHOPS) {
+        assert!(seen.insert((row.get::<i32>(1), row.get::<u32>(3))));
+        assert!(["yes", "no"].contains(&row.text(4)));
+        if row.text(5).is_empty() {
+            sold += 1;
+        } else {
+            held += 1;
+        }
+    }
+    assert_eq!((sold, held), (53, 54));
+    let place = reputation_merchants_place();
+    assert_eq!((place.min_level, place.zone_id), (65, 7031));
 }
 
 #[test]

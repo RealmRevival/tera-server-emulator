@@ -15,7 +15,7 @@ use tera_datacenter::{RuntimeCatalog, Storefront};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    handlers::{broker, mail::Draft, token_shop},
+    handlers::{broker, currency_shop, mail::Draft},
     inventory,
     persistence::{Database, with_database},
     social::{system_chat, system_message},
@@ -313,7 +313,7 @@ pub fn close_if_outside(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     {
         return cancel(visit);
     }
-    let mut frames = token_shop::close_if_outside(visit)?;
+    let mut frames = currency_shop::close_if_outside(visit)?;
     frames.extend(broker::close_if_outside(visit)?);
     Ok(frames)
 }
@@ -321,7 +321,7 @@ pub fn close_if_outside(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
 /// Ends every trade with an NPC or in a token shop. Only one can be open.
 pub(crate) fn cancel_all(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = cancel(visit)?;
-    frames.extend(token_shop::cancel(visit)?);
+    frames.extend(currency_shop::cancel(visit)?);
     frames.extend(broker::cancel(visit)?);
     Ok(frames)
 }
@@ -364,7 +364,7 @@ pub async fn dispatch(
     packet: &[u8],
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
     if let Some(frames) =
-        token_shop::dispatch(db.clone(), catalog.clone(), visit, code, packet).await?
+        currency_shop::dispatch(db.clone(), catalog.clone(), visit, code, packet).await?
     {
         return Ok(Some(frames));
     }

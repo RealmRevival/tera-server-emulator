@@ -233,7 +233,7 @@ pub struct Contracts {
     pub(crate) pegasus_map: Option<(i32, [f32; 3])>,
     pub ingame_store: Option<i32>,
     pub merchant: Option<Merchant>,
-    pub(crate) token_shop: Option<crate::handlers::token_shop::TokenShop>,
+    pub(crate) currency_shop: Option<crate::handlers::currency_shop::OpenShop>,
     pub(crate) broker: Option<crate::handlers::broker::Window>,
     /// When the player last looked through offers. It outlives the window.
     pub(crate) broker_asked: Option<tokio::time::Instant>,
@@ -279,7 +279,7 @@ impl Contracts {
             || self.travel.is_some()
             || self.ingame_store.is_some()
             || self.merchant.is_some()
-            || self.token_shop.is_some()
+            || self.currency_shop.is_some()
             || self.broker.is_some()
     }
 

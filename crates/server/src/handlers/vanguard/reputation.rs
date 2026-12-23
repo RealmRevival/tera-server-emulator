@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Reputation points: what requests pay, the reputation window, and a GM command. Nothing takes
-//! points yet.
+//! Reputation points: what requests pay, the reputation window, and a GM command. Shops that take
+//! points are in [`crate::handlers::currency_shop`].
 
 use super::*;
-use tera_assets::Reputation;
 use tera_database::ReputationPaid;
+use tera_datacenter::Reputation;
 
-fn update(visit: &Visit, reputation: Reputation, points: i32) -> io::Result<Vec<u8>> {
+fn update(visit: &Visit, reputation: &Reputation, points: i32) -> io::Result<Vec<u8>> {
     S_UPDATE_NPCGUILD {
         GameId: visit.game_id(),
         Group: reputation.group,
@@ -18,9 +18,24 @@ fn update(visit: &Visit, reputation: Reputation, points: i32) -> io::Result<Vec<
     .encode()
 }
 
+/// Shows the points left after a purchase.
+pub(crate) fn points(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    id: i32,
+    left: i32,
+) -> io::Result<Option<Vec<u8>>> {
+    let known = catalog.reputation(id);
+    known.map(|known| update(visit, known, left)).transpose()
+}
+
 /// Shows a payment, or that the character cannot hold more points.
-pub(super) fn paid(visit: &Visit, paid: &ReputationPaid) -> io::Result<Vec<Vec<u8>>> {
-    let Some(reputation) = tera_assets::reputation(paid.reputation) else {
+pub(super) fn paid(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    paid: &ReputationPaid,
+) -> io::Result<Vec<Vec<u8>>> {
+    let Some(reputation) = catalog.reputation(paid.reputation) else {
         return Ok(Vec::new());
     };
     if paid.gained == 0 {
@@ -41,7 +56,12 @@ pub(super) fn paid(visit: &Visit, paid: &ReputationPaid) -> io::Result<Vec<Vec<u
 }
 
 /// The reputations of the named character, who has to be online. No name is the player's own.
-pub(super) async fn list(db: Database, visit: &Visit, name: &str) -> io::Result<Vec<Vec<u8>>> {
+pub(super) async fn list(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    name: &str,
+) -> io::Result<Vec<Vec<u8>>> {
     let name = name.trim();
     let own = name.is_empty() || name == visit.character().Name;
     let (owner, game_id) = if own {
@@ -57,7 +77,7 @@ pub(super) async fn list(db: Database, visit: &Visit, name: &str) -> io::Result<
     })
     .await?;
     let entries = held.into_iter().filter_map(|(id, points)| {
-        let reputation = tera_assets::reputation(id)?;
+        let reputation = catalog.reputation(id)?;
         Some(ReputationEntry {
             Group: reputation.group,
             Reputation: id,
@@ -76,11 +96,12 @@ pub(super) async fn list(db: Database, visit: &Visit, name: &str) -> io::Result<
 /// Sets the points of a reputation, for GM commands. `None` for an unknown one.
 pub(crate) async fn gm_set_points(
     db: Database,
+    catalog: &RuntimeCatalog,
     visit: &Visit,
     id: i32,
     points: i32,
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
-    let Some(reputation) = tera_assets::reputation(id) else {
+    let Some(reputation) = catalog.reputation(id) else {
         return Ok(None);
     };
     let owner = visit.character().Id;

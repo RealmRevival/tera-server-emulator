@@ -82,7 +82,6 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/dismantle_random.tsv` | Random outputs of dismantling per `DecompositionData` row and enchant: chance and amount range (both ends included). The client data names the same items but not their chances or amounts; fixed outputs come from the client data |
 | `progression/enchanting.tsv` | One enchant attempt per `materialEnchantId` and current level: chance, failure bonus in 1/10,000, chances to lose a level and to be damaged, whether the window hides the chance, price and materials (`item:amount`). Holds the rows client items use, without rows 1125 to 1144 and rows 1103, 1106, 1109 and 1112 from +10, whose costs do not agree with the client data |
 | `progression/repair.tsv` | Price and materials to repair a damaged item, per `materialRepairId` and enchant; every listed repair is certain |
-| `progression/reputations.tsv` | Reputations that requests pay points for: heading in the window, grade, and the most points a character can hold. GF does not ship them, so all three are inferred |
 | `progression/skill_polishing_exp.tsv` | Total skill polishing experience at which each level ends, from level 0, and the points the level gives |
 | `progression/skill_polishing_items.tsv` | Skill polishing experience of items: used from the bag (`use`), on pickup (`pickup`), or on pickup for the party (`party`), and the character level an item from the bag needs |
 | `services/adventure_coin_items.tsv` | Adventure coins of the item skills, with their certainty: known, or read from the name of the item |
@@ -99,6 +98,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/reusable_travel_items.tsv` | Teleport scrolls and Village Atlases that stay in the bag when used |
 | `services/token_shops.tsv` | The shop each token item opens when used: menu (window title, `MenuList`), tab (`StrSheet_Npc`), item and price in tokens, in shop order. Only tokens and goods that the client has and names are listed |
 | `services/token_merchants.tsv` | Tokens without a shop of their own that NPCs take: menu and NPC (hunting zone and template). Only used to tell the player; those shops are not modelled |
+| `services/point_shops.tsv` | Goods of the shops for reputation points in shop order: reputation, menu (window title, `MenuList`), tab (`StrSheet_Npc`), item, whether the tab is known or inferred, and why an item is held back, if it is. Prices and grades come from the client data |
+| `services/shop_npcs.tsv` | Merchants that take something else than gold, and the menu of their shop |
+| `services/reputation_merchants_place.tsv` | Where the button of the request window leads, and from which level on |
 | `services/trade_broker.tsv` | Fees and limits of the trade broker, each with its certainty. The client data names the fees and the limit of offers without their values; a text of the client names the three days of the average price |
 | `progression/levels.tsv` | Cumulative XP threshold to leave each level (`StatByLevel.expNeeded`) |
 | `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |
