@@ -146,7 +146,12 @@ async fn summon_skills_call_an_owned_npc_and_replace_it_on_recast() {
     let mut client = TestClient::connect(address, "first", 1).await;
 
     client.send(cast(240_100, 0)).await;
-    let frames = frames_until_end(&mut client).await;
+    let mut frames = frames_until_end(&mut client).await;
+    // The shadow comes from a queue of its own, on a slow machine after the end of the cast.
+    let is_spawn = |frame: &Vec<u8>| field_u16(frame, 2).unwrap() == opcode::S_SPAWN_NPC;
+    while !frames.iter().any(is_spawn) {
+        frames.push(client.read().await);
+    }
     let shadow = frames
         .iter()
         .find(|frame| field_u16(frame, 2).unwrap() == opcode::S_SPAWN_NPC)
