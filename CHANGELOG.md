@@ -22,6 +22,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Hits no longer arrive late while the server is busy saving.
 - Villagers with nothing to say no longer open an empty window, and untranslated names are no longer shown.
 - Enraged monsters fight with patterns of their own: other attacks, other chances, and some call helpers.
+- Bosses without a pattern of their own, such as Hellen and Kethro, keep the enraged versions of their attacks for their rage.
 
 ## [0.6.0-alpha] - 2026-12-23
 
