@@ -363,9 +363,13 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
     Ok(templates)
 }
 
+/// Where the client's map shows its NPCs. The list kept by hand (`StrSheet_NpcLocManual`) adds
+/// whoever the other one lacks; for the ten people in both, it only says again where they stand.
 fn read_spawns(doc: &Document) -> io::Result<BTreeMap<i32, Vec<Placement>>> {
     let mut spawns = BTreeMap::<_, Vec<_>>::new();
+    let mut listed = HashSet::new();
     for sheet in ["StrSheet_NpcLoc", "StrSheet_NpcLocManual"] {
+        let mut found = HashSet::new();
         rows(doc, sheet, |entry| {
             let zone = entry.integer("huntingZoneId", 0);
             let template = entry.integer("templateId", 0);
@@ -379,7 +383,11 @@ fn read_spawns(doc: &Document) -> io::Result<BTreeMap<i32, Vec<Placement>>> {
                 let Ok(continent) = continent.trim().parse::<i32>() else {
                     continue;
                 };
+                if listed.contains(&(continent, zone, template)) {
+                    continue;
+                }
                 if let Some(position) = read_position(&mut coordinates.split(',')) {
+                    found.insert((continent, zone, template));
                     spawns.entry(continent).or_default().push(Placement::new(
                         continent,
                         (zone, template),
@@ -388,6 +396,7 @@ fn read_spawns(doc: &Document) -> io::Result<BTreeMap<i32, Vec<Placement>>> {
                 }
             }
         })?;
+        listed.extend(found);
     }
     Ok(spawns)
 }
@@ -530,6 +539,44 @@ fn ambient_placements(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_kept_by_hand_only_adds_whom_the_other_one_lacks() {
+        use super::super::vanguard::tests::{Row, document};
+        let entry = |template, at: &str| {
+            let place = vec![
+                ("huntingZoneId", Value::Integer(63)),
+                ("templateId", Value::Integer(template)),
+                ("string", Value::Text(at.to_owned())),
+            ];
+            Row("String", place, vec![])
+        };
+        let doc = document(Row(
+            "Root",
+            vec![],
+            vec![
+                Row(
+                    "StrSheet_NpcLoc",
+                    vec![],
+                    vec![
+                        entry(1107, "7005#1151,3611,1779"),
+                        entry(2, "7005#1,1,1|7005#9,9,9"),
+                    ],
+                ),
+                Row(
+                    "StrSheet_NpcLocManual",
+                    vec![],
+                    vec![entry(1107, "7005#917,3878,1777"), entry(1108, "7005#5,5,5")],
+                ),
+            ],
+        ));
+        let spawns = read_spawns(&doc).unwrap();
+        let places: Vec<_> = spawns[&7005]
+            .iter()
+            .map(|spawn| (spawn.template_id, spawn.x))
+            .collect();
+        assert_eq!(places, [(1107, 1151.0), (2, 1.0), (2, 9.0), (1108, 5.0)]);
+    }
 
     #[test]
     fn hp_above_32_bits_keeps_its_value() {

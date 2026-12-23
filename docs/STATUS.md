@@ -299,6 +299,8 @@ Level up (2026-12-23). It filled HP and MP only to the values of the class, so a
 
 The battle of Shadetree twice (2026-12-23). The stages of 59906 kept by hand brought allies, monsters and the Argon Predator for tasks 3 and 5, and so do the events of that map since they run. The stages of these two tasks are gone. That of task 4 stays, because after a new login the events are over; a stage only brings an actor that does not stand there already. A walk with the GF catalog meets one of each.
 
+Ten people in two places (2026-12-23). GF lists places in `StrSheet_NpcLoc` and, kept by hand, in `StrSheet_NpcLocManual`. Ten people are in both with different places: Adela, Mukhem, Troius and Samael in Velika, Hailana, Gredianus, Yunari, Henan, Gaderong and Ramull elsewhere. The second list only adds whom the first one lacks. **Inferred:** which of the two places is right.
+
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 
 ## Abnormality stats and immunities (2026-12-22)

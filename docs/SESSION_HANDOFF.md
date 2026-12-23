@@ -2,6 +2,7 @@
 
 ## Latest changes
 
+- **2026-12-23 ten people stand in one place (`runtime_extraction/world_npcs.rs`; catalog format 137: the launcher rebuilds it on the next start, or run `build-catalog`; terrain, collision and paths stay valid)**: Adela, Mukhem, Troius and Samael in Velika and six others stood in two places, because two lists of the client name them. The one kept by hand only adds whom the other one lacks. **Inferred**: which place is right. A rebuilt catalog differs in these ten rows of `spawns.tsv` alone. On desktop: look for the four in Velika and compare them with their marks on the map.
 - **2026-12-23 the battle of Shadetree comes once (`quests/instances`, `npcs/spawn.rs`; no catalog rebuild)**: Allies, monsters and the Argon Predator of 59906 stood there twice, from the stages kept by hand and from the events of the map, which work by now. The stages of tasks 3 and 5 are gone (28 rows of `encounter_spawns.tsv` became 5), with the three rules of `828` that belonged to them. The allies of task 4 stay for whoever logs in there; a stage brings only whom it does not find within 100 units.
   - Custom tables: a stage that repeats what an event brings no longer doubles it.
   - The ignored test `nobody_is_in_two_places_on_stepstone` goes through every task of the missions with the GF catalog.

@@ -75,6 +75,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - People of the story on Stepstone Isle stand only where the story has them: no more six Anyas in the village and the camp.
 - A level up fills HP and MP completely, including what your equipment adds.
 - The battle of Shadetree no longer brings your allies, the monsters and the Argon Predator twice.
+- Ten people, among them Adela and Samael in Velika, no longer stand in two places at once.
 
 ## [0.5.1-alpha] - 2026-12-23
 
