@@ -42,6 +42,8 @@ pub enum CancelCondition {
     CombatEnded = 28,
     /// The character enters the game.
     LoggedIn = 32,
+    /// The holder's runemarks are gone.
+    RunemarksGone = 33,
 }
 
 /// Sorts of [`CancelCondition::Reaction`]. A stun is one too, but nothing asks for it alone.

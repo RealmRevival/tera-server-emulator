@@ -100,7 +100,8 @@ fn wide_circles_and_far_rings_are_kept_and_malformed_ones_are_not() {
     let doc = document(elements, attributes, &names, "");
     // The second area of this skill needs sight.
     let skill = Some((118, 5_000, 4_110));
-    let impacts = read_impacts(&doc, doc.root().unwrap(), 1.0, 0.0, &|_| None, skill).unwrap();
+    let impacts =
+        read_impacts(&doc, doc.root().unwrap(), 1.0, 0.0, &|_| None, skill, false).unwrap();
     assert_eq!(impacts.strikes.len(), 1);
     let kept: Vec<_> = impacts.strikes[0]
         .areas
@@ -171,7 +172,8 @@ fn fixed_changes_are_shares_up_to_five_and_go_to_the_side_they_name() {
         "value",
     ];
     let doc = document(elements, attributes, &names, text);
-    let read = |skill| read_impacts(&doc, doc.root().unwrap(), 1.0, 0.0, &|_| None, skill).unwrap();
+    let read =
+        |skill| read_impacts(&doc, doc.root().unwrap(), 1.0, 0.0, &|_| None, skill, false).unwrap();
     let impacts = read(Some((9, 502, 1_106)));
     let changes: Vec<_> = impacts.strikes[0]
         .areas

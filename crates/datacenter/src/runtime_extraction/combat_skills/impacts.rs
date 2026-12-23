@@ -20,11 +20,13 @@ pub(super) fn read_impacts(
     total_atk: f64,
     motions: &dyn Fn((u32, u32)) -> Option<tera_assets::AreaReactions>,
     npc: Option<(u16, u32, u32)>,
+    keep_places: bool,
 ) -> io::Result<Impacts> {
     let mut result = Impacts::default();
-    let keep_places = npc.is_some_and(|skill| {
-        tera_assets::npc_skill_has_conditions(skill) || tera_assets::npc_skill_removes(skill)
-    });
+    let keep_places = keep_places
+        || npc.is_some_and(|skill| {
+            tera_assets::npc_skill_has_conditions(skill) || tera_assets::npc_skill_removes(skill)
+        });
     // Walls shelter from a projectile, unless its rule says otherwise.
     let sheltered = npc
         .filter(|_| fields(doc, Some(skill)).is_ok_and(|attrs| is_projectile(&attrs)))

@@ -431,6 +431,7 @@ impl Online {
             let Some(duel) = player.duel.take() else {
                 continue;
             };
+            let _ = player.work_mailbox.try_send(WorkEvent::DuelEnded);
             for debuff in duel.debuffs {
                 let _ = player
                     .work_mailbox

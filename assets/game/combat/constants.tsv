@@ -66,3 +66,6 @@ untargeted_pc_damage_medium	0.8
 untargeted_pc_damage_small	0.9
 warning_hp_ratio	0.25
 weapon_attack_rate	3
+runemark_max	7
+runemark_life_ms	15000
+rune_burst_range	750

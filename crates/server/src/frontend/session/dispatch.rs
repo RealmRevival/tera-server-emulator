@@ -279,6 +279,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     send_queued(&mut session.out, active).await?;
                                     crate::inventory::initial(ctx.db.clone(), ctx.catalog.clone(), active).await?
                                 }
+                                online::WorkEvent::DuelEnded => active.clear_runemarks()?,
                                 online::WorkEvent::EndAbnormality(id) => {
                                     active.end_abnormalities(|carried| carried == id)?
                                 }

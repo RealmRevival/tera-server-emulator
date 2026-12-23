@@ -69,6 +69,18 @@ pub struct SkillPlacement {
     pub at_end: bool,
 }
 
+/// A projectile of a `delayed` targeting: it follows a strike that found the runemarks it needs,
+/// and chases its target.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+pub struct Burst {
+    /// Position of the targeting it follows.
+    pub after: u32,
+    pub skill_id: u32,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub delay_ms: i32,
+}
+
 /// `Targeting/Cost@mp` of a player skill.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase", default)]
@@ -218,7 +230,8 @@ pub struct SkillArea {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub on_ground: bool,
     /// Its `(targeting, area)` place, set in NPC skills of which an area strikes only some of
-    /// the creatures it reaches (`combat/npc/target_conditions.tsv`).
+    /// the creatures it reaches (`combat/npc/target_conditions.tsv`), and in player skills that
+    /// deal with runemarks (`combat/skills/runemarks.tsv`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<(u32, u32)>,
     /// The fixed change of HP it causes besides its attack.
@@ -621,6 +634,9 @@ pub struct PlayerSkill {
     /// Projectiles the skill puts down.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub placements: Vec<SkillPlacement>,
+    /// Projectiles that follow a strike on runemarks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bursts: Vec<Burst>,
     /// `Projectile@lifeTime` of a projectile skill; zero ends it after its last targeting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life_ms: Option<u32>,

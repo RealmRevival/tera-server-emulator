@@ -217,6 +217,60 @@ pub fn support_aggro(template_id: u32, skill_id: u32) -> Option<f64> {
         .copied()
 }
 
+/// What an area of a skill has to do with runemarks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunemarkRule {
+    /// Its place in the skill.
+    pub targeting: u32,
+    pub area: u32,
+    /// It is meant for the marks the Valkyrie holds itself after their enemy died.
+    pub own: bool,
+    /// Marks its hit adds, or takes when negative.
+    pub count: i32,
+    /// How many marks it needs.
+    pub marks: std::ops::RangeInclusive<u32>,
+}
+
+/// The runemark rules of `skill_id` (`combat/skills/runemarks.tsv`).
+pub fn runemark_rules(template_id: u32, skill_id: u32) -> &'static [RunemarkRule] {
+    static TABLE: OnceLock<HashMap<(i32, u32), Vec<RunemarkRule>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table = HashMap::<_, Vec<RunemarkRule>>::new();
+            for row in rows(crate::tables::SKILL_RUNEMARKS) {
+                let class: i32 = row.get(0);
+                let rule = RunemarkRule {
+                    targeting: row.get(1),
+                    area: row.get(2),
+                    own: row.get::<u8>(3) != 0,
+                    count: row.get(4),
+                    marks: row.get(5)..=row.get(6),
+                };
+                for skill in ids::<u32>(&row, 7) {
+                    table.entry((class, skill)).or_default().push(rule.clone());
+                }
+            }
+            table
+        })
+        .get(&(class_of(template_id), skill_id))
+        .map_or(&[], Vec::as_slice)
+}
+
+/// The abnormality of a Valkyrie from the runemark with this number on, and the one it gets when
+/// the marked enemy dies with so many (`combat/skills/runemark_gifts.tsv`); `0` for none.
+pub fn runemark_gifts(marks: u32) -> (u32, u32) {
+    static TABLE: OnceLock<HashMap<u32, (u32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::RUNEMARK_GIFTS)
+                .map(|row| (row.get(0), (row.get(1), row.get(2))))
+                .collect()
+        })
+        .get(&marks)
+        .copied()
+        .unwrap_or_default()
+}
+
 /// The shares of its maximum HP and MP a dead player gets up with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Resurrection {

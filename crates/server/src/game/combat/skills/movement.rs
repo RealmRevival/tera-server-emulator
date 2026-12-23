@@ -134,7 +134,8 @@ pub(super) fn plan_dash(
 /// Where a `catchBack` skill puts its caster: behind the target, facing it.
 /// The spot must be walkable from the target and from
 /// the caster; retries shrink the gap toward the target's body until it
-/// is. `None` without a target in reach or a walkable spot.
+/// is. `None` without a target in reach or a walkable spot. Backstab of the Valkyrie finds only
+/// the enemy that carries its runemarks.
 pub(super) fn plan_catch_back(
     npcs: &WorldNpcs,
     visit: &Visit,
@@ -143,8 +144,16 @@ pub(super) fn plan_catch_back(
     explicit: u64,
 ) -> Option<([f32; 3], i16)> {
     let (xyz, heading) = aim;
-    let target = aimed_target(npcs, visit, xyz, heading, skill.attack_range, explicit)?;
+    let marks = !tera_assets::runemark_rules(skill.template_id, skill.skill_id).is_empty();
+    let target = if marks {
+        visit.marked_enemy()?
+    } else {
+        aimed_target(npcs, visit, xyz, heading, skill.attack_range, explicit)?
+    };
     let (at, facing, radius) = npcs.lock().npc_body(visit.world_space(), target)?;
+    if marks && dist_sq(at, xyz).sqrt() > skill.attack_range + radius {
+        return None;
+    }
     let behind = f32::from(facing) * (std::f32::consts::PI / 32_768.0) + std::f32::consts::PI;
     let zone = visit.location().0;
     let mut gap = radius + BODY_GAP;

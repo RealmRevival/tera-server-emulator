@@ -50,6 +50,7 @@ mod hits;
 pub(crate) mod loot;
 mod placed;
 mod revive;
+mod runemarks;
 mod skills;
 mod support;
 mod triggers;
@@ -87,6 +88,7 @@ pub struct CombatState {
     lock_mp: i32,
     /// Stages the last charge with [`tera_datacenter::PlayerSkill::charge_stages`] has begun.
     paid_stages: u32,
+    runemarks: runemarks::Runemarks,
     /// Projectiles in the air that help the caster's side.
     flying: Vec<support::Flying>,
     flights: Vec<Flight>,
@@ -564,6 +566,7 @@ impl CombatState {
             self.target_bars.deadline(),
             self.reaction_ends,
             self.edge.deadline(),
+            self.runemarks.deadline(),
         ]
         .into_iter()
         .flatten()

@@ -119,7 +119,6 @@ impl SpawnedNpc {
         self.abnormality_ticks.clear();
         self.stat_links.clear();
         self.abnormality_strength.clear();
-        self.weak_points.clear();
         self.clear_aggro();
         self.end_anger();
         if self.encounter.is_none() && self.event_territory.is_none() && self.summoner.is_none() {

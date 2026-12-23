@@ -11,8 +11,9 @@ pub(super) fn skill_abnormalities(
     rate: f32,
     landing: &dyn Fn(u32) -> tera_assets::AbnormalityLanding,
     npc: Option<(u16, u32, u32)>,
+    keep_places: bool,
 ) -> io::Result<(Vec<SelfAbnormality>, Vec<crate::combat::TargetAbnormality>)> {
-    let keep_places = npc.is_some_and(tera_assets::npc_skill_has_conditions);
+    let keep_places = keep_places || npc.is_some_and(tera_assets::npc_skill_has_conditions);
     let mut out = Vec::new();
     let mut targets = Vec::new();
     let on_shot = attrs.integer("abnormalityOnShot", 0);
@@ -144,6 +145,47 @@ pub(super) fn skill_placements(
         }
     }
     Ok(placements)
+}
+
+/// The projectiles of `delayed` targetings, each with the position of the targeting that has its
+/// ID. They follow it when it strikes.
+pub(super) fn bursts(
+    doc: &Document,
+    skill: Element<'_>,
+    rate: f32,
+) -> io::Result<Vec<crate::combat::Burst>> {
+    let mut found = Vec::new();
+    let Some(targetings) = targeting_list(doc, skill)? else {
+        return Ok(found);
+    };
+    let mut leaders = HashMap::new();
+    let mut index = 0;
+    for targeting in doc.children(targetings)? {
+        if doc.name(targeting)? != "Targeting" {
+            continue;
+        }
+        let timing = fields(doc, Some(targeting))?;
+        let id = timing.integer("id", 0);
+        if timing.text("type") != "delayed" {
+            leaders.entry(id).or_insert(index);
+        } else if let Some(&after) = leaders.get(&id)
+            && let Some(list) = first_child(doc, Some(targeting), "ProjectileSkillList")?
+        {
+            for node in doc.children(list)? {
+                let skill_id = fields(doc, Some(node))?.number("id");
+                if skill_id != 0 {
+                    found.push(crate::combat::Burst {
+                        after,
+                        skill_id,
+                        delay_ms: round_ms(timing.integer("time", 0) as f32 / rate)
+                            .clamp(0, 30_000),
+                    });
+                }
+            }
+        }
+        index += 1;
+    }
+    Ok(found)
 }
 
 /// The areas of a player skill that strike enemies, by the ID of their targeting.

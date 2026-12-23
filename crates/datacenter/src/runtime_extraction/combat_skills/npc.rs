@@ -147,6 +147,7 @@ fn attack(
             ))
         },
         Some(key),
+        false,
     )?;
     impacts.retain(|impact| !impact.super_armor_reflect && !impact.second_hit);
     let launches = launches(doc, skill, attrs, key, rate)?;
@@ -183,6 +184,7 @@ fn attack(
         rate,
         &|id| tera_assets::npc_abnormality_landing(zone, template_id, skill_id, id),
         Some(key),
+        false,
     )?;
     Ok(NpcAttackSkill {
         skill_id,

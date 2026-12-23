@@ -135,7 +135,6 @@ impl NpcRegistry {
                 abnormality_ticks: HashMap::new(),
                 stat_links: Default::default(),
                 abnormality_strength: HashMap::new(),
-                weak_points: HashMap::new(),
                 ai_off: false,
                 threat: HashMap::new(),
                 spread: HashMap::new(),

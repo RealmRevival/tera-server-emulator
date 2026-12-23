@@ -28,6 +28,7 @@ mod auras;
 mod binding;
 mod blocks;
 mod broker;
+mod class_mechanics;
 mod combat;
 mod companions;
 mod crystals;

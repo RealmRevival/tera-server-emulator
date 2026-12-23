@@ -79,6 +79,8 @@ tables! {
     SKILL_HIT_INVINCIBILITY => "combat/skills/hit_invincibility.tsv",
     LOCKED_SKILL_CATEGORIES => "combat/skills/locked_categories.tsv",
     SKILL_SUPPORT_AGGRO => "combat/skills/support_aggro.tsv",
+    RUNEMARK_GIFTS => "combat/skills/runemark_gifts.tsv",
+    SKILL_RUNEMARKS => "combat/skills/runemarks.tsv",
     SKILL_RESURRECTIONS => "combat/skills/resurrections.tsv",
     UNCLEANSABLE => "combat/skills/uncleansable.tsv",
     SKILL_CLEANSES => "combat/skills/cleanses.tsv",

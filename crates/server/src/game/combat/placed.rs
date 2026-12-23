@@ -21,6 +21,8 @@ pub(super) struct Placement {
 pub(super) enum Place {
     Ahead(f32),
     Fixed([f32; 3], i16),
+    /// Where this enemy stands then, or the nearest one around the place.
+    Chase(Option<u64>, [f32; 3]),
 }
 
 impl Placement {
@@ -331,6 +333,12 @@ pub(super) async fn tick(
                 ahead_on_ground(npcs, visit, distance)
             }
             Place::Fixed(xyz, heading) => (xyz, heading),
+            Place::Chase(target, from) => {
+                let Some(place) = runemarks::chased(npcs, visit, target, from) else {
+                    continue;
+                };
+                place
+            }
         };
         put_down(catalog, visit, skill_id, place, at, &mut frames)?;
     }

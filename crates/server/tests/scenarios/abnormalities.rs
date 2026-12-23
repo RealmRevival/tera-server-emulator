@@ -232,86 +232,27 @@ async fn periodic_stamina_tick_and_player_hp_on_end_kill_work() {
     server.await.unwrap();
 }
 
-#[tokio::test]
-async fn weak_point_stacks_accumulate_and_detonate_on_npc() {
-    let temp = tempfile::tempdir().unwrap();
-    let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("player_skills.json"),
-        r#"[
-            {"TemplateId":10101,"SkillId":10100,"Categories":[761],"AttackRange":150,"AttackAngle":90},
-            {"TemplateId":10101,"SkillId":10200,"Categories":[13008],"AttackRange":150,"AttackAngle":90}
-        ]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("class_skills.json"),
-        r#"{"0":[{"SkillId":94006,"RequiredLevel":1,"Race":-1,"Gender":-1,"IsActive":false,"AutoLearn":true}]}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("passivities.json"),
-        r#"[{"Id":94006,"Type":193,"Method":1,"Value":1.0,"Condition":33,"SkillCategory":761}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
-        concat!(
-            "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
-            r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
-            "\n"
-        ),
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
-        "header\n5\t9\t92\t16300\t1253\t-4410\n",
-    )
-    .unwrap();
-    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
-    let mut client = TestClient::connect(address, "first", 1).await;
-    let target = client.receive_next::<S_SPAWN_NPC>().await.GameId;
-    client
-        .send(C_START_SKILL {
-            SkillId: (1u64 << 28) | 10100,
-            X: 16260.0,
-            Y: 1253.0,
-            Z: -4410.0,
-            ..Default::default()
-        })
-        .await;
-    let stacked = client.receive_next::<S_WEAK_POINT>().await;
-    assert_eq!(
-        (
-            stacked.Target,
-            stacked.RunemarksRemoved,
-            stacked.RunemarksAdded,
-            stacked.Type
-        ),
-        (target, 0, 1, 0)
-    );
-    client
-        .send(C_START_SKILL {
-            SkillId: (1u64 << 28) | 10200,
-            X: 16260.0,
-            Y: 1253.0,
-            Z: -4410.0,
-            ..Default::default()
-        })
-        .await;
-    let detonated = client.receive_next::<S_WEAK_POINT>().await;
-    assert_eq!(
-        (
-            detonated.Target,
-            detonated.RunemarksRemoved,
-            detonated.RunemarksAdded,
-            detonated.Type
-        ),
-        (target, 1, 0, 1)
-    );
-    drop(client);
-    server.await.unwrap();
+/// Strikes until a critical hit adds runemarks; others add none.
+async fn marks_of_a_critical_hit(client: &mut TestClient, cast: C_START_SKILL) -> S_WEAK_POINT {
+    loop {
+        client.send(cast.clone()).await;
+        let mut critical = false;
+        loop {
+            let packet = client.read().await;
+            match field_u16(&packet, 2).unwrap() {
+                opcode::S_EACH_SKILL_RESULT => {
+                    critical = S_EACH_SKILL_RESULT::decode(&packet).unwrap().Crit;
+                }
+                opcode::S_WEAK_POINT => {
+                    assert!(critical, "an ordinary hit added marks");
+                    return S_WEAK_POINT::decode(&packet).unwrap();
+                }
+                opcode::S_ACTION_END => break,
+                _ => {}
+            }
+        }
+        assert!(!critical, "a critical hit added no marks");
+    }
 }
 
 #[tokio::test]
@@ -372,13 +313,11 @@ async fn passivities_heed_their_target_kind_and_the_stance_they_need() {
         Z: -4410.0,
         ..Default::default()
     };
-    client.send(cast(10100)).await;
-    let marks = client.receive_next::<S_WEAK_POINT>().await;
+    let marks = marks_of_a_critical_hit(&mut client, cast(10100)).await;
     assert_eq!((marks.RunemarksRemoved, marks.RunemarksAdded), (0, 1));
     client.send(cast(10200)).await;
     assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 500);
-    client.send(cast(10100)).await;
-    let marks = client.receive_next::<S_WEAK_POINT>().await;
+    let marks = marks_of_a_critical_hit(&mut client, cast(10100)).await;
     assert_eq!((marks.RunemarksRemoved, marks.RunemarksAdded), (1, 4));
     drop(client);
     server.await.unwrap();

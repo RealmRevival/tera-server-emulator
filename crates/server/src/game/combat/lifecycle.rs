@@ -84,6 +84,7 @@ pub async fn tick(
     // A targeting is paid before anything it does.
     frames.extend(costs::tick(visit, now)?);
     frames.extend(tick_stamina(&catalog, visit, now)?);
+    frames.extend(visit.tick_runemarks(&npcs)?);
     frames.extend(target_bars::tick(&npcs, visit, now)?);
     // The old stance goes before the new one comes.
     frames.extend(support::tick(&catalog, &npcs, visit, now, true)?);

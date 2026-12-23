@@ -272,8 +272,6 @@ pub struct SpawnedNpc {
     stat_links: crate::stat_sheet::StatLinks,
     /// Multiplier the caster's passivities put on an abnormality, when there is one.
     abnormality_strength: HashMap<u32, f64>,
-    /// Per-attacker weak-point / runemark stacks (0..=7, Valkyrie `S_WEAK_POINT`).
-    weak_points: HashMap<i32, u32>,
     /// A `turnAi` step turned the NPC's AI off: it neither notices nor attacks anyone.
     ai_off: bool,
     /// Hate list: aggro per player; the highest entry is `aggro_target` (see `aggro`).

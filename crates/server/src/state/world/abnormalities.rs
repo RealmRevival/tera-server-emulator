@@ -783,10 +783,12 @@ impl Visit {
         Ok(frames)
     }
 
-    /// Ends every abnormality that does not survive death.
+    /// Ends every abnormality that does not survive death, and the runemarks of a Valkyrie.
     pub(crate) fn end_abnormalities_on_death(&mut self) -> io::Result<Vec<Vec<u8>>> {
         let catalog = self.catalog.clone();
-        self.end_abnormalities(|id| !catalog.abnormality_stats(id).kept_on_death)
+        let mut frames = self.clear_runemarks()?;
+        frames.extend(self.end_abnormalities(|id| !catalog.abnormality_stats(id).kept_on_death)?);
+        Ok(frames)
     }
 
     /// Shows the running abnormalities again after the character entered a space; shields are

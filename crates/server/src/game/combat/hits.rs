@@ -140,6 +140,12 @@ pub(super) async fn resolve_skill_hits(
         || air_rule.is_some()
         || (spec.targeting_index > 0
             && tera_assets::skill_air_reaction(template_id, raw_skill_id, 0).is_some());
+    let marking = runemarks::Marking::of(
+        template_id,
+        raw_skill_id,
+        &reach,
+        spec.targeting_index as u32,
+    );
     let mut landed = false;
     // The strike met a target, hurt or not.
     let mut reached = false;
@@ -147,6 +153,8 @@ pub(super) async fn resolve_skill_hits(
     // Struck targets weighed by their size, for gains per target.
     let mut gain_weight = 0.0_f64;
     let mut struck_npcs: Vec<QuestNpc> = Vec::new();
+    // Everybody it met, for the runemarks.
+    let mut met: Vec<runemarks::Met> = Vec::new();
     // Where the struck targets stand and face, for second hits.
     let mut struck_at: Vec<Struck> = Vec::new();
     let active_passivities = visit.active_passivity_ids();
@@ -202,7 +210,20 @@ pub(super) async fn resolve_skill_hits(
         0 if !multi_hit => Some(0),
         _ => None,
     };
-    for target_id in targets {
+    // The marks of this moment count for every target.
+    let targets: Vec<_> = targets
+        .into_iter()
+        .filter_map(|id| Some((id, visit.marked(&marking, id)?)))
+        .collect();
+    let debuffs_for = |marked: &runemarks::Marked| -> Vec<TargetAbnormality> {
+        let meant = |debuff: &&TargetAbnormality| {
+            let place = debuff.place;
+            place.is_none_or(|place| marking.allows(place, marked))
+        };
+        debuffs.iter().filter(meant).copied().collect()
+    };
+    for (target_id, marked) in targets {
+        let debuffs = debuffs_for(&marked);
         if let Some(group) = once_per
             && let Some(aid) = action_id
             && let Some(active) = visit.combat.active_skill.as_mut()
@@ -218,9 +239,11 @@ pub(super) async fn resolve_skill_hits(
         if spec.power <= 0.0
             && let Some(rule) = air_rule
         {
+            let body = npcs.lock().npc_body(space, target_id);
             let Some(air) = npcs.lock().apply_air_reaction(space, target_id, xyz, rule) else {
                 continue;
             };
+            met.extend(body.map(|(at, ..)| runemarks::Met::plain(target_id, at, marked)));
             let hit_pkt = S_EACH_SKILL_RESULT {
                 Source: visit.game_id(),
                 Target: target_id,
@@ -253,6 +276,8 @@ pub(super) async fn resolve_skill_hits(
         // deal no damage; estimating one turned them into full hits. They only carry the
         // skill's aggro, taunt and debuffs.
         if spec.power <= 0.0 && authored_power {
+            let body = npcs.lock().npc_body(space, target_id);
+            met.extend(body.map(|(at, ..)| runemarks::Met::plain(target_id, at, marked)));
             let threat_scale = visit
                 .stat_sheet()
                 .get(crate::stat_sheet::Stat::Threat)
@@ -435,7 +460,7 @@ pub(super) async fn resolve_skill_hits(
             attacker.critical_power *=
                 catalog.passive_crit_power_scale(&active_passivities, skill_categories);
             let hit = crate::damage::Hit {
-                power: strong.power,
+                power: strong.power * marked.share,
                 physical_factor: f64::from(spec.physical_factor),
                 magical_factor: f64::from(spec.magical_factor),
                 damage_type: spec.damage_type,
@@ -711,48 +736,21 @@ pub(super) async fn resolve_skill_hits(
                 let began = prey.answer(visit, &triggers, &hit, &mut roll, &mut frames)?;
                 afflicted.extend(began.into_iter().map(|id| (outcome.template.key, id)));
             }
-            let is_detonate = skill_categories
-                .iter()
-                .any(|&cat| matches!(cat, 13008 | 13018));
-            if is_detonate {
-                let removed = npcs
-                    .lock()
-                    .consume_weak_points(space, outcome.npc_id, char_id);
-                if removed > 0 {
-                    let wp = S_WEAK_POINT {
-                        Target: outcome.npc_id,
-                        RunemarksRemoved: removed,
-                        RunemarksAdded: 0,
-                        Type: 1,
-                        SkillId: raw_skill_id,
-                    }
-                    .encode()?;
-                    visit.broadcast_npc_viewers(outcome.npc_id, &wp);
-                    frames.push(wp);
-                }
+        }
+        if outcome.landed
+            && let Some((at, ..)) = stood
+        {
+            // A critical hit may add marks of its own (193). One that kills counts like others.
+            let size = Some(outcome.template.size);
+            let more = if is_crit {
+                catalog.passive_weak_point_gain(&active_passivities, skill_categories, size)
             } else {
-                let wp_gain = catalog.passive_weak_point_gain(
-                    &active_passivities,
-                    skill_categories,
-                    Some(outcome.template.size),
-                );
-                if wp_gain > 0
-                    && let Some((before, after)) =
-                        npcs.lock()
-                            .add_weak_points(space, outcome.npc_id, char_id, wp_gain)
-                {
-                    let wp = S_WEAK_POINT {
-                        Target: outcome.npc_id,
-                        RunemarksRemoved: before,
-                        RunemarksAdded: after,
-                        Type: if after == before { 3 } else { 0 },
-                        SkillId: raw_skill_id,
-                    }
-                    .encode()?;
-                    visit.broadcast_npc_viewers(outcome.npc_id, &wp);
-                    frames.push(wp);
-                }
-            }
+                0
+            };
+            met.push(runemarks::Met {
+                more,
+                ..runemarks::Met::plain(outcome.npc_id, at, marked)
+            });
         }
         if outcome.template.is_boss || visit.combat.boss_gauges.contains(&outcome.npc_id) {
             let boss_pkt = S_BOSS_GAGE_INFO {
@@ -823,32 +821,55 @@ pub(super) async fn resolve_skill_hits(
     if let (Some(action_id), Some(skill)) = (action_id, skill_info) {
         schedule_second_hits(visit, skill, (action_id, skill_id), &spec, &struck_at, at);
     }
-    let opponent_hit = duels::strike_opponent(
-        &catalog,
-        visit,
-        &duels::Blow {
-            action_id,
-            skill_id,
-            xyz,
-            heading,
-            reach: &reach,
-            spec: &strong,
-            explicit_target,
-            taken,
-            once_per,
-            skill: skill_info,
-            debuffs: &debuffs,
-            crowd,
-            authored_power,
-        },
-        &mut frames,
-    )?;
+    let opponent = visit.duel_opponent();
+    let marked = opponent.and_then(|(id, _)| visit.marked(&marking, id));
+    let mut opponent_hit = None;
+    if let Some(((opponent, at), marked)) = opponent.zip(marked) {
+        let mut strong = strong;
+        strong.power *= marked.share;
+        opponent_hit = duels::strike_opponent(
+            &catalog,
+            visit,
+            &duels::Blow {
+                action_id,
+                skill_id,
+                xyz,
+                heading,
+                reach: &reach,
+                spec: &strong,
+                explicit_target,
+                taken,
+                once_per,
+                skill: skill_info,
+                debuffs: &debuffs_for(&marked),
+                crowd,
+                authored_power,
+            },
+            &mut frames,
+        )?;
+        if let Some(hit) = &opponent_hit {
+            let more = if hit.critical {
+                catalog.passive_weak_point_gain(&active_passivities, skill_categories, None)
+            } else {
+                0
+            };
+            met.push(runemarks::Met {
+                more,
+                blocked: hit.blocked,
+                ..runemarks::Met::plain(opponent, at, marked)
+            });
+        }
+    }
+    frames.extend(visit.mark(skill_info, raw_skill_id, &met)?);
     reached |= opponent_hit.is_some();
+    if let Some(skill) = skill_info.filter(|_| !spec.second_hit) {
+        frames.extend(visit.strike_own_marks(skill, &reach)?);
+    }
     if reached && strong.exploding.is_some() {
         visit.combat.edge.spend();
         frames.push(visit.build_stat_update().encode()?);
     }
-    if opponent_hit == Some(true) {
+    if opponent_hit.is_some_and(|hit| hit.hurt) {
         landed = true;
         hits_landed = hits_landed.saturating_add(1);
         gain_weight += 1.0;

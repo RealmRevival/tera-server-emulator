@@ -130,14 +130,23 @@ pub(super) fn opponent_in_path(
         .then_some((opponent.game_id(), along.max(0.0)))
 }
 
-/// Strikes the duel opponent when this targeting reaches it: whether that hurt, `None` out of
-/// reach.
+/// What a strike did to the duel opponent.
+#[derive(Clone, Copy)]
+pub(super) struct OpponentHit {
+    /// It lost HP.
+    pub(super) hurt: bool,
+    pub(super) blocked: bool,
+    /// A critical hit that did damage, though a shield may have taken it.
+    pub(super) critical: bool,
+}
+
+/// Strikes the duel opponent when this targeting reaches it; `None` out of reach.
 pub(super) fn strike_opponent(
     catalog: &RuntimeCatalog,
     visit: &mut Visit,
     blow: &Blow<'_>,
     frames: &mut Vec<Vec<u8>>,
-) -> io::Result<Option<bool>> {
+) -> io::Result<Option<OpponentHit>> {
     let own_id = visit.character().Id;
     let now = Instant::now();
     let categories = blow
@@ -597,7 +606,11 @@ pub(super) fn strike_opponent(
         let mut roll = crate::damage::SplitMix(seed.rotate_left(41));
         frames.extend(visit.fire_triggers(own_triggers, &mut roll)?);
     }
-    Ok(Some(applied > 0))
+    Ok(Some(OpponentHit {
+        hurt: applied > 0,
+        blocked: blocks,
+        critical: critical && (applied > 0 || absorbed > 0 || unharmed),
+    }))
 }
 
 /// Damage the opponent `source` throws back at the attacker `id` (passivity 203). It is no hit:

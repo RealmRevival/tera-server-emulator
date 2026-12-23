@@ -307,6 +307,8 @@ pub enum WorkEvent {
     PveDamaged,
     /// A hit staggered the player or threw it down: what it was doing ends.
     Reacted,
+    /// The player's duel is over: its runemarks go.
+    DuelEnded,
     /// A blocked hit cost stamina or ended the block: book [`Player::block_toll`].
     BlockedHit,
     Abnormality {

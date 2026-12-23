@@ -192,6 +192,10 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Catalog format 68 adds the fixed enchant effects (`EquipmentEnchantData`, categories of one passivity) and equipment sets (`EquipmentSetData`). A worn item grants its effects from their enchant level on, a set those of every piece count reached; all of them add up. Steps that draw from several passivities are left out, because the drawn one belongs to the item instance. Unit tests cover thresholds, piece counts, equal passivities and the fixed/random split; an encrypted scenario enchants, equips and unequips and checks `S_PLAYER_STAT_UPDATE`. Unverified on desktop, including how the client's tooltips mark active effects. Many PvP and proc types among these passivities have no effect yet.
 
+## Class mechanics (2026-12-22)
+
+- Catalog format 116 keeps the places of areas that deal with runemarks, and the projectiles of the `delayed` targetings behind them. Unit tests cover the counter, its end and the choice of an area. Encrypted scenarios build marks, spend them in Shining Crescent and Runeburst, and compare the damage with hand-calculated shares; strike four monsters at once and kill one; and fight a duel with a block, up to its end. All places of `skills/runemarks.tsv` were found in the real catalog. Unverified on desktop.
+
 ## Party auras and switches (2026-12-22)
 
 - Catalog format 108 also holds effect 226. Encrypted scenarios with two clients cover an aura alone and in a party, its range, a holder who leaves the game, leaving the party, a stronger and a weaker aura of the same kind in both directions, and the skill that switches it off. White-box tests cover a dead holder, two holders, a lost message and a teleport. All 84 targetings of `skills/cleanses.tsv` were found in the real catalog. Unverified on desktop.
@@ -316,7 +320,6 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 ## Party buffs, shields and changed bag slots (2026-12-11)
 
 - Party members see each other's buffs (`S_PARTY_MEMBER_BUFF_UPDATE`). Shield abnormalities (type 227, catalog format 17) absorb NPC damage with `S_ABNORMALITY_DAMAGE_ABSORB`. Loot pickups highlight the changed bag slots (`S_INVEN_CHANGEDSLOT`). Encrypted loopback covers all three; desktop rendering is unverified.
-- Valkyrie runemarks (`S_WEAK_POINT`) need runemark stacks on monsters and their detonation first.
 
 ## Native system messages and cooldown reset banner (2026-12-11)
 

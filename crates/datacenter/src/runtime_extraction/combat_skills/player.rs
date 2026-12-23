@@ -70,6 +70,7 @@ pub(super) fn player(
     let mut stages = read_stages(doc, action, rate, Some(animations))?;
     stages.last_until(last_targeting(doc, skill, rate)?);
     let total_atk = total_atk(attrs);
+    let marks = !tera_assets::runemark_rules(template_id, skill_id).is_empty();
     let Impacts {
         strikes: impacts,
         areas,
@@ -81,6 +82,7 @@ pub(super) fn player(
         total_atk,
         &|place| tera_assets::skill_area_reactions(template_id, skill_id, place),
         None,
+        marks,
     )?;
     // Keep the first authored area if multiple areas have the same maximum radius.
     let largest_area = areas.iter().rev().max_by(|a, b| a.0.total_cmp(&b.0));
@@ -92,6 +94,7 @@ pub(super) fn player(
         rate,
         &|id| tera_assets::skill_abnormality_landing(template_id, skill_id, id),
         None,
+        marks,
     )?;
     let max_charge_ms = charge_limit_ms(doc, skill, rate)?;
     let mut friendly = friendly_areas(doc, skill, rate, (template_id, skill_id), false)?;
@@ -230,6 +233,11 @@ pub(super) fn player(
         self_abnormalities,
         target_abnormalities,
         placements: skill_placements(doc, skill, rate)?,
+        bursts: if marks {
+            bursts(doc, skill, rate)?
+        } else {
+            Vec::new()
+        },
         life_ms: is_projectile
             .then(|| projectile_life(doc, skill, rate))
             .transpose()?,

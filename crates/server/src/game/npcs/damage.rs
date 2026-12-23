@@ -307,45 +307,6 @@ impl NpcRegistry {
         })
     }
 
-    /// Adds `amount` weak-point (runemark) stacks for `attacker_char_id`, capped at 7.
-    /// Returns `(previous_stacks, current_stacks)` when the NPC is alive in `space`.
-    pub fn add_weak_points(
-        &mut self,
-        space: WorldSpace,
-        npc_id: u64,
-        attacker_char_id: i32,
-        amount: u32,
-    ) -> Option<(u32, u32)> {
-        if amount == 0 {
-            return None;
-        }
-        let npc = self.npcs.get_mut(&npc_id)?;
-        if npc.space != space || !npc.alive {
-            return None;
-        }
-        let entry = npc.weak_points.entry(attacker_char_id).or_insert(0);
-        let before = *entry;
-        let next = before.saturating_add(amount).min(7);
-        *entry = next;
-        Some((before, next))
-    }
-
-    /// Consumes all weak-point (runemark) stacks for `attacker_char_id` on `npc_id`.
-    pub fn consume_weak_points(
-        &mut self,
-        space: WorldSpace,
-        npc_id: u64,
-        attacker_char_id: i32,
-    ) -> u32 {
-        let Some(npc) = self.npcs.get_mut(&npc_id) else {
-            return 0;
-        };
-        if npc.space != space || !npc.alive {
-            return 0;
-        }
-        npc.weak_points.remove(&attacker_char_id).unwrap_or(0)
-    }
-
     pub fn apply_air_reaction(
         &mut self,
         space: WorldSpace,
