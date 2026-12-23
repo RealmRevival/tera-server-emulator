@@ -442,10 +442,73 @@ fn homebound(scene: &mut Scene, ids: &[u64]) -> Vec<bool> {
 }
 
 #[test]
+fn a_party_that_dies_after_it_went_home_takes_its_whole_time() {
+    let together = r#", "party": 1, "respawn": {"afterMs": 3000, "party": true}"#;
+    let members = [npc(5000, 300, together), npc(6000, 400, together)];
+    let mut scene = Scene::new(&[], &[territory(1, "", &members)]);
+    scene.spawn(1);
+    let [first, last] = scene.living(1)[..] else {
+        panic!("a party of two");
+    };
+    scene.kill(first);
+    let party = scene.registry.npcs[&last].event_party.unwrap();
+    scene.registry.revive_party(party, scene.now);
+    scene.pass(2_500);
+    // The last one dies shortly before the first would be back in peace.
+    scene.kill(last);
+    scene.pass(1_000);
+    assert!(scene.living(1).is_empty());
+    scene.pass(2_100);
+    assert_eq!(scene.living(1).len(), 2);
+}
+
+#[test]
 fn a_member_past_its_leash_takes_its_party_home() {
     let (mut scene, ids) = three_in_combat();
     scene.registry.npcs.get_mut(&ids[0]).unwrap().xyz[0] = 90_000.0;
     assert_eq!(homebound(&mut scene, &ids), [true, true, false]);
+}
+
+/// A boss who finds no way three times, at its own place or away from it.
+#[test]
+fn a_boss_that_gives_up_for_want_of_a_way_is_reset() {
+    let reset = r#"{"npcReset": {"huntingZoneId": 88, "templateId": 5000}}"#;
+    let steps = format!(
+        r#"{{"action": {{"despawn": 1}}}}, {{"action": {{"spawn": 1}}}}, {}"#,
+        flag("reset")
+    );
+    for away in [0.0, 60.0] {
+        let boss = npc(5000, 0, "");
+        let mut scene = Scene::new(&[event(reset, &steps)], &[territory(1, "", &[boss])]);
+        scene.spawn(1);
+        let id = scene.living(1)[0];
+        let mut players = scene.players.lock();
+        let hero = players.players.get_mut(&1).unwrap();
+        hero.visible_npcs.insert(id);
+        (hero.x, hero.y) = (2_000.0, 0.0);
+        drop(players);
+        let npc = scene.registry.npcs.get_mut(&id).unwrap();
+        npc.aggro_target = Some(1);
+        npc.threat.insert(1, 10.0);
+        npc.state = NpcStatus::Combat;
+        npc.xyz[0] += away;
+        npc.hp /= 2;
+        npc.path_failures = 2;
+        while scene.inbox.0.try_recv().is_ok() {}
+        crate::game::terrain::WALLED_IN.set(true);
+        let usage = crate::fallbacks::Usage::default();
+        scene.registry.tick(&scene.players, &usage, None);
+        crate::game::terrain::WALLED_IN.set(false);
+        assert!(scene.flag("reset"), "{away} away from its place");
+        let anew = scene.living(1);
+        assert!(anew.len() == 1 && anew[0] != id);
+        let npc = &scene.registry.npcs[&anew[0]];
+        assert_eq!((npc.hp, npc.state), (npc.max_hp, NpcStatus::Peace));
+        let told = std::iter::from_fn(|| scene.inbox.0.try_recv().ok())
+            .filter_map(|frame| S_NPC_TARGET_USER::decode(&frame).ok())
+            .any(|told| (told.Target, told.Status) == (id, 0));
+        assert!(told, "the player hears that he is after it no more");
+    }
 }
 
 #[test]
@@ -544,6 +607,26 @@ fn without_terrain_a_random_place_is_as_high_as_the_nearest_authored_one() {
     };
     assert_eq!(start(1), [90.0, 0.0, 200.0]);
     assert_eq!(start(2), [350.0, 0.0, 700.0]);
+}
+
+#[test]
+fn monsters_spread_over_a_floor_just_below_their_territory() {
+    let zone = crate::game::terrain::walled_continent();
+    let fenced = r#", "fence": [[-300, -300], [300, -300], [300, 300], [-300, 300]],
+        "minZ": 1.5, "maxZ": 50, "spacing": 60"#;
+    let group = npc(6000, -9000, r#", "random": true, "count": 6"#);
+    let scene = Scene::new(&[], &[territory(1, fenced, &[group])]);
+    let mut registry = scene.registry;
+    let catalog = registry.catalog.clone().unwrap();
+    registry.fill_territory(&catalog, WorldSpace::Shared(zone), 1);
+    let places: Vec<_> = registry.npcs.values().map(|npc| npc.spawn_xyz).collect();
+    assert_eq!(places.len(), 6);
+    for (index, a) in places.iter().enumerate() {
+        assert_eq!(a[2], 0.0, "on the floor");
+        for b in &places[..index] {
+            assert!(dist_sq_2d(*a, *b) >= 3_600.0, "{a:?} and {b:?}");
+        }
+    }
 }
 
 #[test]

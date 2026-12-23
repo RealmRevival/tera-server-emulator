@@ -12,6 +12,9 @@ use tera_datacenter::{EventTerritory, EventTerritoryNpc};
 use super::*;
 use crate::game::terrain;
 
+/// How far the floor may lie outside the vertical bounds of a territory, which often end right
+/// on it.
+const FLOOR_DRIFT: f32 = 50.0;
 /// Tries for a random place on open ground, and how many of them look for one with room.
 const PLACE_TRIES: usize = 100;
 const ROOMY_TRIES: usize = 12;
@@ -260,14 +263,17 @@ impl NpcRegistry {
                     && npc.event_territory == Some(respawn.territory)
                     && npc.event_place == Some(respawn.place)
             });
-            let fights = respawn.at_peace && {
+            if respawn.at_peace {
                 let party = PartyKey::of(respawn.space, &respawn.place);
-                self.npcs.values().any(|npc| {
-                    npc.alive && npc.event_party == party && npc.state == NpcStatus::Combat
-                })
-            };
-            if fights {
-                continue;
+                let members = self.npcs.values();
+                let mut members = members.filter(|npc| npc.alive && npc.event_party == party);
+                // It fights again, or its last member has died since: then the whole party comes
+                // back after its own time.
+                let peaceful = members.clone().next().is_some()
+                    && members.all(|npc| npc.state != NpcStatus::Combat);
+                if !peaceful {
+                    continue;
+                }
             }
             let twins = territory.npcs.iter().filter(|row| **row == respawn.place);
             if there.count() < twins.map(|row| usize::from(row.count)).sum() {
@@ -410,15 +416,21 @@ impl NpcRegistry {
         };
         let ((left, right), (low, high)) = (bounds(0), bounds(1));
         let start = if territory.contains(place.xyz()) {
-            place.xyz()
+            terrain::settle(zone, place.xyz())
         } else {
-            starting_point(zone, catalog, territory)
+            // The same for every copy of the dungeon.
+            let known = self.events.starts.entry((zone, territory.id));
+            *known
+                .or_insert_with(|| terrain::settle(zone, starting_point(zone, catalog, territory)))
         };
         for _ in 0..PLACE_TRIES {
             let x = left + self.unit_roll() * (right - left);
             let y = low + self.unit_roll() * (high - low);
             let end = terrain::walk_reachable(zone, start, [x, y, start[2]], true).end;
-            if dist_sq_2d(end, [x, y, 0.0]) <= 1.0 && territory.contains(end) {
+            let level = end[2].clamp(territory.min_z, territory.max_z);
+            let inside = (end[2] - level).abs() <= FLOOR_DRIFT
+                && territory.contains([end[0], end[1], level]);
+            if inside && dist_sq_2d(end, [x, y, 0.0]) <= 1.0 {
                 return end;
             }
         }

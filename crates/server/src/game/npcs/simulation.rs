@@ -309,7 +309,7 @@ impl NpcRegistry {
                     npc.leave_combat(&online);
                     continue;
                 };
-                npc.engage(
+                let gave_up = npc.engage(
                     &online,
                     (&npc_index, catalog.as_deref()),
                     now,
@@ -317,6 +317,11 @@ impl NpcRegistry {
                     (next_action_id, impact_deadlines),
                     fallback_usage,
                 );
+                if gave_up {
+                    npc.give_up(&online);
+                    resets.push((npc.space, npc.template.key));
+                    homebound.extend(npc.event_party);
+                }
                 continue;
             };
             let _engage = emu_telemetry::scope!("npc.tick.npcs.engage");
@@ -336,15 +341,7 @@ impl NpcRegistry {
             let Some(target_xyz) = target_pos.filter(|_| within_leash) else {
                 npc.drop_attack();
                 npc.next_attack_at = None;
-                if let Some(old) = online.players.get(&target_id)
-                    && let Ok(frame) = (S_NPC_TARGET_USER {
-                        Target: npc.game_id,
-                        Status: 0,
-                    })
-                    .encode()
-                {
-                    let _ = old.mailbox.try_send(frame);
-                }
+                npc.release_target(&online);
                 // A lost target leaves the hate list and the next entry takes over; past the
                 // leash the NPC forgets everyone and returns to spawn.
                 if within_leash && let Some(next) = npc.drop_aggro(target_id) {
@@ -369,7 +366,7 @@ impl NpcRegistry {
                 continue;
             };
 
-            npc.engage(
+            let gave_up = npc.engage(
                 &online,
                 (&npc_index, catalog.as_deref()),
                 now,
@@ -377,8 +374,10 @@ impl NpcRegistry {
                 (next_action_id, impact_deadlines),
                 fallback_usage,
             );
-            // It found no way to its target.
-            if npc.returning {
+            // It found no way to its target. At its spawn point it is home at once.
+            if gave_up {
+                npc.give_up(&online);
+                resets.push((npc.space, npc.template.key));
                 homebound.extend(npc.event_party);
             }
         }
@@ -392,10 +391,7 @@ impl NpcRegistry {
                     .event_party
                     .is_some_and(|party| homebound.contains(&party))
         }) {
-            npc.active_attack = None;
-            npc.next_attack_at = None;
-            npc.combat_ai.reset();
-            npc.leave_combat(&online);
+            npc.give_up(&online);
             resets.push((npc.space, npc.template.key));
         }
 

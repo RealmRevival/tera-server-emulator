@@ -80,8 +80,15 @@ pub(super) async fn npc_dialog(
         }
         return Ok(Handled);
     }
-    let frames =
-        dialog::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await?;
+    let frames = dialog::dispatch(
+        ctx.db.clone(),
+        ctx.catalog.clone(),
+        &ctx.npcs,
+        active,
+        code,
+        packet,
+    )
+    .await?;
     session.out.send_all(frames).await?;
     sync_quest_world(session, ctx, true).await?;
     Ok(Handled)

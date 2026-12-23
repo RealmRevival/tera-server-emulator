@@ -157,8 +157,11 @@ impl World {
             .unwrap();
         // An event makes the dungeon one that starts over.
         let events = format!(
-            r#"{{"dungeonEvents": [{{"zoneId": {LOK}, "trigger": "initialize", "tasks": [
-                {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}}]}}"#
+            r#"{{"dungeonEvents": [
+                {{"zoneId": {LOK}, "trigger": "initialize", "tasks": [
+                    {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}},
+                {{"zoneId": {ARENA}, "trigger": "initialize", "tasks": [
+                    {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}}]}}"#
         );
         catalog.apply_world_content(&events).unwrap();
         let catalog = Arc::new(catalog);
@@ -464,6 +467,37 @@ async fn an_npc_leads_back_into_the_paid_copy_of_the_party() {
     assert!(all::<S_PLAYER_LACK_OF_ACTPOINT>(&frames).is_empty());
     assert_eq!((world.coins(), world.entries()), (0, 1));
     drop(alice);
+    world.server.await.unwrap();
+}
+
+/// A cleared dungeon takes nothing from anybody any more: who cleared it goes out and in, and
+/// others are turned away at the door.
+#[tokio::test]
+async fn nobody_pays_for_a_dungeon_that_others_have_cleared() {
+    let world = World::with(MOST, &[(ARENA, CHAMPION)], 1, 2).await;
+    let mut alice = world.alice().await;
+    go(&mut alice, ARENA, DOOR).await;
+    alice.receive_next::<S_PLAYER_CHANGE_ACTPOINT>().await;
+    swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
+    assert_eq!(world.db.lock().dungeon_clears(1).unwrap(), [(ARENA, 1)]);
+    assert_eq!((world.coins(), world.entries()), (60, 1));
+
+    let mut boris = world.enter("second", 2).await;
+    console(&mut boris, &format!("/@teleport {ARENA} 76339 583 310")).await;
+    assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, ARENA);
+    arrive(&mut boris).await;
+    assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, ARENA_EXIT);
+    assert_eq!(world.db.lock().coins(2).unwrap().amount, MOST);
+
+    go(&mut alice, 5, OUTSIDE).await;
+    alice.frames_so_far().await;
+    go(&mut alice, ARENA, DOOR).await;
+    alice.receive_next::<S_ENTER_DUNGEON>().await;
+    let frames = alice.frames_so_far().await;
+    assert_eq!(told(&frames), []);
+    assert!(all::<S_LOAD_TOPO>(&frames).is_empty());
+    assert_eq!((world.coins(), world.entries()), (60, 1));
+    drop((alice, boris));
     world.server.await.unwrap();
 }
 

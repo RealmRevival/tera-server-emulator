@@ -26,7 +26,7 @@ use tokio::time::Instant;
 
 use crate::{
     handlers::coins,
-    npcs::WorldNpcs,
+    npcs::{Admission, CLOSES_SOON, WorldNpcs, WorldSpace},
     persistence::{Database, with_database},
     services::safe_village,
     social::{system_chat, system_message},
@@ -117,17 +117,27 @@ fn told(bar: RunBar) -> io::Result<Vec<Vec<u8>>> {
 pub(crate) async fn refusal(
     db: Database,
     catalog: &RuntimeCatalog,
+    npcs: &WorldNpcs,
     visit: &Visit,
     zone: i32,
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
-    let matched = visit.copy_in(zone);
-    let (copy, again) = matched.map_or((0, None), |(copy, again)| (copy, Some(again)));
-    let place = (zone, copy);
-    let Some(terms) = terms_for(catalog, visit, place).filter(|_| zone != visit.location().0)
-    else {
+    if zone == visit.location().0 {
+        return Ok(None);
+    }
+    let owner = visit.character().Id;
+    let (copy, again) = match visit.copy_in(zone) {
+        Some((copy, again)) => (copy, Some(again)),
+        None => {
+            let space = WorldSpace::for_player(&visit.online().lock(), zone, owner);
+            match goes_on(npcs.lock().admission(space, owner)) {
+                Ok(again) => (0, again),
+                Err(closed) => return system_chat(closed).map(Some),
+            }
+        }
+    };
+    let Some(terms) = terms_for(catalog, visit, (zone, copy)) else {
         return Ok(None);
     };
-    let owner = visit.character().Id;
     let bar = with_database(db, move |store| {
         store
             .run_bar(owner, &terms, again)
@@ -136,6 +146,28 @@ pub(crate) async fn refusal(
     .await?;
     bar.map(told).transpose()
 }
+
+/// Whether a player who comes into the shared dungeon goes on with its run, as
+/// [`tera_database::Store::enter_run`] takes it, or why it is not let in.
+fn goes_on(admission: Admission) -> Result<Option<bool>, &'static str> {
+    match admission {
+        // A run ends with the dungeon it was in: nobody goes on with it once that has started
+        // over.
+        Admission::New => Ok(Some(false)),
+        Admission::Back | Admission::Uncounted => Ok(None),
+        Admission::BackToCleared => Ok(Some(true)),
+        Admission::Closed => Err(CLOSED),
+    }
+}
+
+/// Whether the dungeon has started over while the player, who logged in inside, was loading its
+/// map. The monsters would stand around it.
+fn came_too_late(admission: Admission, travelled: bool) -> bool {
+    !travelled && matches!(admission, Admission::New | Admission::Closed)
+}
+
+/// Why nobody new is let into a cleared dungeon.
+const CLOSED: &str = "Others have just cleared this dungeon. It starts over in a few minutes.";
 
 /// Brings a player who has come to another continent, or into the world, onto its run there. A
 /// reconnect inside a dungeon goes on with the run, if there is one.
@@ -194,12 +226,17 @@ pub async fn on_arrival(
             return refuse(db, visit, system_chat(&reason)?).await;
         }
     }
-    // A run ends with the dungeon it was in: nobody goes on with it once that has started over.
     let admission = npcs.lock().admit(visit.world_space(), owner);
-    let again = admission.started_over.then_some(false);
+    if came_too_late(admission, visit.arrived_by_travel) && exit_of(zone).0 != zone {
+        return leave(db, visit).await;
+    }
+    let again = match goes_on(admission) {
+        Ok(again) => again,
+        Err(closed) => return refuse(db, visit, system_chat(closed)?).await,
+    };
     let mut frames = enter(db, &catalog, visit, 0, again).await?;
-    if let Some(notice) = admission.notice.filter(|_| arrived) {
-        frames.extend(system_chat(notice)?);
+    if arrived && admission == Admission::BackToCleared {
+        frames.extend(system_chat(CLOSES_SOON)?);
     }
     Ok(frames)
 }
@@ -528,4 +565,25 @@ pub async fn clear_counts(db: Database, visit: &Visit, name: &str) -> io::Result
         }
         .encode()?,
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_goes_on_only_in_the_dungeon_it_was_paid_in() {
+        let all = [
+            (Admission::Uncounted, Ok(None), false),
+            (Admission::New, Ok(Some(false)), true),
+            (Admission::Back, Ok(None), false),
+            (Admission::BackToCleared, Ok(Some(true)), false),
+            (Admission::Closed, Err(CLOSED), true),
+        ];
+        for (admission, run, late) in all {
+            assert_eq!(goes_on(admission), run);
+            assert_eq!(came_too_late(admission, false), late, "{admission:?}");
+            assert!(!came_too_late(admission, true));
+        }
+    }
 }

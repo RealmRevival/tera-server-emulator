@@ -361,10 +361,15 @@ impl SpawnedNpc {
 
     /// One run step toward a target until it is within `attack_range`, around walls and over
     /// to its storey. A monster that finds no way three times in a row and cannot fight from
-    /// where it stands gives up and goes home.
-    pub(super) fn chase(&mut self, online: &Online, target_xyz: [f32; 3], attack_range: f32) {
+    /// where it stands gives up; returns whether it did, for [`Self::give_up`].
+    pub(super) fn chase(
+        &mut self,
+        online: &Online,
+        target_xyz: [f32; 3],
+        attack_range: f32,
+    ) -> bool {
         if self.is_bound(online) {
-            return;
+            return false;
         }
         let now = Instant::now();
         let from = self.xyz;
@@ -435,11 +440,12 @@ impl SpawnedNpc {
                 }
                 if self.path_failures >= PATH_FAILURES_TO_RETURN {
                     self.path_failures = 0;
-                    self.leave_combat(online);
+                    return true;
                 }
             }
             Step::Waiting => {}
         }
+        false
     }
 
     pub(super) fn flee(&mut self, online: &Online, target: [f32; 3], remaining: f32) -> f32 {
@@ -568,7 +574,10 @@ mod tests {
             if npc.returning || dist_sq_3d(npc.xyz, target) <= 80.0 * 80.0 {
                 break;
             }
-            npc.chase(&players.lock(), target, 80.0);
+            let online = players.lock();
+            if npc.chase(&online, target, 80.0) {
+                npc.give_up(&online);
+            }
             way.push(npc.xyz);
         }
         way

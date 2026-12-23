@@ -7,6 +7,9 @@
 //! NPCs whose death clears it is alive: whoever is still inside has to leave, and the dungeon
 //! starts over. An idle or dead player therefore keeps nobody out.
 //!
+//! Nobody new is let into a cleared dungeon: there would be nothing to do for the price of the
+//! run. Those who were in it may go out and come back.
+//!
 //! The registry remembers who came in since the dungeon last started over. A player who logs in
 //! inside and is not among them would stand in the middle of the new monsters, and begins
 //! outside instead.
@@ -25,8 +28,8 @@ const CLEARED_DUNGEON: Duration = Duration::from_secs(1_800);
 /// How often those who are still inside a closed dungeon are sent out.
 const SEND_OUT_AGAIN: Duration = Duration::from_secs(10);
 
-/// What players read when a dungeon is cleared, and when they come into a cleared one.
-const CLOSES_SOON: &str =
+/// What players read when a dungeon is cleared, and when they come back into it.
+pub(crate) const CLOSES_SOON: &str =
     "This dungeon is cleared. It closes and starts over five minutes after the last fight.";
 
 /// A cleared dungeon.
@@ -52,12 +55,18 @@ pub(super) struct Visits {
 }
 
 /// What a player finds who comes into a dungeon.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Admission {
-    /// The dungeon has started over since the player was in it, or it never was.
-    pub started_over: bool,
-    /// What to tell it about a dungeon that closes soon.
-    pub notice: Option<&'static str>,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Admission {
+    /// It never starts over by itself, and the store alone knows the player's run.
+    Uncounted,
+    /// A dungeon the player has not been in since it started over: another run.
+    New,
+    /// The one it was in before.
+    Back,
+    /// The one it was in before, which is cleared: its run goes on until the dungeon closes.
+    BackToCleared,
+    /// Others have cleared it. There is nothing left to do in it, and nobody else is let in.
+    Closed,
 }
 
 impl NpcRegistry {
@@ -68,16 +77,30 @@ impl NpcRegistry {
             && events.is_some_and(|events| events.has_zone(space.zone_id()))
     }
 
-    /// Notes that the player came into `space`.
-    pub(crate) fn admit(&mut self, space: WorldSpace, char_id: i32) -> Admission {
+    /// What the player would find who came into `space` now.
+    pub(crate) fn admission(&self, space: WorldSpace, char_id: i32) -> Admission {
         if !self.starts_over(space) {
-            return Admission::default();
+            return Admission::Uncounted;
         }
-        let visits = self.events.visits.entry(space).or_default();
-        Admission {
-            started_over: visits.known.insert(char_id),
-            notice: visits.cleared.is_some().then_some(CLOSES_SOON),
+        let visits = self.events.visits.get(&space);
+        let known = visits.is_some_and(|visits| visits.known.contains(&char_id));
+        let cleared = visits.is_some_and(|visits| visits.just_cleared || visits.cleared.is_some());
+        match (known, cleared) {
+            (false, false) => Admission::New,
+            (true, false) => Admission::Back,
+            (true, true) => Admission::BackToCleared,
+            (false, true) => Admission::Closed,
         }
+    }
+
+    /// Lets the player into `space`, unless it is closed.
+    pub(crate) fn admit(&mut self, space: WorldSpace, char_id: i32) -> Admission {
+        let admission = self.admission(space, char_id);
+        if admission == Admission::New {
+            let visits = self.events.visits.entry(space).or_default();
+            visits.known.insert(char_id);
+        }
+        admission
     }
 
     /// Whether the player who logs in inside `space` has been there before it last started over,
