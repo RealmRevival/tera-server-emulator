@@ -427,4 +427,50 @@ mod tests {
             [10_100, 10_101, 10_110, 10_130, 60_401_314, 60_401_315]
         );
     }
+
+    /// Run it with `--ignored` and `TERA_TEST_CATALOG` after changing the table or the client.
+    #[test]
+    #[ignore = "requires a local GF catalog"]
+    fn borrowed_skills_exist_and_suit_who_borrows_them() {
+        let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+        let path = path
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data"));
+        let catalog = CombatCatalog::from_cache(&path).unwrap();
+        let mut wrong = Vec::new();
+        for (hunting_zone_id, template_id) in tera_assets::npc_skill_borrowers() {
+            let own = QuestNpc {
+                hunting_zone_id,
+                template_id,
+            };
+            let lender = own.skill_lender();
+            let name = format!("{hunting_zone_id}:{template_id}");
+            let (Some(npc), Some(other)) = (catalog.npc(own), catalog.npc(lender)) else {
+                wrong.push(format!("{name}: no such template"));
+                continue;
+            };
+            let borrowed = catalog.npc_attack_skills(own);
+            if borrowed.is_empty() {
+                wrong.push(format!("{name}: {} has no skills", lender.template_id));
+            }
+            // Its own have no power where those of the lender have some.
+            let idle = |skill: &NpcAttackSkill| {
+                let mut same = borrowed.iter().filter(|it| it.skill_id == skill.skill_id);
+                !skill.deals_damage() && same.any(NpcAttackSkill::deals_damage)
+            };
+            let skills = catalog.npc_attack_skills.get(&own);
+            let skills = skills.map_or(&[][..], Vec::as_slice);
+            if skills.iter().any(NpcAttackSkill::deals_damage) && !skills.iter().any(idle) {
+                wrong.push(format!("{name}: has skills of its own"));
+            }
+            // The power of a skill fits the level of its lender.
+            if (npc.level - other.level).abs() > 3 {
+                wrong.push(format!("{name}: level {} and {}", npc.level, other.level));
+            }
+            if npc.shape_id != other.shape_id && npc.body / 100 != other.body / 100 {
+                wrong.push(format!("{name}: another model"));
+            }
+        }
+        wrong.sort();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
 }

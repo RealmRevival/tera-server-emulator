@@ -2,8 +2,8 @@
 
 ## Latest changes
 
-- **2026-12-23 monsters that stood still fight (`combat/npc/borrowed_skills.tsv`, `QuestNpc::skill_lender`, `npc/combat_ai`; no catalog rebuild)**: 953 templates of monsters, 2,991 of the placed ones and all of Exodor, use the skills of another template of their zone. GF ships the skills but not the link, so they had none and no AI either.
-  - Inferred: only monsters without skills of their own, or with the lender's skills at power 0, and with the same body or model. 1,280 placed fighters still hurt nobody, most because their skills are of type `instance`.
+- **2026-12-23 monsters that stood still fight (`combat/npc/borrowed_skills.tsv`, `QuestNpc::skill_lender`, `npc/combat_ai`; no catalog rebuild)**: 918 templates of monsters, 2,988 of the placed ones and all of Exodor, use the skills of another template of their zone. GF ships the skills but not the link, so they had none and no AI either.
+  - Inferred: only monsters without skills of their own, or with the lender's skills at power 0, with the same body or model, and at most three levels apart. 1,281 placed fighters still hurt nobody, most because their skills are of type `instance`.
   - **Code that looks something up by a skill of a monster asks for `key.skill_lender()`**, and packets about its actions name that template. Its own values stay under its own key.
   - The way through the main story gets more dangerous from level 13 on, above all in zones 32 to 34 and 182. Exodor asks for the armour of quest 50549 (level 65). On desktop, let monsters of Exodor and of zone 34 strike, and watch their animations.
 - **2026-12-23 selling to merchants (`handlers/merchant.rs`, `cache/sales.rs`; catalog format 133: the launcher rebuilds it on the next start, or run `build-catalog`; terrain, collision and paths stay valid; databases keep working)**: Merchants bought only their own goods, so nobody could sell loot. Now each of them takes what the client data lets players sell, at its price, enchanted and bound gear too. `RuntimeCatalog::merchant_pays` is the one rule: nothing that the free store gives away or a quest hands out again, and never more than a merchant asks.
