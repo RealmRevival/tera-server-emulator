@@ -170,9 +170,10 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] AI data for the bosses that have none (3047:1000, 3055:1000, Kelsaik, Lumikan): they rotate through their avoidable attacks.
 - [ ] Lethal monster skills with an unknown target condition (`unknown` in `combat/npc/hp_changes.tsv`), among them those of Lumikan, Gardan, Harnovog, Desolarus and Hellen; they need GF evidence.
 - [ ] Monster areas for everybody (`all`, `allExceptMe`) that strike the monster's own side without naming NPCs.
+- [ ] Projectiles of 12 placed monster skills whose behaviour is unknown (`unknown` in `combat/npc/projectiles.tsv`), the strikes of stages that play several times (GF does not ship which), and the size of projectile areas of enlarged monsters.
 - [x] Shots strike the targets of the client's crosshair (Fireball, arrows, the Mystic's basic attack).
 - [ ] Charged shots start on the client's own request after `S_GRANT_SKILL`; the server still lets them go itself, without a crosshair.
-- [ ] Monster skills that strike at every `Targeting@interval`, and the projectiles of monsters.
+- [x] Monster skills that strike at every `Targeting@interval`, and the projectiles of monsters.
 - [ ] Walls that shelter from ordinary monster areas, and heights counted from the ground (GF ships neither flag; only the areas in `combat/npc/wide_areas.tsv` have them).
 - [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; shove immunity (287) and the equipment lock (338).
 - [ ] Cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.

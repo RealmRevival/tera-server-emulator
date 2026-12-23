@@ -18,7 +18,7 @@ pub(super) fn resolve_attack_hit(
     timing: Option<&crate::timing::Trace>,
 ) -> PlayerHits {
     // Allied villagers never damage players.
-    if npc.template.is_villager || impact.own_side.is_some() {
+    if npc.template.is_villager || impact.own_side.is_some() || impact.launch.is_some() {
         return PlayerHits::default();
     }
     let space = npc.space;
@@ -53,7 +53,7 @@ pub(super) fn resolve_attack_hit(
                 && !(impact.harms()
                     && !attack.breaks_immunity
                     && target.incoming_stats.immunity().ignores_attacks());
-            if !exposed {
+            if !exposed || attack.is_spared(impact, target.game_id()) {
                 return None;
             }
             let subject = (!impact.conditions.is_empty()).then(|| Subject::player(target, catalog));
@@ -104,9 +104,11 @@ pub(super) fn resolve_attack_hit(
         .map(|&(id, ..)| id)
         .filter(|id| areas_on.contains_key(id))
         .collect();
+    let thrown_from = attack.thrown_from.unwrap_or(npc_xyz);
     let stops = |target: &crate::online::Player, stance: &crate::online::BlockStance| {
         let xyz = [target.x, target.y, target.z];
-        stance.covers(xyz, target.heading, npc_xyz, attack.blockable_all_around)
+        let all_around = attack.blockable_all_around;
+        stance.covers(xyz, target.heading, thrown_from, all_around)
             && (stance.wall.is_some() || !attack.ignores_block(&areas_on[&target.id]))
     };
     let sheltered = block::sheltered(online, &struck, |target| {
@@ -115,7 +117,10 @@ pub(super) fn resolve_attack_hit(
             .as_ref()
             .is_some_and(|stance| stops(target, stance))
     });
-    let mut outcome = PlayerHits::default();
+    let mut outcome = PlayerHits {
+        struck: victims.iter().map(|&(id, ..)| game_id(id)).collect(),
+        ..Default::default()
+    };
     for player_id in struck {
         let areas = &areas_on[&player_id][..];
         let power = impact.power_of(areas);
@@ -552,6 +557,8 @@ pub(super) struct PlayerHits {
     pub(super) target_died: bool,
     /// The impact landed on a player (`IsHit`).
     pub(super) landed: bool,
+    /// Everybody its areas took.
+    pub(super) struck: Vec<u64>,
     /// What the struck players throw back.
     pub(super) recoils: Vec<crate::npcs::fights::Recoil>,
 }
@@ -573,6 +580,9 @@ pub(super) fn npc_hits<'a>(
     candidates: impl IntoIterator<Item = Candidate<'a>>,
     catalog: Option<&'a tera_datacenter::RuntimeCatalog>,
 ) -> Vec<crate::npcs::fights::PendingNpcHit> {
+    if impact.launch.is_some() {
+        return Vec::new();
+    }
     let npc_xyz = attack.position_at(impact.at);
     let itself = Candidate {
         id: npc.game_id,
@@ -580,6 +590,9 @@ pub(super) fn npc_hits<'a>(
         subject: (!impact.conditions.is_empty()).then(|| npc.subject(Instant::now(), catalog)),
     };
     let taking = |it: Candidate| {
+        if attack.is_spared(impact, it.id) {
+            return None;
+        }
         let taken = attack.taking(impact, it.body, it.subject.as_ref(), None);
         (!taken.is_empty()).then_some((it.id, it.body, taken))
     };

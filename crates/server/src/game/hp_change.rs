@@ -9,7 +9,7 @@
 //! everything that raises or lowers damage leave it alone, and so does a block; only a Shield
 //! Wall keeps it off. Shields absorb it, invincibility spares the HP, and it can kill.
 
-use tera_datacenter::{AreaHpChange, NpcAttackSkill, OwnSide, SkillArea};
+use tera_datacenter::{AreaHpChange, NpcAttackSkill, OwnSide, SkillArea, SkillImpact};
 
 /// The most targets that divide a split loss; more of them take it whole.
 const MOST_SPLIT: usize = 32;
@@ -57,22 +57,37 @@ impl FixedChange {
     }
 }
 
-/// Whether the fixed loss of `skill` kills a player with `target_max_hp`, or its caster with
-/// `own_max_hp`, from full HP. Such skills end a fight when a script says so: an NPC without an
-/// authored choice leaves them out.
+/// How soon a loss that repeats has to kill for nobody to be able to leave its area in time
+/// (emulator choice).
+const NO_ESCAPE_MS: i32 = 3_000;
+
+/// Whether the fixed loss of `skill` or its projectiles kills a player with `target_max_hp`, or
+/// its caster with `own_max_hp`, from full HP, at once or before one can leave. Such skills end a
+/// fight when a script says so: an NPC without an authored choice leaves them out.
 pub fn ends_fight(skill: &NpcAttackSkill, target_max_hp: Option<i64>, own_max_hp: i64) -> bool {
-    let kills = |areas: &[SkillArea], max_hp: i64| {
-        max_hp > 0 && FixedChange::of(areas, 1).amount(max_hp) <= -max_hp
+    let kills = |areas: &[SkillArea], times: usize, max_hp: i64| {
+        let loss = FixedChange::of(areas, 1).exact(max_hp) * times as f64;
+        max_hp > 0 && loss as i64 <= -max_hp
     };
     let target = target_max_hp.unwrap_or(0);
+    let soon = |impact: &SkillImpact| {
+        if impact.targeting_id > 0 {
+            return 1;
+        }
+        let last = impact.delay_ms.saturating_add(NO_ESCAPE_MS);
+        impact.strike_times().take_while(|&at| at <= last).count()
+    };
     skill
         .impacts
         .iter()
-        .any(|impact| kills(&impact.areas, target))
+        .any(|impact| kills(&impact.areas, soon(impact), target))
+        || skill.own_side.iter().any(|change| {
+            change.side != OwnSide::OtherAllies && kills(&[change.area], 1, own_max_hp)
+        })
         || skill
-            .own_side
+            .projectiles
             .iter()
-            .any(|change| change.side != OwnSide::OtherAllies && kills(&[change.area], own_max_hp))
+            .any(|projectile| ends_fight(&projectile.skill, target_max_hp, own_max_hp))
 }
 
 #[cfg(test)]
@@ -109,6 +124,32 @@ mod tests {
             FixedChange::of(&[SkillArea::default()], 1),
             FixedChange::default()
         );
+    }
+
+    #[test]
+    fn a_loss_that_kills_before_anybody_can_leave_ends_a_fight() {
+        let skill = |every: i32, id: i32| -> NpcAttackSkill {
+            let loss =
+                |points: i64| format!(r#"[{{"Radius":900,"HpChange":{{"Points":{points}}}}}]"#);
+            serde_json::from_str(&format!(
+                r#"{{"SkillId":1,"Impacts":[{{"DelayMs":100,"IntervalMs":{every},"UntilMs":20100,
+                    "TargetingId":{id},"Areas":{}}}]}}"#,
+                loss(-300)
+            ))
+            .unwrap()
+        };
+        let ends = |every, id| ends_fight(&skill(every, id), Some(1_000), 1_000);
+        // Four strikes in three seconds, or three, or one that counts.
+        assert!(ends(1_000, -1) && !ends(1_100, -1) && !ends(1_000, 1));
+        let mut launcher = skill(0, -1);
+        let projectile = tera_datacenter::NpcProjectile {
+            skill: skill(1_000, -1),
+            life_ms: 0,
+            rate: 1.0,
+            vanishes: false,
+        };
+        launcher.projectiles.push(std::sync::Arc::new(projectile));
+        assert!(ends_fight(&launcher, Some(1_000), 1_000));
     }
 
     #[test]

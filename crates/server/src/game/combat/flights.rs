@@ -6,8 +6,8 @@ use super::{CombatState, PendingHit};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::time::Instant;
 
-pub(super) fn next_projectile_id() -> u64 {
-    // All players in a space share the same stream of spawn and end packets.
+pub(in crate::game) fn next_projectile_id() -> u64 {
+    // Everybody in a space shares the same stream of spawn and end packets.
     static NEXT: AtomicU64 = AtomicU64::new(1);
     0x0002_0000_0000_0000 | NEXT.fetch_add(1, Ordering::Relaxed)
 }

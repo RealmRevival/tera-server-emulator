@@ -11,11 +11,13 @@ use effects::{
     skill_abnormalities, skill_placements, stamina_drain,
 };
 
-use impacts::{Impacts, is_shot, read_impacts, repetition, strikes_enemies, targeting_list};
+use impacts::{
+    Impacts, is_shot, only_launches, read_impacts, repetition, strikes_enemies, targeting_list,
+};
 
 use player::player;
 
-use npc::npc;
+use npc::{npc, npc_projectile};
 
 #[cfg(test)]
 mod tests;
@@ -26,8 +28,8 @@ use std::{
 };
 
 use crate::{
-    DamageType, Document, Element, NpcAttackSkill, PlayerSkill, ProjectileSpec, SelfAbnormality,
-    SkillAnimSeq, SkillArea, SkillImpact, TypeFactors,
+    DamageType, Document, Element, NpcAttackSkill, NpcLaunch, NpcProjectile, PlayerSkill,
+    ProjectileSpec, SelfAbnormality, SkillAnimSeq, SkillArea, SkillImpact, TypeFactors,
     combat::{
         AllyAbnormality, FriendlyArea, FriendlySide, NpcAttackFallbacks, NpcSkillGroup,
         SkillConnection, SkillPlacement,
@@ -126,26 +128,34 @@ pub(crate) fn read(doc: &Document) -> io::Result<CombatSkills> {
             } else if template_id != 0
                 && u16::try_from(skill_id).is_ok()
                 && !seen_attacks.contains(&(zone, template_id, skill_id))
-                && let Some(row) = npc(
-                    doc,
-                    skill,
-                    &attrs,
-                    (zone, template_id, skill_id),
-                    &animations,
-                )?
             {
-                seen_attacks.insert((zone, template_id, skill_id));
-                npcs.entry((zone, template_id))
+                let key = (zone, template_id, skill_id);
+                let projectile = npc_projectile(doc, skill, &attrs, key)?;
+                let attack = match projectile {
+                    Some(_) => None,
+                    None => npc(doc, skill, &attrs, key, &animations)?,
+                };
+                if projectile.is_none() && attack.is_none() {
+                    continue;
+                }
+                seen_attacks.insert(key);
+                let group = npcs
+                    .entry((zone, template_id))
                     .or_insert_with(|| NpcSkillGroup {
                         hunting_zone_id: zone,
                         template_id,
                         skills: Vec::new(),
-                    })
-                    .skills
-                    .push(row);
+                        projectiles: Vec::new(),
+                    });
+                group.skills.extend(attack);
+                group.projectiles.extend(projectile);
             }
         }
     }
+    for group in npcs.values_mut() {
+        group.keep_launched();
+    }
+    npcs.retain(|_, group| !group.skills.is_empty());
     // `showCoolTime` is only a cooldown when the skill opens a chain whose follow-up carries
     // that `coolTime` (the Brawler's Quick Dash 400100 shows the 8 s of 400130). Elsewhere it
     // is display state with no server cooldown, such as the Gunner's 100 s on Blast.
@@ -360,6 +370,8 @@ pub(super) fn read_stages(
 /// The widest distance between two positions the server takes from a client (each coordinate
 /// lies within a million units). A number beyond it says nothing about the world.
 const WORLD_SPAN: f32 = 2_000_000.0;
+/// Areas with a greater radius are named in `combat/npc/wide_areas.tsv` where walls matter.
+const WIDE: f32 = 10_000.0;
 /// Most targets the client authors for one area.
 const MOST_TARGETS: i32 = 1_000;
 
@@ -414,8 +426,13 @@ fn hp_change(
 pub(super) fn is_npc_attack(attrs: &Attributes) -> bool {
     matches!(
         attrs.text("type"),
-        "normal" | "movingSkill" | "dash" | "combo" | "combo_instance"
+        "normal" | "movingSkill" | "dash" | "combo" | "combo_instance" | "chaseEffect"
     )
+}
+
+/// A skill that is an object of its own once an NPC launches it.
+fn is_projectile(attrs: &Attributes) -> bool {
+    attrs.text("type").eq_ignore_ascii_case("projectile")
 }
 
 fn total_atk(attrs: &Attributes) -> f64 {

@@ -200,6 +200,12 @@ pub(super) fn strike_opponent(
     // What the hit brings its attacker, once the opponent is dealt with.
     let mut own_triggers = Vec::new();
 
+    // A block faces the shooter of a shot in flight, wherever the shot was fired.
+    let guard_against = if blow.reach.explicit_only {
+        visit.location().1
+    } else {
+        blow.xyz
+    };
     let players = visit.online().clone();
     let mut online = players.lock();
     let Some(target) = online.players.get_mut(&opponent_id) else {
@@ -223,7 +229,7 @@ pub(super) fn strike_opponent(
     }
     let blocks = target.block.as_ref().is_some_and(|stance| {
         (stance.wall.is_some() || !ignores_block)
-            && stance.covers(at, target.heading, blow.xyz, all_around)
+            && stance.covers(at, target.heading, guard_against, all_around)
     });
 
     let attack = crate::passive_conditions::Attack {

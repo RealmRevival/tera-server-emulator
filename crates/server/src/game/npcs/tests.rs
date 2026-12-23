@@ -796,32 +796,17 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             ..Default::default()
         }];
         let mut impacts = vec![NpcImpact {
-            at: if cancelled { future } else { now },
             damage: 15,
-            power: 0.0,
-            areas: areas.clone(),
-            abnormalities: Vec::new(),
-            own_side: None,
-            conditions: Vec::new(),
+            ..NpcImpact::new(if cancelled { future } else { now }, areas.clone())
         }];
         if !cancelled {
             impacts.push(NpcImpact {
-                at: first,
                 damage: 10,
-                power: 0.0,
-                areas: areas.clone(),
-                abnormalities: Vec::new(),
-                own_side: None,
-                conditions: Vec::new(),
+                ..NpcImpact::new(first, areas.clone())
             });
             impacts.push(NpcImpact {
-                at: protected,
                 damage: 50,
-                power: 0.0,
-                areas: areas.clone(),
-                abnormalities: Vec::new(),
-                own_side: None,
-                conditions: Vec::new(),
+                ..NpcImpact::new(protected, areas.clone())
             });
         }
         npc.active_attack = Some(ActiveNpcAttack {
@@ -845,6 +830,9 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             motion: vec![(now, npc.xyz)],
             later_stages: Vec::new(),
             started_at: now,
+            aim: npc.xyz,
+            struck: Vec::new(),
+            thrown_from: None,
         });
         let scheduled = Reverse(ImpactDeadline {
             npc_id: npc.game_id,
@@ -893,17 +881,15 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             continue;
         };
         attack.impacts = vec![NpcImpact {
-            at: now,
             damage: 15,
-            power: 0.0,
-            areas: vec![tera_datacenter::SkillArea {
-                radius: 100.0,
-                angle: 360.0,
-                ..Default::default()
-            }],
-            abnormalities: Vec::new(),
-            own_side: None,
-            conditions: Vec::new(),
+            ..NpcImpact::new(
+                now,
+                vec![tera_datacenter::SkillArea {
+                    radius: 100.0,
+                    angle: 360.0,
+                    ..Default::default()
+                }],
+            )
         }];
         queue.push(Reverse(ImpactDeadline {
             npc_id: npc.game_id,
@@ -2004,19 +1990,17 @@ fn room_wide_wolf(space: WorldSpace) -> NpcRegistry {
         attacker: crate::damage::Attacker::npc(0, 0, 1, 0.0, false),
         type_factors: Default::default(),
         impacts: vec![NpcImpact {
-            at: now,
             damage: 10,
-            power: 0.0,
-            areas: vec![tera_datacenter::SkillArea {
-                radius: 20_000.0,
-                angle: 360.0,
-                max_targets: 1_000,
-                needs_sight: true,
-                ..Default::default()
-            }],
-            abnormalities: Vec::new(),
-            own_side: None,
-            conditions: Vec::new(),
+            ..NpcImpact::new(
+                now,
+                vec![tera_datacenter::SkillArea {
+                    radius: 20_000.0,
+                    angle: 360.0,
+                    max_targets: 1_000,
+                    needs_sight: true,
+                    ..Default::default()
+                }],
+            )
         }],
         ends_at: now + Duration::from_secs(30),
         end_xyz: npc.xyz,
@@ -2025,6 +2009,9 @@ fn room_wide_wolf(space: WorldSpace) -> NpcRegistry {
         motion: vec![(now, npc.xyz)],
         later_stages: Vec::new(),
         started_at: now,
+        aim: npc.xyz,
+        struck: Vec::new(),
+        thrown_from: None,
     });
     let scheduled = Reverse(ImpactDeadline {
         npc_id: npc.game_id,
@@ -2331,13 +2318,9 @@ fn a_lethal_area_for_a_helper_spares_the_players_and_other_npcs() {
     impacts[0].conditions = conditions((467, 46_704, 1208), 3);
     let at = impacts[0].at;
     let to_own_side = NpcImpact {
-        at,
-        damage: 0,
-        power: 0.0,
-        areas: impacts[0].areas.clone(),
-        abnormalities: Vec::new(),
         own_side: Some(OwnSide::Allies),
         conditions: impacts[0].conditions.clone(),
+        ..NpcImpact::new(at, impacts[0].areas.clone())
     };
     impacts.push(to_own_side);
     let mut friend = |template_id| {

@@ -45,6 +45,7 @@ mod landing;
 mod lifetimes;
 mod mail;
 mod merchant;
+mod monster_projectiles;
 mod monster_stats;
 mod npc_ai;
 mod options;

@@ -4,8 +4,10 @@
 
 mod hits;
 mod launch;
+mod projectiles;
 pub(super) use hits::HEALED;
 use hits::{Candidate, npc_candidates, npc_hits, resolve_attack_hit};
+pub(super) use projectiles::{Launched, Projectiles};
 
 use super::combat_ai::Chosen;
 use super::{
@@ -25,7 +27,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tera_datacenter::NpcAiAction;
-use tera_datacenter::{NpcAttackSkill, OwnSide, SkillArea};
+use tera_datacenter::{NpcAttackSkill, NpcLaunch, OwnSide, SkillArea};
 use tera_protocol::{packets::*, wire::Packet};
 
 pub struct ActiveNpcAttack {
@@ -60,6 +62,13 @@ pub struct ActiveNpcAttack {
     pub later_stages: Vec<(u32, Instant, [f32; 3], Vec<ActionStageAnimSeq>)>,
     /// The NPC this attack aims at, when it is not a player.
     pub target_npc: Option<u64>,
+    /// Where the middle of its target was when it began: its projectiles fly there.
+    pub(super) aim: [f32; 3],
+    /// Whom the areas with a shared `Targeting@id` have struck already.
+    pub(super) struck: Vec<(i32, u64)>,
+    /// Where a projectile started. A block faces that place, wherever the projectile is by now;
+    /// whether it strikes from behind depends on where it is.
+    pub(super) thrown_from: Option<[f32; 3]>,
 }
 
 pub(super) struct NpcImpact {
@@ -75,6 +84,12 @@ pub(super) struct NpcImpact {
     pub(super) own_side: Option<OwnSide>,
     /// What its areas ask of their targets, by [`SkillArea::place`].
     pub(super) conditions: Vec<((u32, u32), &'static tera_assets::TargetCondition)>,
+    /// It strikes again each time this long passes, up to the given moment.
+    pub(super) repeats: Option<(Duration, Instant)>,
+    /// `Targeting@id` over zero: all areas with this ID strike a target once per cast.
+    pub(super) once: Option<i32>,
+    /// Set when it launches a projectile and strikes nobody itself.
+    pub(super) launch: Option<NpcLaunch>,
 }
 
 /// An area that takes a creature as its target.
@@ -85,6 +100,39 @@ struct Taken<'a> {
 }
 
 impl NpcImpact {
+    /// A single strike of `areas` for enemies, without power.
+    pub(super) fn new(at: Instant, areas: Vec<SkillArea>) -> Self {
+        Self {
+            at,
+            damage: 0,
+            power: 0.0,
+            areas,
+            abnormalities: Vec::new(),
+            own_side: None,
+            conditions: Vec::new(),
+            repeats: None,
+            once: None,
+            launch: None,
+        }
+    }
+
+    /// The moment of its last strike.
+    fn last_at(&self) -> Instant {
+        let Some((every, until)) = self.repeats else {
+            return self.at;
+        };
+        let left = until.saturating_duration_since(self.at);
+        let times = left.as_nanos() / every.as_nanos().max(1);
+        self.at + every * u32::try_from(times).unwrap_or(0)
+    }
+
+    /// Itself at its next strike.
+    fn again(mut self) -> Option<Self> {
+        let (every, until) = self.repeats?;
+        self.at += every;
+        (self.at <= until).then_some(self)
+    }
+
     fn condition(&self, area: &SkillArea) -> Option<&'static tera_assets::TargetCondition> {
         let place = area.place?;
         let found = self.conditions.iter().find(|&&(at, _)| at == place);
@@ -207,6 +255,28 @@ pub(super) fn resolve_stage_motion(
 }
 
 impl ActiveNpcAttack {
+    /// Puts an impact that has struck back in line for its next strike.
+    fn put_back(&mut self, impact: NpcImpact) {
+        if let Some(next) = impact.again() {
+            let place = self.impacts.partition_point(|other| other.at > next.at);
+            self.impacts.insert(place, next);
+        }
+    }
+
+    /// Whether `target` has had the one strike it takes from the areas of `impact`.
+    fn is_spared(&self, impact: &NpcImpact, target: u64) -> bool {
+        impact
+            .once
+            .is_some_and(|id| self.struck.contains(&(id, target)))
+    }
+
+    fn note_struck(&mut self, impact: &NpcImpact, targets: impl IntoIterator<Item = u64>) {
+        if let Some(id) = impact.once {
+            self.struck
+                .extend(targets.into_iter().map(|target| (id, target)));
+        }
+    }
+
     /// Milliseconds of the skill that have played by `now`, at its own pace.
     pub(super) fn skill_time(&self, now: Instant) -> u64 {
         let elapsed = now.saturating_duration_since(self.started_at);
@@ -320,17 +390,18 @@ impl NpcRegistry {
 
     pub(crate) fn next_impact_deadline(&mut self) -> Option<Instant> {
         let queue = self.impact_deadlines.as_mut()?;
+        let projectile = self.projectiles.next_due();
         while let Some(&Reverse(deadline)) = queue.peek() {
             if self
                 .npcs
                 .get(&deadline.npc_id)
                 .is_some_and(|npc| deadline.matches(npc))
             {
-                return Some(deadline.at);
+                return Some(projectile.map_or(deadline.at, |at| at.min(deadline.at)));
             }
             queue.pop();
         }
-        None
+        projectile
     }
 
     pub(crate) fn dispatch_impacts(
@@ -389,13 +460,15 @@ impl NpcRegistry {
             };
             let mut attack = npc.active_attack.take().unwrap();
             let impact = attack.impacts.pop().unwrap();
+            self.launched.extend(Launched::by(npc, &attack, &impact));
             let own = impact.own_side.is_some();
             let candidates = fighters
                 .into_iter()
                 .filter(|&(_, opposes)| opposes != own)
                 .map(|(candidate, _)| candidate);
-            self.npc_hits
-                .extend(npc_hits(npc, &attack, &impact, candidates, catalog));
+            let on_npcs = npc_hits(npc, &attack, &impact, candidates, catalog);
+            attack.note_struck(&impact, on_npcs.iter().map(|hit| hit.target));
+            self.npc_hits.extend(on_npcs);
             let hits = resolve_attack_hit(
                 npc,
                 &attack,
@@ -407,19 +480,24 @@ impl NpcRegistry {
             );
             self.recoils.extend(hits.recoils);
             npc.combat_ai.note_hit(hits.landed);
+            attack.note_struck(&impact, hits.struck);
             if hits.target_died {
                 // The killed player leaves the hate list; the next entry becomes the target.
                 npc.drop_aggro(attack.target_id);
                 npc.combat_ai.reset();
                 attack.impacts.clear();
-            } else if let Some(next) = attack.impacts.last() {
-                queue.push(Reverse(ImpactDeadline {
-                    at: next.at,
-                    ..deadline
-                }));
+            } else {
+                attack.put_back(impact);
+                if let Some(next) = attack.impacts.last() {
+                    queue.push(Reverse(ImpactDeadline {
+                        at: next.at,
+                        ..deadline
+                    }));
+                }
             }
             npc.active_attack = Some(attack);
         }
+        self.advance_projectiles(&mut online, now);
         self.apply_npc_hits(&online, now);
     }
 }
@@ -488,6 +566,7 @@ impl SpawnedNpc {
             &super::fights::NpcIndex,
             &mut Vec<super::fights::PendingNpcHit>,
             &mut Vec<super::fights::Recoil>,
+            &mut Vec<Launched>,
         ),
         ctx: (
             Option<&tera_datacenter::RuntimeCatalog>,
@@ -541,10 +620,11 @@ impl SpawnedNpc {
 
             while !use_deadlines && attack.impacts.last().is_some_and(|impact| impact.at <= now) {
                 let impact = attack.impacts.pop().unwrap();
+                npc_fight.3.extend(Launched::by(self, &attack, &impact));
                 let candidates = npc_candidates(self, &impact, npc_fight.0, catalog);
-                npc_fight
-                    .1
-                    .extend(npc_hits(self, &attack, &impact, candidates, catalog));
+                let on_npcs = npc_hits(self, &attack, &impact, candidates, catalog);
+                attack.note_struck(&impact, on_npcs.iter().map(|hit| hit.target));
+                npc_fight.1.extend(on_npcs);
                 let hits = resolve_attack_hit(
                     self,
                     &attack,
@@ -556,9 +636,12 @@ impl SpawnedNpc {
                 );
                 npc_fight.2.extend(hits.recoils);
                 self.combat_ai.note_hit(hits.landed);
+                attack.note_struck(&impact, hits.struck);
                 if hits.target_died {
                     target_died = true;
                     attack.impacts.clear();
+                } else {
+                    attack.put_back(impact);
                 }
             }
 
@@ -682,17 +765,11 @@ mod tests {
             motion: Vec::new(),
             later_stages: Vec::new(),
             target_npc: None,
+            aim: [0.0; 3],
+            struck: Vec::new(),
+            thrown_from: None,
         };
-        let impact = NpcImpact {
-            at: now,
-            damage: 0,
-            power: 0.0,
-            areas,
-            abnormalities: Vec::new(),
-            own_side: None,
-            conditions: Vec::new(),
-        };
-        (attack, impact)
+        (attack, NpcImpact::new(now, areas))
     }
 
     fn reaches(attack: &ActiveNpcAttack, impact: &NpcImpact, at: [f32; 3]) -> bool {
@@ -742,6 +819,55 @@ mod tests {
         };
         let at = |x| hit_area::in_sight(5, &seen, origin, standing([x, 0.0, 0.0]));
         assert!(at(14_900.0) && !at(15_100.0));
+    }
+
+    #[test]
+    fn a_repeating_impact_keeps_its_place_among_the_others_until_it_ends() {
+        let (mut attack, impact) = attack(Vec::new());
+        let start = impact.at;
+        let ms = |ms| start + Duration::from_millis(ms);
+        let every = NpcImpact {
+            repeats: Some((Duration::from_millis(300), ms(1_000))),
+            ..NpcImpact::new(start, Vec::new())
+        };
+        assert_eq!(every.last_at(), ms(900));
+        attack.impacts = vec![
+            NpcImpact::new(ms(700), Vec::new()),
+            NpcImpact::new(ms(300), Vec::new()),
+            every,
+        ];
+        let mut struck = Vec::new();
+        while let Some(impact) = attack.impacts.pop() {
+            struck.push((
+                impact.at.duration_since(start).as_millis(),
+                impact.repeats.is_some(),
+            ));
+            attack.put_back(impact);
+        }
+        let again = [
+            (0, true),
+            (300, false),
+            (300, true),
+            (600, true),
+            (700, false),
+            (900, true),
+        ];
+        assert_eq!(struck, again);
+    }
+
+    #[test]
+    fn areas_with_a_shared_id_strike_a_target_once() {
+        let (mut attack, mut impact) = attack(Vec::new());
+        attack.note_struck(&impact, [7]);
+        assert!(
+            !attack.is_spared(&impact, 7),
+            "without an ID every strike counts"
+        );
+        impact.once = Some(1);
+        attack.note_struck(&impact, [7]);
+        assert!(attack.is_spared(&impact, 7) && !attack.is_spared(&impact, 8));
+        impact.once = Some(2);
+        assert!(!attack.is_spared(&impact, 7));
     }
 
     #[test]

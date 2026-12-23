@@ -18,6 +18,113 @@ pub(super) fn npc(
     if stages.durations_ms.is_empty() {
         return Ok(None);
     }
+    attack(doc, skill, attrs, (zone, template_id, skill_id), stages).map(Some)
+}
+
+/// A skill of type `projectile`, unless nothing tells how it behaves.
+pub(super) fn npc_projectile(
+    doc: &Document,
+    skill: Element<'_>,
+    attrs: &Attributes,
+    key: (u16, u32, u32),
+) -> io::Result<Option<NpcProjectile>> {
+    let rule = tera_assets::npc_projectile_rule(key);
+    if !is_projectile(attrs) || rule.unknown {
+        return Ok(None);
+    }
+    let own = fields(doc, first_child(doc, Some(skill), "Projectile")?)?;
+    Ok(Some(NpcProjectile {
+        skill: attack(doc, skill, attrs, key, Stages::default())?,
+        life_ms: own.integer("lifeTime", 0).max(0),
+        rate: time_rate(attrs, 0.1),
+        vanishes: rule.vanishes,
+    }))
+}
+
+/// The projectiles an NPC skill launches, in list order.
+fn launches(
+    doc: &Document,
+    skill: Element<'_>,
+    attrs: &Attributes,
+    (zone, template_id, skill_id): (u16, u32, u32),
+    rate: f32,
+) -> io::Result<Vec<NpcLaunch>> {
+    let mut found = Vec::new();
+    let Some(targetings) = targeting_list(doc, skill)? else {
+        return Ok(found);
+    };
+    let key = (zone, template_id, skill_id);
+    let everyone_within = if tera_assets::npc_skill_aims_at_everyone(key) {
+        let farthest = finite(attrs.float_or_text("attackRangeMax"), 0.0);
+        if farthest > 0.0 {
+            farthest
+        } else {
+            finite(attrs.float_or_text("attackRange"), 0.0).max(0.0)
+        }
+    } else {
+        0.0
+    };
+    let mut listed = 0;
+    for targeting in doc.children(targetings)? {
+        if doc.name(targeting)? != "Targeting" {
+            continue;
+        }
+        let place = (listed, 0);
+        listed += 1;
+        let timing = fields(doc, Some(targeting))?;
+        // What follows a hit is no launch of the skill itself.
+        if timing.text("type") == "second_hit" {
+            continue;
+        }
+        let Some(list) = first_child(doc, Some(targeting), "ProjectileSkillList")? else {
+            continue;
+        };
+        let (interval_ms, until_ms) = repetition(&timing, rate);
+        for node in doc.children(list)? {
+            let node = fields(doc, Some(node))?;
+            let number = |name, most: f32| finite(node.float_or_text(name), 0.0).clamp(-most, most);
+            let id = node.number("id");
+            let rule = tera_assets::npc_projectile_rule((zone, template_id, id));
+            let speed = if rule.stays {
+                0.0
+            } else {
+                number("flyingSpeed", 100_000.0).max(0.0)
+            };
+            found.push(NpcLaunch {
+                skill_id: id,
+                delay_ms: round_ms(timing.integer("time", 0) as f32 / rate).clamp(0, 30_000),
+                interval_ms,
+                until_ms,
+                distance: number("detachDistance", WORLD_SPAN),
+                angle: number("detachAngle", 360.0),
+                height: number("detachHeight", WORLD_SPAN),
+                speed,
+                range: if speed > 0.0 {
+                    number("flyingDistance", WORLD_SPAN).max(0.0)
+                } else {
+                    0.0
+                },
+                turn: number("shootAngle", 360.0),
+                homing: rule.homing,
+                through_walls: node.authored_flag("ignoreGeo"),
+                everyone_within,
+                place: (everyone_within > 0.0
+                    && tera_assets::npc_target_condition(key, place).is_some())
+                .then_some(place),
+            });
+        }
+    }
+    Ok(found)
+}
+
+fn attack(
+    doc: &Document,
+    skill: Element<'_>,
+    attrs: &Attributes,
+    (zone, template_id, skill_id): (u16, u32, u32),
+    stages: Stages,
+) -> io::Result<NpcAttackSkill> {
+    let rate = time_rate(attrs, 0.1);
     let duration = stages.durations_ms.iter().sum::<i32>().clamp(700, 10_000);
     let total_atk = total_atk(attrs);
     // NPC attacks run their own impact pipeline; a super-armor reflection is no hit there.
@@ -42,7 +149,12 @@ pub(super) fn npc(
         Some(key),
     )?;
     impacts.retain(|impact| !impact.super_armor_reflect && !impact.second_hit);
-    let hit = impacts.first().map_or(0, |impact| impact.delay_ms);
+    let launches = launches(doc, skill, attrs, key, rate)?;
+    let first = impacts.iter().map(|impact| impact.delay_ms);
+    let hit = first
+        .chain(launches.iter().map(|launch| launch.delay_ms))
+        .min()
+        .unwrap_or(0);
     let hit_delay_ms = if hit > 0 {
         hit.clamp(250, 300.max(duration - 100))
     } else {
@@ -51,8 +163,9 @@ pub(super) fn npc(
     let authored_range = finite(attrs.float_or_text("attackRange"), 0.0);
     let area_range = impact_reach(&impacts);
     let range = match (authored_range > 0.0, area_range > 0.0) {
-        (true, true) => authored_range.min(area_range),
-        (true, false) => authored_range,
+        // Its projectiles reach farther than its own areas.
+        (true, true) if launches.is_empty() => authored_range.min(area_range),
+        (true, _) => authored_range,
         (false, true) => area_range,
         (false, false) => 130.0,
     };
@@ -65,9 +178,9 @@ pub(super) fn npc(
         attrs,
         rate,
         &|id| tera_assets::npc_abnormality_landing(zone, template_id, skill_id, id),
-        tera_assets::npc_skill_has_conditions(key),
+        Some(key),
     )?;
-    Ok(Some(NpcAttackSkill {
+    Ok(NpcAttackSkill {
         skill_id,
         categories: attrs
             .text("category")
@@ -90,12 +203,15 @@ pub(super) fn npc(
             hit_delay: hit <= 0,
             range: authored_range <= 0.0 && area_range <= 0.0,
         },
-        motion_only: attrs
-            .text("totalAtk")
-            .trim()
-            .parse::<f32>()
-            .is_ok_and(|attack| attack <= 0.0),
+        motion_only: attrs.text("type") == "chaseEffect"
+            || attrs
+                .text("totalAtk")
+                .trim()
+                .parse::<f32>()
+                .is_ok_and(|attack| attack <= 0.0),
         target_abnormalities,
         own_side,
-    }))
+        launches,
+        projectiles: Vec::new(),
+    })
 }

@@ -52,6 +52,7 @@ tables! {
     NPC_ELITE_TIERS => "combat/npc/elite_tiers.tsv",
     NPC_FIXED_SPEED_SKILLS => "combat/npc/fixed_speed_skills.tsv",
     NPC_HP_CHANGES => "combat/npc/hp_changes.tsv",
+    NPC_PROJECTILES => "combat/npc/projectiles.tsv",
     NPC_REACTION_GUARDS => "combat/npc/reaction_guards.tsv",
     NPC_REACTION_STATS => "combat/npc/reaction_stats.tsv",
     NPC_REPEAT_RESISTANCE => "combat/npc/repeat_resistance.tsv",

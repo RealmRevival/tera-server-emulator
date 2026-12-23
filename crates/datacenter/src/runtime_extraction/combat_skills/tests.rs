@@ -620,3 +620,218 @@ fn a_shot_strikes_as_far_as_it_flies_and_goes_through_its_targets() {
     assert!(blow.spares_enemies && blow.impacts.is_empty());
     assert_eq!(blow.shot_leaves_ms, None);
 }
+
+/// An element with its attributes, whole numbers or text, and its children.
+struct Tree(&'static str, Vec<(&'static str, &'static str)>, Vec<Tree>);
+
+/// A document of whole trees below a root without a name of its own.
+fn planted(trees: Vec<Tree>) -> Document {
+    fn place<'a>(names: &mut Vec<&'a str>, name: &'a str) -> u32 {
+        let found = names.iter().position(|known| *known == name);
+        found.unwrap_or_else(|| {
+            names.push(name);
+            names.len() - 1
+        }) as u32
+            + 1
+    }
+    let (mut names, mut text) = (Vec::new(), String::new());
+    let (mut elements, mut attributes) = (Vec::new(), Vec::new());
+    let mut level = std::collections::VecDeque::from([Tree("Root", Vec::new(), trees)]);
+    let mut known = 1;
+    while let Some(Tree(name, attrs, children)) = level.pop_front() {
+        let start = attributes.len() as u32;
+        for (attr, value) in &attrs {
+            let name = place(&mut names, attr);
+            if let Ok(number) = value.parse::<u32>() {
+                attributes.push([name | 1 << 16, number, 0]);
+                continue;
+            }
+            let at = text.encode_utf16().count() as u32;
+            attributes.push([name | 3 << 16, at << 16, 0]);
+            text += &format!("{value}\0");
+        }
+        let (count, held) = (attrs.len() as u32, children.len() as u32);
+        elements.push(element(place(&mut names, name), start, count, known, held));
+        known += held;
+        level.extend(children);
+    }
+    document(elements, attributes, &names, &text)
+}
+
+#[test]
+fn a_monster_skill_launches_the_projectiles_its_template_has() {
+    fn area() -> Tree {
+        Tree(
+            "AreaList",
+            vec![],
+            vec![Tree("Area", vec![("maxRadius", "50")], vec![])],
+        )
+    }
+    let skill = |kind, id, targetings: Vec<Tree>, life| -> Tree {
+        let stage = Tree(
+            "Stage",
+            vec![],
+            vec![Tree("AnimSeq", vec![("duration", "900")], vec![])],
+        );
+        let own = vec![
+            Tree(
+                "Action",
+                vec![],
+                vec![Tree("StageList", vec![], vec![stage])],
+            ),
+            Tree("TargetingList", vec![], targetings),
+            Tree("Projectile", vec![("lifeTime", life)], vec![]),
+        ];
+        let attrs = vec![
+            ("templateId", "7020"),
+            ("id", id),
+            ("type", kind),
+            ("totalAtk", "9"),
+        ];
+        Tree("Skill", attrs, own)
+    };
+    let shot = |id, speed| -> Tree {
+        let attrs = vec![
+            ("id", id),
+            ("flyingSpeed", speed),
+            ("flyingDistance", "600"),
+            ("detachDistance", "-30"),
+            ("shootAngle", "15"),
+        ];
+        Tree("ProjectileSkill", attrs, vec![])
+    };
+    let launching = |shots| -> Tree {
+        let own = vec![area(), Tree("ProjectileSkillList", vec![], shots)];
+        Tree("Targeting", vec![("time", "400")], own)
+    };
+    let striking = |attrs| -> Tree { Tree("Targeting", attrs, vec![area()]) };
+    let repeats = vec![
+        ("time", "0"),
+        ("interval", "100"),
+        ("until", "300"),
+        ("id", "1"),
+    ];
+    // 5:7020:1304 follows its target and 1307 ends with its first hit as well; nothing launches
+    // 1308, and the template has no 1309.
+    let skills = vec![
+        skill(
+            "normal",
+            "1101",
+            vec![
+                launching(vec![
+                    shot("1304", "0"),
+                    shot("1307", "450"),
+                    shot("1309", "9"),
+                ]),
+                striking(vec![("time", "700")]),
+            ],
+            "0",
+        ),
+        skill(
+            "chaseEffect",
+            "1303",
+            vec![launching(vec![shot("1304", "0")])],
+            "0",
+        ),
+        skill("projectile", "1304", vec![striking(repeats)], "3000"),
+        skill(
+            "projectile",
+            "1307",
+            vec![striking(vec![("time", "0")])],
+            "0",
+        ),
+        skill(
+            "projectile",
+            "1308",
+            vec![striking(vec![("time", "0")])],
+            "0",
+        ),
+    ];
+    let doc = planted(vec![Tree(
+        "SkillData",
+        vec![("huntingZoneId", "5")],
+        skills,
+    )]);
+    let mut group = read(&doc).unwrap().npcs.remove(0);
+    let ids: Vec<_> = group
+        .projectiles
+        .iter()
+        .map(|it| it.skill.skill_id)
+        .collect();
+    assert_eq!(ids, [1304, 1307]);
+    let [first, second] = &group.projectiles[..] else {
+        unreachable!()
+    };
+    assert_eq!((first.life_ms, first.vanishes), (3_000, false));
+    assert!(second.vanishes);
+    let strike = &first.skill.impacts[0];
+    assert_eq!(
+        (strike.interval_ms, strike.until_ms, strike.targeting_id),
+        (100, 300, 1)
+    );
+    assert!(strike.areas[0].needs_sight, "a wall shelters from it");
+
+    // The areas of a targeting that launches strike nobody.
+    let attack = &group.skills[0];
+    let strikes: Vec<_> = attack
+        .impacts
+        .iter()
+        .map(|impact| impact.delay_ms)
+        .collect();
+    assert_eq!(strikes, [700]);
+    assert!(!attack.impacts[0].areas[0].needs_sight);
+    let launch = |skill_id, speed, range| crate::NpcLaunch {
+        skill_id,
+        delay_ms: 400,
+        distance: -30.0,
+        turn: 15.0,
+        speed,
+        range,
+        homing: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        attack.launches,
+        [launch(1304, 0.0, 0.0), launch(1307, 450.0, 600.0)]
+    );
+    // Blasts under the players are for scripts and authored AI alone.
+    assert!(attack.deals_damage() && !group.skills[1].deals_damage());
+
+    group.skills.truncate(1);
+    let linked = group.linked();
+    assert_eq!(linked[0].projectiles.len(), 2);
+    assert!(linked[0].projectile(1307).is_some() && linked[0].projectile(1309).is_none());
+}
+
+#[test]
+fn projectiles_that_launch_others_are_linked_in_any_order() {
+    let shot = |id: u32, next: &[u32]| {
+        let next: Vec<_> = next
+            .iter()
+            .map(|id| format!(r#"{{"SkillId":{id}}}"#))
+            .collect();
+        format!(
+            r#"{{"Skill":{{"SkillId":{id},"Launches":[{}]}}}}"#,
+            next.join(",")
+        )
+    };
+    let linked = |shots: &[String]| {
+        let group = format!(
+            r#"{{"HuntingZoneId":1,"TemplateId":1,"Skills":[{{"SkillId":1,"Launches":[{{"SkillId":2}}]}}],
+                "Projectiles":[{}]}}"#,
+            shots.join(",")
+        );
+        let group: NpcSkillGroup = serde_json::from_str(&group).unwrap();
+        group.linked().remove(0)
+    };
+    // 2 launches 3, which launches 4 and one the template lacks.
+    let chain = [shot(2, &[3]), shot(3, &[4, 9]), shot(4, &[])];
+    for order in [[0, 1, 2], [2, 1, 0], [1, 0, 2], [0, 2, 1]] {
+        let skill = linked(&order.map(|index| chain[index].clone()));
+        let third = skill.projectile(2).unwrap().skill.projectile(3).unwrap();
+        assert!(third.skill.projectile(4).is_some(), "{order:?}");
+    }
+    // A circle comes to an end.
+    let circle = linked(&[shot(2, &[3]), shot(3, &[2, 3])]);
+    assert!(circle.projectile(2).is_some());
+}

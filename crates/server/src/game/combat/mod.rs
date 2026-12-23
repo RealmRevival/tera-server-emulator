@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod flights;
-use flights::{Flight, Launch, next_projectile_id};
+pub(in crate::game) use flights::next_projectile_id;
+use flights::{Flight, Launch};
 mod lifecycle;
 pub(crate) use lifecycle::leave_fight;
 use lifecycle::summon_for_skill;

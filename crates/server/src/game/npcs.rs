@@ -506,6 +506,9 @@ pub struct NpcRegistry {
     events: events::EventRuntime,
     geo: geo::GeoRuntime,
     npc_hits: Vec<fights::PendingNpcHit>,
+    /// Projectiles that leave their NPCs now, and those that have.
+    launched: Vec<combat::Launched>,
+    projectiles: combat::Projectiles,
     recoils: Vec<fights::Recoil>,
     /// Members of `dynamicSpawn` works waiting for their delay.
     summons: Vec<summons::PendingSummon>,

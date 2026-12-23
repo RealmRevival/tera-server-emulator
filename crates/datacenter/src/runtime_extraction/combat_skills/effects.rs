@@ -10,8 +10,9 @@ pub(super) fn skill_abnormalities(
     attrs: &Attributes,
     rate: f32,
     landing: &dyn Fn(u32) -> tera_assets::AbnormalityLanding,
-    keep_places: bool,
+    npc: Option<(u16, u32, u32)>,
 ) -> io::Result<(Vec<SelfAbnormality>, Vec<crate::combat::TargetAbnormality>)> {
+    let keep_places = npc.is_some_and(tera_assets::npc_skill_has_conditions);
     let mut out = Vec::new();
     let mut targets = Vec::new();
     let on_shot = attrs.integer("abnormalityOnShot", 0);
@@ -40,6 +41,9 @@ pub(super) fn skill_abnormalities(
         }
         let index = listed;
         listed += 1;
+        if npc.is_some() && only_launches(doc, targeting)? {
+            continue;
+        }
         let timing = fields(doc, Some(targeting))?;
         let on_hit = timing.text("type") == "second_hit";
         let time = if on_hit {

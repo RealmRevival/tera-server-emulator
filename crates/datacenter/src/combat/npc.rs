@@ -424,8 +424,9 @@ pub struct NpcAttackSkill {
     pub ignore_defence: bool,
     #[serde(default, skip_serializing_if = "NpcAttackFallbacks::is_empty")]
     pub fallbacks: NpcAttackFallbacks,
-    /// The skill authors `totalAtk="0"`: a roar, back jump or summon motion that only AI works
-    /// and scripted phases play.
+    /// The skill authors `totalAtk="0"` (a roar, back jump or summon motion) or is of type
+    /// `chaseEffect` (blasts under the players, which many helpers carry without using them):
+    /// only AI works and scripted phases play it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub motion_only: bool,
     /// Abnormalities its enemy areas author (`Area/Effect/AbnormalityOnCommon`), each at the time
@@ -438,6 +439,75 @@ pub struct NpcAttackSkill {
     /// Areas that change the HP of the caster or its allies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub own_side: Vec<OwnSideChange>,
+    /// The projectiles it launches, by [`NpcLaunch::skill_id`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launches: Vec<NpcLaunch>,
+    #[serde(skip)]
+    pub projectiles: Vec<Arc<NpcProjectile>>,
+}
+
+/// A `ProjectileSkill` in a targeting of an NPC skill.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct NpcLaunch {
+    pub skill_id: u32,
+    #[serde(skip_serializing_if = "super::is_zero_i32")]
+    pub delay_ms: i32,
+    /// It is launched again each time this many milliseconds pass, until `until_ms`.
+    #[serde(skip_serializing_if = "super::is_zero_i32")]
+    pub interval_ms: i32,
+    #[serde(skip_serializing_if = "super::is_zero_i32")]
+    pub until_ms: i32,
+    /// Where it leaves the caster: `detachDistance` ahead, turned by `detachAngle` degrees, and
+    /// `detachHeight` above its feet.
+    #[serde(skip_serializing_if = "is_zero_f32")]
+    pub distance: f32,
+    #[serde(skip_serializing_if = "is_zero_f32")]
+    pub angle: f32,
+    #[serde(skip_serializing_if = "is_zero_f32")]
+    pub height: f32,
+    /// Units per second; zero for one that lies still.
+    #[serde(skip_serializing_if = "is_zero_f32")]
+    pub speed: f32,
+    /// `flyingDistance`.
+    #[serde(skip_serializing_if = "is_zero_f32")]
+    pub range: f32,
+    /// `shootAngle`: degrees it flies beside the line to its target.
+    #[serde(skip_serializing_if = "is_zero_f32")]
+    pub turn: f32,
+    /// It follows its target; one that lies still is put where the target stands.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub homing: bool,
+    /// `ignoreGeo`: walls do not stop it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub through_walls: bool,
+    /// One for every player at most this far from the caster (`attackRangeMax`), not only for
+    /// its target; zero otherwise.
+    #[serde(skip_serializing_if = "is_zero_f32")]
+    pub everyone_within: f32,
+    /// The area `(targeting, area)` whose condition those players have to meet, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<(u32, u32)>,
+}
+
+fn is_zero_f32(value: &f32) -> bool {
+    *value == 0.0
+}
+
+/// A skill of type `projectile`: an object of its own that strikes on its own clock.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct NpcProjectile {
+    pub skill: NpcAttackSkill,
+    /// `Projectile@lifeTime`; zero without a limit of its own.
+    #[serde(default, skip_serializing_if = "super::is_zero_i32")]
+    pub life_ms: i32,
+    /// `Skill@timeRate`, the pace the client plays it at.
+    #[serde(default = "default_one_f32")]
+    pub rate: f32,
+    /// It ends with its first hit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vanishes: bool,
 }
 
 /// An area that heals or harms its caster's own side.
@@ -446,6 +516,11 @@ pub struct NpcAttackSkill {
 pub struct OwnSideChange {
     #[serde(default)]
     pub delay_ms: i32,
+    /// It works again each time this many milliseconds pass, until `until_ms`.
+    #[serde(default, skip_serializing_if = "super::is_zero_i32")]
+    pub interval_ms: i32,
+    #[serde(default, skip_serializing_if = "super::is_zero_i32")]
+    pub until_ms: i32,
     pub side: OwnSide,
     /// Holds the change in [`SkillArea::hp_change`](super::SkillArea::hp_change).
     pub area: super::SkillArea,
@@ -497,12 +572,31 @@ impl NpcAttackSkill {
             .iter()
             .flat_map(|impact| &impact.areas)
             .any(crate::SkillArea::is_inescapable)
+            || self.projectiles.iter().any(|it| it.skill.is_inescapable())
     }
 
     /// Whether the skill can hit anything: an attack, or authored hit areas without `totalAtk`
     /// (guards and quest companions author their attacks on monsters this way).
     pub fn hits(&self) -> bool {
-        self.deals_damage() || !self.impacts.is_empty()
+        self.deals_damage() || !self.impacts.is_empty() || !self.launches.is_empty()
+    }
+
+    /// The projectile `skill_id` of its launches.
+    pub fn projectile(&self, skill_id: u32) -> Option<&Arc<NpcProjectile>> {
+        self.projectiles
+            .iter()
+            .find(|projectile| projectile.skill.skill_id == skill_id)
+    }
+
+    /// Finds the projectiles of its launches among those of its template.
+    fn link(&mut self, known: &[Arc<NpcProjectile>]) {
+        for launch in &self.launches {
+            let id = launch.skill_id;
+            let found = known.iter().find(|known| known.skill.skill_id == id);
+            if let Some(found) = found.filter(|_| self.projectile(id).is_none()) {
+                self.projectiles.push(found.clone());
+            }
+        }
     }
 }
 
@@ -530,4 +624,58 @@ pub(crate) struct NpcSkillGroup {
     pub(crate) template_id: u32,
     #[serde(default, deserialize_with = "null_to_default")]
     pub(crate) skills: Vec<NpcAttackSkill>,
+    /// The projectiles they launch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) projectiles: Vec<NpcProjectile>,
+}
+
+impl NpcSkillGroup {
+    /// Drops the projectiles nothing launches, and the launches of projectiles it has not.
+    pub(crate) fn keep_launched(&mut self) {
+        let known: HashSet<u32> = self
+            .projectiles
+            .iter()
+            .map(|projectile| projectile.skill.skill_id)
+            .collect();
+        let skills = self.skills.iter_mut();
+        for skill in skills.chain(self.projectiles.iter_mut().map(|it| &mut it.skill)) {
+            skill
+                .launches
+                .retain(|launch| known.contains(&launch.skill_id));
+        }
+        let launched: HashSet<u32> = self
+            .skills
+            .iter()
+            .chain(self.projectiles.iter().map(|it| &it.skill))
+            .flat_map(|skill| skill.launches.iter().map(|launch| launch.skill_id))
+            .collect();
+        self.projectiles
+            .retain(|projectile| launched.contains(&projectile.skill.skill_id));
+    }
+
+    /// The skills, each with its projectiles; a projectile that launches others has those too,
+    /// whatever their order. Of projectiles that launch each other in a circle the last ones launch
+    /// what is known by then.
+    pub(crate) fn linked(self) -> Vec<NpcAttackSkill> {
+        let mut waiting = self.projectiles;
+        let mut known: Vec<Arc<NpcProjectile>> = Vec::new();
+        while !waiting.is_empty() {
+            let waits_for = |projectile: &NpcProjectile, other: &NpcProjectile| {
+                let (id, other) = (projectile.skill.skill_id, &other.skill);
+                let mut launches = projectile.skill.launches.iter();
+                id != other.skill_id && launches.any(|it| it.skill_id == other.skill_id)
+            };
+            let complete =
+                |projectile: &NpcProjectile| !waiting.iter().any(|it| waits_for(projectile, it));
+            let next = waiting.iter().position(complete).unwrap_or(0);
+            let mut projectile = waiting.remove(next);
+            projectile.skill.link(&known);
+            known.push(Arc::new(projectile));
+        }
+        let mut skills = self.skills;
+        for skill in &mut skills {
+            skill.link(&known);
+        }
+        skills
+    }
 }

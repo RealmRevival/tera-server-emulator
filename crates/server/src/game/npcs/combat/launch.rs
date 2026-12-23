@@ -149,6 +149,8 @@ impl SpawnedNpc {
             | ((npc_hz & 0xFFF) << 16)
             | (u64::from(raw_skill_id) & 0xFFFF);
         let target_gid = target_npc.unwrap_or_else(|| game_id(target_id));
+        let body = target_npc.and_then(|id| npc_index.get(&id));
+        let aim = projectiles::middle(body.map_or_else(|| player_body(target_xyz), |it| it.body));
         // Every authored stage is played in order; later stages start when the previous
         // stage's duration has elapsed (a jump's landing is its own stage).
         // Each stage resolves its root motion independently, matching `Skill::StageProcessOnTick`.
@@ -186,70 +188,29 @@ impl SpawnedNpc {
         }
         let duration_ms = duration_ms.max(stage_offset.as_millis() as u64);
         let end_xyz = stage_xyz;
-        let key = self.template.key;
-        let key = (key.hunting_zone_id, key.template_id, raw_skill_id);
-        let conditions_of = |areas: &[SkillArea]| {
-            let places = areas.iter().filter_map(|area| area.place);
-            places
-                .filter_map(|at| Some((at, tera_assets::npc_target_condition(key, at)?)))
-                .collect::<Vec<_>>()
-        };
         // Damage the gameplay rules set for this NPC, for hits without an authored power.
         let damage = self.template.behavior.attack_damage.max(0);
         // A skill without an area for enemies (a step, a buff, help for allies) strikes nobody.
-        let mut impacts: Vec<_> = skill
-            .impacts
-            .iter()
-            .map(|impact| NpcImpact {
-                at: now + Duration::from_millis(paced(impact.delay_ms.max(0) as u64)),
-                damage,
-                power: impact.power,
-                areas: impact
-                    .areas
-                    .iter()
-                    .map(|&area| crate::game::hit_area::scaled(area, self.template.scale))
-                    .collect(),
-                abnormalities: skill
-                    .target_abnormalities
-                    .iter()
-                    .filter(|effect| effect.delay_ms as i32 == impact.delay_ms)
-                    .copied()
-                    .collect(),
-                own_side: None,
-                conditions: conditions_of(&impact.areas),
-            })
-            .collect();
-        if impacts.is_empty() && damage > 0 {
+        let clock = |delay_ms: i32| now + Duration::from_millis(paced(delay_ms.max(0) as u64));
+        let mut impacts = self.impacts_of(skill, damage, &clock, &|_, until_ms| until_ms);
+        if skill.impacts.is_empty() && skill.launches.is_empty() && damage > 0 {
             impacts.push(NpcImpact {
-                at: now + Duration::from_millis(paced(skill.hit_delay_ms)),
                 damage,
-                power: 0.0,
-                areas: vec![SkillArea {
-                    radius: skill.attack_range.max(attack_range),
-                    angle: 360.0,
-                    ..Default::default()
-                }],
                 abnormalities: skill.target_abnormalities.clone(),
-                own_side: None,
-                conditions: Vec::new(),
+                ..NpcImpact::new(
+                    now + Duration::from_millis(paced(skill.hit_delay_ms)),
+                    vec![SkillArea {
+                        radius: skill.attack_range.max(attack_range),
+                        angle: 360.0,
+                        ..Default::default()
+                    }],
+                )
             });
         }
-        impacts.extend(skill.own_side.iter().map(|change| NpcImpact {
-            at: now + Duration::from_millis(change.delay_ms.max(0) as u64),
-            damage: 0,
-            power: 0.0,
-            areas: vec![crate::game::hit_area::scaled(
-                change.area,
-                self.template.scale,
-            )],
-            abnormalities: Vec::new(),
-            own_side: Some(change.side),
-            conditions: conditions_of(&[change.area]),
-        }));
         impacts.sort_by_key(|impact| impact.at);
         let hit_at = impacts.first().map(|impact| impact.at);
         let ends_at = (now + Duration::from_millis(duration_ms))
-            .max(impacts.last().map_or(now, |impact| impact.at));
+            .max(impacts.iter().map(NpcImpact::last_at).max().unwrap_or(now));
         let cooldown =
             Duration::from_millis(self.template.behavior.attack_cooldown_ms).max(ends_at - now);
         impacts.reverse();
@@ -295,6 +256,9 @@ impl SpawnedNpc {
                     .rev()
                     .collect(),
                 target_npc,
+                aim,
+                struck: Vec::new(),
+                thrown_from: None,
             });
             if let (Some(queue), Some(hit_at)) = (impact_deadlines, hit_at) {
                 queue.push(Reverse(ImpactDeadline {
@@ -335,6 +299,60 @@ impl SpawnedNpc {
             self.broadcast(online, &stage);
         }
         true
+    }
+
+    /// What `skill` strikes and launches. `clock` gives the moment of a delay, and `until` the
+    /// last moment of a targeting that repeats, from its delay and its authored end.
+    pub(super) fn impacts_of(
+        &self,
+        skill: &NpcAttackSkill,
+        damage: i64,
+        clock: &dyn Fn(i32) -> Instant,
+        until: &dyn Fn(i32, i32) -> i32,
+    ) -> Vec<NpcImpact> {
+        let key = self.template.key;
+        let key = (key.hunting_zone_id, key.template_id, skill.skill_id);
+        let conditions_of = |areas: &[SkillArea]| {
+            let places = areas.iter().filter_map(|area| area.place);
+            places
+                .filter_map(|at| Some((at, tera_assets::npc_target_condition(key, at)?)))
+                .collect::<Vec<_>>()
+        };
+        let repeats = |delay_ms: i32, interval_ms: i32, until_ms: i32| {
+            let every = clock(delay_ms + interval_ms) - clock(delay_ms);
+            let last = until(delay_ms, until_ms);
+            (interval_ms > 0 && !every.is_zero() && last > delay_ms).then(|| (every, clock(last)))
+        };
+        let scaled = |area| crate::game::hit_area::scaled(area, self.template.scale);
+        let strikes = skill.impacts.iter().map(|impact| NpcImpact {
+            damage,
+            power: impact.power,
+            abnormalities: skill
+                .target_abnormalities
+                .iter()
+                .filter(|effect| effect.delay_ms as i32 == impact.delay_ms)
+                .copied()
+                .collect(),
+            conditions: conditions_of(&impact.areas),
+            repeats: repeats(impact.delay_ms, impact.interval_ms, impact.until_ms),
+            once: Some(impact.targeting_id).filter(|&id| id > 0),
+            ..NpcImpact::new(
+                clock(impact.delay_ms),
+                impact.areas.iter().map(|&area| scaled(area)).collect(),
+            )
+        });
+        let own_side = skill.own_side.iter().map(|change| NpcImpact {
+            own_side: Some(change.side),
+            conditions: conditions_of(&[change.area]),
+            repeats: repeats(change.delay_ms, change.interval_ms, change.until_ms),
+            ..NpcImpact::new(clock(change.delay_ms), vec![scaled(change.area)])
+        });
+        let launches = skill.launches.iter().map(|launch| NpcImpact {
+            launch: Some(*launch),
+            repeats: repeats(launch.delay_ms, launch.interval_ms, launch.until_ms),
+            ..NpcImpact::new(clock(launch.delay_ms), Vec::new())
+        });
+        strikes.chain(own_side).chain(launches).collect()
     }
 }
 

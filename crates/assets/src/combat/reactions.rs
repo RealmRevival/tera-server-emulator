@@ -198,9 +198,13 @@ pub struct HpRule {
     pub points: bool,
     /// The targets divide a loss among themselves.
     pub split: bool,
-    /// Alone or with the others of its moment the loss kills from full HP, and nothing tells
-    /// whether it asks for a [`TargetCondition`]: it is left out.
+    /// Alone, with the others of its moment or by repeating within three seconds the loss kills
+    /// from full HP, and nothing tells whether it asks for a [`TargetCondition`]: it is left
+    /// out.
     pub unknown: bool,
+    /// Repeated as authored the loss kills a whole party in a routine attack. What holds it back is
+    /// unknown: it comes once.
+    pub once: bool,
 }
 
 /// The exceptions for area `(targeting, area)` of an NPC skill (zone, template, skill)
@@ -211,7 +215,8 @@ pub fn npc_hp_rule(skill: (u16, u32, u32), place: (u32, u32)) -> HpRule {
         area_table(crate::tables::NPC_HP_CHANGES, 5, |row| HpRule {
             points: row.get::<u8>(0) != 0,
             split: row.get::<u8>(1) != 0,
-            unknown: row.get::<u8>(2) != 0,
+            unknown: row.get::<u8>(2) == 1,
+            once: row.get::<u8>(2) == 2,
         })
     });
     table.get(&(skill, place)).copied().unwrap_or_default()

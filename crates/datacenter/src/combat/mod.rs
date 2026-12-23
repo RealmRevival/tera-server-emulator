@@ -155,7 +155,7 @@ impl CombatCatalog {
                             hunting_zone_id: g.hunting_zone_id,
                             template_id: g.template_id,
                         },
-                        g.skills,
+                        g.linked(),
                     )
                 })
                 .collect();

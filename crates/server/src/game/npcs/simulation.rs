@@ -123,6 +123,7 @@ impl NpcRegistry {
             impact_deadlines,
             npc_hits,
             recoils,
+            launched,
             catalog,
             ..
         } = self;
@@ -256,7 +257,7 @@ impl NpcRegistry {
                 now,
                 impact_deadlines.is_some(),
                 next_hit_id,
-                (&npc_index, npc_hits, recoils),
+                (&npc_index, npc_hits, recoils, launched),
                 (catalog.as_deref(), timing),
             ) {
                 continue;
@@ -383,6 +384,9 @@ impl NpcRegistry {
             .values_mut()
             .filter_map(|npc| Some((npc.game_id, npc.combat_ai.pending_spawn.take()?)))
             .collect();
+        self.advance_projectiles(&mut online, now);
+        self.drop_abandoned_projectiles(&online);
+        self.show_lying_projectiles(&online);
         self.apply_npc_hits(&online, now);
         for id in finished {
             self.kill_npc(&online, id, None, now);

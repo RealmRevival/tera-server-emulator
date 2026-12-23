@@ -154,6 +154,9 @@ Server-side combat and world rules live in curated TSV tables in `assets/game` a
   radii/aggression, and loot bags (`assets/world/` + `assets/game/combat/`).
 - **Player skill metadata:** hit-immunity windows, stamina recovery delays,
   starting passives, and projectile geometry (`assets/game/combat/`).
+- **Projectiles of monsters:** which follow their target, lie still, end with their first hit, pass
+  walls or go to every player (`combat/npc/projectiles.tsv`). GF ships their speed, distance, muzzle,
+  life time and areas.
 - **Shops:** what merchants and tokens sell, and for how much. The client ships only the titles of
   windows and tabs (`assets/game/services/`).
 - **Quest & world tasks:** quest movie/teleport/item-use stages, work-object effects,

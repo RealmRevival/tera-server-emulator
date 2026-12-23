@@ -23,6 +23,10 @@ pub(super) fn read_impacts(
 ) -> io::Result<Impacts> {
     let mut result = Impacts::default();
     let keep_places = npc.is_some_and(tera_assets::npc_skill_has_conditions);
+    // Walls shelter from a projectile, unless its rule says otherwise.
+    let sheltered = npc
+        .filter(|_| fields(doc, Some(skill)).is_ok_and(|attrs| is_projectile(&attrs)))
+        .is_some_and(|npc| !tera_assets::npc_projectile_rule(npc).sees_through);
     let Some(targetings) = targeting_list(doc, skill)? else {
         return Ok(result);
     };
@@ -38,6 +42,9 @@ pub(super) fn read_impacts(
         }
         let index = listed;
         listed += 1;
+        if npc.is_some() && only_launches(doc, targeting)? {
+            continue;
+        }
         let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
             continue;
         };
@@ -80,12 +87,14 @@ pub(super) fn read_impacts(
                 continue;
             }
             let effects = first_child(doc, Some(area), "Effect")?;
+            let rule = npc.map_or_else(Default::default, |skill| {
+                tera_assets::npc_hp_rule(skill, here)
+            });
             let hp_change = match npc {
-                Some(skill) => {
-                    hp_change(doc, effects, index, tera_assets::npc_hp_rule(skill, here))?
-                }
+                Some(_) => hp_change(doc, effects, index, rule)?,
                 None => None,
             };
+            let (interval, until) = if rule.once { (0, 0) } else { (interval, until) };
             let effect = fields(doc, effects)?;
             let pushes = fields(doc, first_child(doc, Some(area), "Reaction")?)?;
             let rate = |name| finite(pushes.float_or_text(name), 0.0).max(0.0);
@@ -104,7 +113,7 @@ pub(super) fn read_impacts(
                 players_only: kind == "pvp",
                 exact: attrs.authored_flag("ignoreAdjustment"),
                 ignore_defence: attrs.authored_flag("subIgnoreDefence"),
-                needs_sight: wide.needs_sight,
+                needs_sight: wide.needs_sight || (sheltered && radius <= WIDE),
                 on_ground: wide.on_ground,
                 place: keep_places.then_some(here),
                 hp_change,
@@ -125,6 +134,8 @@ pub(super) fn read_impacts(
                 if hp_change.is_some() {
                     result.own_side.push(crate::combat::OwnSideChange {
                         delay_ms: delay,
+                        interval_ms: interval,
+                        until_ms: until,
                         side,
                         area,
                     });
@@ -142,6 +153,8 @@ pub(super) fn read_impacts(
             {
                 result.own_side.push(crate::combat::OwnSideChange {
                     delay_ms: delay,
+                    interval_ms: interval,
+                    until_ms: until,
                     side,
                     area,
                 });
@@ -221,6 +234,16 @@ pub(super) fn read_impacts(
 /// Whether a skill of type `kind` is a shot: it strikes whom the crosshair of the client found.
 pub(super) fn is_shot(kind: &str) -> bool {
     matches!(kind, "instance" | "combo_instance")
+}
+
+/// Whether an NPC's `targeting` launches projectiles: its own areas strike nobody then.
+pub(super) fn only_launches(doc: &Document, targeting: Element<'_>) -> io::Result<bool> {
+    Ok(
+        match first_child(doc, Some(targeting), "ProjectileSkillList")? {
+            Some(list) => doc.children(list)?.next().is_some(),
+            None => false,
+        },
+    )
 }
 
 /// Where an area of `radius` lies, and how many it reaches.

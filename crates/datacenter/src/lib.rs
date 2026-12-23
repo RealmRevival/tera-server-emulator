@@ -35,10 +35,11 @@ pub use combat::{
     AbnormalityLanding, AreaHpChange, AreaReaction, BodyReaction, ChargeStage, CombatCatalog,
     ConfiguredNpcRule, ConfiguredSpawn, DamageType, FriendlyArea, FriendlySide, FriendlyStrike,
     HitCylinder, LootRule, NpcAggroRule, NpcAttackFallbacks, NpcAttackPhase, NpcAttackSkill,
-    NpcBehaviorRule, NpcLootBag, NpcLootItem, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate,
-    OwnSide, OwnSideChange, PassiveTarget, PlayerSkill, ProjectileSpec, SelfAbnormality,
-    SkillAnimSeq, SkillArea, SkillConnection, SkillDash, SkillDefence, SkillImpact, SkillPlacement,
-    StaminaDrain, SummonCommand, TargetAbnormality, TargetingCost, TypeFactors,
+    NpcBehaviorRule, NpcLaunch, NpcLootBag, NpcLootItem, NpcProjectile, NpcRandomMove, NpcSize,
+    NpcSpawn, NpcTemplate, OwnSide, OwnSideChange, PassiveTarget, PlayerSkill, ProjectileSpec,
+    SelfAbnormality, SkillAnimSeq, SkillArea, SkillConnection, SkillDash, SkillDefence,
+    SkillImpact, SkillPlacement, StaminaDrain, SummonCommand, TargetAbnormality, TargetingCost,
+    TypeFactors,
 };
 pub use combat_ai::{
     CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext,

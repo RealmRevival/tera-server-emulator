@@ -86,6 +86,7 @@ pub fn sync_world_npcs_with(
             });
         }
     }
+    let seen = newly_visible.iter().map(|entry| entry.game_id).collect();
     let markers = compute_markers(catalog, &visit.dialogs.actors, rows);
     let mut villagers = Vec::new();
     for mut entry in newly_visible {
@@ -114,6 +115,7 @@ pub fn sync_world_npcs_with(
             });
         }
     }
+    npcs.lock().forget_projectiles(visit.character().Id, &seen);
     if !villagers.is_empty() {
         frames.push(S_WORLD_QUEST_VILLAGER_INFO { Npcs: villagers }.encode()?);
     }

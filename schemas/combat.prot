@@ -379,6 +379,15 @@ packet S_SPAWN_PROJECTILE {
     float EffectScale = 1.0f;
 }
 
+# A projectile turns towards a new destination.
+packet S_CHANGE_DESTPOS_PROJECTILE {
+    uint64 Id;
+    float X;
+    float Y;
+    float Z;
+    float Speed;
+}
+
 packet S_DESPAWN_PROJECTILE {
     uint64 Id;
     # It struck something.

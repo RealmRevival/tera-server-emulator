@@ -91,7 +91,7 @@ pub(super) fn player(
         attrs,
         rate,
         &|id| tera_assets::skill_abnormality_landing(template_id, skill_id, id),
-        false,
+        None,
     )?;
     let max_charge_ms = charge_limit_ms(doc, skill, rate)?;
     let mut friendly = friendly_areas(doc, skill, rate, (template_id, skill_id), false)?;
