@@ -774,3 +774,33 @@ packet S_CHANGE_ITEM_PASSIVE_LIST {
     array<ChosenPassivity> Lines;
     bool Success;
 }
+
+# Contract data of the window that draws new options (contract 108).
+struct OptionTokenContract {
+    uint64 DbId;
+    int32 Token;
+}
+
+# An option that stays, by its number from 0 to 4.
+struct LockedOption {
+    int32 Index;
+}
+
+packet C_RANDOM_OPTION_CHANGE_USE_TOKEN {
+    array<LockedOption> Locks;
+    int32 ContractId;
+    uint64 DbId;
+    int32 Token;
+}
+
+packet C_RANDOM_OPTION_CHANGE_CANCEL {
+    int32 ContractId;
+}
+
+# The client reads success and item, and takes the new options from the bag.
+packet S_RANDOM_OPTION_CHANGE_USE_TOKEN {
+    array<ItemPassivityEntry> Options;
+    bool Success;
+    int32 ItemId;
+    uint64 DbId;
+}

@@ -18,6 +18,15 @@ Read from the client's writers, its window and its handlers; no desktop run has 
 - The answer is the item list, `S_CHANGE_ITEM_PASSIVE_LIST` (number and offset at 4 and 6, success at 8) and `S_CANCEL_CONTRACT`. The client reads nothing of the second and closes its window with it. A refusal is a system message (`SMT_OPTIONRESET_FAIL`, `SMT_OPTIONRESET_FAIL_BECAUSE_MATERIAL`) and `S_CANCEL_CONTRACT`; gear without a choice answers `SMT_OPTIONRESET_CANT`, a fight `SMT_OPTIONRESET_CANT_BECAUSE_COMBAT` (inferred).
 - **Inferred:** the item is identified by its first choice.
 
+## Drawing options with a token (contract 108) (2026-12-23)
+
+Read from the client's writers and handlers; no desktop run has confirmed it.
+
+- The contract data has 12 bytes: the instance and the item ID of the token at 8. The client itself refuses unidentified gear, gear in no group of the token and, for tokens with `conditionEquip`, unbound gear.
+- `C_RANDOM_OPTION_CHANGE_USE_TOKEN` (opcode 30238, no stamp): number and offset of the locks at 4 and 6, contract at 8, instance at 12, token at 20; a lock has 8 bytes with the number of the option, 0 to 4, at 4. `C_RANDOM_OPTION_CHANGE_CANCEL` (49528, no stamp) has the contract at 4.
+- The answer is the item list, then `S_RANDOM_OPTION_CHANGE_USE_TOKEN`: options at 4 and 6, success at 8, item ID at 9, instance at 13. The client reads success and the lower half of the instance, takes the item from the bag, shows its own message and keeps the window open. A refusal is a system message (`SMT_ITEM_RESET_CANT`, `SMT_ITEM_RESET_BIND`, `SMT_NOT_ENOUGH_MATERIAL`) and `S_CANCEL_CONTRACT`.
+- **Unknown:** cost and lifetime of taking a draw back (`C_RANDOM_OPTION_CHANGE_RESET`), and most of its answer.
+
 ## Crystals and binding (contract 32) (2026-12-22)
 
 Read from the client's own packet writers and readers; no desktop run has confirmed it. There is no crystal packet: the answer to every change is the item list and the stats.

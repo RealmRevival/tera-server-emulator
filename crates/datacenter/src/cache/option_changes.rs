@@ -15,6 +15,12 @@ pub struct OptionChanges {
     pub tokens: Vec<OptionToken>,
 }
 
+impl OptionChanges {
+    pub fn token(&self, item: u32) -> Option<&OptionToken> {
+        self.tokens.iter().find(|token| token.item == item)
+    }
+}
+
 /// An item that draws new options (`Token`).
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -40,7 +46,8 @@ pub enum TokenKind {
     Options,
     /// Draws all options again but the locked ones.
     Unlocked,
-    /// Draws the item it becomes, which keeps the options it had and draws the rest.
+    /// Leads to the item with one more option, which keeps the options it had. Unknown: the one
+    /// token of this kind that names several results with chances, none to three options.
     Lines,
 }
 
@@ -57,6 +64,13 @@ impl TokenKind {
     }
 }
 
+impl OptionToken {
+    /// The group that lists `item`.
+    pub fn group(&self, item: u32) -> Option<&TokenGroup> {
+        self.groups.iter().find(|group| group.items.contains(&item))
+    }
+}
+
 /// Gear a token works on, and what it becomes with which chance. Without results it stays what
 /// it is.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -65,4 +79,51 @@ pub struct TokenGroup {
     pub items: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub results: Vec<(u32, f64)>,
+}
+
+impl TokenGroup {
+    /// What `item` becomes for a `roll` from 0 up to 1.
+    pub fn result(&self, item: u32, roll: f64) -> u32 {
+        let mut reached = 0.0;
+        for &(result, chance) in &self.results {
+            reached += chance;
+            if roll < reached {
+                return result;
+            }
+        }
+        // The chances add up to 1 but for rounding.
+        self.results.last().map_or(item, |&(result, _)| result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_result_follows_the_chances_in_their_order() {
+        // Kaia's Soul: no, one, two or three options.
+        let group = TokenGroup {
+            items: vec![1, 2, 3, 4],
+            results: vec![(1, 0.39), (2, 0.38), (3, 0.21), (4, 0.02)],
+        };
+        for (roll, result) in [
+            (0.0, 1),
+            (0.3899, 1),
+            (0.3901, 2),
+            (0.7699, 2),
+            (0.7701, 3),
+            (0.9799, 3),
+            (0.9801, 4),
+            (0.999_999, 4),
+            (1.0, 4),
+        ] {
+            assert_eq!(group.result(2, roll), result, "{roll}");
+        }
+        let same = TokenGroup {
+            items: vec![1],
+            results: Vec::new(),
+        };
+        assert_eq!(same.result(1, 0.5), 1);
+    }
 }

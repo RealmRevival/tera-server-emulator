@@ -142,33 +142,55 @@ impl RuntimeCatalog {
         if !self.draws_options(template) {
             return None;
         }
-        let options = self.items.option_pools(template);
         let effects = self.enchant_effects(template);
-        let mut pick = |pool: i32, taken: &[i32]| {
-            let pool = self.passivity_pools.get(&pool);
-            let left: Vec<i32> = pool
-                .into_iter()
-                .flat_map(|pool| pool.passivities.iter().copied())
-                .filter(|id| !taken.contains(id))
-                .collect();
-            // Zero keeps the places of the lines after it.
-            left.get(draw(left.len().max(1))).copied().unwrap_or(0)
-        };
         let mut set = || {
-            let mut lines = Vec::with_capacity(options.len() + effects.len());
-            for &pool in options {
-                lines.push(pick(pool, &lines));
-            }
+            let mut lines = self.draw_options(template, &[], &mut draw);
+            let options = lines.len();
             for effect in effects {
                 lines.push(if effect.pool == 0 {
                     effect.passivity_id
                 } else {
-                    pick(effect.pool, &lines[options.len()..])
+                    self.pick(effect.pool, &lines[options..], &mut draw)
                 });
             }
             lines
         };
         Some([set(), set()])
+    }
+
+    /// Draws the options of item `template`, without its enchant effects. The `kept` ones, by
+    /// their places, stay and are not drawn a second time.
+    pub fn draw_options(
+        &self,
+        template: u32,
+        kept: &[(usize, i32)],
+        mut draw: impl FnMut(usize) -> usize,
+    ) -> Vec<i32> {
+        let pools = self.items.option_pools(template);
+        let mut lines = vec![0; pools.len()];
+        for &(place, id) in kept {
+            if let Some(line) = lines.get_mut(place) {
+                *line = id;
+            }
+        }
+        for (place, &pool) in pools.iter().enumerate() {
+            if lines[place] == 0 {
+                lines[place] = self.pick(pool, &lines, &mut draw);
+            }
+        }
+        lines
+    }
+
+    /// Draws a passivity of `pool` that is not `taken`. Zero, which keeps the places of the lines
+    /// after it, when there is none.
+    fn pick(&self, pool: i32, taken: &[i32], draw: &mut impl FnMut(usize) -> usize) -> i32 {
+        let pool = self.passivity_pools.get(&pool);
+        let left: Vec<i32> = pool
+            .into_iter()
+            .flat_map(|pool| pool.passivities.iter().copied())
+            .filter(|id| !taken.contains(id))
+            .collect();
+        left.get(draw(left.len().max(1))).copied().unwrap_or(0)
     }
 
     /// Whether item `template` draws options or enchant effects when it is made.
@@ -639,6 +661,23 @@ mod tests {
             let drawn = catalog.roll_options(item, |_| panic!("nothing to draw"));
             assert!(drawn.is_none());
         }
+    }
+
+    #[test]
+    fn kept_options_stay_and_are_not_drawn_again() {
+        let catalog = drawing();
+        // The last line of the pool of two is kept, so the one before it is left with the other.
+        let mut counts = Vec::new();
+        let lines = catalog.draw_options(10, &[(2, 4)], |choices| {
+            counts.push(choices);
+            choices - 1
+        });
+        assert_eq!((lines, counts), (vec![3, 5, 4], vec![10, 1]));
+        let all = catalog.draw_options(10, &[(0, 1), (1, 4), (2, 5)], |_| panic!("all kept"));
+        assert_eq!(all, [1, 4, 5]);
+        // Kept lines the item has no place for are gone, and enchant effects are not drawn.
+        assert_eq!(catalog.draw_options(11, &[(1, 4)], |_| 0), [1]);
+        assert!(catalog.draw_options(12, &[(0, 4)], |_| 0).is_empty());
     }
 
     #[test]

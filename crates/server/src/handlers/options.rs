@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Options of gear and the window that changes them. The player picks each line from its pool
 //! (contract 52): free while the item is unidentified, which nobody can wear, and for one
-//! material per changed line afterwards.
+//! material per changed line afterwards. Tokens draw new options instead (`tokens`,
+//! contract 108).
 //!
 //! The client sends the wanted passivities, so everything is checked against the pools here.
+
+mod tokens;
 
 use std::{
     io,
@@ -41,6 +44,8 @@ pub(crate) struct OptionContract {
     template: u32,
     /// The item was unidentified, so the player expects a free choice.
     unidentified: bool,
+    /// The token of a window that draws, 0 of one that lets choose.
+    token: u32,
 }
 
 impl OptionContract {
@@ -83,6 +88,11 @@ pub async fn dispatch(
     match code {
         opcode::C_REQUEST_CONTRACT => {
             let request = C_REQUEST_CONTRACT::decode(packet)?;
+            if request.Type == tokens::CONTRACT {
+                return tokens::open(db, catalog, visit, request.Data)
+                    .await
+                    .map(Some);
+            }
             if request.Type != CHOICE {
                 return Ok(None);
             }
@@ -93,16 +103,18 @@ pub async fn dispatch(
         }
         opcode::C_CANCEL_CONTRACT => {
             let request = C_CANCEL_CONTRACT::decode(packet)?;
-            if request.Type != CHOICE {
+            if ![CHOICE, tokens::CONTRACT].contains(&request.Type) {
                 return Ok(None);
             }
-            let open = |contract: &mut OptionContract| {
-                (contract.kind, contract.id) == (request.Type, request.Id)
-            };
-            if visit.contracts.options.take_if(open).is_none() {
-                return Ok(Some(Vec::new()));
-            }
-            Ok(Some(vec![cancelled(visit, request.Type, request.Id)?]))
+            close(visit, request.Type, request.Id).map(Some)
+        }
+        opcode::C_RANDOM_OPTION_CHANGE_CANCEL => {
+            let request = C_RANDOM_OPTION_CHANGE_CANCEL::decode(packet)?;
+            close(visit, tokens::CONTRACT, request.ContractId).map(Some)
+        }
+        opcode::C_RANDOM_OPTION_CHANGE_USE_TOKEN => {
+            let request = C_RANDOM_OPTION_CHANGE_USE_TOKEN::decode(packet)?;
+            tokens::r#use(db, catalog, visit, request).await.map(Some)
         }
         opcode::C_CHANGE_ITEM_PASSIVE_LIST => {
             let request = C_CHANGE_ITEM_PASSIVE_LIST::decode(packet)?;
@@ -117,6 +129,15 @@ pub async fn dispatch(
         }
         _ => Ok(None),
     }
+}
+
+/// Closes the window of `kind` with this ID, if it is open.
+fn close(visit: &mut Visit, kind: i32, id: i32) -> io::Result<Vec<Vec<u8>>> {
+    let named = |contract: &mut OptionContract| (contract.kind, contract.id) == (kind, id);
+    if visit.contracts.options.take_if(named).is_none() {
+        return Ok(Vec::new());
+    }
+    Ok(vec![cancelled(visit, kind, id)?])
 }
 
 /// The single item `id` in the bag, not in its extra pocket, unless something else uses it.
@@ -154,7 +175,12 @@ async fn usable(
 
 /// Opens a window of `kind` for `item`, in place of an older one; `data` is what the client
 /// asked with.
-fn open(visit: &mut Visit, kind: i32, item: &Item, data: Vec<u8>) -> io::Result<Vec<Vec<u8>>> {
+fn open(
+    visit: &mut Visit,
+    (kind, token): (i32, u32),
+    item: &Item,
+    data: Vec<u8>,
+) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = Vec::new();
     if let Some(older) = visit.contracts.options.take() {
         frames.push(cancelled(visit, older.kind, older.id)?);
@@ -166,6 +192,7 @@ fn open(visit: &mut Visit, kind: i32, item: &Item, data: Vec<u8>) -> io::Result<
         item: item.db_id,
         template: item.template,
         unidentified: item.state.traits.unidentified > 0,
+        token,
     });
     let contract = S_REQUEST_CONTRACT {
         SenderName: visit.character().Name.clone(),
@@ -193,7 +220,7 @@ async fn open_choice(
         let name = item_link(&item, 0);
         return system_message("SMT_OPTIONRESET_CANT", &[("ItemName", &name)]);
     }
-    open(visit, CHOICE, &item, id.to_le_bytes().to_vec())
+    open(visit, (CHOICE, 0), &item, id.to_le_bytes().to_vec())
 }
 
 async fn choose(
@@ -362,7 +389,7 @@ mod tests {
     }
 
     /// An item in the bag with these options, read back from a store.
-    fn item(template: u32, options: [&[i32]; 2], unidentified: u32) -> Item {
+    pub(super) fn item(template: u32, options: [&[i32]; 2], unidentified: u32) -> Item {
         let mut db = tera_database::Store::open(std::path::Path::new(":memory:")).unwrap();
         let user = C_CREATE_USER {
             Name: "Alice".into(),

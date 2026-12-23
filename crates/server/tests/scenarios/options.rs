@@ -41,16 +41,22 @@ async fn host(
     gameplay: &str,
 ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let metadata = format!(
-        r#"{{"equipment":{{"299301":50,"299303":50}},"cooldowns":{{}},
-            "categories":{{"299301":"dual","299303":"ring"}},"max_stacks":{{"6550":10}},
-            "option_pools":{{"299301":[1,2],"299303":[1]}},"enchant_profiles":{{"299301":1}},
-            "enchant_rows":{{"299301":10100}},"enchant_limits":{{"10100":12}}{extra}}}"#
+        r#"{{"equipment":{{"299301":50,"299302":50,"299303":50}},"cooldowns":{{}},
+            "categories":{{"299301":"dual","299302":"dual","299303":"ring"}},
+            "max_stacks":{{"6550":10,"702":10}},
+            "option_pools":{{"299301":[1,2],"299302":[1,2,3],"299303":[1]}},
+            "enchant_profiles":{{"299301":1}},"enchant_rows":{{"299301":10100}},
+            "enchant_limits":{{"10100":12}}{extra}}}"#
     );
     for (name, text) in [
         ("item_metadata.json", metadata.as_str()),
         (
             "option_changes.json",
-            r#"{"MaterialsPerLine":1,"Materials":[6550],"Tokens":[]}"#,
+            r#"{"MaterialsPerLine":1,"Materials":[6550],"Tokens":[
+                {"Item":700,"Kind":"All","Amount":1,"Groups":[{"Items":[299301],
+                    "Results":[[299302,1.0]]}]},
+                {"Item":701,"Kind":"Unlocked","Amount":1,"BoundOnly":true,"Lock":[702,3],
+                    "Groups":[{"Items":[299302]}]}]}"#,
         ),
         (
             "enchant_profiles.json",
@@ -497,6 +503,9 @@ async fn a_new_window_closes_the_older_one_and_death_closes_it() {
     let swords = give(&db, 1, &[SWORD, SWORD]);
     let mut alice = TestClient::connect(address, "first", 1).await;
     let older = window(&mut alice, swords[0]).await;
+    // Refused in between, which leaves the first window open.
+    alice.send(reroll(swords[1], 700)).await;
+    says(&mut alice, "SMT_ITEM_RESET_CANT").await;
     alice.send(choose(swords[1])).await;
     closed(&mut alice, older).await;
     let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
@@ -533,8 +542,10 @@ async fn nothing_is_chosen_during_a_fight() {
     alice.write(picked(0, &[2, 3, 6])).await;
     says(&mut alice, "SMT_OPTIONRESET_CANT_BECAUSE_COMBAT").await;
     closed(&mut alice, contract).await;
-    alice.send(choose(sword)).await;
-    says(&mut alice, "SMT_OPTIONRESET_CANT_BECAUSE_COMBAT").await;
+    for request in [choose(sword), reroll(sword, 700)] {
+        alice.send(request).await;
+        says(&mut alice, "SMT_OPTIONRESET_CANT_BECAUSE_COMBAT").await;
+    }
     assert_eq!(state(&db, 1, sword).traits.unidentified, 1);
     drop(alice);
     server.await.unwrap();
@@ -636,6 +647,168 @@ async fn later_choices_cost_a_material_per_changed_line_and_only_from_the_bag() 
     closed(&mut alice, contract).await;
     assert_eq!(lines(), [vec![2, 3, 5, 7], before[1].clone()]);
     assert_eq!(held(), 0);
+    drop(alice);
+    server.await.unwrap();
+}
+
+fn reroll(item: i64, token: i32) -> C_REQUEST_CONTRACT {
+    let mut data = item.to_le_bytes().to_vec();
+    data.extend(token.to_le_bytes());
+    C_REQUEST_CONTRACT {
+        Type: 108,
+        Data: data,
+        ..Default::default()
+    }
+}
+
+/// The use of a token as the client writes it, without a stamp: number and offset of the locks,
+/// contract, item and token, then for each lock its own offset, that of the next and the line.
+fn uses(contract: i32, item: i64, token: i32, locks: &[i32]) -> Vec<u8> {
+    let first = if locks.is_empty() { 0 } else { 24 };
+    let mut body = [locks.len() as u16, first].map(u16::to_le_bytes).concat();
+    body.extend(contract.to_le_bytes());
+    body.extend(item.to_le_bytes());
+    body.extend(token.to_le_bytes());
+    for (index, lock) in locks.iter().enumerate() {
+        let at = 24 + 8 * index as u16;
+        let last = index + 1 == locks.len();
+        body.extend(
+            [at, if last { 0 } else { at + 8 }]
+                .map(u16::to_le_bytes)
+                .concat(),
+        );
+        body.extend(lock.to_le_bytes());
+    }
+    frame(opcode::C_RANDOM_OPTION_CHANGE_USE_TOKEN, &body).unwrap()
+}
+
+#[tokio::test]
+async fn tokens_draw_the_sword_and_its_options_and_pay_for_locks() {
+    const NEXT: u32 = 299302;
+    let temp = tempfile::tempdir().unwrap();
+    let (db, address, server) = world(&temp, 1, "").await;
+    let sword = {
+        let mut store = db.lock();
+        for (item, amount) in [(SWORD, 1), (701, 2), (702, 4)] {
+            store.grant_loot(1, item, amount, 0).unwrap().unwrap();
+        }
+        let id = store.items(1, Container::Inventory).unwrap()[0].db_id;
+        let mut state = store.item(1, id).unwrap().unwrap().state;
+        state.options = [vec![1, 3, 5, 7], vec![2, 4, 6, 7]];
+        assert!(store.set_item_state(1, id, &state).unwrap());
+        id
+    };
+    let held = |item| db.lock().amount_in_bag(1, item).unwrap();
+    let now = || db.lock().item(1, sword).unwrap().unwrap();
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let ended = async |client: &mut TestClient, contract: i32| {
+        let closed = client.receive_next::<S_CANCEL_CONTRACT>().await;
+        assert_eq!((closed.Type, closed.Id), (108, contract));
+    };
+    let begun = async |client: &mut TestClient, token: i32| {
+        client.send(reroll(sword, token)).await;
+        let contract = client.receive_next::<S_REQUEST_CONTRACT>().await;
+        assert_eq!((contract.Type, contract.Data.len()), (108, 12));
+        contract.Id
+    };
+
+    // Not in the bag, no token at all, and a token for other swords.
+    alice.send(reroll(sword, 700)).await;
+    says(&mut alice, "SMT_NOT_ENOUGH_MATERIAL").await;
+    for token in [6550, 0, -1, 701] {
+        alice.send(reroll(sword, token)).await;
+        says(&mut alice, "SMT_ITEM_RESET_CANT").await;
+    }
+
+    // The first use changes the sword. The token does not know the new one, so the use sent right
+    // behind it is refused.
+    db.lock().grant_loot(1, 700, 2, 0).unwrap().unwrap();
+    let contract = begun(&mut alice, 700).await;
+    alice.write(uses(contract, sword, 700, &[])).await;
+    alice.write(uses(contract, sword, 700, &[])).await;
+    let list = raw(&mut alice, opcode::S_ITEMLIST).await;
+    let answer = raw(&mut alice, opcode::S_RANDOM_OPTION_CHANGE_USE_TOKEN).await;
+    let drawn = now();
+    assert_eq!((drawn.template, held(700)), (NEXT, 1));
+    let [first, second] = &drawn.state.options;
+    for set in [first, second] {
+        assert!([1, 2].contains(&set[0]) && [3, 4].contains(&set[1]));
+        assert!([5, 6].contains(&set[2]) && set.len() == 3);
+    }
+    assert_eq!(sets(&list), [first.clone(), second.clone()]);
+    // Success at 8, the new sword at 9 and the instance at 13, as the client reads them.
+    assert_eq!((answer[8], number(&answer, 9)), (1, NEXT as i32));
+    assert_eq!(answer[13..21], sword.to_le_bytes());
+    let lines: Vec<_> = entries(&answer, 4)
+        .into_iter()
+        .map(|line| number(&answer, line + 4))
+        .collect();
+    assert_eq!(lines, *first);
+    says(&mut alice, "SMT_ITEM_RESET_CANT").await;
+    ended(&mut alice, contract).await;
+    assert_eq!((held(700), now()), (1, drawn.clone()));
+
+    // The next token wants a bound sword.
+    alice.send(reroll(sword, 701)).await;
+    says(&mut alice, "SMT_ITEM_RESET_BIND").await;
+    rusqlite::Connection::open(temp.path().join("test.db"))
+        .unwrap()
+        .execute(
+            "UPDATE inventory_items SET soulbound=1 WHERE db_id=?1",
+            [sword],
+        )
+        .unwrap();
+    // The same lock twice, and every option locked.
+    for locks in [&[0, 0][..], &[0, 1, 2], &[3]] {
+        let contract = begun(&mut alice, 701).await;
+        alice.write(uses(contract, sword, 701, locks)).await;
+        says(&mut alice, "SMT_ITEM_RESET_CANT").await;
+        ended(&mut alice, contract).await;
+    }
+    assert_eq!((held(701), held(702)), (2, 4));
+
+    // Another item, token or contract than the window has is ignored.
+    let contract = begun(&mut alice, 701).await;
+    alice.write(uses(contract, sword + 1, 701, &[])).await;
+    alice.write(uses(contract, sword, 700, &[])).await;
+    alice.write(uses(contract + 1, sword, 701, &[])).await;
+    // One option locked: it stays, and costs three. The window stays open.
+    alice.write(uses(contract, sword, 701, &[1])).await;
+    let answer = alice
+        .receive_next::<S_RANDOM_OPTION_CHANGE_USE_TOKEN>()
+        .await;
+    assert!(answer.Success);
+    let after = now();
+    assert_eq!(after.state.options[0][1], first[1]);
+    assert_eq!(after.state.options[1], *second);
+    assert_eq!((held(701), held(702)), (1, 1));
+    // The next lock cannot be paid: the token is not taken either.
+    alice.write(uses(contract, sword, 701, &[1])).await;
+    says(&mut alice, "SMT_NOT_ENOUGH_MATERIAL").await;
+    ended(&mut alice, contract).await;
+    assert_eq!((held(701), held(702), now()), (1, 1, after.clone()));
+
+    // Closed by the player, then worn while the window is open.
+    let contract = begun(&mut alice, 701).await;
+    let cancel = contract.to_le_bytes();
+    alice
+        .write(frame(opcode::C_RANDOM_OPTION_CHANGE_CANCEL, &cancel).unwrap())
+        .await;
+    ended(&mut alice, contract).await;
+    alice.write(uses(contract, sword, 701, &[])).await;
+    let contract = begun(&mut alice, 701).await;
+    alice
+        .send(C_USE_ITEM {
+            ItemId: NEXT,
+            DbId: sword as u64,
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_EQUIP_ITEM>().await;
+    alice.write(uses(contract, sword, 701, &[])).await;
+    says(&mut alice, "SMT_ITEM_RESET_CANT").await;
+    ended(&mut alice, contract).await;
+    assert_eq!((held(701), now().state), (1, after.state));
     drop(alice);
     server.await.unwrap();
 }
