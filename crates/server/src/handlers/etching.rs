@@ -126,6 +126,11 @@ mod tests {
         for item in (0..1_000_000).filter(|&item| is_etching(item)) {
             let effects = tera_assets::etching_passivities(item);
             known += usize::from(!effects.is_empty());
+            let level = catalog.items.wearers(item).level;
+            assert!(
+                effects.is_empty() || matches!(level, 60 | 65),
+                "{item}: {level}"
+            );
             timed += usize::from(!effects.is_empty() && catalog.etching_time(item).is_some());
             for &id in effects.iter().filter(|id| !neutral.contains(id)) {
                 let ids = [id];
@@ -136,6 +141,7 @@ mod tests {
             }
         }
         assert_eq!(known, 312);
+        assert_eq!(catalog.items.wearers(20801).level, 60);
         assert!(timed > 30, "{timed}");
     }
 }

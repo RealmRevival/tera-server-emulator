@@ -6,7 +6,7 @@ use super::{
     Container,
     expansion::slots,
     lifetimes::{ENDS_AT, end_of, new_end, set_end},
-    state::{NO_CRYSTALS, STATEFUL, plain, roll},
+    state::{NO_CRYSTALS, STATEFUL, UNTOUCHED, plain, roll},
 };
 use crate::services::SaleStack;
 use rusqlite::{Connection, OptionalExtension, Result, Savepoint, Transaction, params};
@@ -94,6 +94,43 @@ pub(crate) fn move_copies(
     place_copies(tx, owner, (item, amount), bound, None, Arrival::Passed)
 }
 
+/// The stacks in the bag that new copies of `item` may join, as instance, amount and end. Single
+/// items never share a stack, nor an end.
+fn open_stacks(
+    tx: &impl WriteScope,
+    owner: i32,
+    item: u32,
+    bound: bool,
+    lasting: bool,
+) -> Result<Vec<(i64, u32, Option<i64>)>> {
+    tx.prepare_cached(&format!(
+        "SELECT db_id,amount,{ENDS_AT} FROM inventory_items
+         WHERE character_id=?1 AND container=0 AND item_id=?2 AND max_stack(?2)>1
+           AND enchant=0 AND soulbound=?3 AND NOT {STATEFUL}
+           AND ({ENDS_AT} IS NULL)=?4 AND COALESCE({ENDS_AT}>server_time(),1)
+         ORDER BY slot, db_id"
+    ))?
+    .query_map(params![owner, item, bound, lasting], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+    })?
+    .collect()
+}
+
+fn binds_on_pickup(connection: &Connection, item: u32) -> Result<bool> {
+    connection
+        .prepare_cached("SELECT binds_on_pickup(?1)")?
+        .query_row([item], |row| row.get(0))
+}
+
+/// How many new copies of `item` the stacks in the bag still take, and how many a stack holds.
+pub(super) fn room_in_stacks(tx: &impl WriteScope, owner: i32, item: u32) -> Result<(u64, u32)> {
+    let most = max_stack(tx, item)?.max(1);
+    let lasting = new_end(tx, item)?.is_none();
+    let stacks = open_stacks(tx, owner, item, binds_on_pickup(tx, item)?, lasting)?;
+    let room = stacks.iter().map(|stack| most.saturating_sub(stack.1));
+    Ok((room.map(u64::from).sum(), most))
+}
+
 fn place_copies(
     tx: &impl WriteScope,
     owner: i32,
@@ -106,25 +143,8 @@ fn place_copies(
         return Ok(false);
     }
     let max_stack = max_stack(tx, item)?;
-    let bound = bound
-        || arrival != Arrival::Back
-            && tx
-                .prepare_cached("SELECT binds_on_pickup(?1)")?
-                .query_row([item], |row| row.get(0))?;
-    // Single items never share a stack, nor an end.
-    let stacks: Vec<(i64, u32, Option<i64>)> = tx
-        .prepare_cached(&format!(
-            "SELECT db_id,amount,{ENDS_AT} FROM inventory_items
-                 WHERE character_id=?1 AND container=0 AND item_id=?2 AND ?3>1
-                   AND enchant=0 AND soulbound=?4 AND NOT {STATEFUL}
-                   AND ({ENDS_AT} IS NULL)=?5 AND COALESCE({ENDS_AT}>server_time(),1)
-                 ORDER BY slot, db_id"
-        ))?
-        .query_map(
-            params![owner, item, max_stack, bound, ends_at.is_none()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )?
-        .collect::<Result<_>>()?;
+    let bound = bound || arrival != Arrival::Back && binds_on_pickup(tx, item)?;
+    let stacks = open_stacks(tx, owner, item, bound, ends_at.is_none())?;
     let ends_at = stacks
         .iter()
         .filter_map(|stack| stack.2)
@@ -346,8 +366,8 @@ pub(crate) fn consume_inventory_item(
     remove_stack(tx, owner, id, amount, 1)
 }
 
-/// Takes `amount` copies from the bag, those without a state of their own first, and of them
-/// those that end first. Items that hold crystals are never taken.
+/// Takes `amount` copies from the bag: enchanted ones last, before them those with an etching or
+/// options, then any others with a state of their own. Of the rest those that end first go first. Items that hold crystals are never taken.
 pub(crate) fn remove_items(
     tx: &impl WriteScope,
     owner: i32,
@@ -369,7 +389,7 @@ pub(crate) fn remove_from(
         let mut query = tx.prepare_cached(&format!(
             "SELECT db_id,amount FROM inventory_items
              WHERE character_id=?1 AND container=?3 AND item_id=?2 AND {NO_CRYSTALS}
-             ORDER BY enchant>0,{STATEFUL},{ENDS_AT} IS NULL,{ENDS_AT},slot,db_id"
+             ORDER BY enchant>0,NOT {UNTOUCHED},{STATEFUL},{ENDS_AT} IS NULL,{ENDS_AT},slot,db_id"
         ))?;
         query
             .query_map(params![owner, item, container as u32], |row| {

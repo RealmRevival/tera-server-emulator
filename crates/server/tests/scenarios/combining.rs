@@ -480,23 +480,59 @@ async fn combining_all_pays_and_draws_for_each() {
     assert_eq!((held(&db, ARCANE), held(&db, FEEDSTOCK)), (1, 5));
     assert_eq!(held(&db, IMPROVED), 3);
 
-    // Each failure leaves its own items; the start items come from several stacks.
-    alice.send(all(BAD_LUCK, 3)).await;
-    let id = alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
-    fails(&mut alice, id, "SMT_INVEN_FULL").await;
-    db.lock()
-        .exchange(1, &[(299_001, -10)], 0)
-        .unwrap()
-        .unwrap();
+    // Each failure leaves its own items; the start items come from several stacks. Their three
+    // slots are enough for every split of results and failures, though not for three of each.
     let id = begin(&mut alice, all(BAD_LUCK, 3)).await;
     fails(&mut alice, id, "SMT_ITEM_MIX_FAILED").await;
     assert_eq!((held(&db, BAD_LUCK), held(&db, FEEDSTOCK)), (0, 2));
     assert_eq!((held(&db, SCRAP), held(&db, IMPROVED)), (6, 3));
 
+    db.lock()
+        .exchange(1, &[(299_001, -10)], 0)
+        .unwrap()
+        .unwrap();
     let id = begin(&mut alice, all(FRAGMENT, 10)).await;
     alice.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
     told(&mut alice, "SMT_ITEM_MIX_SUCCESS").await;
     assert_eq!((held(&db, FRAGMENT), held(&db, ESSENCE)), (0, 10));
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn what_somebody_worked_on_is_no_material() {
+    let temp = tempfile::tempdir().unwrap();
+    let rows = [
+        (100, ARCANE, 0, 1),
+        (101, FEEDSTOCK, 1, 1),
+        (102, FEEDSTOCK, 2, 19),
+    ];
+    let (db, address, server) = world(temp.path(), &rows, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let plain = db.lock().item(1, 101).unwrap().unwrap().state;
+    let etched = tera_database::ItemState {
+        etching: Some(tera_database::Etching {
+            item: 20801,
+            ends_at: None,
+        }),
+        ..plain.clone()
+    };
+    let optioned = tera_database::ItemState {
+        options: [vec![5], Vec::new()],
+        ..plain.clone()
+    };
+    let set = |state| assert!(db.lock().set_item_state(1, 101, state).unwrap());
+    for state in [&etched, &optioned] {
+        set(state);
+        alice.send(used(ARCANE)).await;
+        told(&mut alice, "SMT_ITEM_MIX_NEED_METERIAL").await;
+    }
+    // Etched while the bar runs.
+    set(&plain);
+    let id = begin(&mut alice, used(ARCANE)).await;
+    set(&etched);
+    fails(&mut alice, id, "SMT_ITEM_MIX_NEED_METERIAL").await;
+    assert_eq!(db.lock().item(1, 101).unwrap().unwrap().state, etched);
     drop(alice);
     server.await.unwrap();
 }

@@ -191,7 +191,9 @@ fn read_items(
             items.rare_grades.entry(id).or_insert(grade);
         }
         let kind = row.text("combatItemType");
-        if kind == "CUSTOM" || kind.starts_with("EQUIP_") {
+        // Etchings ask for a level of the gear they go onto.
+        let etching = kind.eq_ignore_ascii_case("EnchantSeal");
+        if kind == "CUSTOM" || etching || kind.starts_with("EQUIP_") {
             let wearers = wearers(&row);
             if wearers != Wearers::default() {
                 items.wearers.entry(id).or_insert(wearers);
@@ -261,11 +263,7 @@ fn read_items(
         if price > 0 && !items.untradable.contains(&id) {
             items.buy_prices.entry(id).or_insert(price);
         }
-        if row
-            .text("combatItemType")
-            .eq_ignore_ascii_case("EnchantSeal")
-            && let Some(slot) = part_slot(row.text("enchantEquipPart"))
-        {
+        if etching && let Some(slot) = part_slot(row.text("enchantEquipPart")) {
             items.etchings.entry(id).or_insert(slot);
         }
         if row.flag("storeSellable") {
@@ -951,6 +949,30 @@ mod tests {
         assert_eq!(known.takes(13), [(13, 2), (14, 20)]);
         assert_eq!(mixes, HashMap::from([(1, known)]));
         assert!(uses_start("MIX_DISPOSAL") && !uses_start("ENCHANT_MATERIAL"));
+    }
+
+    #[test]
+    fn etchings_keep_their_part_and_the_level_they_ask_for() {
+        use crate::runtime_extraction::combat_skills::tests::{node, tree};
+        let item = |fields: &str| node("Item", fields, Vec::new());
+        let sheet = node(
+            "ItemData",
+            "",
+            vec![
+                item(
+                    "id=20801 combatItemType=EnchantSeal requiredLevel=60 \
+                     enchantEquipPart=Body",
+                ),
+                item("id=2 combatItemType=EQUIP_ARMOR_BODY requiredLevel=65"),
+                item("id=3 combatItemType=DISPOSAL requiredLevel=60"),
+            ],
+        );
+        let mut items = ItemCatalog::default();
+        let doc = tree(node("__root__", "", vec![sheet]));
+        read_items(&doc, &mut items, |_, _, _| {}).unwrap();
+        assert_eq!(items.etching_slot(20801), Some(3));
+        let levels = [20801, 2, 3].map(|item| items.wearers(item).level);
+        assert_eq!(levels, [60, 65, 0]);
     }
 
     #[test]

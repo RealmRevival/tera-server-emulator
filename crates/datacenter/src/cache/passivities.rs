@@ -1436,6 +1436,25 @@ mod tests {
         );
     }
 
+    /// Nearly all critical resistance on gear has the condition "when hit" (15).
+    #[test]
+    fn critical_resistance_counts_when_hit_and_nothing_else_does() {
+        let mut catalog = RuntimeCatalog::default();
+        for effect in [
+            passive(1, 7, 2, 30.0, 15, None),
+            passive(2, 6, 2, 30.0, 15, None),
+            passive(3, 7, 2, 30.0, 16, None),
+            passive(4, 7, 2, 30.0, 15, Some(1030)),
+        ] {
+            catalog.passivities.insert(effect.id, effect);
+        }
+        let worn = catalog.passive_stat_effect(1, 1).unwrap();
+        assert_eq!((worn.kind, worn.method, worn.value), (7, 2, 30.0));
+        for id in [2, 3, 4] {
+            assert!(catalog.passive_stat_effect(id, 1).is_none(), "{id}");
+        }
+    }
+
     #[test]
     fn polishing_passivities_follow_levels_and_replacements() {
         let mut catalog = RuntimeCatalog::default();

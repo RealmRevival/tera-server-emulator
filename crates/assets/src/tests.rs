@@ -884,3 +884,23 @@ fn every_proficiency_test_can_be_passed() {
         }
     }
 }
+
+#[test]
+fn single_items_differ_from_their_kind_in_combining() {
+    // A quest needs the cooking recipes to stay; fragments go although their kind stays.
+    for stays in [5000, 71401, 71403, 71412, 216856] {
+        assert_eq!(combining_uses_start(stays), Some(false), "{stays}");
+    }
+    for goes in [207613, 207615, 207617, 207619] {
+        assert_eq!(combining_uses_start(goes), Some(true), "{goes}");
+    }
+    assert_eq!(combining_uses_start(98713), None);
+    let rows = crate::table::rows(crate::tables::COMBINING_STARTS);
+    let items: std::collections::HashSet<u32> = rows.map(|row| row.get(0)).collect();
+    assert_eq!(items.len(), 33);
+    assert!(
+        items
+            .iter()
+            .all(|&item| combining_uses_start(item).is_some())
+    );
+}

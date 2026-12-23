@@ -30,6 +30,15 @@ pub(crate) fn plain() -> String {
 pub(crate) const NO_CRYSTALS: &str =
     "NOT EXISTS (SELECT 1 FROM item_crystals WHERE instance=db_id)";
 
+/// SQL condition on a row of `inventory_items`: nobody has improved the item and no options were
+/// drawn for it, so it is worth no more than any other of its kind. The same as
+/// [`Item::is_untouched`].
+pub(crate) const UNTOUCHED: &str = "(enchant=0
+    AND NOT EXISTS (SELECT 1 FROM item_crystals WHERE instance=db_id)
+    AND NOT EXISTS (SELECT 1 FROM item_options WHERE instance=db_id)
+    AND NOT EXISTS (SELECT 1 FROM item_etchings WHERE instance=db_id
+                    AND (ends_at IS NULL OR ends_at>server_time())))";
+
 /// A crystal in a socket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Crystal {
@@ -93,6 +102,20 @@ impl Item {
     /// or be made anew elsewhere.
     pub fn is_plain(&self) -> bool {
         self.is_common() && self.ends_at.is_none()
+    }
+
+    /// Whether it is neither enchanted nor etched, holds no crystal and has no options, so that
+    /// nobody misses more than one of its kind when it is used up.
+    pub fn is_untouched(&self) -> bool {
+        let state = &self.state;
+        self.enchant == 0
+            && state.crystals.is_empty()
+            && state
+                .options
+                .iter()
+                .chain([&state.merged])
+                .all(Vec::is_empty)
+            && state.etching.is_none()
     }
 
     /// Whether every new character has this item. Such copies bring neither gold nor materials,
@@ -323,6 +346,10 @@ mod tests {
                 masterwork: Some(0),
                 bound_to: 0,
             },
+            etching: Some(Etching {
+                item: 30,
+                ends_at: None,
+            }),
             ..Default::default()
         }
     }
@@ -381,7 +408,12 @@ mod tests {
         assert!(!db.set_item_state(2, id, &rolled()).unwrap(), "not Boris's");
 
         assert!(db.remove_inventory_amount(1, 9, 1).unwrap());
-        for table in ["item_crystals", "item_options", "item_traits"] {
+        for table in [
+            "item_crystals",
+            "item_options",
+            "item_traits",
+            "item_etchings",
+        ] {
             let left: i64 = db
                 .connection
                 .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
@@ -401,7 +433,12 @@ mod tests {
         assert!(!db.delete("Boris", 1).unwrap(), "Alice is not Boris's");
         assert_eq!(db.items(1, Container::Inventory).unwrap().len(), 2);
         assert!(db.delete("Alice", 1).unwrap());
-        for table in ["item_crystals", "item_options", "item_traits"] {
+        for table in [
+            "item_crystals",
+            "item_options",
+            "item_traits",
+            "item_etchings",
+        ] {
             let left: i64 = db
                 .connection
                 .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
@@ -578,13 +615,18 @@ mod tests {
         assert_eq!(count(&db, "equipment_presets"), 1);
         assert!(sale(&mut db, id));
         assert_eq!(db.money(1).unwrap(), 100_005);
-        for table in ["equipment_presets", "item_options", "item_traits"] {
+        for table in [
+            "equipment_presets",
+            "item_options",
+            "item_traits",
+            "item_etchings",
+        ] {
             assert_eq!(count(&db, table), 0, "{table}");
         }
     }
 
     #[test]
-    fn evolution_keeps_both_sets_and_waits_for_empty_sockets() {
+    fn evolution_keeps_both_sets_but_no_etching_and_waits_for_empty_sockets() {
         let evolution = ItemEvolution {
             item: SWORD,
             enchant: 0,
@@ -603,6 +645,7 @@ mod tests {
         assert_eq!(item.template, 11);
         let kept = ItemState {
             merged: Vec::new(),
+            etching: None,
             ..rolled()
         };
         assert_eq!(item.state, kept);

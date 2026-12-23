@@ -22,7 +22,7 @@ use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, 
 
 use crate::Store;
 pub use boxes::OpenedBox;
-pub use combining::Combined;
+pub use combining::{Combined, Yield};
 pub use crystals::Detached;
 pub use dismantling::{DismantleInput, DismantleOutcome, DismantleOutput};
 pub use etching::EtchOutcome;

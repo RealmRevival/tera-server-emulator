@@ -5,7 +5,7 @@
 
 use std::{io, sync::Arc};
 
-use tera_database::{Combined, Container, Item};
+use tera_database::{Combined, Container, Item, Yield};
 use tera_datacenter::{ItemMix, RuntimeCatalog};
 
 use super::{
@@ -77,9 +77,8 @@ pub(crate) async fn begin(
         return Ok(Some(Vec::new()));
     };
     let enough = mix.takes(item).into_iter().all(|(kind, amount)| {
-        let plain = |held: &&Item| held.enchant == 0 && held.state.crystals.is_empty();
         let held = bag.iter().filter(|held| held.template == kind);
-        let held = held.filter(|held| kind == item || plain(held));
+        let held = held.filter(|held: &&Item| kind == item || held.is_untouched());
         held.map(|held| u64::from(held.amount)).sum::<u64>() >= u64::from(amount) * u64::from(times)
     });
     if !enough {
@@ -97,8 +96,7 @@ pub(crate) async fn begin(
 }
 
 /// Combines at the end of the time, each time with a draw of its own; whether any worked, and
-/// what follows. Everything is checked
-/// again: the player may have done anything meanwhile.
+/// what follows. Everything is checked again: the player may have done anything meanwhile.
 pub(super) async fn finish(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -115,37 +113,24 @@ pub(super) async fn finish(
     let owner = visit.character().Id;
     let mut rng = SplitMix(getrandom::u64().unwrap_or_default());
     let worked = (0..times).filter(|_| rng.unit() < mix.chance).count() as u32;
-    let made = |of: Option<(u32, u32)>, times: u32| -> Option<Vec<(u32, u32)>> {
-        let goods = of.filter(|_| times > 0).into_iter();
-        goods
-            .map(|(good, amount)| Some((good, amount.checked_mul(times)?)))
-            .collect()
+    let made = Yield {
+        times,
+        worked,
+        may_fail: mix.chance < 1.0,
+        result: mix.result,
+        failure: mix.failure,
     };
-    let both = |results: u32, failures: u32| {
-        let results = made(Some(mix.result), results)?;
-        Some([results, made(mix.failure, failures)?].concat())
-    };
-    // Whatever may come out has to fit: of several draws the results and what failures leave.
-    let outcomes: Option<Vec<_>> = match (mix.chance < 1.0, times) {
-        (false, _) => [both(times, 0)].into_iter().collect(),
-        (true, 1) => [both(1, 0), both(0, 1)].into_iter().collect(),
-        (true, _) => [both(times, times)].into_iter().collect(),
+    let Some(mut materials) = made_of(&mix.materials, times) else {
+        return Ok((false, system_message("SMT_ITEM_MIX_NEED_METERIAL", &[])?));
     };
     // The one that was used goes first, further ones from any stack.
     let further = mix.uses_start.then_some((item, times - 1));
-    let materials = made_of(&mix.materials, times);
-    let (Some(outcomes), Some(goods), Some(mut materials)) =
-        (outcomes, both(worked, times - worked), materials)
-    else {
-        return Ok((false, Vec::new()));
-    };
     materials.extend(further.filter(|&(_, amount)| amount > 0));
     let succeeded = worked > 0;
     let tool = mix.uses_start.then_some((item, instance));
-    let given = goods.clone();
     let combined = with_database(db.clone(), move |store| {
         store
-            .combine(owner, tool, &materials, &given, &outcomes)
+            .combine(owner, tool, &materials, &made)
             .map_err(io::Error::other)
     })
     .await?;
@@ -154,9 +139,9 @@ pub(super) async fn finish(
         Combined::Full => Ok((false, system_message("SMT_INVEN_FULL", &[])?)),
         Combined::Done => {
             let name = &visit.character().Name;
+            let goods = made.goods().unwrap_or_default().into_iter();
             let mut frames = goods
-                .iter()
-                .map(|&(good, amount)| {
+                .map(|(good, amount)| {
                     crate::combat::loot::loot_item_popup(&catalog, name, good, amount as i32)
                 })
                 .collect::<io::Result<Vec<_>>>()?;

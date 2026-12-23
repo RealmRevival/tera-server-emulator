@@ -127,7 +127,17 @@ fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Par
     let Some((container, held, stateful)) = row else {
         return Ok(None);
     };
-    if item.amount == 0 || item.amount > held || state::read(tx, item.db_id)? != item.state {
+    if item.amount == 0 || item.amount > held {
+        return Ok(None);
+    }
+    // An etching may have ended since the offer, which changes nothing about the trade.
+    let mut states = [state::read(tx, item.db_id)?, item.state.clone()];
+    let now: i64 = tx.query_row("SELECT server_time()", [], |row| row.get(0))?;
+    for state in &mut states {
+        let etching = state.etching.take();
+        state.etching = etching.filter(|etching| etching.ends_at.is_none_or(|end| end > now));
+    }
+    if states[0] != states[1] {
         return Ok(None);
     }
     let ends_at = end_of(tx, item.db_id)?;
@@ -320,6 +330,47 @@ mod tests {
         assert_eq!(sword.condition(), condition);
         // The same offers cannot be settled twice.
         refuse(&mut store, offers, TradeOutcome::ItemChanged);
+    }
+
+    #[test]
+    fn an_etching_goes_with_its_gear_and_may_end_during_the_trade() {
+        let (mut store, alice, boris) = pair();
+        let etch = |store: &Store, sword: &TradeItem, ends_at: Option<i64>| {
+            let row = params![sword.db_id, 500, ends_at];
+            let sql =
+                "INSERT OR REPLACE INTO item_etchings(instance,item_id,ends_at) VALUES (?1,?2,?3)";
+            store.connection.execute(sql, row).unwrap();
+            store.item(alice, sword.db_id).unwrap().unwrap().state
+        };
+        let mut swords = [0, 1, 2].map(|slot| put(&store, alice, SWORD, slot, 1));
+        let now = store.clock().now();
+        swords[0].state = etch(&store, &swords[0], None);
+        swords[1].state = etch(&store, &swords[1], Some(now + 600));
+        assert!(
+            swords
+                .iter()
+                .take(2)
+                .all(|sword| sword.state.etching.is_some())
+        );
+        // One that came after the offer is a change.
+        etch(&store, &swords[2], None);
+        let late = [offer(alice, 0, &[&swords[2]]), offer(boris, 0, &[])];
+        refuse(&mut store, late, TradeOutcome::ItemChanged);
+
+        // The second one ends before both have agreed.
+        etch(&store, &swords[1], Some(now));
+        swords[1].state.etching = Some(state::Etching {
+            item: 500,
+            ends_at: Some(now),
+        });
+        let offers = [
+            offer(alice, 0, &[&swords[0], &swords[1]]),
+            offer(boris, 0, &[]),
+        ];
+        assert_eq!(store.settle_trade(&offers).unwrap(), TradeOutcome::Done);
+        let of = |sword: &TradeItem| store.item(boris, sword.db_id).unwrap().unwrap().state;
+        assert_eq!(of(&swords[0]), swords[0].state);
+        assert_eq!(of(&swords[1]), ItemState::default());
     }
 
     #[test]

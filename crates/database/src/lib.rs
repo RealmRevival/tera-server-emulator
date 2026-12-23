@@ -50,6 +50,7 @@ pub use inventory::{
     EndedItems, EtchOutcome, Etching, ExpandOutcome, ExpansionCost, Item, ItemCondition, ItemSlot,
     ItemState, ItemTraits, KeptItem, Landed, MoveItem, MoveOutcome, NewOptions, OpenedBox,
     OptionChange, OptionOutcome, SOCKETS, Tackle, TimedItem, TradeItem, TradeOffer, TradeOutcome,
+    Yield,
 };
 pub use journal::SavedQuest;
 pub use parcels::{
