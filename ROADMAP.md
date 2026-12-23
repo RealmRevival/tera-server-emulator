@@ -8,7 +8,7 @@ Measured on a catalog built from the GF client (format 95) with the server's own
 
 | Area | Measured | Gap |
 | --- | --- | --- |
-| Story missions | 152 of 269 can be finished with everything they require | 47 missions stop on their own, below |
+| Story missions | 191 of 269 can be finished with everything they require (format 123) | 44 missions stop on their own, below |
 | Side quests | 1,643 of 2,322 can be finished taken alone | Mostly givers and targets without a place in the world |
 | Quest tasks | 6,700 of 7,094 have a kind before the world stages restore more | 394, most of them movies, conditions and teleports that GF ships without their data |
 | Placed monsters | 1,895 templates: 1,852 with XP, 1,521 with combat AI, 1,305 with loot | AI is thinnest at level 71 and up (38 of 107) |
@@ -17,12 +17,16 @@ Measured on a catalog built from the GF client (format 95) with the server's own
 
 ### 1. Play the main story through
 
-Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the real catalog, and their NPCs are placed (`gf_main_story_can_be_finished`). That is a check of the data, not a playthrough.
+A test walks all 147 story quests through the server's own handlers (`the_main_story_can_be_played`). Whatever still stops a player lies in dungeon scripts ([list](docs/STATUS.md#the-main-story-walked-by-a-test-2026-12-23)).
+
+- [ ] **First: 59910 stops everybody at level 9.** The event table needs the `questProgress` triggers of 9829, then those of 9503, 9821 and 9826; 123 are missing in 24 maps. Kelsaik (5602) needs the step `npcAi`.
+- [ ] Object NPCs whose repeated skill does damage (48 placed ones) stand still, and 33 repeat a skill the catalog does not have.
+- [ ] Work object 76 (60416) spawns nothing: its distances are negative.
 
 - [ ] Walk the chain on the desktop, first of all the mission dungeons 9823, 9822, 9818, 9821 and 9826: their entrances, the escorts and the timed hunts (17206, 17207, 18115, 4801).
 - [ ] The client shows no remaining time for a timed task; the server only says so in chat. The field that carries it is unknown. A missed limit restarts the task instead of going back to an earlier one, because GF does not name that task.
 - [ ] Markers stay above NPCs already visited in a round of visits; the quest tracker drops them.
-- [ ] The missions still stopped: class trainings and introductions without a giver (1301 to 1384), 401, 1509, 6367 to 6369 and 50540, then the event and fishing missions.
+- [ ] The missions still stopped: class trainings and introductions without a giver (1301 to 1384, the start of older characters), 6367 to 6369 and 50540, then the event and fishing missions.
 
 ### 2. Prove it on the desktop
 

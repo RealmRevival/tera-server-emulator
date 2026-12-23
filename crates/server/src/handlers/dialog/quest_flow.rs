@@ -2,6 +2,7 @@
 //! Quest acceptance, completion, final rewards and NPC contact objectives.
 
 use super::*;
+use crate::quests::starts;
 use crate::quests::{
     effects::reward_item_changes,
     engine::{self, Finish, Scope},
@@ -48,7 +49,7 @@ pub(crate) async fn start_quest(
 
 async fn accept_quest(
     db: Database,
-    catalog: &RuntimeCatalog,
+    catalog: &Arc<RuntimeCatalog>,
     visit: &Visit,
     quest_id: i32,
     origin: QuestOrigin,
@@ -59,27 +60,13 @@ async fn accept_quest(
     }) else {
         return Ok(false);
     };
-    let Some(task) = quest.first_task() else {
+    let Some(start) = starts::first_step(quest) else {
         return Ok(false);
     };
-    let Some(target_count) = task.target_count() else {
-        return Ok(false);
-    };
-    if !quest.has_supported_task() {
-        return Ok(false);
-    }
-    let task_id = task.id;
-    let prerequisites: Vec<_> = quest.prerequisites().collect();
-    let starting_items = quest
-        .starting_items
-        .iter()
-        .map(|item| tera_database::QuestItemChange {
-            item: item.item_id,
-            amount: item.amount,
-            mode: tera_database::QuestItemMode::RestoreMissing,
-        })
-        .collect::<Vec<_>>();
+    let who = visit.applicant();
+    let starting_items = starts::starting_items(catalog, quest);
     let owner = visit.character().Id;
+    let catalog = catalog.clone();
     with_database(db, move |db| {
         if let QuestOrigin::PartyMember(sender) = origin
             && !db
@@ -93,23 +80,14 @@ async fn accept_quest(
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
         let existing: std::collections::HashMap<_, _> =
             rows.iter().map(|row| (row.id, row)).collect();
-        let available = !existing.contains_key(&quest_id)
-            && prerequisites
-                .iter()
-                .all(|id| existing.get(id).is_some_and(|row| row.completed));
+        let available = catalog
+            .quest(quest_id)
+            .is_some_and(|quest| can_offer(quest, &existing, who));
         if !available {
             return Ok(false);
         }
-        db.accept_quest_with_items(
-            owner,
-            QuestStart {
-                id: quest_id,
-                step: task_id,
-                target_count,
-            },
-            &starting_items,
-        )
-        .map_err(io::Error::other)
+        db.accept_quest_with_items(owner, start, &starting_items)
+            .map_err(io::Error::other)
     })
     .await
 }
@@ -160,6 +138,7 @@ pub(super) async fn complete_quest(
     let money_reward = reward.money.max(0);
     let polishing_exp = reward.skill_polishing_exp;
     let previous_level = visit.character().Level;
+    let mut seeker = starts::Seeker::of(visit);
     // A repeatable quest pays its reward and restarts at its first task.
     let repeat = quest
         .repeat_limit()
@@ -195,6 +174,16 @@ pub(super) async fn complete_quest(
             Vec::new()
         };
         items.extend(item_changes);
+        let progression = calculate_progression(current, gained_exp, money_reward, class);
+        // The level this turn-in leads to counts.
+        seeker.who.level = progression.level;
+        let mut follow_ups = Vec::new();
+        for quest in starts::due(&follow_catalog, &seeker, &rows, Some(quest_id)) {
+            if let Some(start) = starts::first_step(quest).filter(|_| repeat.is_none()) {
+                follow_ups.push(start);
+                items.extend(starts::starting_items(&follow_catalog, quest));
+            }
+        }
         let refused = if delivering {
             TurnIn::Undelivered
         } else if items.iter().any(|change| change.amount > 0) {
@@ -202,23 +191,6 @@ pub(super) async fn complete_quest(
         } else {
             TurnIn::Changed
         };
-        let follow_ups: Vec<_> = follow_catalog
-            .chained_quests(quest_id)
-            .filter(|quest| {
-                quest.prerequisites().all(|id| {
-                    id == quest_id || rows.iter().any(|saved| saved.id == id && saved.completed)
-                })
-            })
-            .filter_map(|quest| {
-                let task = quest.first_task()?;
-                Some(QuestStart {
-                    id: quest.quest_id,
-                    step: task.id,
-                    target_count: task.target_count()?,
-                })
-            })
-            .collect();
-        let progression = calculate_progression(current, gained_exp, money_reward, class);
         let before = (!items.is_empty())
             .then(|| inventory::bag_snapshot(db, owner))
             .transpose()?;

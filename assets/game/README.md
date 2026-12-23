@@ -33,6 +33,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/resurrections.tsv` | Shares of the maximum HP and MP a dead player gets up with, by the skill that raised it; `common` skills belong to scrolls. GF ships the skills without the shares |
 | `combat/skills/cleanses.tsv` | What a targeting of a skill takes off its targets: debuffs up to a `level`, or abnormalities of the listed `kinds` (stances and auras that are switched off or make room for another), or staggers and knockdowns (`reactions`). GF does not ship it |
 | `combat/skills/uncleansable.tsv` | Debuffs that no skill takes off although their level would allow it: the snowman curses, which only end by moving |
+| `combat/npc/repeated_skills.tsv` | The skill an object NPC repeats while players are near, and the time from one start to the next. GF marks these NPCs (`ObjectNpcAiParam/RepeatSkill`) and leaves the values out. Only skills that give abnormalities without damage are listed. |
 | `combat/npc/skill_removals.tsv` | What an area of an NPC skill takes off those it reaches, before it gives anything: `kind:<kind>:<highest level>`, `id:<abnormality>`, or one `stack:<abnormality>`. `areas` lists `targeting/area` places |
 | `combat/npc/skill_events.tsv` | Dungeon events (`zone:group`) that an area of an NPC skill starts when it takes its caster, those that put an abnormality on an NPC. `areas` lists `targeting/area` places |
 | `combat/skills/support_aggro.tsv` | How much more monsters that hate a player hate whoever helps that player with a skill, whatever the help was worth. Skills without a row give half of the HP they restore |
@@ -113,6 +114,10 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |
 | `quest/collections.tsv` | How long quest collection nodes take to gather and to return, for those that differ from the default row `0` (6 s and 30 s) |
 | `quest/task_items.tsv` | Items each quest task inserts (`완료시삽입아이템`) and deletes (`완료시삭제아이템`) on completion. The extractor merges them into every supported task. |
+| `quest/finished_at_creation.tsv` | The missions a new character has behind it, for classes that begin later in the story: the client's story groups 1 to 15 for Reapers |
+| `progression/creation.tsv` | Level, map, place and direction (degrees) of new characters that do not begin at level 1 on Stepstone Isle |
+| `area/class_confinement.tsv` | The quest task after which scrolls, saved places, offers and the matching window lead a class away from the map its story begins on |
+| `quest/starting_items.tsv` | Items a quest hands out when it begins. GF does not ship them. Those no task needs and players could pass on come once per character |
 | `quest/social_tasks.tsv` | The emote of the social tasks whose `소셜ID` the client data leaves out |
 | `quest/recovery_items.tsv` | Items the quest journal hands out again while their task is active, and how many the task needs. The client marks them (`QuestTaskItemIcon@backupItem`); the amounts are curated or, where the task differs, what the client's own task asks for. Gear that draws options is listed but never handed out again. Marked entries without a known amount, or whose task the catalog does not have, are left out |
 | `quest/jump_groups.tsv` | Quests that "Skip this for now" finishes together (`QuestJumpGroup`), in the order they follow each other |

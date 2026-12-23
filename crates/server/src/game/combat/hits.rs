@@ -130,7 +130,6 @@ pub(super) async fn resolve_skill_hits(
     let mut frames = Vec::new();
     let mut kills = Vec::new();
     // Abnormalities this hit put on monsters, for abnormality quest tasks.
-    let mut afflicted: Vec<(QuestNpc, u32)> = Vec::new();
     let space = visit.world_space();
     let char_id = visit.character().Id;
     let template_id = visit.template_id();
@@ -376,7 +375,6 @@ pub(super) async fn resolve_skill_hits(
                     seed: (u64::from(hit_id) << 32) ^ target_id ^ skill_id,
                 },
                 &potency,
-                |id| afflicted.push((outcome.template.key, id)),
             );
             let reaction = thrown.or_else(|| {
                 let mut registry = npcs.lock();
@@ -659,7 +657,6 @@ pub(super) async fn resolve_skill_hits(
                     seed: (u64::from(hit_id) << 32) ^ target_id ^ skill_id,
                 },
                 &potency,
-                |id| afflicted.push((outcome.template.key, id)),
             );
         }
         let reaction = thrown.or_else(|| {
@@ -748,9 +745,8 @@ pub(super) async fn resolve_skill_hits(
                         .combat
                         .may_judge(trigger.passivity, trigger.once, cast, outcome.npc_id)
                     && visit.combat.trigger_fires(&trigger, &mut roll)
-                    && prey.afflict(visit, trigger.abnormality, &mut roll, &mut frames)
                 {
-                    afflicted.push((outcome.template.key, trigger.abnormality));
+                    prey.afflict(visit, trigger.abnormality, &mut roll, &mut frames);
                 }
             }
             if !triggers.is_empty()
@@ -763,8 +759,7 @@ pub(super) async fn resolve_skill_hits(
                     reaction: npcs.lock().reaction_kind(space, outcome.npc_id),
                     target: size,
                 };
-                let began = prey.answer(visit, &triggers, &hit, &mut roll, &mut frames)?;
-                afflicted.extend(began.into_iter().map(|id| (outcome.template.key, id)));
+                prey.answer(visit, &triggers, &hit, &mut roll, &mut frames)?;
             }
         }
         if outcome.landed
@@ -1039,17 +1034,6 @@ pub(super) async fn resolve_skill_hits(
             .await?,
         );
     }
-    if !afflicted.is_empty() {
-        frames.extend(
-            crate::quests::credit_objectives(db.clone(), catalog.clone(), visit, move |_, task| {
-                afflicted
-                    .iter()
-                    .flat_map(|&(npc, id)| task.abnormality_credits(npc, id))
-                    .collect()
-            })
-            .await?,
-        );
-    }
     let scene = visit.kill_scene();
     for kill in kills {
         frames.extend(
@@ -1107,7 +1091,6 @@ fn afflict(
     debuffs: &[TargetAbnormality],
     hit: &Affliction<'_>,
     potency: &impl Fn(u32) -> (f64, f64),
-    mut began: impl FnMut(u32),
 ) -> Notices {
     let mut roll = crate::damage::SplitMix(hit.seed.rotate_left(29));
     let mut notices = Notices::default();
@@ -1129,9 +1112,6 @@ fn afflict(
             },
             &mut roll,
         );
-        if !landed.frames.is_empty() {
-            began(id);
-        }
         notices.everyone.extend(landed.frames);
         notices.caster.extend(landed.notice);
     }

@@ -698,6 +698,7 @@ fn receive(
         duration_ms,
         links,
         strength,
+        from: None,
     });
 }
 

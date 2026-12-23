@@ -54,7 +54,8 @@ pub(super) fn hunt_delivery(body: Node<'_>) -> io::Result<Vec<Objective>> {
 }
 
 /// Each `수집아이템지정` row is one objective: kills of its monster fill `목표수량` with
-/// `획득확률` percent. Rows that grant more than one per kill (`획득수량`) are not modelled.
+/// `획득확률` percent, and give as many of `획득아이템Id`. Rows that grant more than one per kill
+/// (`획득수량`) are not modelled.
 pub(super) fn hunt_collect(body: Node<'_>) -> io::Result<Vec<Objective>> {
     let mut objectives = Vec::new();
     for row in body.child("수집아이템지정")?.children()? {
@@ -79,6 +80,7 @@ pub(super) fn hunt_collect(body: Node<'_>) -> io::Result<Vec<Objective>> {
         objectives.push(Objective {
             targets: vec![npc],
             required_count: count,
+            item_id: row.number_at("획득아이템Id")?.max(0) as u32,
             credit_percents: if percent == 100 {
                 Vec::new()
             } else {

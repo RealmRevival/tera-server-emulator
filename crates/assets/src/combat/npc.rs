@@ -174,6 +174,20 @@ pub fn npc_blockable_all_around(hunting_zone_id: u16, template_id: u32, skill_id
         .contains(&(hunting_zone_id, template_id, skill_id))
 }
 
+/// The skill an object NPC repeats on its own, and the milliseconds from one start to the next
+/// (`combat/npc/repeated_skills.tsv`).
+pub fn npc_repeated_skill(hunting_zone_id: u16, template_id: u32) -> Option<(u32, u32)> {
+    static TABLE: OnceLock<HashMap<(u16, u32), (u32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::NPC_REPEATED_SKILLS)
+                .map(|row| ((row.get(0), row.get(1)), (row.get(2), row.get(3))))
+                .collect()
+        })
+        .get(&(hunting_zone_id, template_id))
+        .copied()
+}
+
 /// Whether an NPC skill keeps its pace whatever the attack speed of the NPC
 /// (`combat/npc/fixed_speed_skills.tsv`).
 pub fn npc_skill_keeps_pace(hunting_zone_id: u16, template_id: u32, skill_id: u32) -> bool {

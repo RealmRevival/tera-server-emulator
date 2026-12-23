@@ -14,5 +14,6 @@ mod dialogue;
 mod gathering;
 mod rescue;
 mod rewards;
+mod story;
 mod territories;
 mod travel;

@@ -229,8 +229,11 @@ impl Store {
     }
 
     pub fn create_with_id(&self, account: &str, c: &C_CREATE_USER) -> Result<Option<i32>> {
-        let (hp, mp) = class_max_vitals(c.Class, 1);
-        let changed = self.connection.execute(
+        let creation = tera_assets::creation(c.Class);
+        let level = creation.map_or(1, |creation| creation.level);
+        let (hp, mp) = class_max_vitals(c.Class, level);
+        let tx = self.connection.unchecked_transaction()?;
+        let changed = tx.execute(
             "INSERT INTO characters (
                 account_name, name, gender, race, class, details, shape, appearance, appearance2,
                 hp, mp, lobby_slot, created_at_unix, last_logout_time
@@ -255,7 +258,27 @@ impl Store {
                 CHARACTER_LIMIT,
             ],
         )?;
-        Ok((changed == 1).then(|| self.connection.last_insert_rowid() as i32))
+        if changed != 1 {
+            return Ok(None);
+        }
+        let id = tx.last_insert_rowid() as i32;
+        if let Some(creation) = creation {
+            let [x, y, z] = creation.xyz;
+            tx.execute(
+                "UPDATE characters SET level=?2, zone_id=?3, x=?4, y=?5, z=?6, heading=?7
+                 WHERE id=?1",
+                params![id, level, creation.zone, x, y, z, creation.heading],
+            )?;
+            for quest in tera_assets::quests_finished_at_creation(c.Class) {
+                tx.execute(
+                    "INSERT INTO character_quests (character_id, quest_id, step, completed)
+                     VALUES (?1, ?2, 0, 1)",
+                    params![id, quest],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(Some(id))
     }
 
     /// Deletes a character that is not in the world and does not lead a guild, with its items and
@@ -549,5 +572,46 @@ mod tests {
             4
         );
         assert_eq!(db.items(priest_id, Container::Equipment).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn a_reaper_begins_at_level_fifty_with_the_earlier_story_behind_it() {
+        let db = Store::open(Path::new(":memory:")).unwrap();
+        let create = |name: &str, class| {
+            let request = C_CREATE_USER {
+                Name: name.into(),
+                Class: class,
+                ..Default::default()
+            };
+            db.create_with_id("acc", &request).unwrap().unwrap()
+        };
+        let (reaper, warrior) = (create("Alice", 8), create("Bob", 0));
+        let place = |id: i32| {
+            db.connection
+                .query_row(
+                    "SELECT level, exp, zone_id, x, heading FROM characters WHERE id=?1",
+                    [id],
+                    |row| {
+                        Ok((
+                            row.get::<_, i32>(0)?,
+                            row.get::<_, i64>(1)?,
+                            row.get::<_, i32>(2)?,
+                            row.get::<_, f32>(3)?,
+                            row.get::<_, i32>(4)?,
+                        ))
+                    },
+                )
+                .unwrap()
+        };
+        assert_eq!(place(reaper), (50, 0, 7087, -48_077.0, -20_206));
+        assert_eq!(place(warrior), (1, 0, 5, 16_260.0, 0));
+        let list = db.list("acc").unwrap();
+        assert_eq!((list[0].Hp, list[0].Mp), class_max_vitals(8, 50));
+
+        let journal = db.quest_journal(reaper).unwrap();
+        assert_eq!(journal.len(), 99);
+        assert!(journal.iter().all(|row| row.completed && row.step == 0));
+        assert!(!journal.iter().any(|row| row.id == 8701));
+        assert!(db.quest_journal(warrior).unwrap().is_empty());
     }
 }

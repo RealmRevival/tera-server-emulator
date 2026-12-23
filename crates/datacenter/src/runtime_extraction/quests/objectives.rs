@@ -26,7 +26,7 @@ pub(super) fn task_objectives(
         "사냥Task" => (
             Kind::Kill,
             read_objectives(body.child("몬스터지정")?, |node| {
-                let count = node.number_at("사냥마리수")?;
+                let count = node.amount("사냥마리수")?;
                 Ok(node
                     .npc("몬스터Id")?
                     .filter(|_| count > 0)

@@ -8,12 +8,15 @@ pub mod journal;
 pub(crate) mod recovery;
 pub(crate) mod skills;
 pub(crate) mod skip;
+pub(crate) mod starts;
+#[cfg(test)]
+mod story_walk;
 pub mod timed;
 
 use std::{io, sync::Arc};
 
 use tera_database::SavedQuest;
-use tera_datacenter::{JournalTask, RuntimeCatalog};
+use tera_datacenter::{JournalTask, QuestNpc, RuntimeCatalog};
 
 use crate::{
     dialog, gathering,
@@ -95,13 +98,43 @@ pub async fn sync_world(
         .quest_progress(visit.world_space(), visit.character().Id, &steps);
     let mut frames = Vec::new();
     if markers {
-        frames.extend(visit.dialogs.reconcile_markers(catalog, &rows)?);
+        let who = visit.applicant();
+        frames.extend(visit.dialogs.reconcile_markers(catalog, &rows, who)?);
     }
     frames.extend(gathering::sync_quest_collections(catalog, visit, &rows)?);
     frames.extend(dialog::sync_world_npcs_with(catalog, npcs, visit, &rows)?);
     frames.extend(escort::sync(catalog, visit, &rows)?);
     frames.extend(timed::sync(catalog, visit, &rows)?);
     Ok(frames)
+}
+
+/// The skill of a monster (`from`) gave the player an abnormality: some tasks wait for that.
+pub async fn abnormality_from(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    from: Option<QuestNpc>,
+    abnormality: u32,
+) -> io::Result<Vec<Vec<u8>>> {
+    let Some(npc) = from else {
+        return Ok(Vec::new());
+    };
+    let rows = cached_journal(db.clone(), visit).await?;
+    let waits = rows.iter().any(|row| {
+        !row.completed
+            && row.step > 0
+            && catalog
+                .quest(row.id)
+                .and_then(|quest| quest.task(row.step))
+                .is_some_and(|task| !task.abnormality_credits(npc, abnormality).is_empty())
+    });
+    if !waits {
+        return Ok(Vec::new());
+    }
+    credit_objectives(db, catalog, visit, move |_, task| {
+        task.abnormality_credits(npc, abnormality)
+    })
+    .await
 }
 
 /// Credits every active quest task with the objectives `credits_for` returns for it. A task

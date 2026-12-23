@@ -247,7 +247,7 @@ impl NpcRegistry {
                     let target = match receiver {
                         Receiver::Npc(target) => target,
                         Receiver::Player(player) => {
-                            give_player(online, player, id, &stats, catalog);
+                            give_player(online, player, id, (key, &stats), catalog);
                             continue;
                         }
                     };
@@ -398,7 +398,7 @@ fn give_player(
     online: &Online,
     player: i32,
     id: u32,
-    stats: &crate::stat_sheet::StatSheet,
+    (giver, stats): (QuestNpc, &crate::stat_sheet::StatSheet),
     catalog: &RuntimeCatalog,
 ) {
     let (Some(player), Some(duration_ms)) = (
@@ -415,6 +415,7 @@ fn give_player(
         duration_ms,
         links: crate::stat_sheet::linked_stats(effects, || *stats),
         strength: 1.0,
+        from: Some(giver),
     });
 }
 

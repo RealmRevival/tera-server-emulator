@@ -864,7 +864,7 @@ fn every_way_to_receive_an_item_binds_and_draws_once() {
     let given = [BOUND, FREE].map(|item| crate::QuestItemChange {
         item,
         amount: 8,
-        mode: crate::QuestItemMode::RestoreMissing,
+        mode: crate::QuestItemMode::RestoreMissing { bound: false },
     });
     let start = crate::QuestStart {
         id: 1,

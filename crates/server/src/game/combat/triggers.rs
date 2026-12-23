@@ -63,17 +63,14 @@ impl Prey<'_> {
         hit: &Landed,
         roll: &mut impl Roll,
         frames: &mut Vec<Vec<u8>>,
-    ) -> io::Result<Vec<u32>> {
-        let mut began = Vec::new();
+    ) -> io::Result<()> {
         for trigger in triggers.iter().filter(|trigger| answers_hit(trigger, hit)) {
             if trigger.event != Effect::TargetAbnormalityOnCrit {
                 frames.extend(visit.fire_triggers([*trigger], roll)?);
-            } else if visit.combat.trigger_fires(trigger, roll)
-                && self.afflict(visit, trigger.abnormality, roll, frames)
-            {
-                began.push(trigger.abnormality);
+            } else if visit.combat.trigger_fires(trigger, roll) {
+                self.afflict(visit, trigger.abnormality, roll, frames);
             }
         }
-        Ok(began)
+        Ok(())
     }
 }

@@ -40,6 +40,7 @@ pub async fn apply(
     }
     let owner = visit.character().Id;
     let class = visit.character().Class;
+    let who = visit.applicant();
     let escorted = crate::quests::escort::escorted_nearby(visit);
     let journal = crate::quests::cached_journal(db.clone(), visit).await?;
     with_database(db, move |db| {
@@ -55,9 +56,8 @@ pub async fn apply(
             } else {
                 if quest.requires_explicit_start
                     || !quest.has_supported_task()
-                    || !quest
-                        .prerequisites()
-                        .all(|id| rows.get(&id).is_some_and(|row| row.completed))
+                    || !quest.accepts(who)
+                    || !quest.prerequisites_met(|id| rows.get(&id).is_some_and(|row| row.completed))
                     || !quest
                         .start_area
                         .as_ref()

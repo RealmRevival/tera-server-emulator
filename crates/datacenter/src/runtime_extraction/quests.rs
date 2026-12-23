@@ -12,8 +12,8 @@ use objectives::{read_objectives, task_objectives};
 use hunts::{gather_delivery, hunt_collect, hunt_delivery, repeat_hunt, repeat_limit};
 
 use items::{
-    QuestItemRecipe, apply_item_effects, delivery_task, direct_document_body, is_zero, item_amount,
-    tool_recipes,
+    QuestItemRecipe, apply_item_effects, delivery_crafts, delivery_task, direct_document_body,
+    is_zero, item_amount, tool_recipes,
 };
 
 use rewards::read_reward;
@@ -30,7 +30,7 @@ use serde::Serialize;
 
 use crate::{
     Document, Element, QuestNpc, QuestPosition, QuestReward, QuestRewardItem, Value,
-    cache::{QuestCollectionEntry, QuestItemAmount},
+    cache::{QuestCollectionEntry, QuestItemAmount, TaskCraft},
 };
 
 use super::{fields, first_child, read_position, rows, sheets};
@@ -97,6 +97,14 @@ impl<'a> Node<'a> {
 
     pub(super) fn number<T: std::str::FromStr>(self, key: &str) -> io::Result<Option<T>> {
         Ok(self.value(key)?.trim().parse().ok())
+    }
+
+    /// How many of something a task asks for. A row that leaves it out asks for one.
+    pub(super) fn amount(self, child: &str) -> io::Result<i32> {
+        Ok(match self.text(child)?.trim() {
+            "" => 1,
+            text => text.parse().unwrap_or(0),
+        })
     }
 
     pub(super) fn text(self, child: &str) -> io::Result<String> {
@@ -218,6 +226,9 @@ struct Task {
     turn_in_npc: Option<QuestNpc>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     branches: Vec<BranchOption>,
+    /// Recipes for the items a delivery asks for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    crafts: Vec<TaskCraft>,
     /// `분기유형` 자동: the server picks a branch by `확률` instead of offering a choice.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     branch_auto: bool,
@@ -235,12 +246,70 @@ pub(crate) struct Quest {
     required_quest_id: i32,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     required_quest_ids: Vec<i32>,
+    #[serde(flatten)]
+    conditions: Conditions,
     is_mission: bool,
     offer_text_id: i32,
     requires_explicit_start: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    starting_items: Vec<QuestItemAmount>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     unavailable: bool,
     rewards: Vec<Option<QuestReward>>,
+}
+
+/// Who may take a quest (`수행조건`) and whether it starts by itself.
+#[derive(Default, Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct Conditions {
+    /// `선행퀘스트논리식` OR: one completed prerequisite is enough.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    any_prerequisite: bool,
+    /// `최소레벨`.
+    #[serde(skip_serializing_if = "is_zero")]
+    min_level: u32,
+    /// `최대레벨`; 0 without a limit.
+    #[serde(skip_serializing_if = "is_zero")]
+    max_level: u32,
+    /// `최소장비레벨`: the least item level.
+    #[serde(skip_serializing_if = "is_zero")]
+    min_item_level: u32,
+    /// `클래스`; empty for every class.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    classes: Vec<i32>,
+    /// `종족`; empty for every race.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    races: Vec<i32>,
+    /// `즉시수주` 1: the quest starts by itself as soon as its conditions hold.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    starts_itself: bool,
+    /// The quest belongs to a festival, a story group (`스토리그룹Id`) titled `[Festival]`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    festival: bool,
+}
+
+impl Conditions {
+    fn read(header: Node<'_>, festivals: &HashSet<i32>) -> io::Result<Self> {
+        let conditions = header.child("수행조건")?;
+        let level = |name| Ok::<_, io::Error>(conditions.number_at(name)?.max(0) as u32);
+        let named = |list: &str, index: fn(&str) -> Option<i32>| {
+            let mut ids = Vec::new();
+            for entry in conditions.child(list)?.children()? {
+                ids.extend(index(&entry.name()?));
+            }
+            Ok::<_, io::Error>(ids)
+        };
+        Ok(Self {
+            any_prerequisite: conditions.text("선행퀘스트논리식")?.trim() == "OR",
+            min_level: level("최소레벨")?,
+            max_level: level("최대레벨")?,
+            min_item_level: level("최소장비레벨")?,
+            classes: named("클래스", super::class_index)?,
+            races: named("종족", super::race_index)?,
+            starts_itself: header.child("발생조건")?.number_at("즉시수주")? == 1,
+            festival: festivals.contains(&header.number_at("스토리그룹Id")?),
+        })
+    }
 }
 
 impl Quest {
@@ -294,6 +363,8 @@ struct Reader<'a> {
     tool_recipes: HashMap<u32, QuestItemRecipe>,
     direct_documents: HashSet<u32>,
     collections: HashSet<i32>,
+    /// Story groups that only a running festival opens.
+    festivals: HashSet<i32>,
 }
 
 pub(crate) fn read(
@@ -357,6 +428,17 @@ pub(crate) fn read(
             direct_documents.insert(id);
         }
     })?;
+    let mut festivals = HashSet::new();
+    for sheet in sheets(doc, "QuestGroupList")? {
+        for group in Node::new(doc, sheet)
+            .child("StoryGroupList")?
+            .named_children("StoryGroup")?
+        {
+            if group.value("name")?.starts_with("[Festival]") {
+                festivals.extend(group.number::<i32>("id")?);
+            }
+        }
+    }
     let reader = Reader {
         strings,
         dialogues,
@@ -365,6 +447,7 @@ pub(crate) fn read(
         tool_recipes: tool_recipes(doc)?,
         direct_documents,
         collections: collections.iter().map(|entry| entry.template_id).collect(),
+        festivals,
     };
     let mut quests = BTreeMap::new();
     for sheet in sheets(doc, "Quest")? {
@@ -569,9 +652,14 @@ impl<'a> Reader<'a> {
             title: self.resolve_string(&header.text("Quest제목")?),
             required_quest_id: prerequisites.first().copied().unwrap_or_default(),
             required_quest_ids: prerequisites.into_iter().skip(1).collect(),
+            conditions: Conditions::read(header, &self.festivals)?,
             is_mission: header.text("퀘스트종류")? == "미션",
             offer_text_id: i32::from(dialogue.iter().any(|row| row.id == 1)),
             requires_explicit_start: explicit_start,
+            starting_items: tera_assets::quest_starting_items(quest_id)
+                .iter()
+                .map(|&(item_id, amount)| QuestItemAmount { item_id, amount })
+                .collect(),
             unavailable,
             rewards,
         })
@@ -630,6 +718,8 @@ impl<'a> Reader<'a> {
             && (self.tool_recipes.contains_key(&objectives[0].item_id)
                 || self.direct_documents.contains(&objectives[0].item_id)
                     && direct_document_body(body)?)
+            || kind == Kind::ConditionUseItem
+                && self.tool_recipes.contains_key(&objectives[0].item_id)
         {
             // Reading a document, or using a crafting tool to craft its recipe.
             // Other item uses stay unsupported until a client sends them.
@@ -669,11 +759,16 @@ impl<'a> Reader<'a> {
             } else {
                 Vec::new()
             },
-            granted_items: if kind == Kind::Gather {
-                vec![QuestItemAmount {
-                    item_id: objectives[0].item_id,
-                    amount: objectives[0].required_count,
-                }]
+            // What the task gathers lies in the bag once it is done.
+            granted_items: if matches!(kind, Kind::Gather | Kind::HuntCollect) {
+                objectives
+                    .iter()
+                    .filter(|goal| goal.item_id > 0)
+                    .map(|goal| QuestItemAmount {
+                        item_id: goal.item_id,
+                        amount: goal.required_count,
+                    })
+                    .collect()
             } else {
                 Vec::new()
             },
@@ -700,21 +795,29 @@ impl<'a> Reader<'a> {
             },
             branches,
             branch_auto,
+            crafts: if kind == Kind::DeliverItem {
+                delivery_crafts(&objectives, &self.tool_recipes)
+            } else {
+                Vec::new()
+            },
             objectives,
             source_task_name: name,
         })
     }
 }
 
+/// Stands for a prerequisite nobody can complete.
+const NEVER: i32 = 999_999_999;
+
+/// `선행퀘스트`. The client data withdraws a quest by asking for one that cannot exist (`99,9999`,
+/// `60,00`), so such an entry stays a prerequisite.
 fn prerequisites(conditions: Node<'_>) -> io::Result<Vec<i32>> {
     let mut required = BTreeSet::new();
     for entry in conditions.child("선행퀘스트")?.children()? {
-        let Some((group, index)) = pair::<i32, i32>(&entry.text("퀘스트Id")?)
+        let quest = pair::<i32, i32>(&entry.text("퀘스트Id")?)
             .filter(|(group, index)| (1..=9999).contains(group) && (1..=99).contains(index))
-        else {
-            return Ok(Vec::new());
-        };
-        required.insert(group * 100 + index);
+            .map_or(NEVER, |(group, index)| group * 100 + index);
+        required.insert(quest);
     }
     Ok(required.into_iter().collect())
 }

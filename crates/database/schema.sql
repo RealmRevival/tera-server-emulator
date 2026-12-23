@@ -387,6 +387,13 @@ CREATE TABLE IF NOT EXISTS quest_completion_times (
     completion_time INTEGER NOT NULL,
     PRIMARY KEY (character_id, quest_id)
 );
+-- Tradable items a quest gave when it began and that none of its tasks needs: once per character.
+CREATE TABLE IF NOT EXISTS quest_gifts (
+    owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    quest_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    PRIMARY KEY (owner, quest_id, item_id)
+);
 CREATE TABLE IF NOT EXISTS quest_terminal_tasks (
     character_id INTEGER NOT NULL,
     quest_id INTEGER NOT NULL,

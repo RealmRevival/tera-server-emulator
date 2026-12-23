@@ -10,9 +10,10 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::{Duration, Instant};
 
 use crate::{
+    handlers::travel::confined,
     online::WorkEvent,
     persistence::{Database, with_database},
-    social::system_chat,
+    social::{system_chat, system_message},
     world::Visit,
 };
 
@@ -78,6 +79,9 @@ pub async fn dispatch(
             if visit.vitals().hp <= 0 || visit.flying() {
                 return Ok(Vec::new());
             }
+            if target.zone != visit.location().0 && confined(db.clone(), visit).await? {
+                return system_message("SMT_TOWN_TELEPORT_CANT_USE", &[]);
+            }
             travel(db, visit, target.zone, target.xyz, visit.heading()).await
         }
         opcode::C_REPLY_TELEPORT => {
@@ -88,6 +92,9 @@ pub async fn dispatch(
             if !accept || Instant::now() > offer.expires || visit.vitals().hp <= 0 || visit.flying()
             {
                 return Ok(Vec::new());
+            }
+            if offer.zone != visit.location().0 && confined(db.clone(), visit).await? {
+                return system_message("SMT_TOWN_TELEPORT_CANT_USE", &[]);
             }
             travel(db, visit, offer.zone, offer.xyz, offer.heading).await
         }

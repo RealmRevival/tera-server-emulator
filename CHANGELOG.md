@@ -29,6 +29,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Monsters find their way around walls and to other storeys, and give up without a way.
 - Skills send out all their projectiles and strike with every attack.
 - Many glyphs that did nothing work, among them faster charging, longer range and lower HP costs.
+- Quests come at the level and for the class they are meant for, and those without a giver begin by themselves. Items from hunts, documents, scrolls and recipes count for their tasks, and a lost quest item comes back.
+- New Reapers begin at level 50 on their own map with their own story. Reapers made before stay as they are.
 
 ## [0.5.1-alpha] - 2026-12-23
 

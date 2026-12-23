@@ -40,6 +40,7 @@ impl Visit {
         // the client resets the XP bar on level-up, so sending the new level's XP afterwards
         // preserves the overflow progress.
         if progression.level > previous_level {
+            self.quest.conditions_changed = true;
             // The store has filled the coins together with the level.
             let rules = crate::handlers::coins::rules(&self.catalog, progression.level);
             if self.purse.coins.amount < rules.most {

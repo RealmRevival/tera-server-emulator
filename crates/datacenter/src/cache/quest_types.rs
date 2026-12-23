@@ -15,6 +15,15 @@ pub struct QuestNpc {
     pub template_id: u32,
 }
 
+/// What the conditions of a quest look at.
+#[derive(Clone, Copy, Debug)]
+pub struct Applicant {
+    pub level: i32,
+    pub class: i32,
+    pub race: i32,
+    pub item_level: f32,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct JournalQuest {
@@ -38,6 +47,28 @@ pub struct JournalQuest {
     pub required_quest_id: i32,
     #[serde(default)]
     pub(super) required_quest_ids: Vec<i32>,
+    /// One completed prerequisite is enough.
+    #[serde(default)]
+    pub(super) any_prerequisite: bool,
+    #[serde(default)]
+    pub min_level: i32,
+    /// 0 without a limit.
+    #[serde(default)]
+    pub max_level: i32,
+    #[serde(default)]
+    pub min_item_level: i32,
+    /// Empty for every class.
+    #[serde(default)]
+    pub(super) classes: Vec<i32>,
+    /// Empty for every race.
+    #[serde(default)]
+    pub(super) races: Vec<i32>,
+    /// The quest starts by itself as soon as its conditions hold (`즉시수주`).
+    #[serde(default)]
+    pub starts_itself: bool,
+    /// Only a running festival offers the quest.
+    #[serde(default)]
+    pub festival: bool,
     #[serde(default, deserialize_with = "null_to_default")]
     pub requires_explicit_start: bool,
     #[serde(default)]
@@ -206,12 +237,27 @@ pub struct JournalTask {
     /// The server picks the branch by chance instead of offering a choice.
     #[serde(default)]
     pub branch_auto: bool,
+    /// Recipes for the items a delivery asks for.
+    #[serde(default)]
+    pub crafts: Vec<TaskCraft>,
     /// Abnormality applied when this task completes (`완료시이상상태적용`).
     #[serde(default, deserialize_with = "null_to_default")]
     pub complete_abnormality_id: u32,
     /// `제한시간` in seconds; 0 without a limit.
     #[serde(default)]
     pub time_limit_s: u32,
+}
+
+/// A recipe that makes an item a delivery asks for: using the tool uses it up together with the
+/// materials.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct TaskCraft {
+    pub tool: u32,
+    pub materials: Vec<QuestItemAmount>,
+    pub result: QuestItemAmount,
+    pub duration_ms: u32,
+    pub social: u32,
 }
 
 /// One path of a branch task.
@@ -256,7 +302,7 @@ pub(super) struct JournalObjective {
     /// Skill a condition task waits for the player to learn.
     #[serde(default, deserialize_with = "null_to_default")]
     pub(super) skill_id: u32,
-    /// Abnormality an abnormality task waits to see on its monster.
+    /// Abnormality an abnormality task's monster has to give the player.
     #[serde(default, deserialize_with = "null_to_default")]
     pub(super) abnormality_id: u32,
     /// Emote animation ID a social task (`소셜Task`) waits for.
@@ -345,7 +391,7 @@ pub enum TaskKind {
     /// Dungeon event (`던전이벤트Task`): finished when a scripted event of the player's space
     /// runs `updateQuest` for this quest and task.
     DungeonEvent = 18,
-    /// Abnormality (`이상상태Task`): put the listed abnormality on the listed monster.
+    /// Abnormality (`이상상태Task`): take the listed abnormality from the listed monster.
     Abnormality = 19,
     /// Skill hit (`스킬타격Task`): strike the listed NPC with the listed skill.
     SkillHit = 20,

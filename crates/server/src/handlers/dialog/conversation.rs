@@ -21,6 +21,7 @@ pub async fn dispatch(
         return visit.dialogs.close(user);
     }
     let (zone, xyz) = visit.location();
+    let who = visit.applicant();
     if code == opcode::C_COMPLETE_QUEST {
         // The client only asks whether the quest is completed
         // (a repeatable quest that is active again is not); turn-ins go through the
@@ -98,8 +99,8 @@ pub async fn dispatch(
         )
         .await?;
         let snapshot = quests::cached_journal(db.clone(), visit).await?;
-        frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot)?);
-        let (offers, offer_buttons) = build_choices(&catalog, contact, &snapshot);
+        frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot, who)?);
+        let (offers, offer_buttons) = build_choices(&catalog, contact, &snapshot, who);
         let mut choices = Vec::new();
         let mut buttons = Vec::new();
         for story in stories {
@@ -351,7 +352,7 @@ pub async fn dispatch(
                         .await?,
                     );
                     let snapshot = quests::cached_journal(db.clone(), visit).await?;
-                    frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot)?);
+                    frames.extend(visit.dialogs.reconcile_markers(&catalog, &snapshot, who)?);
                     let row = snapshot
                         .iter()
                         .find(|row| row.id == quest && !row.completed);

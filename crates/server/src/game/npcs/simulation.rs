@@ -78,9 +78,19 @@ impl NpcRegistry {
         fallback_usage: &Usage,
         timing: Option<&crate::timing::Trace>,
     ) {
+        self.tick_at(players, fallback_usage, timing, Instant::now());
+    }
+
+    /// [`Self::tick`] at a given time, which tests may move ahead of the clock.
+    pub(crate) fn tick_at(
+        &mut self,
+        players: &Players,
+        fallback_usage: &Usage,
+        timing: Option<&crate::timing::Trace>,
+        now: Instant,
+    ) {
         let _tick = emu_telemetry::scope!("npc.tick");
         let _searches = crate::game::terrain::SearchLimit::start();
-        let now = Instant::now();
         let lock = emu_telemetry::scope!("npc.tick.lock_players");
         let mut online = players.lock();
         lock.stop();
@@ -232,6 +242,33 @@ impl NpcRegistry {
                 && npc.active_attack.is_none()
             {
                 npc.step_home(&online);
+                continue;
+            }
+            // A device neither notices nor fights anybody: it repeats its skill.
+            if npc.repeated_skill.is_some() {
+                let playing = npc.advance_attack(
+                    &mut online,
+                    now,
+                    impact_deadlines.is_some(),
+                    next_hit_id,
+                    (&npc_index, npc_hits, recoils, launched),
+                    (catalog.as_deref(), timing),
+                );
+                let near = by_space.get(&npc.space).into_iter().flatten();
+                let nearest = near
+                    .filter(|&&(_, xyz)| !npc.out_of_view(xyz))
+                    .map(|&(id, xyz)| (id, xyz, dist_sq_2d(xyz, npc.xyz)))
+                    .min_by(|a, b| a.2.total_cmp(&b.2));
+                if !playing && let Some((player, xyz, distance)) = nearest {
+                    npc.start_attack(
+                        (&online, &npc_index, catalog.as_deref()),
+                        now,
+                        (player, None, xyz),
+                        (distance.sqrt(), 0.0),
+                        (next_action_id, impact_deadlines),
+                        fallback_usage,
+                    );
+                }
                 continue;
             }
             if npc.npc_target.is_none()

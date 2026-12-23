@@ -74,6 +74,12 @@ impl RuntimeCatalog {
                 quests_by_npc.entry(npc).or_default().push(quest.quest_id);
             }
         }
+        let quest_contacts = quests
+            .values()
+            .flat_map(|quest| &quest.tasks)
+            .filter(|task| task.kind().is_contact())
+            .flat_map(|task| task.target_npcs())
+            .collect();
         for ids in quests_by_npc.values_mut() {
             ids.sort_unstable();
         }
@@ -174,6 +180,7 @@ impl RuntimeCatalog {
             quest_collections,
             quests_by_territory,
             quests_by_npc,
+            quest_contacts,
             class_skills: read_json(&directory.join("class_skills.json"))?,
             learn_levels: Default::default(),
             template_skills,

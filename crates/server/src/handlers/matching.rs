@@ -49,6 +49,8 @@ struct Candidate {
     entries: Vec<(i32, u32)>,
     /// The dungeons whose run it cannot begin or go on with.
     run_bars: Vec<(i32, RunBar)>,
+    /// Its story still holds it on the map it is on.
+    confined: bool,
 }
 
 /// Why a candidate may not enter a dungeon.
@@ -92,11 +94,12 @@ impl Candidate {
         until.is_some_and(|&until| until > tokio::time::Instant::now())
     }
 
-    /// Whether its situation allows it to go anywhere: alive, on its own feet, in no duel and
+    /// Whether its situation allows it to go anywhere: not held on the map its story begins on, alive, on its own feet, in no duel and
     /// not in a dungeon.
     fn is_free(&self) -> bool {
         let player = &self.player;
-        player.hp > 0
+        !self.confined
+            && player.hp > 0
             && !player.flying
             && player.duel.is_none()
             && tera_assets::dungeon_place(player.zone).is_none()
@@ -180,7 +183,9 @@ async fn weigh(
                         run_bars.push((dungeon, bar));
                     }
                 }
+                let who = (player.id, player.class, player.zone);
                 Ok(Candidate {
+                    confined: crate::handlers::travel::is_confined(store, who)?,
                     run_bars,
                     item_level: crate::stats::item_level(&catalog, &equipped),
                     entries: store.dungeon_entries(player.id, day)?,

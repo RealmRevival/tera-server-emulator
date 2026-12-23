@@ -312,7 +312,8 @@ pub(crate) async fn publish(
         .collect();
     frames.extend(journal::changed(db.clone(), catalog.clone(), visit, advanced, counted).await?);
     let rows = super::cached_journal(db.clone(), visit).await?;
-    frames.extend(visit.dialogs.reconcile_markers(&catalog, &rows)?);
+    let who = visit.applicant();
+    frames.extend(visit.dialogs.reconcile_markers(&catalog, &rows, who)?);
     frames.extend(gathering::sync_quest_collections(&catalog, visit, &rows)?);
     if bag_changed {
         frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);

@@ -8,6 +8,7 @@ pub(super) fn build_choices(
     catalog: &RuntimeCatalog,
     contact: QuestNpc,
     rows: &[tera_database::SavedQuest],
+    who: Applicant,
 ) -> (Vec<Choice>, Vec<DialogButtonEntry>) {
     let existing: std::collections::HashMap<_, _> = rows.iter().map(|row| (row.id, row)).collect();
     let mut choices = Vec::new();
@@ -63,7 +64,7 @@ pub(super) fn build_choices(
         }
     }
     for quest in catalog.quests_for_npc(contact) {
-        if choices.len() >= 5 || !can_offer(quest, &existing) {
+        if choices.len() >= 5 || !can_offer(quest, &existing, who) {
             continue;
         }
         let title = safe_title(&quest.title, quest.quest_id);
@@ -86,12 +87,13 @@ pub(super) fn build_choices(
 pub(super) fn can_offer(
     quest: &JournalQuest,
     existing: &std::collections::HashMap<i32, &tera_database::SavedQuest>,
+    who: Applicant,
 ) -> bool {
     !existing.contains_key(&quest.quest_id)
         && quest.has_supported_task()
-        && quest
-            .prerequisites()
-            .all(|id| existing.get(&id).is_some_and(|row| row.completed))
+        && !quest.festival
+        && quest.accepts(who)
+        && quest.prerequisites_met(|id| existing.get(&id).is_some_and(|row| row.completed))
 }
 
 pub(super) fn safe_title(title: &str, quest_id: i32) -> String {

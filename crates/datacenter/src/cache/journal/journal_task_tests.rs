@@ -299,17 +299,71 @@ fn a_detour_may_lead_back_to_an_earlier_task_but_a_loop_may_not() {
     assert!(!quest.has_supported_task());
 }
 
-/// The main story from **Confident Support** to its last mission: every task runs, and every NPC
-/// it names stands somewhere.
+#[test]
+fn quests_open_and_begin_by_their_conditions() {
+    let who = Applicant {
+        level: 20,
+        class: 8,
+        race: 4,
+        item_level: 100.0,
+    };
+    let opens = |conditions: &str| {
+        quest(&format!(
+            r#"{{"QuestId":1,"IsMission":true,{conditions}"Tasks":[{{"Id":1,"Kind":1}}]}}"#
+        ))
+        .accepts(who)
+    };
+    assert!(opens(""));
+    for (met, missed) in [
+        (r#""MinLevel":20,"#, r#""MinLevel":21,"#),
+        (r#""MaxLevel":20,"#, r#""MaxLevel":19,"#),
+        (r#""MinItemLevel":100,"#, r#""MinItemLevel":101,"#),
+        (r#""Classes":[2,8],"#, r#""Classes":[2],"#),
+        (r#""Races":[4],"#, r#""Races":[0],"#),
+    ] {
+        assert!(opens(met) && !opens(missed), "{met}");
+    }
+
+    let either = quest(
+        r#"{"QuestId":1,"IsMission":true,"RequiredQuestId":5,"RequiredQuestIds":[6],"AnyPrerequisite":true}"#,
+    );
+    let both =
+        quest(r#"{"QuestId":1,"IsMission":true,"RequiredQuestId":5,"RequiredQuestIds":[6]}"#);
+    let free = quest(r#"{"QuestId":1,"IsMission":true,"AnyPrerequisite":true}"#);
+    assert!([5, 6].map(|done| either.prerequisites_met(|id| id == done)) == [true, true]);
+    assert!([5, 6].map(|done| both.prerequisites_met(|id| id == done)) == [false, false]);
+    assert!(both.prerequisites_met(|_| true) && free.prerequisites_met(|_| false));
+    assert!(!either.prerequisites_met(|_| false));
+
+    let begins = |fields: &str, kind: u8| {
+        quest(&format!(
+            r#"{{"QuestId":1,"IsMission":true,{fields}"Tasks":[{{"Id":1,"Kind":1}},{{"Id":2,"Kind":{kind}}}]}}"#
+        ))
+        .begins_by_itself()
+    };
+    let giver = r#""StartNpc":{"HuntingZoneId":9,"TemplateId":1},"#;
+    let itself = r#""StartsItself":true,"#;
+    let after = r#""RequiredQuestId":5,"#;
+    assert!(begins(itself, 1));
+    assert!(begins(after, 1), "a follow-up nobody hands out");
+    assert!(!begins(after, 0));
+    assert!(begins(&format!("{itself}{giver}"), 1));
+    assert!(!begins("", 1) && !begins(giver, 1) && !begins(&format!("{after}{giver}"), 1));
+    assert!(!begins(itself, 0), "one task cannot be done");
+    assert!(!begins(&format!(r#"{itself}"Festival":true,"#), 1));
+}
+
+fn gf_catalog() -> std::path::PathBuf {
+    let named = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let own = || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data");
+    named.unwrap_or_else(own)
+}
+
+/// The main story in all its parts: every task runs, and every NPC it names stands somewhere.
 #[test]
 #[ignore = "requires a local GF catalog"]
 fn gf_main_story_can_be_finished() {
-    let dir = std::env::var_os("TERA_TEST_CATALOG")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
-        });
-    let mut catalog = RuntimeCatalog::load(&dir).unwrap();
+    let mut catalog = RuntimeCatalog::load(&gf_catalog()).unwrap();
     catalog.load_embedded_world_content().unwrap();
     let mut placed = HashSet::new();
     for zone in 1..10_000 {
@@ -344,7 +398,7 @@ fn gf_main_story_can_be_finished() {
     };
     let chain = |last: i32| {
         std::iter::successors(catalog.quest(last), |quest| {
-            catalog.quest(quest.required_quest_id)
+            catalog.quest(quest.prerequisites().max()?)
         })
         .take(200)
     };
@@ -364,11 +418,50 @@ fn gf_main_story_can_be_finished() {
         "{reachable} of {} missions with all they require, {side_ok} side quests; stopped: {alone:?}",
         missions.len()
     );
-    let story: Vec<_> = chain(5002).collect();
-    assert!(story.len() >= 64, "{}", story.len());
+    // From Stepstone to Velik's Watch, Kaidun and the Fraywood, Kaiator, the Reapers' own part,
+    // and the Vanguard to the end of the Argon war.
+    let story: Vec<_> = [2505, 49302, 5205, 8709, 5002]
+        .into_iter()
+        .flat_map(chain)
+        .filter(|quest| !(1300..1400).contains(&quest.quest_id))
+        .collect();
+    assert!(story.len() >= 140, "{}", story.len());
     let stopped: Vec<_> = story
         .iter()
         .filter_map(|quest| Some((quest.quest_id, problem(quest)?)))
         .collect();
     assert!(stopped.is_empty(), "{stopped:?}");
+}
+
+/// How many quests come to a character by themselves on one login in a town.
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn gf_few_quests_begin_by_themselves_at_once() {
+    let mut catalog = RuntimeCatalog::load(&gf_catalog()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let missions: HashSet<i32> = catalog
+        .quests
+        .values()
+        .filter(|quest| quest.is_mission)
+        .map(|quest| quest.quest_id)
+        .collect();
+    for level in [11, 50, 58, 60, 65, 70] {
+        for class in [0, 8] {
+            let who = Applicant {
+                level,
+                class,
+                race: 0,
+                item_level: 500.0,
+            };
+            for done in [false, true] {
+                let quests = catalog.beginning_quests(who, 7005, |id| {
+                    (done && missions.contains(&id)).then_some(true)
+                });
+                let ids: Vec<_> = quests.iter().map(|quest| quest.quest_id).collect();
+                eprintln!("level {level} class {class} story done {done}: {ids:?}");
+                assert!(ids.len() <= 12, "{level}: {ids:?}");
+                assert!(!ids.contains(&6370) && !ids.contains(&8701));
+            }
+        }
+    }
 }

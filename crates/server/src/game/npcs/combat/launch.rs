@@ -48,7 +48,10 @@ impl SpawnedNpc {
         {
             return true;
         }
-        let chosen = self.choose_work_for(target, &candidates, world, now);
+        let chosen = match self.repeated_skill {
+            Some((skill, _)) => Chosen::Act(NpcAiAction::Skill(skill)),
+            None => self.choose_work_for(target, &candidates, world, now),
+        };
         // A target selector aims this work at another player of the hate list.
         let (target_id, target_npc, target_xyz, dist) = match self.combat_ai.aimed.take() {
             Some(aimed) => (aimed.char_id, aimed.npc, aimed.xyz, aimed.distance),
@@ -224,7 +227,10 @@ impl SpawnedNpc {
             self.template.key.template_id,
             skill.skill_id,
         );
-        self.next_attack_at = Some(now + cooldown);
+        self.next_attack_at = Some(match self.repeated_skill {
+            Some((_, interval)) => (now + interval).max(ends_at),
+            None => now + cooldown,
+        });
         self.attacks_started = self.attacks_started.wrapping_add(1);
         *next_action_id = next_action_id.wrapping_add(1).max(1);
         let action_id = *next_action_id;

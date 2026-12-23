@@ -148,6 +148,7 @@ hunting_zone	template	kind	menu
 84	7000	teleport	7010000
 84	7001	teleport	8307001
 84	8000	teleport	608000
+84	10038	teleport	503001
 84	22009	teleport	8422009
 124	1501	teleport	1241501
 126	1502	teleport	8307004
@@ -185,6 +186,7 @@ hunting_zone	template	kind	menu
 182	6075	pegasus	2000
 183	308	teleport	1919757
 183	309	teleport	1919757
+183	1100	teleport	1831100
 183	2040	teleport	1832040
 183	2050	camp	183
 183	2052	teleport	1832052
