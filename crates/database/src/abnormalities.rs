@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Abnormalities a character carries over a logout.
+//! Abnormalities and cooldowns a character carries over a logout.
 
 use crate::Store;
 use rusqlite::{Result, params};
@@ -58,6 +58,36 @@ impl Store {
             .prepare_cached(
                 "SELECT passivity_id, remaining_ms FROM character_passivity_cooldowns
                  WHERE character_id = ?1 ORDER BY passivity_id",
+            )?
+            .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    }
+
+    /// Replaces the cooldowns of character `id`: each skill with the milliseconds left, once for
+    /// every charge it used.
+    pub fn save_skill_cooldowns(&mut self, id: i32, cooldowns: &[(u32, i64)]) -> Result<()> {
+        let tx = self.connection.transaction()?;
+        tx.execute(
+            "DELETE FROM character_skill_cooldowns WHERE character_id = ?1",
+            [id],
+        )?;
+        for (charge, (skill, remaining_ms)) in cooldowns.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO character_skill_cooldowns VALUES (?1, ?2, ?3, ?4, unixepoch())",
+                params![id, skill, charge as i64, remaining_ms],
+            )?;
+        }
+        tx.commit()
+    }
+
+    /// The cooldowns that still run for character `id`, the shortest first. Their time went on
+    /// while it was away (an emulator choice).
+    pub fn skill_cooldowns(&self, id: i32) -> Result<Vec<(u32, i64)>> {
+        self.connection
+            .prepare_cached(
+                "SELECT skill_id, remaining_ms - MAX(unixepoch() - saved_at, 0) * 1000 AS left
+                 FROM character_skill_cooldowns WHERE character_id = ?1 AND left > 0
+                 ORDER BY left, skill_id",
             )?
             .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect()

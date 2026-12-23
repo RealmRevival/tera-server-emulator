@@ -243,7 +243,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] Abnormalities at the start of a skill, and the cooldowns they start and reset.
 - [ ] Pulls and pushes of strikes (`Reaction/DynamicReaction`), which GF ships for 17 skills of players and 1,893 of monsters.
 - [ ] Debuffs that skills name for players alone (`AbnormalityOnPvp`).
-- [ ] Cooldowns that outlast a logout; a new login clears them all.
 - [ ] Overcharge of charged skills, and the passive skills that strengthen it (14081, 16026).
 - [ ] Weak points for the Archer (Weakness Exposed).
 - [ ] Blocks by the punches of the Brawler, with perfect blocks (Concentrate, Pugilism Mastery).

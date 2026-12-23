@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Chains of skills whose abnormalities open the next step and start the cooldown.
 
-use super::class_mechanics::{action, before_a_target, blow, cast, learned};
+use super::class_mechanics::{action, before_a_target, blow, cast, learned, world_with_a_target};
 use super::*;
 
 /// Blade Waltz: the button, the skill it turns into, and the finisher of the chain.
@@ -300,6 +300,37 @@ async fn overpower_ends_with_the_strike_it_strengthens() {
     assert!((first.hits[0].1 / plain - 2.0).abs() < 0.05, "{first:?}");
     let second = cast(&mut client, 10_100, 0).await.hits[0].1;
     assert!((second / plain - 1.0).abs() < 0.05, "{second} {plain}");
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_new_login_clears_no_cooldown_and_ends_no_debt() {
+    let (_temp, db, address, server) = world_with_a_target(0, &waltz(), 2).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.receive_next::<S_SPAWN_NPC>().await;
+    client.send(press(OTHER)).await;
+    let started = client.receive_next::<S_START_COOLTIME_SKILL>().await;
+    assert_eq!(started.Milliseconds, 20_000);
+    client.receive_next::<S_ACTION_END>().await;
+    // It leaves in the middle of a chain, which costs its cooldown.
+    assert_eq!(ask(&mut client, BUTTON).await, Some(WALTZ));
+    drop(client);
+
+    let mut client = super::companions::relog(&db, address, "first", 1).await;
+    let mut shown = std::collections::HashMap::new();
+    while shown.len() < 2 {
+        let running = client.receive_next::<S_START_COOLTIME_SKILL>().await;
+        shown.insert(running.SkillId, running.Milliseconds);
+    }
+    assert!((1..=3_000).contains(&shown[&action(BUTTON)]), "{shown:?}");
+    assert!(
+        (10_000..20_000).contains(&shown[&action(OTHER)]),
+        "{shown:?}"
+    );
+    assert_eq!(ask(&mut client, OTHER).await, None);
+    tokio::time::sleep(Duration::from_millis(3_000)).await;
+    assert_eq!(ask(&mut client, BUTTON).await, Some(WALTZ));
     drop(client);
     server.await.unwrap();
 }

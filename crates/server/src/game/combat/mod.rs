@@ -16,7 +16,7 @@ mod effects;
 mod reactions;
 use effects::{compute_hp_level, dist_sq, encode_action_skill_id, is_valid_coord, stage_delay_ms};
 pub use reactions::reacted;
-pub(crate) use skills::{Motion, change_cooldowns, reset_cooldowns};
+pub(crate) use skills::{Motion, change_cooldowns, close_chains, reset_cooldowns, show_cooldowns};
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -242,6 +242,28 @@ impl CombatState {
         self.judged
             .retain(|&(of, ..)| newest.wrapping_sub(of) < JUDGED_ACTIONS);
         self.judged.insert((action, id, target))
+    }
+
+    /// The skills that cool down, with the milliseconds left, once for every used charge.
+    pub(crate) fn running_cooldowns(&self) -> Vec<(u32, i64)> {
+        let now = Instant::now();
+        self.skill_cooldowns
+            .iter()
+            .flat_map(|(&id, queue)| queue.iter().map(move |until| (id, until)))
+            .map(|(id, until)| (id, until.saturating_duration_since(now).as_millis() as i64))
+            .filter(|&(_, left)| left > 0)
+            .collect()
+    }
+
+    /// Lets skills go on cooling down after a login; the shortest come first.
+    pub(crate) fn restore_cooldowns(&mut self, running: &[(u32, i64)]) {
+        let now = Instant::now();
+        for &(id, left) in running {
+            let left = Duration::from_millis(left.max(0) as u64);
+            if let Some(ready) = now.checked_add(left) {
+                self.skill_cooldowns.entry(id).or_default().push_back(ready);
+            }
+        }
     }
 
     /// The passivities that rest, with the milliseconds left.
