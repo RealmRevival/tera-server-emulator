@@ -17,7 +17,7 @@ The walk below goes from place to place at once. With `TERA_STORY_GEOMETRY` it a
 
 - After these dungeons no exit was found and only "Unstuck" or a relog leads on: 3008, 3009, 9011, 9013, 9503 and 9818.
 - Places a little under the floor (15 to 36 units, 9 NPCs and objects) are GF's coordinates. 191:1221, object 81807 and two plants stand inside a solid.
-- Players fly out of every town a Pegasus leads to; 17 flight masters are curated (`placements.tsv`).
+- Players fly out of every town a Pegasus leads to; 17 flight masters are curated (`placements.tsv`). They stand inside the fences of GF's `TerritoryData` and face as it says (Confirmed); the exact spot is Inferred, 115 to 429 units from the nearest landing.
 
 ## Gear and potions of the main story (2026-12-23)
 
@@ -621,7 +621,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - 907 merchants, bankers, brokers, trainers, guild managers and people with a travel menu stand in 1,029 places on 131 maps, who stood nowhere before (`npc/placements.tsv`). The client's text links, from which most villagers had their place, name only a part of them. 362 merchants sell their goods instead of 46, and 344 journeys and 93 trainers answer.
 - **Confirmed by GF's `TerritoryData`:** who lives on which map, inside which fence, and the direction. **Inferred:** the exact spot, which lies inside GF's fence for every one of them.
-- Everybody stands on the floor of the built terrain; Banker `72:1166` was lifted by 30 units for that. 1,028 places can be reached on foot from their surroundings. The others lie in closed rooms of dungeons, arenas, battlegrounds and guild halls.
+- Everybody stands on the floor of the built terrain; Banker `72:1166` was lifted by 30 units for that. All can be reached on foot from their surroundings, except 36 in closed rooms of dungeons, arenas, battlegrounds and guild halls.
 - Whoever has skills to teach offers them (`services/skill_trainers.tsv`, 113 trainers). Before, the title decided, which 39 trainers do not have, and which `231:1026` "Skilled Explorer" and `490:1003` had without any skill to teach.
 - Merchants with potions, before and after:
 
@@ -641,7 +641,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   - 344 that events or stages of quests bring, most of them portals of dungeons, and 97 in territories of events.
   - 84 Mystery Merchants, who take turns between places. The three of Velika (`63:1271` to `63:1273`) stood there before, on one spot, as GF has them.
   - 13 people of festivals and events, who are there only on certain days: `63:7000`, `72:7000`, `84:7000`, `183:7000`, `219:1501` to `219:1505`, `230:4501`, `230:7003`, `467:1505`, `767:1505`.
-  - `63:1300`, who would have no floor; `213:1150` and `63:1170`, whose rules belong to quests that GF lacks; and 17 flight masters, who get their place with the routes of the story.
+  - `63:1300`, who would have no floor; and `213:1150` and `63:1170`, whose rules belong to quests that GF lacks.
 - "Tactics & Skills" at a trainer opens the client's window for learning skills (`handlers/training.rs`). Before, it only sent the list of known skills again, and nothing opened. **Confirmed** in the client: contract type 27 opens the window, which then asks for the skills itself. Walking away closes it. Learning goes on as before, also from the window that players open themselves. Unverified on desktop.
 - **Unknown:** the hours or conditions under which somebody leaves, as GF does not ship them. The other villagers (about 2,200 kinds without a service) still stand nowhere.
 - Ignored tests on a local GF catalog go through every map: nobody with a service stands there twice, every merchant sells its goods, and every journey leads somewhere. An encrypted scenario opens the window of a trainer without a title and closes it by walking away; somebody who only has the title offers none. Unverified on desktop.
