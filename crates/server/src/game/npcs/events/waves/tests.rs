@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use tera_protocol::{packets::S_CONTENTS_TIMER, wire::Packet};
 use tokio::sync::mpsc;
 
 use super::super::tests::{BOSS, DEVICE, ZONE, catalog_with, player};
@@ -607,4 +608,100 @@ fn summons_belong_to_the_territory_unless_they_leave_with_their_summoner() {
     scene.kill(stays);
     scene.pass(10);
     assert!(scene.flag("cleared"));
+}
+
+fn timer_step(more: &str) -> String {
+    format!(r#"{{"action": {{"timer": {{"name": "bomb", {more}}}}}}}"#)
+}
+
+/// A scene with a timer of three seconds that `go` starts, `halt` stops and `on` resumes.
+fn timed_scene(more: &str) -> Scene {
+    let at = |second| format!(r#"{{"timer": {{"name": "bomb", "value": {second}}}}}"#);
+    let start = format!(r#""action": "start", "forward": false, "value": 3{more}"#);
+    Scene::new(
+        &[
+            event(r#"{"flag": "go"}"#, &timer_step(&start)),
+            event(r#"{"flag": "halt"}"#, &timer_step(r#""action": "stop""#)),
+            event(r#"{"flag": "on"}"#, &timer_step(r#""action": "start""#)),
+            event(&at(1), &flag("nearly")),
+            event(&at(0), &flag("over")),
+            event(r#"{"timer": {"value": 1}}"#, &flag("another timer")),
+        ],
+        &[],
+    )
+}
+
+fn shown(scene: &mut Scene) -> Vec<(bool, i32, i32, i32)> {
+    let frames = std::iter::from_fn(|| scene.inbox.0.try_recv().ok());
+    frames
+        .filter_map(|frame| S_CONTENTS_TIMER::decode(&frame).ok())
+        .map(|timer| (timer.Shown, timer.Total, timer.Seconds, timer.Direction))
+        .collect()
+}
+
+#[test]
+fn a_timer_starts_its_groups_and_rests_while_it_is_stopped() {
+    let mut scene = timed_scene("");
+    scene.registry.set_event_flag(SPACE, "go", 1);
+    scene.pass(0);
+    scene.pass(1_000);
+    assert!(!scene.flag("nearly"));
+    scene.registry.set_event_flag(SPACE, "halt", 1);
+    scene.pass(0);
+    scene.pass(60_000);
+    assert!(!scene.flag("nearly"));
+    let step = |action, value| tera_datacenter::EventTimer {
+        name: "bomb".into(),
+        action,
+        forward: None,
+        value: Some(value),
+        hidden: false,
+    };
+    // Two seconds are left: it is set to five, three are taken off, and below zero says nothing.
+    use tera_datacenter::EventTimerAction::{Add, Change};
+    for step in [step(Change, 5), step(Add, -3), step(Change, -1)] {
+        let online = scene.players.lock();
+        scene.registry.set_timer(&online, SPACE, &step, scene.now);
+    }
+    scene.registry.set_event_flag(SPACE, "on", 1);
+    scene.pass(0);
+    scene.pass(1_000);
+    assert!(scene.flag("nearly") && !scene.flag("over"));
+    scene.pass(1_000);
+    assert!(scene.flag("over") && !scene.flag("another timer"));
+    // Once over it stays over until it starts again.
+    scene.clear_flag("over");
+    scene.pass(10_000);
+    assert!(!scene.flag("over"));
+}
+
+#[test]
+fn players_see_the_timer_unless_it_is_hidden() {
+    let mut scene = timed_scene("");
+    scene.registry.set_event_flag(SPACE, "go", 1);
+    scene.pass(0);
+    assert_eq!(shown(&mut scene), [(true, 3, 3, 2)]);
+    // Someone who comes later is told once, with the seconds that are left.
+    let (mailbox, mut late) = mpsc::channel(16);
+    let (work, _work) = mpsc::channel(16);
+    let mut guest = player(&scene.registry, mailbox, work);
+    guest.id = 2;
+    scene.players.lock().players.insert(2, guest);
+    scene.pass(1_000);
+    scene.pass(100);
+    let frame = late.try_recv().unwrap();
+    let timer = S_CONTENTS_TIMER::decode(&frame).unwrap();
+    assert_eq!((timer.Seconds, timer.Direction), (2, 2));
+    assert!(late.try_recv().is_err());
+    scene.registry.set_event_flag(SPACE, "halt", 1);
+    scene.pass(0);
+    assert_eq!(shown(&mut scene), [(true, 3, 2, 3)]);
+
+    let mut scene = timed_scene(r#", "hidden": true"#);
+    scene.registry.set_event_flag(SPACE, "go", 1);
+    scene.pass(0);
+    scene.pass(1_000);
+    assert!(shown(&mut scene).is_empty());
+    scene.pass(2_000);
+    assert!(scene.flag("over"));
 }

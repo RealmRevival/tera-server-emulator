@@ -197,7 +197,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] `canHold` buffs that wait behind a stronger one of their kind, critical periodic damage, auras whose radius is unknown (226) and what changes a radius (314).
 - [ ] The buffs that unlock the remaining locked skill categories (Spinning Counter, Counterpunch, the Valkyrie combos and others); those skills stay usable without them.
 - [x] Parties, random places and respawns in event territories; events that wait for flags, territories and deaths; alternatives of an event.
-- [ ] Event timers: names, several times on one timer, `stop` and `forward`. No `timer` group starts today (469 in the tables, 554 more are missing), which also holds up 9043, 9064, 9808, 9818 and 9950.
+- [x] Event timers with names, both directions, stops and the display (`S_CONTENTS_TIMER`).
+- [ ] AI works that start event groups: 1,009 groups wait for works the AI tables lack, and 2,784 kinds of event NPCs have no AI profile. Skills that start events (`skill_events.tsv`) lack 54 groups.
+- [ ] Event groups that end when their NPC resets, dies or fights (`stopWhenReset`, `stopWhenDeath`, `stopWhenCombat`).
 - [ ] Ordinary monsters of dungeons (`normal` territories, about 8,900 places); the client's map data places about 800.
 - [ ] Spawn steps that send their NPCs at a target (`startAggro`, `targetNpcId`; 607 steps), and flocks (`Party@flock`).
 - [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, work-object spawns, console events, rank and timer UI, `npcAi`).

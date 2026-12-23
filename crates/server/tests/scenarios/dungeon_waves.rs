@@ -116,3 +116,33 @@ async fn an_event_brings_a_party_and_goes_on_after_its_last_death() {
     drop(client);
     server.await.unwrap();
 }
+
+/// A timer the party sees runs out and brings the boss.
+#[tokio::test]
+async fn a_timer_counts_down_on_the_screen_and_starts_its_event() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let mut catalog = dungeon(temp.path());
+    catalog
+        .apply_world_content(
+            r#"{"dungeonEvents": [
+                {"zoneId": 5, "trigger": {"enterTerritory": {"territory": 1}}, "tasks": [
+                    {"action": {"timer": {"name": "gate", "action": "start", "forward": false,
+                        "value": 2}}}]},
+                {"zoneId": 5, "trigger": {"timer": {"name": "gate", "value": 0}}, "tasks": [
+                    {"action": {"spawn": 3}}]}]}"#,
+        )
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let entered = std::time::Instant::now();
+    move_to(&mut client, 16400.0).await;
+    let timer = client.receive_next::<S_CONTENTS_TIMER>().await;
+    let seen = (timer.Shown, timer.Total, timer.Seconds, timer.Direction);
+    assert_eq!(seen, (true, 2, 2, 2));
+    let boss = client.receive_next::<S_SPAWN_NPC>().await;
+    assert_eq!(boss.TemplateId, 30);
+    assert!(entered.elapsed() >= Duration::from_secs(2));
+    drop(client);
+    server.await.unwrap();
+}

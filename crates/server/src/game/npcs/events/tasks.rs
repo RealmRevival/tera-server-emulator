@@ -55,10 +55,7 @@ impl NpcRegistry {
                 self.set_event_flag(space, &flag.name, flag.value);
             }
             DungeonEventAction::Timer(timer) => {
-                self.events.timers.insert(
-                    (space, timer.name.clone()),
-                    now + Duration::from_millis(u64::from(timer.duration_ms)),
-                );
+                self.set_timer(online, space, timer, now);
             }
             DungeonEventAction::EventState(toggle) => {
                 if toggle.enabled {
