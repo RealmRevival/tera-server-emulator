@@ -13,6 +13,7 @@ hunting_zone	template	kind	menu
 29	1501	teleport	291501
 35	1501	teleport	351501
 38	1502	teleport	2381027
+50	1501	teleport	3047001
 59	1013	pegasus	59
 59	1017	camp	3
 59	1099	teleport	591099
@@ -774,6 +775,8 @@ hunting_zone	template	kind	menu
 3037	1501	teleport	30371501
 3037	1502	teleport	30371502
 3037	1503	teleport	30371503
+3047	1501	teleport	3047002
+3047	1502	teleport	3047002
 3101	1501	teleport	32011501
 3101	1502	teleport	31011502
 3101	1503	teleport	31011503

@@ -48,10 +48,8 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
   | 70, Frost Flower from a quest at level 65 | 4 to 11 | 7 to 26 | 1 to 4 hours (made for a party) |
   | 70, Kaia's Soul +9 | 4 to 13 | 10 to 36 | 2 to 10 hours (made for a party) |
 
-- [ ] After that set nothing better can be had. It can be enchanted to +9 with what bosses drop, once the Development Merchant of Highwatch (183:2005) stands in the world and sells Precious Sky Lotus. Then: ways into 3109, 3209 and 3047, whose crates and mythical gear open +10 to +12; designs for mythical gear.
-- [ ] After that set nothing better can be had. It can be enchanted to +12, but not with what the world gives. In this order: Vitality Fragments from the dungeons 9809, 9794 and 3027, and Precious Sky Lotus at the Development Merchant of Highwatch; other loot for the dungeons from level 65 on, which drop no gear; designs for mythical gear, whose pollen the last three steps take.
-- [ ] After that set nothing better can be had. In this order: loot for the dungeons from level 65 on, which drop no gear and no material for it; enchanting of Kaia's Soul, Mahtnan and Frost Flower with a source for Precious Sky Lotus; designs for mythical gear.
   The 21 million per second expected before came from the best parties on servers of 2019 and 2020 with unknown gear; for this version no such number is known. Their high critical shares agree with our formula. The last three rows are without EP. Quest gear is enough for the level 70 zones: "The Well-meaning Barakas" (50549) gives every class a full set at level 65.
+- [ ] After that set nothing better can be had. It can be enchanted to +9 with what bosses drop, once the Development Merchant of Highwatch (183:2005) stands in the world and sells Precious Sky Lotus. Then: crafting of mythical gear, whose pollen opens +10 to +12 (design 9464, craft kits, the exchange of the Frozen Dream Song), loot for 3047, and ways into 3109 and 3209.
 
 ### 4. Close the economy loophole
 

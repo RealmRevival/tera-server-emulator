@@ -10,6 +10,9 @@ const BARAKAS: i32 = 50549;
 /// One class for each kind of armour: leather, mail and robe.
 const CLASSES: [i32; 3] = [0, 1, 4];
 
+/// What enchants Frost Flower, but for 9462, which only crafts.
+const MATERIALS: std::ops::RangeInclusive<u32> = 9_456..=9_463;
+
 /// What asks for an item level that a character has.
 #[derive(Debug, PartialEq)]
 struct Open {
@@ -168,6 +171,28 @@ impl Walker {
         attempts
     }
 
+    /// Enchants the worn weapon and armour to `goal`.
+    pub(super) async fn enchant_all(&mut self, goal: u32) {
+        let worn = self.db.lock().items(1, Container::Equipment).unwrap();
+        for item in worn.iter().filter(|it| (1..=5).contains(&it.position.slot)) {
+            self.enchant(item, goal).await;
+        }
+    }
+
+    /// Materials and gold to enchant with, enough for any luck. Not all of it can be had in the
+    /// world yet (`docs/STATUS.md`).
+    fn supply(&self) {
+        let mut store = self.db.lock();
+        for item in MATERIALS.filter(|item| *item != 9_462) {
+            store.grant_loot(1, item, 5_000, 0).unwrap();
+        }
+        for _ in 0..3 {
+            store
+                .grant_loot(1, 20_000_000, 2_000_000_000, 20_000_000)
+                .unwrap();
+        }
+    }
+
     fn held(&self, item: &tera_database::Item) -> tera_database::Item {
         self.db.lock().item(1, item.db_id).unwrap().unwrap()
     }
@@ -241,17 +266,8 @@ fn the_quest_gear_of_level_65_opens_what_asks_for_it() {
                 "class {class}: {reached}"
             );
 
-            // Enough for any luck; not all of it can be had in the world yet (`docs/STATUS.md`).
-            const MATERIALS: std::ops::RangeInclusive<u32> = 9_456..=9_463;
-            for item in MATERIALS.filter(|item| *item != 9_462) {
-                walker.db.lock().grant_loot(1, item, 5_000, 0).unwrap();
-            }
-            const PURSE: u32 = 2_000_000_000;
+            walker.supply();
             let gold = |walker: &Walker| walker.db.lock().money(1).unwrap();
-            for _ in 0..3 {
-                let mut store = walker.db.lock();
-                store.grant_loot(1, 20_000_000, PURSE, 20_000_000).unwrap();
-            }
             for (goal, asked) in [(3, 517.0), (6, 522.0), (9, 526.0), (12, 532.0)] {
                 let before = gold(&walker);
                 let mut attempts = 0;
@@ -287,6 +303,41 @@ fn the_quest_gear_of_level_65_opens_what_asks_for_it() {
     }
 }
 
+/// A character of `level` that wears all that the quest gives, at `enchant`.
+pub(super) async fn dressed(
+    catalog: &Arc<RuntimeCatalog>,
+    ways: (Arc<Placements>, Arc<BTreeSet<i32>>),
+    dir: &std::path::Path,
+    (class, level, enchant): (i32, i32, u32),
+) -> Walker {
+    let mut walker = Walker::new(catalog.clone(), ways, dir, looks(class)).await;
+    // As the server does when it starts.
+    let rules = catalog.clone();
+    let rules = move |level| crate::handlers::coins::rules(&rules, level);
+    walker.db.lock().grow_coins(rules).unwrap();
+    walker.reach_level(BARAKAS, 65).await;
+    walker.play(BARAKAS).await;
+    for item in 207_741..=207_749 {
+        if walker.holds(item) > 0 {
+            walker.unbox(item).await;
+        }
+    }
+    let bag = walker.db.lock().items(1, Container::Inventory).unwrap();
+    for held in bag {
+        if catalog.items.item_level(held.template).is_some() {
+            walker.wear(&held).await;
+        }
+    }
+    if level > 65 {
+        walker.reach_level(BARAKAS, level).await;
+    }
+    if enchant > 0 {
+        walker.supply();
+        walker.enchant_all(enchant).await;
+    }
+    walker
+}
+
 /// One player alone in Macellarius Catacombs gets all that its boss drops, as often as the
 /// adventure coins last and no oftener.
 #[test]
@@ -304,24 +355,7 @@ fn a_player_alone_gets_dungeon_loot_only_for_adventure_coins() {
     );
     let dir = tempfile::tempdir().unwrap();
     run(async move {
-        let mut walker = Walker::new(catalog.clone(), ways, dir.path(), looks(0)).await;
-        // As the server does when it starts.
-        let rules = catalog.clone();
-        let rules = move |level| crate::handlers::coins::rules(&rules, level);
-        walker.db.lock().grow_coins(rules).unwrap();
-        walker.reach_level(BARAKAS, 65).await;
-        walker.play(BARAKAS).await;
-        for item in 207_741..=207_749 {
-            if walker.holds(item) > 0 {
-                walker.unbox(item).await;
-            }
-        }
-        let bag = walker.db.lock().items(1, Container::Inventory).unwrap();
-        for held in bag {
-            if catalog.items.item_level(held.template).is_some() {
-                walker.wear(&held).await;
-            }
-        }
+        let mut walker = dressed(&catalog, ways, dir.path(), (0, 65, 0)).await;
         let place = tera_assets::dungeon_place(DUNGEON).unwrap();
         let (outside, exit, _) = place.exit.unwrap();
         let price = catalog.adventure_coins.price(DUNGEON);
