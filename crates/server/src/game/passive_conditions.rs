@@ -2,7 +2,8 @@
 //! Passivities that scale damage only under a condition (`Passive@condition`).
 //!
 //! Resolves the passivities whose condition holds and adds up their shares (`value − 1`).
-//! Damage dealt (152) and damage taken (102) form one sum, skill power (161) another; critical
+//! Damage dealt (152, and 178 against targets in the air) and damage taken (102) form one sum,
+//! skill power (161) another; critical
 //! chance (155, 179, and 105 of the struck player) and critical power (167 less 111) go into the
 //! critical roll. Conditions the
 //! emulator cannot judge yet (such as abnormalities on the target) never hold.
@@ -270,21 +271,26 @@ fn attack_holds(passive: &ConditionalPassive, attack: &Attack) -> bool {
 }
 
 fn defence_holds(passive: &ConditionalPassive, defence: &Defence) -> bool {
-    let value = f64::from(passive.condition_value);
-    let wants_enraged = value != 5.0;
     passive.skill_category.is_none_or(|category| category == 0)
         && size_matches(passive, defence.attacker_size)
-        && match passive.condition {
-            9 => defence.attacker_enraged == wants_enraged,
-            10 => defence.attacker_has_aggro_on_self,
-            11 => defence.self_in_reaction,
-            14 => side(passive.condition_value, defence.direction),
-            15 => true,
-            17 => defence.own_hp <= value,
-            18 => defence.critical,
-            19 => defence.own_hp >= value,
-            _ => false,
-        }
+        && struck_holds(passive.condition, passive.condition_value, defence)
+}
+
+/// Whether a condition of somebody who is struck holds.
+pub fn struck_holds(condition: i32, condition_value: f32, defence: &Defence) -> bool {
+    let value = f64::from(condition_value);
+    let wants_enraged = value != 5.0;
+    match condition {
+        9 => defence.attacker_enraged == wants_enraged,
+        10 => defence.attacker_has_aggro_on_self,
+        11 => defence.self_in_reaction,
+        14 => side(condition_value, defence.direction),
+        15 => true,
+        17 => defence.own_hp <= value,
+        18 => defence.critical,
+        19 => defence.own_hp >= value,
+        _ => false,
+    }
 }
 
 #[cfg(test)]

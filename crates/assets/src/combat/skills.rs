@@ -485,6 +485,37 @@ pub fn fusions() -> &'static [Fusion] {
     })
 }
 
+/// How a block with a skill can be perfect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PerfectBlock {
+    /// How long after its start; `0` for as long as it is held.
+    pub window_ms: u32,
+    /// What it brings its holder; `0` for nothing.
+    pub abnormality: u32,
+}
+
+/// The perfect block of `skill_id`, if it has one (`combat/skills/perfect_blocks.tsv`).
+pub fn perfect_block(template_id: u32, skill_id: u32) -> Option<PerfectBlock> {
+    static TABLE: OnceLock<HashMap<(i32, u32), PerfectBlock>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table = HashMap::new();
+            for row in rows(crate::tables::SKILL_PERFECT_BLOCKS) {
+                let class: i32 = row.get(0);
+                let block = PerfectBlock {
+                    window_ms: row.get(1),
+                    abnormality: row.get(2),
+                };
+                for skill in ids::<u32>(&row, 3) {
+                    table.insert((class, skill), block);
+                }
+            }
+            table
+        })
+        .get(&(class_of(template_id), skill_id))
+        .copied()
+}
+
 /// The shares of its maximum HP and MP a dead player gets up with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Resurrection {

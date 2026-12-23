@@ -35,6 +35,26 @@ async fn pack(
     block_value: u32,
     clients: usize,
 ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    pack_with(
+        temp,
+        class,
+        (attack_damage, bite),
+        block_value,
+        clients,
+        &[],
+    )
+    .await
+}
+
+/// [`pack`] with other catalog files.
+async fn pack_with(
+    temp: &tempfile::TempDir,
+    class: i32,
+    (attack_damage, bite): (u32, &str),
+    block_value: u32,
+    clients: usize,
+    files: &[(&str, String)],
+) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
     let db: Database = Arc::new(Mutex::new(
         Store::open(&temp.path().join("test.db")).unwrap(),
@@ -89,6 +109,9 @@ async fn pack(
         &format!(r#"[{{"Body":{template},"Motion":1,"ReactionId":1,"DurationMs":100}}]"#),
     );
     grant_block_value(temp, block_value);
+    for (name, text) in files {
+        write(name, text);
+    }
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog
         .load_gameplay_rules(&temp.path().join("gameplay.json"))
@@ -204,6 +227,76 @@ async fn read_bites(
     frames.extend(client.frames_so_far().await);
     let (bites, debuffs) = bites_in(frames, player);
     (bites, debuffs, sure)
+}
+
+#[tokio::test]
+async fn a_monsters_hit_is_answered_and_a_perfect_block_as_well() {
+    const STAND_FAST: u32 = 20_200;
+    const THORNS: u32 = 201_820;
+    const WOUND: u32 = 401_704;
+    let grant = |id: u32| {
+        format!(
+            r#"{{"SkillId":{id},"RequiredLevel":1,"Race":-1,"Gender":-1,"IsActive":false,"AutoLearn":true}}"#
+        )
+    };
+    let files = [
+        (
+            "class_skills.json",
+            format!(
+                r#"{{"1":[{},{},{}]}}"#,
+                grant(1),
+                grant(12_026),
+                grant(14_102)
+            ),
+        ),
+        (
+            "player_skills.json",
+            format!(r#"[{{"TemplateId":10102,"SkillId":{STAND_FAST},"Defence":{{}}}}]"#),
+        ),
+        // Both as GF has them: they answer monsters only.
+        (
+            "passivities.json",
+            r#"[{"Id":1,"Type":109,"Method":2,"Value":1000000.0,"Condition":16},
+                {"Id":12026,"Type":252,"Method":4,"Value":201820.0,"Condition":0,"MobSize":"Monster"},
+                {"Id":14102,"Type":106,"Method":4,"Value":401704.0,"Condition":15,
+                 "ConditionValue":3.0,"MobSize":"Monster"}]"#
+                .into(),
+        ),
+        (
+            "abnormalities.json",
+            format!(
+                r#"[{{"Id":{THORNS},"DurationMs":100,"IsBuff":true}},
+                    {{"Id":{WOUND},"DurationMs":100,"IsBuff":true}}]"#
+            ),
+        ),
+    ];
+    let temp = tempfile::tempdir().unwrap();
+    let (address, server) = pack_with(&temp, 1, (30, ""), 1_000_000, 1, &files).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, WOUND);
+    // The wolf bites every two seconds or so; a block is perfect for half a second.
+    loop {
+        raise(&mut client, STAND_FAST).await;
+        let perfect = client.receive_next::<S_DEFEND_SUCCESS>().await.Perfect;
+        if perfect {
+            break;
+        }
+        let release = C_PRESS_SKILL {
+            Press: false,
+            ..hold(STAND_FAST)
+        };
+        client.send(release).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    }
+    loop {
+        let begun = client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id;
+        if begun == THORNS {
+            break;
+        }
+        assert_eq!(begun, WOUND);
+    }
+    drop(client);
+    server.await.unwrap();
 }
 
 #[tokio::test]

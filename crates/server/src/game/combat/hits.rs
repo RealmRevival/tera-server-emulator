@@ -189,6 +189,7 @@ pub(super) async fn resolve_skill_hits(
     // Who was struck, for passivities that count each target once per skill use.
     let mut struck_ids: Vec<u64> = Vec::new();
     let mut struck_sizes: Vec<Option<tera_datacenter::NpcSize>> = Vec::new();
+    let mut struck_criticals: Vec<bool> = Vec::new();
     // Extracted targetings carry their areas and `Effect@atk`, so a zero power is authored, not
     // missing data.
     let authored_power = spec.harmless
@@ -439,7 +440,7 @@ pub(super) async fn resolve_skill_hits(
         );
         let passives = crate::passive_conditions::rolled(&held_passives, &mut chance);
         let stats = visit.combat_stats();
-        let sheet = visit.stat_sheet();
+        let sheet = visit.strike_sheet(skill_categories);
         let vitals = visit.vitals();
         let mut attack_ctx = npcs
             .lock()
@@ -584,6 +585,7 @@ pub(super) async fn resolve_skill_hits(
             landed = true;
             hits_landed = hits_landed.saturating_add(1);
             struck_ids.push(outcome.npc_id);
+            struck_criticals.push(is_crit);
             struck_sizes.push(Some(outcome.template.size));
             gain_weight += match outcome.template.size {
                 tera_datacenter::NpcSize::Small => SMALL_TARGET_GAIN,
@@ -909,16 +911,24 @@ pub(super) async fn resolve_skill_hits(
         hits_landed = hits_landed.saturating_add(1);
         gain_weight += 1.0;
         struck_ids.push(explicit_target);
+        struck_criticals.push(opponent_hit.is_some_and(|hit| hit.critical));
         struck_sizes.push(None);
     }
     if landed {
         frames.extend(visit.restore_on_hit(&restores, &struck_ids, cast)?);
         frames.extend(visit.hp_on_hit(&catalog, skill_categories, &struck_ids, cast)?);
         for cut in &cooldown_cuts {
-            // Every struck target counts, unless the passivity has to rest.
+            // Every struck target counts, unless the passivity has to rest or works once per use.
+            let meets = |size: &&_| cut.target.is_none_or(|wanted| wanted.includes(**size));
+            let most = match cut.once {
+                false => usize::MAX,
+                true if !struck_sizes.iter().any(|size| meets(&size)) => 0,
+                true => usize::from(visit.combat.may_judge(cut.passivity, true, cast, 0)),
+            };
             let times = struck_sizes
                 .iter()
-                .filter(|&&size| cut.target.is_none_or(|wanted| wanted.includes(size)))
+                .filter(meets)
+                .take(most)
                 .filter(|_| visit.combat.passivity_works(cut.passivity))
                 .count() as u32;
             let less = Duration::from_millis(u64::from(cut.milliseconds)) * times;
@@ -1022,10 +1032,21 @@ pub(super) async fn resolve_skill_hits(
                 (u64::from(visit.combat.next_hit_id) << 32) ^ u64::from(char_id as u32) ^ skill_id,
             );
             // Every struck target is judged on its own.
-            for (&target, &size) in struck_ids.iter().zip(&struck_sizes) {
+            let struck = struck_ids.iter().zip(&struck_sizes).zip(&struck_criticals);
+            for ((&target, &size), &critical) in struck {
                 for trigger in &passive_triggers {
                     let (id, once) = (trigger.passivity, trigger.once);
-                    if trigger.meets(size) && visit.combat.may_judge(id, once, cast, target) {
+                    if !trigger.meets(size)
+                        || !visit.holds_for(trigger)
+                        || !visit.combat.may_judge(id, once, cast, target)
+                    {
+                        continue;
+                    }
+                    if critical && tera_assets::stacks_until_critical(id) {
+                        frames.extend(
+                            visit.end_abnormalities(|carried| carried == trigger.abnormality)?,
+                        );
+                    } else {
                         frames.extend(visit.fire_triggers([*trigger], &mut roll)?);
                     }
                 }

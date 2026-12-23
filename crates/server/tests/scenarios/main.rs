@@ -30,6 +30,7 @@ mod blocks;
 mod boxes;
 mod broker;
 mod class_mechanics;
+mod class_passives;
 mod coins;
 mod combat;
 mod companions;

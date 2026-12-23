@@ -216,6 +216,18 @@ pub struct BlockStance {
     /// Stamina left for the next blocked hit, and its maximum.
     pub stamina: i32,
     pub max_stamina: i32,
+    pub perfect: PerfectStance,
+    /// The abnormality a perfect block brings; `0` for none.
+    pub perfect_gift: u32,
+}
+
+/// When a block is perfect.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PerfectStance {
+    #[default]
+    Never,
+    Until(std::time::Instant),
+    Always,
 }
 
 /// What blocked hits cost a player: stamina, and the block they ended.
@@ -327,6 +339,12 @@ pub enum WorkEvent {
     Reacted,
     /// The player's duel is over: its runemarks go.
     DuelEnded,
+    /// A hit on the player starts its passivities; `perfect` is what the skill that blocked it
+    /// perfectly brings.
+    Answers {
+        triggers: Vec<tera_datacenter::PassiveTrigger>,
+        perfect: Option<u32>,
+    },
     /// A blocked hit cost stamina or ended the block: book [`Player::block_toll`].
     BlockedHit,
     Abnormality {

@@ -1971,3 +1971,39 @@ async fn a_box_without_a_window_waits_for_a_running_skill() {
     assert!(skill.is_some() && visit.combat.active_skill_id() == skill);
     assert_eq!(left(), 1);
 }
+
+#[tokio::test]
+async fn passives_draw_piercing_from_critical_power_but_never_take_any() {
+    use crate::stat_sheet::Stat;
+    let temp = tempfile::tempdir().unwrap();
+    // Shrieking Arrow asks for more than the 2.0 of the class; Strong Blade takes 4% of the
+    // physical attack. The other two raise what they draw on.
+    std::fs::write(
+        temp.path().join("passivities.json"),
+        r#"[{"Id":16026,"Type":1007,"Method":2,"Value":-5000.0,"Condition":25},
+            {"Id":13062,"Type":1009,"Method":2,"Value":0.1,"Condition":0},
+            {"Id":900,"Type":1005,"Method":2,"Value":0.5,"Condition":0},
+            {"Id":901,"Type":1001,"Method":2,"Value":1000.0,"Condition":0}]"#,
+    )
+    .unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    visit.catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let mut with = |passives: &[i32]| {
+        visit.stat_inputs.passives = passives.to_vec();
+        let (sheet, strike) = (visit.stat_sheet(), visit.strike_sheet(&[]));
+        [
+            sheet.get(Stat::PhysicalPiercing),
+            strike.get(Stat::PhysicalPiercing),
+            sheet.get(Stat::PhysicalIgnoreDefence),
+        ]
+        .map(f64::round)
+    };
+    assert_eq!(with(&[16_026]), [0.0; 3]);
+    // 2,500 x 2.5 - 5,000, with hits alone.
+    assert_eq!(with(&[16_026, 900]), [0.0, 1250.0, 0.0]);
+    assert_eq!(with(&[13_062, 901]), [0.0, 0.0, 40.0]);
+}

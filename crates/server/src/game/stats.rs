@@ -159,6 +159,8 @@ pub(crate) struct IncomingStats {
     pub guards: Vec<tera_datacenter::ConditionalPassive>,
     /// Passivities that change the landing chance of debuffs (228).
     pub received: Vec<tera_datacenter::ReceivedAbnormality>,
+    /// Its passivities that answer a hit on it (106, 252).
+    pub answers: Vec<tera_datacenter::PassiveTrigger>,
     /// What its passivities throw back of the damage it takes (203).
     pub reflections: Vec<tera_datacenter::Reflection>,
     /// What its passivities add to the healing by skills (110), as a share.

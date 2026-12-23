@@ -9,6 +9,9 @@
 //! | 224 | a hit of the holder is critical | the side (1 not from behind, 2 from behind) |
 //! | 225 | the same, for an abnormality on the target | the reaction the target is in |
 //!
+//! 106 answers a hit on the holder, with the conditions of [`crate::passive_conditions`], and 8
+//! and 16 for a block; 252 answers a perfect block.
+//!
 //! Condition 9 of type 201 asks for the attacker: 4 enraged, 5 not, 9 enraged and the holder is
 //! down. Nothing works on a target the hit kills. What a trigger brings strikes nobody, so no
 //! trigger starts another one.
@@ -19,6 +22,8 @@ use tera_datacenter::{NpcSize, PassiveTrigger};
 use crate::{
     damage::Direction,
     game::reactions::{Causer, ReactionKind},
+    online::{Player, WorkEvent},
+    passive_conditions::{Defence, struck_holds},
 };
 
 /// The types that answer an own hit.
@@ -73,6 +78,52 @@ pub fn answers_hit(trigger: &PassiveTrigger, hit: &Landed) -> bool {
             }
             _ => false,
         }
+}
+
+/// The types that answer a hit on their holder.
+pub const WHEN_HIT: [Effect; 2] = [
+    Effect::AbnormalityWhenHit,
+    Effect::AbnormalityOnPerfectBlock,
+];
+
+/// A hit on the holder of a trigger.
+#[derive(Clone, Copy, Debug)]
+pub struct Struck {
+    pub defence: Defence,
+    /// It did damage, though a shield may have taken it.
+    pub hurt: bool,
+    /// Whether a block that stopped it was perfect.
+    pub block: Option<bool>,
+}
+
+/// Whether `trigger` answers a hit on its holder.
+pub fn answers_blow(trigger: &PassiveTrigger, blow: &Struck) -> bool {
+    let any = trigger.condition_value == 0.0;
+    trigger.meets(blow.defence.attacker_size)
+        && match (trigger.event, trigger.condition) {
+            (Effect::AbnormalityOnPerfectBlock, 0) => blow.block == Some(true),
+            (Effect::AbnormalityWhenHit, 0) => true,
+            (Effect::AbnormalityWhenHit, 8) => blow.block == Some(true),
+            (Effect::AbnormalityWhenHit, 15) => any || blow.hurt,
+            (Effect::AbnormalityWhenHit, 16) => blow.block.is_some_and(|perfect| any || perfect),
+            (Effect::AbnormalityWhenHit, condition) => {
+                struck_holds(condition, trigger.condition_value, &blow.defence)
+            }
+            _ => false,
+        }
+}
+
+/// What a hit on the living `player` starts, for its session.
+pub fn answers_of(player: &Player, blow: &Struck) -> Option<WorkEvent> {
+    let answers = &player.incoming_stats.answers;
+    let triggers: Vec<_> = answers
+        .iter()
+        .filter(|trigger| answers_blow(trigger, blow))
+        .copied()
+        .collect();
+    let gift = player.block.map(|stance| stance.perfect_gift);
+    let perfect = gift.filter(|&id| id != 0 && blow.block == Some(true));
+    (!triggers.is_empty() || perfect.is_some()).then_some(WorkEvent::Answers { triggers, perfect })
 }
 
 /// Whether `trigger` answers the reaction its holder has fallen into.

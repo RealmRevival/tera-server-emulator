@@ -352,6 +352,11 @@ impl RuntimeCatalog {
             .map_or_else(AbnormalityStats::default, |entry| entry.stats)
     }
 
+    /// The kind of abnormality `id`; `0` for a kind of its own.
+    pub fn abnormality_kind(&self, id: u32) -> i32 {
+        self.abnormality_stats(id).kind
+    }
+
     /// Stat changes of abnormality `id` (see [`crate::StatEffect`]).
     pub fn abnormality_stat_effects(&self, id: u32) -> &[crate::StatEffect] {
         self.abnormalities

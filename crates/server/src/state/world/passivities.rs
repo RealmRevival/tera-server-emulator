@@ -241,6 +241,67 @@ impl Visit {
         }
     }
 
+    /// Whether the character meets the condition of a passivity that answers its hits: 37 asks
+    /// for an abnormality, 38 for one of a kind.
+    pub(crate) fn holds_for(&self, trigger: &PassiveTrigger) -> bool {
+        let wanted = trigger.condition_value;
+        let mut held = self.running_abnormalities().map(|(id, ..)| id);
+        match trigger.condition {
+            37 => held.any(|id| id == wanted as u32),
+            38 => held.any(|id| self.catalog.abnormality_kind(id) == wanted as i32),
+            _ => true,
+        }
+    }
+
+    /// A hit on the character starts `triggers`, and a perfect block brings what its skill gives.
+    pub(crate) fn answer_blow(
+        &mut self,
+        triggers: Vec<PassiveTrigger>,
+        perfect: Option<u32>,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = Vec::new();
+        if let Some(id) = perfect
+            && self.vitals().hp > 0
+            && let Some(duration) = self.catalog.abnormality_duration(id)
+        {
+            frames.extend(self.apply_abnormality(id, duration)?);
+        }
+        let mut roll = self.trigger_roll();
+        frames.extend(self.fire_triggers(triggers, &mut roll)?);
+        Ok(frames)
+    }
+
+    /// A held skill with `categories` begins.
+    pub(crate) fn charging_started(&mut self, categories: &[i32]) -> io::Result<Vec<Vec<u8>>> {
+        let events = [Effect::AbnormalityWhileCharging];
+        let ids = self.active_passivity_ids();
+        let mut triggers = self.catalog.passive_triggers(&ids, categories, &events);
+        triggers.retain(|trigger| trigger.condition == 0);
+        let mut roll = self.trigger_roll();
+        self.fire_triggers(triggers, &mut roll)
+    }
+
+    /// The class resource changed to `left` of its maximum: some passivities work from a share
+    /// of it on (condition 102).
+    pub(crate) fn resource_changed(&mut self, left: f64) -> io::Result<Vec<Vec<u8>>> {
+        let events = [Effect::AbnormalityByResource];
+        let ids = self.active_passivity_ids();
+        let mut triggers = self.catalog.passive_triggers(&ids, &[], &events);
+        triggers.retain(|trigger| trigger.condition == 102);
+        let mut frames = Vec::new();
+        for trigger in triggers {
+            let held = self.abnormalities.active.contains_key(&trigger.abnormality);
+            let wanted = self.vitals().hp > 0 && left >= f64::from(trigger.condition_value);
+            if wanted && !held {
+                let mut roll = self.trigger_roll();
+                frames.extend(self.fire_triggers([trigger], &mut roll)?);
+            } else if held && !wanted {
+                frames.extend(self.end_abnormalities(|id| id == trigger.abnormality)?);
+            }
+        }
+        Ok(frames)
+    }
+
     /// The character has entered combat.
     pub(super) fn combat_started(&mut self) -> io::Result<Vec<Vec<u8>>> {
         self.answer(&[Effect::AbnormalityOnCombat], |trigger| {
@@ -267,10 +328,16 @@ impl Visit {
         if triggers.is_empty() {
             return Ok(Vec::new());
         }
+        let mut roll = self.trigger_roll();
+        self.fire_triggers(triggers, &mut roll)
+    }
+
+    /// Dice for what no hit of the character starts.
+    fn trigger_roll(&self) -> SplitMix {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos() as u64);
-        self.fire_triggers(triggers, &mut SplitMix(nanos ^ self.game_id()))
+        SplitMix(nanos ^ self.game_id())
     }
 }
 

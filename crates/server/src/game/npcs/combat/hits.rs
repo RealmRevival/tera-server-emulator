@@ -221,6 +221,14 @@ pub(super) fn resolve_attack_hit(
             FixedChange::of(areas.iter().copied(), targets).amount(target.max_hp)
         };
         let mut defend_frame = None;
+        let mut struck = crate::game::passive_triggers::Struck {
+            defence: crate::passive_conditions::Defence {
+                critical,
+                ..defence
+            },
+            hurt: damage > 0 || fixed < 0,
+            block: None,
+        };
         let damage = if blocks {
             let blocked = target.block_hit(block::Hit {
                 damage,
@@ -233,14 +241,21 @@ pub(super) fn resolve_attack_hit(
                     GameId: target_gid,
                     SkillId: attack.skill_id,
                     Stamina: stamina,
-                    ..Default::default()
+                    Perfect: blocked.perfect,
                 }
                 .encode()
                 .ok()
             });
+            struck.block = Some(blocked.perfect);
+            struck.hurt = blocked.damage > 0 || fixed < 0;
             if blocked.damage <= 0 && fixed == 0 {
+                let answers = crate::game::passive_triggers::answers_of(target, &struck);
+                let session = target.work_mailbox.clone();
                 if let Some(frame) = defend_frame {
                     npc.tell(online, player_id, &frame);
+                }
+                if let Some(answers) = answers {
+                    let _ = session.try_send(answers);
                 }
                 continue;
             }
@@ -257,6 +272,7 @@ pub(super) fn resolve_attack_hit(
                 None => damage,
             }
         };
+        let answers = crate::game::passive_triggers::answers_of(target, &struck);
         // The attacker takes it once all are struck.
         let thrown_back =
             target
@@ -554,8 +570,13 @@ pub(super) fn resolve_attack_hit(
             if player_id == attack.target_id {
                 outcome.target_died = true;
             }
-        } else if first_pve_hit {
-            let _ = target_work_mailbox.try_send(crate::online::WorkEvent::PveDamaged);
+        } else {
+            if first_pve_hit {
+                let _ = target_work_mailbox.try_send(crate::online::WorkEvent::PveDamaged);
+            }
+            if let Some(answers) = answers {
+                let _ = target_work_mailbox.try_send(answers);
+            }
         }
     }
     outcome
