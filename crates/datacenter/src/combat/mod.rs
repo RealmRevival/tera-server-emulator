@@ -364,16 +364,16 @@ impl CombatCatalog {
         self.spawns_by_zone.get(&zone_id).map_or(&[], Vec::as_slice)
     }
 
-    /// Every authored spawn with its continent.
-    /// The NPCs of the client's map that stand in `zone` when it opens: those that events bring
-    /// come with their events instead.
+    /// The NPCs of the client's map that stand in `zone` when it opens and belong to no event
+    /// territory: those come with their events, or with the territories that fill themselves.
     pub fn standing_spawns(&self, zone: i32) -> impl Iterator<Item = &NpcSpawn> {
-        let brought = self.dungeon_events().event_only_territories(zone);
+        let events = self.dungeon_events();
+        let mut owners = events.event_only_territories(zone);
+        let placed = events.placed_territories(zone).iter();
+        owners.extend(placed.filter_map(|&id| events.territory(id)));
         self.spawns(zone).iter().filter(move |spawn| {
-            !brought.iter().any(|territory| {
-                let mut rows = territory.npcs.iter();
-                rows.any(|row| territory.stands_at(row, spawn.npc, spawn.xyz, 100.0))
-            })
+            let owned = |territory: &&crate::EventTerritory| territory.owns(spawn.npc, spawn.xyz);
+            !owners.iter().any(owned)
         })
     }
 
@@ -384,6 +384,7 @@ impl CombatCatalog {
         events.npcs_met(zone, self.hunting_zones(zone), standing.collect())
     }
 
+    /// Every authored spawn with its continent.
     pub fn all_spawns(&self) -> impl Iterator<Item = (i32, &NpcSpawn)> {
         self.spawns_by_zone
             .iter()

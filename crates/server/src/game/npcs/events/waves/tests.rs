@@ -686,6 +686,36 @@ fn a_formation_moves_as_a_whole() {
 }
 
 #[test]
+fn the_client_map_adds_nobody_to_a_territory_that_fills_itself() {
+    // The boss of the client's map stands at height 0, right below the first territory, and
+    // beside the fence of the second.
+    for (territory, bosses) in [
+        (
+            r#""fence": [[-90, -90], [90, -90], [90, 90], [-90, 90]], "minZ": 0.8127"#,
+            1,
+        ),
+        (
+            r#""fence": [[200, -90], [300, -90], [300, 90], [200, 90]], "minZ": 0.0"#,
+            1,
+        ),
+        // The third lies too far away, so the map shows one of its own.
+        (
+            r#""fence": [[400, -90], [500, -90], [500, 90], [400, 90]], "minZ": 0.0"#,
+            2,
+        ),
+    ] {
+        let catalog = catalog_with(&format!(
+            r#"{{"eventTerritories": [{{"id": 1, "placedIn": [{ZONE}], "maxZ": 90.0, {territory},
+                "npcs": [{}]}}]}}"#,
+            npc(5000, 0, r#", "random": true"#).replace(r#""x": 0.0"#, r#""x": 1000.0"#)
+        ));
+        let mut registry = NpcRegistry::default();
+        registry.ensure_space(SPACE, &catalog);
+        assert_eq!(registry.npcs.len(), bosses, "{territory}");
+    }
+}
+
+#[test]
 fn a_space_opens_with_its_placed_territories_and_initialize_groups() {
     let placed = format!(
         r#"{{"id": 1, "placedIn": [{ZONE}], "npcs": [{}]}}"#,

@@ -18,12 +18,32 @@
 
 - Event territories hold every place of their single NPCs and parties (5,814 territories, 20,718 places): count, random places, formations, respawn alone or as a party. The rules are Confirmed except where [the handoff](SESSION_HANDOFF.md) names an emulator choice or an inference.
 - Events start when a dungeon opens (`initialize`), when all of several flags are set and when one or all of several territories are cleared. Steps wait for the death of what they spawned, and an event with alternatives runs one of them.
-- A headless bot that enters every territory, talks to everybody, uses every object, starts the event works of the AI and kills everything reaches and kills the clear boss in 136 of 142 dungeons with one (65 before), in the shared copy and in that of a matched party. The matching window offers 20 dungeons instead of 18 (9075 and 9087 are new), and the bot clears them all. At most 280 NPCs live at once (9014), but 1,300 in 9043, 9643 and 9743 if nobody kills the waves of a timer for half an hour. The clear bosses of 129 dungeons also fell to plain damage with their AI, shields and immunities running. This shows that the events lead there, not that a player can win; nothing of it is checked on desktop.
+- A headless bot that enters every territory, talks to everybody, uses every object, starts the event works of the AI and kills everything reaches and kills the clear boss in 137 of 143 dungeons with one (65 before), in the shared copy and in that of a matched party. The matching window offers 20 dungeons instead of 18 (9075 and 9087 are new), and the bot clears them all. At most 280 NPCs live at once (9014), but 1,300 in 9043, 9643 and 9743 if nobody kills the waves of a timer for half an hour. The clear bosses of 129 dungeons also fell to plain damage with their AI, shields and immunities running. This shows that the events lead there, not that a player can win; nothing of it is checked on desktop.
 - Cost of a tick (every 200 ms) in the fullest dungeons, five players: 9014 (280 NPCs) 0.9 ms idle and 2 ms with all of them fighting, 9089 (185) 0.2 and 5 ms, 9043 (240) 0.3 and 13 ms, 34 ms at most. The launcher does not build the path graphs of `tera-datacenter paths`. Without them a chase searches a grid, and with everything fighting at once the worst tick took 3.7 s in 9043 (0.7 s in the middle), 1.2 s in 9979, 0.9 s in 9089 and 46 ms in 9014.
 - Unit tests cover clearing, waiting, waves that are taken away, flags, alternatives, respawns, going home, the party of summons, random places and their height, formations, the restart of an empty and the closing of a cleared dungeon. Encrypted scenarios enter a territory, kill the party an event brings and meet the boss after its last death, and log in inside a dungeon that started over and one that did not, also with a paid run.
 - Timers run by name, up or down, and start the events of the seconds they pass; players see them (`S_CONTENTS_TIMER`, Confirmed in the client). Unit tests cover long ticks, stopping, resuming, hidden timers and latecomers; an encrypted scenario sees a countdown bring a boss.
-- 6,829 ordinary monsters stand in 73 dungeons from the start. A walk along the real paths to the first boss, with players of the fitting level in common gear, compares the fights with and without them; ten copies of the fullest dungeon tick in 9 ms idle.
+- 6,851 ordinary monsters stand in 71 dungeons from the start, none of them twice; a test over the client's catalog finds no copy of its map beside a territory that fills itself. A walk along the real paths to the first boss, with players of the fitting level in common gear, compares the fights with and without them; ten copies of the fullest dungeon tick in 9 ms idle.
 - Unknown or missing: the villagers, chests, traps and barricades of ordinary territories (about 2,900 places), 1,429 of 2,724 numbered event groups that no AI of their dungeon names, `startAggro`, and the scenes of six clear bosses.
+- **Hunts that need more kills than stand in one run** keep their authored number. The kills are saved with the character and stay between runs; only giving up the quest or a time limit clears them, and none of these has one. None belongs to the main story. Runs needed with everything killed:
+
+  | Quest | Dungeon | Kills | In a run | Runs |
+  | --- | --- | ---: | ---: | ---: |
+  | 18119 Diver | 9054 | 25 | 2 | 13 |
+  | 47671 (Guild) Suppression Orders: Killian's Musicians, 47681 Suppression Orders: Killian's Musicians | 9076 | 20 | 3 | 7 |
+  | 47622 Killian's Hounds | 3008 | 20 | 4 | 5 |
+  | 47626 Argons in the Labyrinth | 3008 | 20 | 6 | 4 |
+  | 47625 Bug Hunt | 3008 | 20 | 7 | 3 |
+  | 47621 Redistribution of Death | 3008 | 20 | 8 | 3 |
+  | 47624 Killian's Mad Jesters | 3008 | 20 | 9 | 3 |
+  | 47271 (Guild) Suppression Orders: Caimans | 9072 | 100 | 40 | 3 |
+  | 47670 (Guild) Suppression Orders: Killian's Clowns, 47680 Suppression Orders: Killian's Clowns | 9076 | 20 | 9 | 3 |
+  | 55130 | 9811 | 3 | 1 | 3 |
+  | 48723 Impish Smiles | 3001 | 40 | 35 | 2 |
+  | 47321 Blackhearts | 3009 | 30 | 29 | 2 |
+  | 6372, 55034, 55049, 55064, 55079, 55091, 55125, 55150 | 9031 | 2 | 1 | 2 |
+  | 6372, 55092, 55125, 55151 | 9032 | 2 | 1 | 2 |
+  | 49370 (Guild) Cure for the Plague | 9093 | 5 | 3 | 2 |
+  | 55154 From Start to Finish 8 | 9809 | 4 | 3 | 2 |
 
 ## Learned passive skills (2026-12-23)
 
