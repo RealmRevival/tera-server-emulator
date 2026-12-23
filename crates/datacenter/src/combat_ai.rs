@@ -32,6 +32,9 @@ pub struct NpcCombatAi {
     pub ignores_new_target: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_target: Option<NpcAiNewTarget>,
+    /// The work that plays when none of the pattern can, without phases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cuts: Vec<NpcAiCut>,
 }
@@ -113,6 +116,9 @@ pub struct NpcAiPhase {
     pub triggers: Vec<NpcAiTriggerWeight>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rage: Option<Box<NpcAiRage>>,
+    /// The work that plays when none of these can, whatever its chance, conditions and cooldown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<u32>,
 }
 
 /// `Pattern/AngerMode`: what an enraged NPC chooses from instead. `None` where it is the same as
@@ -124,6 +130,8 @@ pub struct NpcAiRage {
     pub works: Option<Vec<NpcAiWeight>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub triggers: Option<Vec<NpcAiTriggerWeight>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<u32>,
 }
 
 impl NpcAiPhase {
@@ -739,6 +747,7 @@ impl NpcCombatAi {
             trigger.conditions = conditions(&trigger.conditions);
             works.contains(&trigger.attack)
         });
+        ai.last = ai.last.filter(|work| works.contains(work));
         if let Some(new_target) = &mut ai.new_target {
             new_target.near = new_target.near.filter(|work| works.contains(work));
             new_target.far = new_target.far.filter(|work| works.contains(work));
@@ -759,7 +768,9 @@ impl NpcCombatAi {
             phase
                 .triggers
                 .retain(|weight| triggers.contains(&weight.trigger));
+            phase.last = phase.last.filter(|work| works.contains(work));
             if let Some(rage) = &mut phase.rage {
+                rage.last = rage.last.filter(|work| works.contains(work));
                 if let Some(own) = &mut rage.works {
                     own.retain(|weight| works.contains(&weight.work));
                 }
@@ -798,6 +809,18 @@ impl NpcCombatAi {
                 self.attacks.iter().map(|work| (work, own(work))).collect()
             }
         }
+    }
+
+    /// The work that plays when none of [`Self::works_in`] can.
+    pub fn last_in(&self, phase: Option<&NpcAiPhase>, enraged: bool) -> Option<&NpcAiAttack> {
+        let last = match phase {
+            Some(phase) => {
+                let rage = phase.rage.as_ref().filter(|_| enraged);
+                rage.and_then(|rage| rage.last).or(phase.last)
+            }
+            None => self.last,
+        };
+        self.attack(last?)
     }
 
     /// The triggers tried in `phase` with their chances, in the order of the pattern.

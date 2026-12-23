@@ -1996,6 +1996,7 @@ fn hp_patterns_and_pattern_list_changes_pick_the_work_weights() {
         ignores_new_target: false,
     };
     let phase = |list, default, min_health, max_health, work| NpcAiPhase {
+        last: None,
         list,
         default,
         min_health,

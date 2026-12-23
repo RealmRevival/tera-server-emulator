@@ -350,6 +350,12 @@ impl SpawnedNpc {
         true
     }
 
+    /// Lets one that rages already do so for its whole time again, without beginning anew.
+    fn renew_anger(&mut self, now: Instant) {
+        let time = u64::from(self.anger_profile().time_ms);
+        self.enraged_until = Some(now + Duration::from_millis(time));
+    }
+
     /// Reaction to a party member's death: outside anger mode, the NPC enters
     /// it with the template's `modeOnProbabilityWhenPartyMemberDead`.
     pub(super) fn on_party_member_death(&mut self, now: Instant) {
@@ -380,8 +386,11 @@ impl SpawnedNpc {
             self.combat_ai.taunted |= self.aggro_target != Some(char_id);
             self.threat.insert(char_id, taunted);
             self.retarget_by_aggro();
-            // One that rages already does so for its whole time again.
-            self.start_anger(now);
+            if self.is_enraged(now) {
+                self.renew_anger(now);
+            } else {
+                self.start_anger(now);
+            }
         }
         if effect.top_aggro_ms > 0 && self.threat.contains_key(&char_id) {
             self.forced_top = Some((

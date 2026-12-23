@@ -526,9 +526,10 @@ impl CombatAiState {
             && self.pending_spawn.is_none()
     }
 
-    /// The work under way is over: the next choice follows its links.
+    /// The work under way is over: the next choice follows its links. The skill that begins a rage
+    /// is no work, so the chain it came into still waits.
     pub(super) fn finish_work(&mut self) {
-        self.ended = self.linked.take();
+        self.ended = self.linked.take().or(self.ended.take());
     }
 
     /// Whether another target leaves the work under way alone. Without authored works nothing
@@ -638,12 +639,15 @@ impl SpawnedNpc {
         let known = |id| self.attack_skills.iter().any(|skill| skill.skill_id == id);
         let enraged = self.is_enraged(Instant::now());
         let works = profile.works_in(phase, enraged).into_iter();
-        works
-            .filter(|(_, weight)| weight.probability > 0.0)
-            .filter_map(|(work, weight)| match work.action {
+        let works = works.filter(|(_, weight)| weight.probability > 0.0);
+        let rates = works.map(|(work, weight)| (work, weight.distance_rate));
+        let last = profile.last_in(phase, enraged);
+        rates
+            .chain(last.map(|work| (work, work.distance_rate)))
+            .filter_map(|(work, distance_rate)| match work.action {
                 NpcAiAction::Skill(id) => known(id).then(|| {
                     let range = skill_range(&self.attack_skills, id, fallback);
-                    scaled_range(range, weight.distance_rate)
+                    scaled_range(range, distance_rate)
                 }),
                 NpcAiAction::Flee(_) => Some(fallback),
                 NpcAiAction::Move(_)
@@ -903,6 +907,24 @@ impl SpawnedNpc {
                     && self.wander_rng.unit() < f64::from(weight.probability)
             });
             selected = drawn.map(|&(work, _)| work);
+            if selected.is_none()
+                && let Some(work) = profile.last_in(phase, enraged)
+            {
+                // Nothing can play: the last one does, unless it would strike the air. What takes
+                // no time heeds its cooldown, or it would play in every tick. A step (back, most
+                // of them) waits for its turn, as nothing leads back from it.
+                let ready = self.combat_ai.work_ready.get(&work.id);
+                let plays = match work.action_for(enraged) {
+                    NpcAiAction::Skill(id) => {
+                        let range = skill_range(&self.attack_skills, id, fallback);
+                        distance <= scaled_range(range, work.distance_rate)
+                    }
+                    NpcAiAction::Move(_) | NpcAiAction::Flee(_) => false,
+                    _ => ready.is_none_or(|&ready| now >= ready),
+                };
+                selected = plays.then_some(work);
+                aimed = Some(target);
+            }
         }
         let selector_choice = at.selected.get();
         let category_asked = at.category_asked.get();

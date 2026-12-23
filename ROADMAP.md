@@ -249,7 +249,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Gestures of monsters at the start and the end of their rage and at a change of target; abnormalities that end with either (six, Bahaar).
 - [ ] Lift `held_back` from the immunity of Kartunan (47701000) once his helper has its territory (42700019).
 - [ ] Leaps of monsters that are as long as the way to the target (`adjustAnimToTarget`) and those that do not end at it (`pushtarget`).
-- [ ] Rest of the monster AI: the last work of a pattern when none can run, the counter of monsters after a block of their own (414:8000), works of several monsters together, and moves toward a target.
+- [ ] Rest of the monster AI: steps as the last work of a pattern, the counter of monsters after a block of their own (414:8000), works of several monsters together, and moves toward a target.
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
 - [ ] Value 7 of the knockdown triggers (208) and the trigger 107 (hits taken). Passivities of cards.

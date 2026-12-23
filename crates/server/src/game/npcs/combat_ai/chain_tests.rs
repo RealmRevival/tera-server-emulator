@@ -433,6 +433,7 @@ fn a_monster_comes_as_near_as_the_works_of_its_pattern_need() {
         distance_rate,
     };
     let phase = |list, works| tera_datacenter::NpcAiPhase {
+        last: None,
         list,
         default: true,
         min_health: 0.0,
@@ -623,6 +624,7 @@ fn moody(first: NpcAiAttack) -> Fight {
     };
     let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
     ai.phases = vec![tera_datacenter::NpcAiPhase {
+        last: None,
         list: 1,
         default: true,
         min_health: 0.0,
@@ -632,6 +634,7 @@ fn moody(first: NpcAiAttack) -> Fight {
         rage: Some(Box::new(tera_datacenter::NpcAiRage {
             works: Some(weights(&[3, 2])),
             triggers: None,
+            last: None,
         })),
     }];
     fight.npc().template.anger_gauge = 1_000;
@@ -665,4 +668,104 @@ fn rage_cuts_neither_the_attack_nor_its_chain() {
     fight.npc().active_attack = None;
     fight.npc().combat_ai.finish_work();
     assert_eq!(fight.begun(3), [1, 3, 2]);
+}
+
+/// Gives the wolf a skill that begins its rage: work 4 as the Direpaw Mandrill has it.
+fn with_entry_skill(fight: &mut Fight) {
+    let npc = fight.npc();
+    (
+        npc.template.key.hunting_zone_id,
+        npc.template.key.template_id,
+    ) = (30, 510);
+    npc.template.anger_gauge = 1_000;
+    let mut entry = npc.attack_skills[0].clone();
+    entry.skill_id = tera_assets::npc_anger(30, 510).change_skill;
+    npc.attack_skills.push(entry);
+}
+
+#[test]
+fn a_taunt_renews_a_rage_without_beginning_it_anew() {
+    let mut fight = moody(work(1, &[]));
+    with_entry_skill(&mut fight);
+    let taunt = tera_assets::SkillAggro {
+        taunt_level: 100,
+        ..Default::default()
+    };
+    let now = Instant::now();
+    let npc = fight.npc();
+    npc.add_aggro(1, 100.0);
+    npc.apply_skill_aggro(1, taunt, now);
+    let first = npc.enraged_until.unwrap();
+    assert!(npc.combat_ai.anger_skill.take().is_some());
+    npc.apply_skill_aggro(1, taunt, now + Duration::from_secs(6));
+    assert_eq!(npc.enraged_until, Some(first + Duration::from_secs(6)));
+    assert_eq!(npc.combat_ai.anger_skill, None);
+}
+
+#[test]
+fn the_skill_that_begins_a_rage_leaves_the_chain_it_came_into() {
+    let mut fight = moody(work(1, &[]));
+    with_entry_skill(&mut fight);
+    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    let mut long = work(LONG, &[(1, 1.0, false)]);
+    long.probability = 1.0;
+    ai.attacks.push(long);
+    ai.phases[0].works[0].work = LONG;
+    fight.npc().add_aggro(1, 100.0);
+    assert_eq!(fight.begun(1), [LONG]);
+    assert!(fight.npc().start_anger(Instant::now()));
+    fight.npc().active_attack = None;
+    fight.npc().combat_ai.finish_work();
+    let entry = tera_assets::npc_anger(30, 510).change_skill;
+    assert_eq!(fight.begun(4), [entry - 1100, 1, 3, 2]);
+}
+
+#[test]
+fn the_last_work_plays_when_no_other_can() {
+    // Both rest after their first use; the last one plays all the same.
+    let rested = |id| {
+        let mut work = work(id, &[]);
+        (work.probability, work.cooldown_ms) = (1.0, 60_000);
+        work
+    };
+    let mut fight = Fight::new(vec![rested(1), rested(2)], Vec::new());
+    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    ai.last = Some(2);
+    fight.npc().add_aggro(1, 100.0);
+    assert_eq!(fight.begun(4), [1, 2, 2, 2]);
+    // Out of its reach it does not strike the air.
+    fight.npc().active_attack = None;
+    let far = fight.npc().choose_work(5_000.0, Instant::now());
+    assert!(matches!(far, Chosen::Wait));
+}
+
+#[test]
+fn an_enraged_monster_has_a_last_work_of_its_own() {
+    let mut fight = moody(work(1, &[]));
+    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    let never = NpcAiCondition::HealthBelow(0.0);
+    for work in &mut ai.attacks {
+        work.conditions = vec![never.clone()];
+    }
+    ai.phases[0].last = Some(1);
+    ai.phases[0].rage.as_mut().unwrap().last = Some(2);
+    fight.npc().add_aggro(1, 100.0);
+    assert_eq!(fight.begun(2), [1, 1]);
+    assert!(fight.npc().start_anger(Instant::now()));
+    assert_eq!(fight.begun(2), [2, 2]);
+}
+
+#[test]
+fn a_gesture_as_the_last_work_heeds_its_cooldown() {
+    let mut gesture = work(1, &[]);
+    gesture.action = NpcAiAction::Social(3);
+    gesture.cooldown_ms = 60_000;
+    let mut fight = Fight::new(vec![gesture], Vec::new());
+    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    ai.last = Some(1);
+    let now = Instant::now();
+    let first = fight.npc().choose_work(100.0, now);
+    assert!(matches!(first, Chosen::Act(NpcAiAction::Social(3))));
+    fight.npc().combat_ai.cut_chain();
+    assert!(matches!(fight.npc().choose_work(100.0, now), Chosen::Wait));
 }

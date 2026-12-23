@@ -23,6 +23,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Villagers with nothing to say no longer open an empty window, and untranslated names are no longer shown.
 - Enraged monsters fight with patterns of their own: other attacks, other chances, and some call helpers.
 - Bosses without a pattern of their own, such as Hellen and Kethro, keep the enraged versions of their attacks for their rage.
+- Monsters no longer stand idle while their attacks rest: they strike a plain blow. Dungeons from level 20 to 29 become somewhat harder.
 
 ## [0.6.0-alpha] - 2026-12-23
 
