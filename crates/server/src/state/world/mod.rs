@@ -133,6 +133,12 @@ pub struct Visit {
     pub(crate) tooltips: Allowance,
     /// The questions about a character the client may still ask. A click asks one.
     pub(crate) name_questions: Allowance,
+    /// What it may still say in the chat and to single players, and the places it may show to its
+    /// party. The others have only so much room for what they are sent.
+    pub(crate) lines: Allowance,
+    pub(crate) pings: Allowance,
+    /// How often friends may still be told of a new introduction.
+    pub(crate) introductions: Allowance,
     /// When the player was last told that a service is unavailable.
     pub(crate) notices: crate::handlers::unavailable::Notices,
     /// Since when the character plays.
@@ -725,6 +731,9 @@ impl Visit {
                 purse: crate::handlers::coins::Purse::new(coins),
                 tooltips: Allowance::new(60.0, 20.0),
                 name_questions: Allowance::new(10.0, 1.0),
+                lines: Allowance::new(20.0, 2.0),
+                pings: Allowance::new(5.0, 1.0),
+                introductions: Allowance::new(3.0, 0.1),
                 notices: Default::default(),
                 since: tokio::time::Instant::now(),
                 clock: store.clock(),

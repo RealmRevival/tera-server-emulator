@@ -71,12 +71,6 @@ fn board(
             let target = C_REQUEST_PARTY_INFO::decode(packet)?.PlayerId as i32;
             parties.lock().listing_members(&players.lock(), target)?
         }
-        opcode::C_APPLY_PARTY => {
-            let poster = C_APPLY_PARTY::decode(packet)?.PlayerId as i32;
-            parties
-                .lock()
-                .apply_to_listing(&players.lock(), player, poster)?
-        }
         opcode::C_PARTY_APPLICATION_DENIED => {
             let applicant = C_PARTY_APPLICATION_DENIED::decode(packet)?.PlayerId as i32;
             parties
@@ -125,6 +119,33 @@ fn rolls(
     Ok(true)
 }
 
+/// `applicant` asks to join the listed party of `member`, unless its leader blocks them.
+async fn apply(
+    db: Database,
+    (players, parties): (&Players, &Parties),
+    applicant: i32,
+    member: i32,
+) -> io::Result<Vec<Vec<u8>>> {
+    let leader = parties.lock().leader_of(member);
+    let name = players
+        .lock()
+        .players
+        .get(&applicant)
+        .map(|player| player.name.clone());
+    let Some(name) = name else {
+        return Ok(Vec::new());
+    };
+    let blocked = with_database(db, move |db| {
+        db.blocks(leader, &name).map_err(io::Error::other)
+    });
+    if blocked.await? {
+        return system_message("SMT_FRIEND_BLOCKED_USER", &[]);
+    }
+    let now = tokio::time::Instant::now();
+    let mut parties = parties.lock();
+    parties.apply_to_listing(&players.lock(), applicant, member, now)
+}
+
 pub async fn dispatch(
     db: Database,
     (players, parties, npcs): (&Players, &Parties, &crate::npcs::WorldNpcs),
@@ -138,6 +159,10 @@ pub async fn dispatch(
     if rolls((players, parties, npcs), player, code, packet)? {
         return Ok(Vec::new());
     }
+    if code == opcode::C_APPLY_PARTY {
+        let member = C_APPLY_PARTY::decode(packet)?.PlayerId as i32;
+        return apply(db, (players, parties), player, member).await;
+    }
     if code == opcode::C_REQUEST_CONTRACT {
         if packet.len() < 34 {
             return Ok(Vec::new());
@@ -147,10 +172,7 @@ pub async fn dispatch(
             let Some(target) = find_player(players, request.Name.trim()) else {
                 return system_message("SMT_GENERAL_NOT_IN_THE_WORLD", &[]);
             };
-            let mut parties = parties.lock();
-            let members = parties.members(target.id);
-            let leader = members.first().map_or(target.id, |leader| leader.id);
-            return parties.apply_to_listing(&players.lock(), player, leader);
+            return apply(db, (players, parties), player, target.id).await;
         }
         if request.Type != INVITE_TYPE {
             return Ok(Vec::new());

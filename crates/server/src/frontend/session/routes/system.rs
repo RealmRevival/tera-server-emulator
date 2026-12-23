@@ -107,13 +107,21 @@ pub(super) async fn social(
     code: u16,
     packet: &mut Vec<u8>,
 ) -> io::Result<Outcome> {
-    if let Some(active) = session.visit.as_ref().filter(|v| v.entered()) {
+    if let Some(active) = entered(&mut session.visit) {
+        let now = tokio::time::Instant::now();
+        if code == opcode::C_WHISPER && !active.lines.allows(now) {
+            let refusal = social::system_message("SMT_CHAT_PENALTY_START", &[])?;
+            session.out.send_all(refusal).await?;
+            return Ok(Handled);
+        }
+        let tells_friends = code == opcode::C_CHANGE_MY_PROFILE && active.introductions.allows(now);
         let frames = social::dispatch(
             ctx.db.clone(),
             ctx.players.clone(),
             active,
             code,
             std::mem::take(packet),
+            tells_friends,
         )
         .await?;
         session.out.send_all(frames).await?;
@@ -140,8 +148,10 @@ pub(super) async fn chat(
             frames.extend(social::system_chat(&outcome.message)?);
         }
         frames
-    } else {
+    } else if active.lines.allows(tokio::time::Instant::now()) {
         social::chat(&ctx.players, &ctx.parties, active, request)?
+    } else {
+        social::system_message("SMT_CHAT_PENALTY_START", &[])?
     };
     session.out.send_all(frames).await?;
     Ok(Handled)
@@ -174,9 +184,12 @@ pub(super) async fn party(
     code: u16,
     packet: &[u8],
 ) -> io::Result<Outcome> {
-    let Some(active) = session.visit.as_ref().filter(|v| v.entered()) else {
+    let Some(active) = entered(&mut session.visit) else {
         return Ok(Handled);
     };
+    if code == opcode::C_SHARE_USER_PING && !active.pings.allows(tokio::time::Instant::now()) {
+        return Ok(Handled);
+    }
     let player = active.character().Id;
     if let Some(frames) = crate::handlers::guild::contract(ctx, player, code, packet).await? {
         session.out.send_all(frames).await?;

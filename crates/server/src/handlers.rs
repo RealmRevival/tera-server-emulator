@@ -48,6 +48,7 @@ pub(crate) mod resurrection;
 pub(crate) mod services;
 pub(crate) mod social;
 pub(crate) mod teleports;
+pub(crate) mod text;
 pub(crate) mod trade;
 pub(crate) mod training;
 pub(crate) mod travel;

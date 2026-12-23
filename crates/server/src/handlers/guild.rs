@@ -16,7 +16,6 @@ use tokio::time::Instant;
 use tera_database::{Departure, Guild, GuildLimits, GuildRefusal, NewGuild, Store};
 use tera_datacenter::{GuildRules, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
-use unicode_script::{Script, UnicodeScript};
 
 use crate::{
     guild::{Answered, CONTRACT, NAME_UNITS, OFFLINE, ONLINE, Outcome, Proposal, member_update},
@@ -201,43 +200,21 @@ fn founding_names(data: &[u8]) -> Option<[String; 3]> {
 fn name_refusal(name: &str) -> Option<&'static str> {
     if name.contains(char::is_whitespace) {
         Some("SMT_GUILD_NAME_WHITESPACE")
-    } else if !name.chars().all(char::is_alphanumeric) || mixes_scripts(name) {
+    } else if !super::text::is_plain_name(name) {
         Some("SMT_GUILD_NAME_SPECIAL_LETTER")
     } else {
         None
     }
 }
 
-/// Whether `name` is made of letters and digits of one script.
-pub(crate) fn is_plain_name(name: &str) -> bool {
-    name_refusal(name).is_none()
-}
-
-/// Whether `name` has letters of more than one script. The East Asian ones are written
-/// together and count as one.
-fn mixes_scripts(name: &str) -> bool {
-    let mut scripts = name.chars().filter_map(|letter| match letter.script() {
-        Script::Common | Script::Inherited => None,
-        Script::Hiragana | Script::Katakana | Script::Hangul | Script::Bopomofo => {
-            Some(Script::Han)
-        }
-        script => Some(script),
-    });
-    let first = scripts.next();
-    scripts.any(|script| Some(script) != first)
-}
-
 fn fits(text: &str, most: usize) -> bool {
     (1..=most).contains(&text.encode_utf16().count())
 }
 
-/// Letters that are not seen, or that turn the direction of a text around. In a text of one
-/// player they could hide a word or make it look like another.
+/// Letters that are not seen or that turn the direction of a text around, and line breaks. In a text
+/// of one player they could hide a word or make it look like another.
 fn hidden(letter: char) -> bool {
-    matches!(letter,
-        '\u{ad}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
-        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{feff}'
-        | '\u{ffa0}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
+    super::text::is_invisible(letter) || matches!(letter, '\u{2028}' | '\u{2029}')
 }
 
 /// Whether a rank can have this name; clients draw it as markup.

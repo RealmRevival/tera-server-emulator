@@ -2,12 +2,7 @@
 //! Buttons of the client for systems that this server does not have. Without an answer nothing
 //! happens at a click, and the player cannot tell why.
 
-use std::{
-    collections::HashSet,
-    io,
-    sync::OnceLock,
-    time::Duration,
-};
+use std::{collections::HashSet, io, sync::OnceLock, time::Duration};
 use tokio::time::Instant;
 
 use tera_protocol::opcode;

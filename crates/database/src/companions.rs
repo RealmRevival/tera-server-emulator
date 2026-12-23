@@ -284,6 +284,9 @@ impl Store {
         let Some(before) = before else {
             return Ok(RenameOutcome::Nothing);
         };
+        if before == name {
+            return Ok(RenameOutcome::Renamed { paid: false });
+        }
         let paid = !before.is_empty();
         if paid && (bound || !consume_inventory_item(&tx, owner, voucher, None)?) {
             return Ok(RenameOutcome::NoVoucher);
@@ -420,8 +423,11 @@ mod tests {
         let paid = RenameOutcome::Renamed { paid: true };
         assert_eq!(name(&mut db, 1, "Sol", false), paid);
         assert_eq!((named(&db).as_str(), left(&db)), ("Sol", 2));
-        for _ in 0..2 {
-            assert_eq!(name(&mut db, 1, "Sol", false), paid);
+        // The name it has already costs nothing.
+        assert_eq!(name(&mut db, 1, "Sol", false), free);
+        assert_eq!(left(&db), 2);
+        for new in ["Luna", "Sol"] {
+            assert_eq!(name(&mut db, 1, new, false), paid);
         }
         assert_eq!(name(&mut db, 1, "Luna", false), RenameOutcome::NoVoucher);
         assert_eq!(named(&db), "Sol");

@@ -700,6 +700,88 @@ async fn a_listing_is_announced_and_pings_reach_the_party() {
     server.await.unwrap();
 }
 
+/// Whom a leader blocks does not reach them, nobody asks them over and over, and a listing goes on
+/// with the party when its leader changes.
+#[tokio::test]
+async fn applications_respect_blocks_and_a_listing_outlives_its_leader() {
+    let db = test_store(Path::new(":memory:"));
+    let clara = C_CREATE_USER {
+        Name: "Clara".into(),
+        ..Default::default()
+    };
+    assert!(db.lock().create("third", &clara).unwrap());
+    let (address, server) = host_test_world(db.clone(), Arc::default(), None, 3).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let mut clara = TestClient::connect(address, "third", 3).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    alice
+        .send(C_REGISTER_PARTY_INFO {
+            Message: "<b>Bastion</b>\nrun\u{202E}".into(),
+            IsRaid: 0,
+        })
+        .await;
+    let mine = alice.receive_next::<S_MY_PARTY_MATCH_INFO>().await;
+    assert_eq!(mine.Message, "bBastion/b run");
+    alice.send(C_REQUEST_PARTY_MATCH_LINK {}).await;
+    clara.receive_next::<S_PARTY_MATCH_LINK>().await;
+
+    // Boris leads now. The listing is still the one Alice posted.
+    alice
+        .send(C_CHANGE_PARTY_MANAGER {
+            ServerId: 2800,
+            PlayerId: 2,
+        })
+        .await;
+    boris.frames_so_far().await;
+    alice.frames_so_far().await;
+    db.lock().block_user(2, "Clara").unwrap();
+    let command = C_REQUEST_CONTRACT {
+        Name: "Boris".into(),
+        Type: 5,
+        ..Default::default()
+    };
+    let button = C_APPLY_PARTY {
+        PlayerId: 1,
+        ServerId: 2800,
+    };
+    for by_command in [true, false] {
+        if by_command {
+            clara.send(command.clone()).await;
+        } else {
+            clara.send(button.clone()).await;
+        }
+        let refused = clara.receive_next::<S_SYSTEM_MESSAGE>().await;
+        assert_eq!(refused.Message, message_id("SMT_FRIEND_BLOCKED_USER"));
+    }
+    let block = db.lock().blocked_users(2).unwrap()[0].id;
+    db.lock().unblock_user(2, block).unwrap();
+    for _ in 0..10 {
+        clara.send(command.clone()).await;
+        clara.send(button.clone()).await;
+    }
+    clara.frames_so_far().await;
+    let count = |frames: &[Vec<u8>], wanted: u16| {
+        let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+        codes.filter(|&code| code == wanted).count()
+    };
+    let asked = boris.frames_so_far().await;
+    assert_eq!(count(&asked, S_OTHER_USER_APPLY_PARTY::OPCODE), 1);
+
+    // The pause belongs to the party, whoever leads it, and ends.
+    boris.send(C_REQUEST_PARTY_MATCH_LINK {}).await;
+    boris.frames_so_far().await;
+    let frames = clara.frames_so_far().await;
+    assert_eq!(count(&frames, S_PARTY_MATCH_LINK::OPCODE), 0);
+    tokio::time::sleep(Duration::from_millis(10_100)).await;
+    boris.send(C_REQUEST_PARTY_MATCH_LINK {}).await;
+    let link = clara.receive_next::<S_PARTY_MATCH_LINK>().await;
+    assert_eq!((link.Name.as_str(), link.PlayerId), ("Boris", 2));
+    assert_eq!(link.Message, "bBastion/b run");
+    drop((alice, boris, clara));
+    server.await.unwrap();
+}
+
 #[tokio::test]
 async fn party_board_lists_searches_and_carries_applications() {
     let (address, server) = start_test_world(None).await;

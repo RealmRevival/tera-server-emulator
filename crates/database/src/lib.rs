@@ -354,12 +354,19 @@ impl Store {
         }
         let guild = self.guild_of(id)?;
         let tx = self.connection.transaction()?;
-        // Friend lists hold names: a later character of the same name must not inherit them.
-        tx.execute(
-            "DELETE FROM character_friends WHERE character_id=?2 OR friend_name=
-                 (SELECT name FROM characters WHERE account_name=?1 AND id=?2)",
-            params![account, id],
-        )?;
+        // These lists hold names: a later character of the same name must not inherit them.
+        for (table, column) in [
+            ("character_friends", "friend_name"),
+            ("character_blocked_users", "blocked_name"),
+        ] {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE character_id=?2 OR {column}=
+                         (SELECT name FROM characters WHERE account_name=?1 AND id=?2)"
+                ),
+                params![account, id],
+            )?;
+        }
         let deleted = tx.execute(
             "DELETE FROM characters WHERE account_name=?1 AND id=?2
                AND NOT EXISTS (SELECT 1 FROM guilds WHERE leader_id=?2)",

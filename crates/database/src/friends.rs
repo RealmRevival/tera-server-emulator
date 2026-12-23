@@ -111,6 +111,26 @@ impl Store {
             .collect()
     }
 
+    /// The friends who see what `owner` writes about themselves: their name, and the entry of
+    /// `owner` in their list.
+    pub fn shown_to(&self, owner: i32) -> Result<Vec<(String, u32)>> {
+        self.connection
+            .prepare_cached(
+                "SELECT peer.name, theirs.id FROM characters me
+                 JOIN character_friends mine ON mine.character_id = me.id
+                 JOIN characters peer ON peer.name = mine.friend_name
+                 JOIN character_friends theirs
+                      ON theirs.character_id = peer.id AND theirs.friend_name = me.name
+                 LEFT JOIN character_friend_details own ON own.friend_id = mine.id
+                 LEFT JOIN character_friend_details d ON d.friend_id = theirs.id
+                 WHERE me.id = ?1 AND COALESCE(own.kind, 0) = 0 AND COALESCE(d.kind, 0) = 0
+                   AND NOT EXISTS(SELECT 1 FROM character_blocked_users b
+                                  WHERE b.character_id = me.id AND b.blocked_name = peer.name)",
+            )?
+            .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    }
+
     /// `owner` asks the character called `name` to be friends. `memo` becomes the first note on
     /// both sides; `day` counts days for the limit of requests to one player.
     pub fn ask_friend(
@@ -505,6 +525,54 @@ mod tests {
         // One saved next to an older block tells nothing about the friend.
         db.connection.execute(legacy, []).unwrap();
         assert!(!db.friends(1).unwrap()[0].shown);
+    }
+
+    #[test]
+    fn an_introduction_is_shown_to_friends_but_not_to_whom_its_writer_blocks() {
+        let mut db = store();
+        for (owner, name) in [(1, "Boris"), (1, "Clara"), (1, "Doris")] {
+            db.ask_friend(owner, name, "", &LIMITS, 0).unwrap();
+        }
+        assert!(db.shown_to(1).unwrap().is_empty());
+        for friend in [2, 3] {
+            db.accept_friend(friend, "Alice").unwrap().unwrap();
+        }
+        let entry = db.friends(2).unwrap()[0].id;
+        let names = |db: &Store| {
+            let shown = db.shown_to(1).unwrap().into_iter();
+            Vec::from_iter(shown.map(|(name, _)| name))
+        };
+        assert_eq!(names(&db), ["Boris", "Clara"]);
+        assert!(db.shown_to(1).unwrap().contains(&("Boris".into(), entry)));
+        db.connection
+            .execute(
+                "INSERT INTO character_blocked_users(character_id, blocked_name)
+                 VALUES (1, 'clara')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(names(&db), ["Boris"]);
+    }
+
+    #[test]
+    fn nobody_inherits_a_block_from_a_deleted_character() {
+        let mut db = store();
+        db.block_user(1, "Boris").unwrap();
+        db.block_user(2, "Clara").unwrap();
+        let block = db.blocked_users(2).unwrap()[0].id;
+        db.set_block_memo(2, block, "sells rocks").unwrap();
+        assert!(db.delete("b", 2).unwrap());
+        assert!(db.blocked_users(1).unwrap().is_empty());
+        let left: u32 = db
+            .connection
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM character_blocked_users)
+                      + (SELECT COUNT(*) FROM character_blocked_user_memos)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     #[test]

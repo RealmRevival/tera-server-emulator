@@ -1532,12 +1532,12 @@ Status is **Implemented** for a registered request route or a constructed reply.
 | ---: | :--- | :--- | :--- | ---: |
 | `64883` | `C_CANCEL_FIX_VEHICLE` | C2S | Missing | — |
 | `64656` | `C_CHANGE_LOOKS_SERVANT` | C2S | Missing | — |
-| `48768` | `C_CHANGE_SERVANT_CONDITIONAL_SKILL` | C2S | Missing | — |
+| `51638` | `C_CHANGE_SERVANT_CONDITIONAL_SKILL` | C2S | Missing | — |
 | `50342` | `C_CHANGE_SERVANT_NAME` | C2S | Routed | 3/3 |
 | `52123` | `C_CONFIRM_SERVANT_AUTO_FEED_INFO` | C2S | Routed | 5/5 |
 | `62319` | `C_CONFIRM_SERVANT_AUTO_POTION_INFO` | C2S | Routed | 5/5 |
 | `26232` | `C_DELETE_SERVANT` | C2S | Routed | 2/2 |
-| `51638` | `C_DELETE_SERVANT_ABILITY` | C2S | Missing | — |
+| `48768` | `C_DELETE_SERVANT_ABILITY` | C2S | Missing | — |
 | `60186` | `C_EQUIP_SERVANT_ITEM` | C2S | Missing | — |
 | `29784` | `C_MOUNT_CARD` | C2S | Missing | — |
 | `42108` | `C_MOUNT_VEHICLE_EX` | C2S | Missing | — |

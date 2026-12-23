@@ -11,7 +11,7 @@ const VOUCHER: u32 = 206_910;
 /// Whether a companion can have this name: as long as that of a character, and one that clients
 /// can neither take for markup nor for the key of a text. Two companions may share a name.
 fn is_name(name: &str) -> bool {
-    (2..=16).contains(&name.encode_utf16().count()) && crate::handlers::guild::is_plain_name(name)
+    (2..=16).contains(&name.encode_utf16().count()) && crate::handlers::text::is_plain_name(name)
 }
 
 pub(super) async fn rename(

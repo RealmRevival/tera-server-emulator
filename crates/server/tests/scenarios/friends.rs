@@ -290,3 +290,134 @@ async fn introductions_notes_and_the_time_played_are_kept() {
     server.await.unwrap();
     assert!(db.lock().play_time(1).unwrap() > 3_600);
 }
+
+fn codes(frames: &[Vec<u8>], wanted: u16) -> usize {
+    let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+    codes.filter(|&code| code == wanted).count()
+}
+
+/// More than anybody can write today, as a database may hold it: 130 blocked players with long
+/// notes, and 100 friends who say much about themselves.
+#[tokio::test]
+async fn lists_that_are_too_long_for_a_packet_keep_nobody_out() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    for number in 0..100 {
+        let friend = C_CREATE_USER {
+            Name: format!("Friend{number}"),
+            ..Default::default()
+        };
+        let account = format!("friend{number}");
+        assert!(db.lock().create(&account, &friend).unwrap());
+    }
+    let crabs = "🦀".repeat(256);
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    sql.execute_batch("BEGIN").unwrap();
+    for number in 0..130 {
+        let block = "INSERT INTO character_blocked_users(id, character_id, blocked_name)
+                     VALUES (?1, 1, 'Nobody' || ?1)";
+        sql.execute(block, [number + 1]).unwrap();
+        let memo = "INSERT INTO character_blocked_user_memos VALUES (?1, ?2)";
+        sql.execute(memo, (number + 1, &crabs)).unwrap();
+    }
+    for number in 0..100 {
+        let friend = "INSERT INTO character_friends(character_id, friend_name)
+                      VALUES (1, 'Friend' || ?1)";
+        sql.execute(friend, [number]).unwrap();
+    }
+    sql.execute(
+        "INSERT INTO character_introductions SELECT id, ?1 FROM characters",
+        [&crabs],
+    )
+    .unwrap();
+    sql.execute_batch("COMMIT").unwrap();
+
+    let (address, server) = host_test_world(db.clone(), Arc::default(), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    // One more than anybody can block now, and somebody who does not exist.
+    let block = |name: &str| C_BLOCK_USER {
+        Name: name.into(),
+        ServerId: 2800,
+    };
+    alice.send(block("Boris")).await;
+    alice.receive_next::<S_CHAT>().await;
+    alice.send(block("Nowhere")).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, message_id("SMT_FRIEND_NOT_EXIST_USER"));
+    alice
+        .send(C_REMOVE_BLOCKED_USER {
+            PlayerId: 1,
+            ServerId: 2800,
+        })
+        .await;
+    let blocked = alice.receive_next::<S_USER_BLOCK_LIST>().await.BlockList;
+    assert_eq!(blocked.len(), 129);
+    assert_eq!(blocked[0].MyNote, "🦀".repeat(10));
+
+    alice
+        .write(frame(opcode::C_UPDATE_FRIEND_INFO, &[]).unwrap())
+        .await;
+    let list = alice.receive_next::<S_FRIEND_LIST>().await;
+    assert_eq!(list.Friends.len(), 100);
+    assert_eq!(list.Friends[99].TheirNote, "🦀".repeat(10));
+    // What can be written today is not cut.
+    sql.execute("UPDATE character_introductions SET text=''", [])
+        .unwrap();
+    alice
+        .send(C_CHANGE_MY_PROFILE {
+            Text: crabs.clone(),
+        })
+        .await;
+    let own = alice.receive_next::<S_RESULT_CHANGE_MY_PROFILE>().await;
+    assert_eq!(own.Text, "🦀".repeat(100));
+    drop(alice);
+    server.await.unwrap();
+}
+
+/// Others have only so much room for what one player sends.
+#[tokio::test]
+async fn a_flood_of_lines_pings_and_introductions_is_held_back() {
+    let (address, server) = start_test_world(None).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    alice.send(ask("Boris", "")).await;
+    boris.receive_next::<S_FRIEND_LIST>().await;
+    boris
+        .send(C_ACCEPT_FRIEND {
+            Name: "Alice".into(),
+        })
+        .await;
+    boris.receive_next::<S_FRIEND_LIST>().await;
+    alice.frames_so_far().await;
+    boris.frames_so_far().await;
+    for _ in 0..60 {
+        alice
+            .send(C_SHARE_USER_PING {
+                Place: "1@2@0,0,0".into(),
+                Unk: 0,
+                Kind: 156,
+            })
+            .await;
+        alice.send(C_CHANGE_MY_PROFILE { Text: "x".into() }).await;
+        alice
+            .send(C_CHAT {
+                Channel: 1,
+                Message: "<FONT>x</FONT>".into(),
+            })
+            .await;
+    }
+    let own = alice.frames_so_far().await;
+    // Every change is stored and answered.
+    assert_eq!(codes(&own, S_RESULT_CHANGE_MY_PROFILE::OPCODE), 60);
+    let heard = boris.frames_so_far().await;
+    let pings = codes(&heard, S_SHARE_USER_PING::OPCODE);
+    let news = codes(&heard, S_CHANGE_FRIEND_PROFILE::OPCODE);
+    let lines = codes(&heard, S_CHAT::OPCODE);
+    assert!((5..=20).contains(&pings), "{pings}");
+    assert!((3..=6).contains(&news), "{news}");
+    assert!((20..=50).contains(&lines), "{lines}");
+    drop((alice, boris));
+    server.await.unwrap();
+}
