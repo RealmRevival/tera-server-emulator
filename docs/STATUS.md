@@ -746,7 +746,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   - 13 people of festivals and events, who are there only on certain days: `63:7000`, `72:7000`, `84:7000`, `183:7000`, `219:1501` to `219:1505`, `230:4501`, `230:7003`, `467:1505`, `767:1505`.
   - `63:1300`, who would have no floor; and `213:1150` and `63:1170`, whose rules belong to quests that GF lacks.
 - "Tactics & Skills" at a trainer opens the client's window for learning skills (`handlers/training.rs`). Before, it only sent the list of known skills again, and nothing opened. **Confirmed** in the client: contract type 27 opens the window, which then asks for the skills itself. Walking away closes it. Learning goes on as before, also from the window that players open themselves. Unverified on desktop.
-- **Unknown:** the hours or conditions under which somebody leaves, as GF does not ship them. The other villagers (about 2,200 kinds without a service) still stand nowhere.
+- **Unknown:** the hours or conditions under which somebody leaves, as GF does not ship them.
 - Ignored tests on a local GF catalog go through every map: nobody with a service stands there twice, no villager stands inside another, every merchant sells its goods, and every journey leads somewhere. An encrypted scenario opens the window of a trainer without a title and closes it by walking away; somebody who only has the title offers none. Unverified on desktop.
 
 ## People of side quests (2026-12-23)
@@ -757,6 +757,19 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   - `2:256`, `183:200030` and `1023:40009613` to `1023:40009618` have no place in GF's data; `445:122` and `801:1502` are not in it at all.
   - Mystel `2500:210` and Tamur `2500:20102` are left out, because nobody could finish their quests: nothing leads to map 2501 for 250011, and 250031 has a task of an unknown kind.
 - **GF withdraws a quest by asking for 9999 or 99999** ("Unavailable Quest", for level 99): 208 quests do. Whoever is needed only for those is not missing, among them Haines `63:1149` ("Pony Up", 6357), Farron's 1921 and Lymei, Serra, Keta and Balter in zone 202.
+
+## Villagers without a service (2026-12-23)
+
+- 1,692 kinds of villagers stand in 2,423 places on 73 maps, who stood nowhere before (`npc/placements.tsv`): guards, travellers, refugees, workers, animals and things such as crates and campfires. **Confirmed** by GF's `TerritoryData`: who, which fence and which direction. **Inferred:** the exact spot inside it.
+- All stand on the floor of the built terrain, and 2,354 places can be reached on foot. The others look on from where nobody walks, 21 of them in Allemantheia. 66 were moved by 6 to 46 units inside their fence, so that nobody stands inside another.
+- 295 places belong to somebody without a name in the client data, mostly animals and things, and 165 to somebody whose Korean name was never translated. **Unknown:** how the client shows these names.
+- Load (`every_map_open`: 208 maps open, 51,897 NPCs without them and 54,320 with them): the tick costs the same within the noise of the machine, 68 to 71 ms at best against 71 to 72. At the places with the most villagers a character without quests sees 74 people instead of 70 in Highwatch, 72 instead of 26 in Velika, 53 instead of 33 in Allemantheia, 50 instead of 19 in Lumbertown and 46 instead of 23 in Kaiator, at most 13 KB at login. A run of 8,000 units through one of them brings at most 11 at once.
+- Left out:
+  - 49 kinds whose quests bring them and take them away. GF does not ship these rules, so they would stand there too early or for ever: Halrath `38:2000`, Hennika and four others of `55:7821` to `55:7825`, the people of `63:1400` to `63:1409` and of 17221 and 17222 (`172:1067` to `172:1076`, `182:1502` to `182:1505`), and others.
+  - 50 kinds of a person who already stands on the same map, whom events bring, or whom GF lists more than once there, such as Fraya in 7013 (`240:1029` to `240:1032`): most likely the same one at different steps of a quest.
+  - The 188 kinds of maps 2500 and 9833. No way that this server offers leads to 2500. 9833 is the dungeon of the quests 50511 to 50548, and which of its people belong to which step is **Unknown**.
+  - 24 kinds of festivals and events, 25 invisible helpers, 32 things that block the way, 28 devices of dungeons (platforms, teleporters, springboards), and 27 without a floor to stand on.
+- **Unknown:** the hours at which somebody comes or goes. Unverified on desktop.
 
 ## Shops of token merchants (2026-12-23)
 
