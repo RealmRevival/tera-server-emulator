@@ -73,7 +73,7 @@ pub struct AreaReactions {
 }
 
 /// The areas a row names: all of a skill, or `targeting/area` places.
-fn places(text: &str) -> Vec<Option<(u32, u32)>> {
+pub(super) fn places(text: &str) -> Vec<Option<(u32, u32)>> {
     if text == "*" {
         return vec![None];
     }
@@ -191,24 +191,61 @@ pub struct WideArea {
     pub on_ground: bool,
 }
 
+/// What GF does not say about a fixed change of HP (`Effect/HpDiff`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HpRule {
+    /// The value counts points although it is as small as a share.
+    pub points: bool,
+    /// The targets divide a loss among themselves.
+    pub split: bool,
+    /// Alone or with the others of its moment the loss kills from full HP, and nothing tells
+    /// whether it asks for a [`TargetCondition`]: it is left out.
+    pub unknown: bool,
+}
+
+/// The exceptions for area `(targeting, area)` of an NPC skill (zone, template, skill)
+/// (`combat/npc/hp_changes.tsv`).
+pub fn npc_hp_rule(skill: (u16, u32, u32), place: (u32, u32)) -> HpRule {
+    static TABLE: OnceLock<AreaTable<HpRule>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        area_table(crate::tables::NPC_HP_CHANGES, 5, |row| HpRule {
+            points: row.get::<u8>(0) != 0,
+            split: row.get::<u8>(1) != 0,
+            unknown: row.get::<u8>(2) != 0,
+        })
+    });
+    table.get(&(skill, place)).copied().unwrap_or_default()
+}
+
+/// Rows by NPC skill (zone, template, skill) and place `(targeting, area)`.
+type AreaTable<T> = HashMap<((u16, u32, u32), (u32, u32)), T>;
+
+/// Reads a table of values, places and NPC skills with this many `columns`.
+fn area_table<T: Copy>(
+    table: crate::tables::Table,
+    columns: usize,
+    read: impl Fn(&Row) -> T,
+) -> AreaTable<T> {
+    let mut found = HashMap::new();
+    for row in rows(table) {
+        // The last two columns name the areas and the skills.
+        let (value, skills) = (read(&row), npc_skills(&row, columns - 1));
+        for place in places(row.text(columns - 2)).into_iter().flatten() {
+            found.extend(skills.iter().map(|&skill| ((skill, place), value)));
+        }
+    }
+    found
+}
+
 /// How the wide area `(targeting, area)` of an NPC skill (zone, template, skill) finds its
 /// targets (`combat/npc/wide_areas.tsv`); an unlisted one goes through walls.
 pub fn npc_wide_area(skill: (u16, u32, u32), place: (u32, u32)) -> WideArea {
-    type Key = ((u16, u32, u32), (u32, u32));
-    static TABLE: OnceLock<HashMap<Key, WideArea>> = OnceLock::new();
+    static TABLE: OnceLock<AreaTable<WideArea>> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
-        let mut table = HashMap::new();
-        for row in rows(crate::tables::NPC_WIDE_AREAS) {
-            let wide = WideArea {
-                needs_sight: row.get::<u8>(0) != 0,
-                on_ground: row.get::<u8>(1) != 0,
-            };
-            let skills = npc_skills(&row, 3);
-            for place in places(row.text(2)).into_iter().flatten() {
-                table.extend(skills.iter().map(|&skill| ((skill, place), wide)));
-            }
-        }
-        table
+        area_table(crate::tables::NPC_WIDE_AREAS, 4, |row| WideArea {
+            needs_sight: row.get::<u8>(0) != 0,
+            on_ground: row.get::<u8>(1) != 0,
+        })
     });
     table.get(&(skill, place)).copied().unwrap_or_default()
 }
@@ -272,15 +309,6 @@ pub fn reaction_grade_chance(difference: i32) -> f64 {
         .map_or(0.0, |&(_, _, chance)| chance)
 }
 
-/// What GF does not say about a fixed change of HP (`Effect/HpDiff`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct HpRule {
-    /// The value counts points although it is as small as a share.
-    pub points: bool,
-    /// The targets divide a loss among themselves.
-    pub split: bool,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,6 +333,13 @@ mod tests {
         assert_eq!(wide(2204, (1, 0)), (false, true));
         assert_eq!(wide(2204, (0, 0)), (false, false));
         assert!(npc_wide_area((3040, 1000, 1107), (2, 1)).needs_sight);
+        let split = npc_hp_rule((3018, 1000, 1305), (0, 0));
+        assert_eq!((split.points, split.split), (false, true));
+        assert!(npc_hp_rule((681, 2101, 1101), (0, 0)).points);
+        assert_eq!(npc_hp_rule((3018, 1000, 1305), (1, 0)), HpRule::default());
+        // GF has a share here.
+        assert_eq!(npc_hp_rule((468, 1000, 1304), (0, 0)), HpRule::default());
+        assert!(npc_hp_rule((1000, 30_269_000, 1302), (0, 0)).unknown);
     }
 
     #[test]

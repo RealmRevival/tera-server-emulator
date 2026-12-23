@@ -22,7 +22,11 @@ pub(super) fn npc(
     let total_atk = total_atk(attrs);
     // NPC attacks run their own impact pipeline; a super-armor reflection is no hit there.
     let key = (zone, template_id, skill_id);
-    let mut impacts = read_impacts(
+    let Impacts {
+        strikes: mut impacts,
+        own_side,
+        ..
+    } = read_impacts(
         doc,
         skill,
         rate,
@@ -35,9 +39,8 @@ pub(super) fn npc(
                 place,
             ))
         },
-        &|place| tera_assets::npc_wide_area(key, place),
-    )?
-    .strikes;
+        Some(key),
+    )?;
     impacts.retain(|impact| !impact.super_armor_reflect && !impact.second_hit);
     let hit = impacts.first().map_or(0, |impact| impact.delay_ms);
     let hit_delay_ms = if hit > 0 {
@@ -56,9 +59,14 @@ pub(super) fn npc(
     let duration = impacts
         .last()
         .map_or(duration, |impact| duration.max(impact.delay_ms + 80));
-    let (_, target_abnormalities) = skill_abnormalities(doc, skill, attrs, rate, &|id| {
-        tera_assets::npc_abnormality_landing(zone, template_id, skill_id, id)
-    })?;
+    let (_, target_abnormalities) = skill_abnormalities(
+        doc,
+        skill,
+        attrs,
+        rate,
+        &|id| tera_assets::npc_abnormality_landing(zone, template_id, skill_id, id),
+        tera_assets::npc_skill_has_conditions(key),
+    )?;
     Ok(Some(NpcAttackSkill {
         skill_id,
         categories: attrs
@@ -77,6 +85,7 @@ pub(super) fn npc(
         stage_durations_ms: stages.durations_ms.clone(),
         stage_anim_seqs: stages.animations,
         ignore_defence: attrs.authored_flag("ignoreDefence"),
+        breaks_immunity: attrs.authored_flag("breakInvincible"),
         fallbacks: NpcAttackFallbacks {
             hit_delay: hit <= 0,
             range: authored_range <= 0.0 && area_range <= 0.0,
@@ -87,5 +96,6 @@ pub(super) fn npc(
             .parse::<f32>()
             .is_ok_and(|attack| attack <= 0.0),
         target_abnormalities,
+        own_side,
     }))
 }

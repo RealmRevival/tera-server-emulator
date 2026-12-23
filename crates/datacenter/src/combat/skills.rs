@@ -171,6 +171,10 @@ pub struct SkillArea {
     /// `height` counts from the ground under each target, not from the caster.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub on_ground: bool,
+    /// Its `(targeting, area)` place, set in NPC skills of which an area strikes only some of
+    /// the creatures it reaches (`combat/npc/target_conditions.tsv`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<(u32, u32)>,
     /// The fixed change of HP it causes besides its attack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hp_change: Option<AreaHpChange>,
@@ -661,6 +665,9 @@ pub struct TargetAbnormality {
     /// It comes with the `second_hit` around the struck target, not with the first strike.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub second_hit: bool,
+    /// The [`place`](SkillArea::place) of the area it comes with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<(u32, u32)>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]

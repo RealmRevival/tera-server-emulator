@@ -406,6 +406,7 @@ pub(super) fn strike_opponent(
                 continue;
             };
             let attempt = landing::Attempt {
+                breaks_immunity: false,
                 id,
                 landing: effect.landing,
                 strength: [tera_assets::class_reactions(class).abnormality_strength; 4],
@@ -469,6 +470,7 @@ pub(super) fn strike_opponent(
                 continue;
             }
             let attempt = landing::Attempt {
+                breaks_immunity: false,
                 id,
                 landing: Default::default(),
                 strength: [tera_assets::class_reactions(class).abnormality_strength; 4],

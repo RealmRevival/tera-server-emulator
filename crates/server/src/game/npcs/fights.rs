@@ -9,8 +9,8 @@ use std::{collections::HashMap, time::Instant};
 
 use tera_protocol::{packets::*, wire::Packet};
 
-use super::{NpcRegistry, NpcStatus, SpawnedNpc, WorldSpace, dist_sq_2d};
-use crate::online::{Online, WorkEvent};
+use super::{NpcRegistry, SpawnedNpc, WorldSpace, dist_sq_2d};
+use crate::online::Online;
 
 /// Where an NPC stood at the start of the tick, for target searches, hit checks and the AI's
 /// NPC selectors.
@@ -32,6 +32,8 @@ pub(super) struct NpcSnapshot {
     pub(super) abnormalities: Vec<u32>,
     /// In any hit reaction.
     pub(super) in_reaction: bool,
+    /// In a stagger, which does not throw it down.
+    pub(super) staggered: bool,
     pub(super) aggro_target: Option<i32>,
     /// In anger mode (`IsTargetInAnger`).
     pub(super) enraged: bool,
@@ -45,6 +47,10 @@ pub(super) struct PendingNpcHit {
     pub(super) categories: Vec<i32>,
     pub(super) damage: i64,
     pub(super) power: f64,
+    pub(super) fixed: crate::game::hp_change::FixedChange,
+    /// It comes from the target's own side, or the target itself: only `fixed` counts.
+    pub(super) own_side: bool,
+    pub(super) breaks_immunity: bool,
     pub(super) stats: crate::damage::Attacker,
     pub(super) type_factors: tera_datacenter::TypeFactors,
     pub(super) from: [f32; 3],
@@ -119,6 +125,7 @@ impl NpcRegistry {
                             .map(|&(id, _)| id)
                             .collect(),
                         in_reaction: npc.in_reaction(now),
+                        staggered: npc.is_staggered(now),
                         aggro_target: npc.aggro_target,
                         enraged: npc.is_enraged(now),
                     },
@@ -210,8 +217,9 @@ impl NpcRegistry {
         let target_size = target.template.size;
         let immunity = catalog
             .as_deref()
+            .filter(|_| !hit.breaks_immunity)
             .map_or_else(Default::default, |catalog| target.immunity(now, catalog));
-        if immunity.ignores_attacks() {
+        if immunity.ignores_attacks() && !hit.own_side {
             return;
         }
         let seen_from = |other| crate::skill_effects::Contact {
@@ -259,7 +267,25 @@ impl NpcRegistry {
         // Guards and companions are not meant to fall: their HP stops at 1.
         // A player's summon falls like any fighter.
         let floor = i64::from(target.template.is_villager && target.player_owner.is_none());
-        let left = target.absorb(crate::stats::scaled(amount.max(1), taken));
+        let fixed = hit.fixed.amount(target.max_hp);
+        let struck = if hit.own_side {
+            0
+        } else {
+            crate::stats::scaled(amount.max(1), taken)
+        };
+        if fixed > 0 {
+            let received = catalog.as_deref().map_or(1.0, |catalog| {
+                crate::skill_effects::healing_received(
+                    &target.skill_effects(now, catalog),
+                    crate::skill_effects::Contact::HEALING,
+                )
+            });
+            target.heal_by_skill(online, &hit, (hit_id, attacker_template), fixed, received);
+        }
+        if struck == 0 && fixed >= 0 {
+            return;
+        }
+        let left = target.absorb(struck.saturating_add((-fixed).max(0)));
         let applied = if immunity.blocks_hit_damage() {
             0
         } else {
@@ -317,44 +343,53 @@ impl NpcRegistry {
             }
             return;
         }
-        let credited = target
-            .last_player_attacker
-            .and_then(|id| online.players.get(&id))
-            .filter(|player| space.contains_player(player.id, player.zone));
-        if let Some(player) = credited {
-            let _ = player.work_mailbox.try_send(WorkEvent::NpcKilled {
-                npc_id: hit.target,
-                xyz: target.xyz,
-                template: Box::new(target.template.clone()),
-            });
-        }
-        target.die(now);
-        target.set_state(online, NpcStatus::Dead, 0);
-        let (space, key) = (target.space, target.template.key);
-        if let Ok(frame) = (S_DESPAWN_NPC {
-            GameId: hit.target,
-            X: target.xyz[0],
-            Y: target.xyz[1],
-            Z: target.xyz[2],
-            Type: 5,
-            ..Default::default()
-        })
-        .encode()
-        {
-            target.broadcast(online, &frame);
-        }
+        let fought = target.last_player_attacker;
         for npc in self.npcs.values_mut() {
             if npc.npc_target == Some(hit.target) {
                 npc.npc_target = None;
             }
         }
-        self.notify_party_death(space, key);
-        self.check_hp_triggers(hit.target);
-        self.forget_if_scripted(hit.target);
+        self.finish_npc(online, hit.target, [fought, None], now);
     }
 }
 
 impl SpawnedNpc {
+    /// Gains the fixed `amount` a skill of its own side gives, times `received`, and shows it.
+    fn heal_by_skill(
+        &mut self,
+        online: &Online,
+        hit: &PendingNpcHit,
+        (hit_id, attacker_template): (u32, u32),
+        amount: i64,
+        received: f64,
+    ) {
+        let gain = (amount as f64 * received) as i64;
+        let healed = self.hp.saturating_add(gain).min(self.max_hp) - self.hp;
+        self.hp += healed;
+        let result = S_EACH_SKILL_RESULT {
+            Source: hit.attacker,
+            Target: hit.target,
+            TemplateId: attacker_template,
+            SkillId: hit.skill_id,
+            OriginSkill: hit.skill_id,
+            Id: hit_id,
+            Value: gain,
+            Type: super::combat::HEALED,
+            ..Default::default()
+        };
+        let change = S_CREATURE_CHANGE_HP {
+            CurHp: self.hp,
+            MaxHp: self.max_hp,
+            Diff: healed,
+            Target: hit.target,
+            Source: hit.attacker,
+            ..Default::default()
+        };
+        for frame in [result.encode(), change.encode()].into_iter().flatten() {
+            self.broadcast(online, &frame);
+        }
+    }
+
     /// One combat step against a player (`target.0`) or an NPC (`target.1`): a scripted move,
     /// the flee rule, an attack or the approach.
     pub(super) fn engage(

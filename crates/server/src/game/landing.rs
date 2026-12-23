@@ -58,6 +58,8 @@ pub struct Attempt {
     pub shift: Shift,
     /// Factor for the number of targets struck at once.
     pub crowd: f64,
+    /// No immunity of the target helps (`Skill@breakInvincible`).
+    pub breaks_immunity: bool,
 }
 
 /// The struck creature.
@@ -152,11 +154,12 @@ pub fn judge(
             SILENT
         };
     }
-    if time <= 0.0
-        || target
-            .immunity
-            .refuses_silently(catalog.abnormality_takes_control(id))
-    {
+    let immunity = if attempt.breaks_immunity {
+        Immunity::default()
+    } else {
+        target.immunity
+    };
+    if time <= 0.0 || immunity.refuses_silently(catalog.abnormality_takes_control(id)) {
         return SILENT;
     }
     // Buffs always work, and never for less than their time.
@@ -168,7 +171,7 @@ pub fn judge(
         return SILENT;
     }
     if tera_assets::abnormality_in_categories(id, target.immune_categories)
-        || target.immunity.refuses_debuffs()
+        || immunity.refuses_debuffs()
         || wards_off(catalog, target.running, &traits.categories)
     {
         return fails(Reason::Immune);
@@ -250,6 +253,7 @@ mod tests {
             strength: [strength; 4],
             shift: Shift::default(),
             crowd: 1.0,
+            breaks_immunity: false,
         }
     }
 

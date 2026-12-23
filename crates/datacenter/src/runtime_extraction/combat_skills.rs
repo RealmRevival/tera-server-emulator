@@ -370,8 +370,8 @@ fn area_offset(attrs: &Attributes) -> f32 {
 /// Skills of items and other common ones belong to this template.
 const COMMON_TEMPLATE: u32 = 9_999;
 
-/// Largest `HpDiff` that means a share of the maximum HP. GF ships only the value; in the older
-/// data, which names the method, shares go up to 5 and points begin at 10.
+/// Largest `HpDiff` that means a share of the maximum HP; greater values are points. GF ships
+/// the value without its meaning.
 const MOST_SHARE: f64 = 5.0;
 
 /// `Effect/HpDiff` of an area. `rule` knows the exceptions.
@@ -381,7 +381,7 @@ fn hp_change(
     targeting: u32,
     rule: tera_assets::HpRule,
 ) -> io::Result<Option<crate::combat::AreaHpChange>> {
-    let Some(effect) = effect else {
+    let Some(effect) = effect.filter(|_| !rule.unknown) else {
         return Ok(None);
     };
     let mut change = crate::combat::AreaHpChange {

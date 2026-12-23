@@ -73,22 +73,26 @@ pub(super) fn player(
     let Impacts {
         strikes: impacts,
         areas,
+        ..
     } = read_impacts(
         doc,
         skill,
         rate,
         total_atk,
         &|place| tera_assets::skill_area_reactions(template_id, skill_id, place),
-        // No player skill has an area that wide.
-        &|_| tera_assets::WideArea::default(),
+        None,
     )?;
     // Keep the first authored area if multiple areas have the same maximum radius.
     let largest_area = areas.iter().rev().max_by(|a, b| a.0.total_cmp(&b.0));
     let type_factors = type_factors(attrs);
-    let (self_abnormalities, target_abnormalities) =
-        skill_abnormalities(doc, skill, attrs, rate, &|id| {
-            tera_assets::skill_abnormality_landing(template_id, skill_id, id)
-        })?;
+    let (self_abnormalities, target_abnormalities) = skill_abnormalities(
+        doc,
+        skill,
+        attrs,
+        rate,
+        &|id| tera_assets::skill_abnormality_landing(template_id, skill_id, id),
+        false,
+    )?;
     let max_charge_ms = charge_limit_ms(doc, skill, rate)?;
     let is_projectile = matches!(kind, "projectile" | "userslug" | "chainProjectile");
     Ok(PlayerSkill {

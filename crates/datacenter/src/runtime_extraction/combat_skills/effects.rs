@@ -10,6 +10,7 @@ pub(super) fn skill_abnormalities(
     attrs: &Attributes,
     rate: f32,
     landing: &dyn Fn(u32) -> tera_assets::AbnormalityLanding,
+    keep_places: bool,
 ) -> io::Result<(Vec<SelfAbnormality>, Vec<crate::combat::TargetAbnormality>)> {
     let mut out = Vec::new();
     let mut targets = Vec::new();
@@ -32,10 +33,13 @@ pub(super) fn skill_abnormalities(
             primary_times.insert(timing.number("id"), timing.integer("time", 0));
         }
     }
+    let mut listed = 0;
     for targeting in doc.children(targetings)? {
         if doc.name(targeting)? != "Targeting" {
             continue;
         }
+        let index = listed;
+        listed += 1;
         let timing = fields(doc, Some(targeting))?;
         let on_hit = timing.text("type") == "second_hit";
         let time = if on_hit {
@@ -51,10 +55,13 @@ pub(super) fn skill_abnormalities(
         let Some(areas) = first_child(doc, Some(targeting), "AreaList")? else {
             continue;
         };
+        let mut place = 0;
         for area in doc.children(areas)? {
             if doc.name(area)? != "Area" {
                 continue;
             }
+            let here = (index, place);
+            place += 1;
             let area_fields = fields(doc, Some(area))?;
             let kind = area_fields.text("type");
             let caster = kind == "me";
@@ -86,6 +93,7 @@ pub(super) fn skill_abnormalities(
                         abnormality_id: id as u32,
                         landing: landing(id as u32).into(),
                         second_hit: on_hit,
+                        place: keep_places.then_some(here),
                     };
                     if !targets.contains(&effect) {
                         targets.push(effect);
@@ -150,6 +158,7 @@ pub(super) fn friendly_areas(
     let points = tera_assets::HpRule {
         points: template_id > COMMON_TEMPLATE,
         split: false,
+        ..Default::default()
     };
     let mut index = 0;
     for targeting in doc.children(targetings)? {
@@ -336,6 +345,7 @@ pub(super) fn ally_zone(
         ignore_defence: false,
         needs_sight: false,
         on_ground: false,
+        place: None,
         hp_change: None,
         reaction: None,
     }))

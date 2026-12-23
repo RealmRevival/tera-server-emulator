@@ -9,6 +9,8 @@ pub(super) struct Impacts {
     pub(super) strikes: Vec<SkillImpact>,
     /// Every authored area as `(radius, angle, offset)`, those for allies too.
     pub(super) areas: Vec<(f32, f32, f32)>,
+    /// Areas of NPC skills that change the HP of the caster's own side.
+    pub(super) own_side: Vec<crate::combat::OwnSideChange>,
 }
 
 pub(super) fn read_impacts(
@@ -17,9 +19,10 @@ pub(super) fn read_impacts(
     rate: f32,
     total_atk: f64,
     motions: &dyn Fn((u32, u32)) -> Option<tera_assets::AreaReactions>,
-    wide: &dyn Fn((u32, u32)) -> tera_assets::WideArea,
+    npc: Option<(u16, u32, u32)>,
 ) -> io::Result<Impacts> {
     let mut result = Impacts::default();
+    let keep_places = npc.is_some_and(tera_assets::npc_skill_has_conditions);
     let Some(targetings) = targeting_list(doc, skill)? else {
         return Ok(result);
     };
@@ -64,14 +67,23 @@ pub(super) fn read_impacts(
             result.areas.push((radius, angle.min(360.0), offset));
             // Areas for the caster, allies and parties heal and buff; they strike nobody.
             let kind = attrs.text("type");
-            if !kind.is_empty() && !strikes_enemies(kind) {
+            let strikes = kind.is_empty() || strikes_enemies(kind);
+            let own_side = crate::combat::OwnSide::parse(kind).filter(|_| !strikes);
+            if !strikes && (own_side.is_none() || npc.is_none()) {
                 continue;
             }
             // The sign only tells which way a sweep turns; a zero angle reaches nothing.
             if angle == 0.0 {
                 continue;
             }
-            let effect = fields(doc, first_child(doc, Some(area), "Effect")?)?;
+            let effects = first_child(doc, Some(area), "Effect")?;
+            let hp_change = match npc {
+                Some(skill) => {
+                    hp_change(doc, effects, index, tera_assets::npc_hp_rule(skill, here))?
+                }
+                None => None,
+            };
+            let effect = fields(doc, effects)?;
             let pushes = fields(doc, first_child(doc, Some(area), "Reaction")?)?;
             let rate = |name| finite(pushes.float_or_text(name), 0.0).max(0.0);
             let rates = (
@@ -81,7 +93,9 @@ pub(super) fn read_impacts(
             );
             let reaction = motions(here)
                 .and_then(|motions| crate::combat::AreaReaction::authored(rates, motions));
-            let wide = wide(here);
+            let wide = npc.map_or_else(Default::default, |skill| {
+                tera_assets::npc_wide_area(skill, here)
+            });
             let area = SkillArea {
                 atk: finite(effect.float("atk", 0.0), 0.0).max(0.0),
                 players_only: kind == "pvp",
@@ -89,9 +103,36 @@ pub(super) fn read_impacts(
                 ignore_defence: attrs.authored_flag("subIgnoreDefence"),
                 needs_sight: wide.needs_sight,
                 on_ground: wide.on_ground,
+                place: keep_places.then_some(here),
+                hp_change,
                 reaction,
                 ..shape(&attrs, radius)
             };
+            if let Some(side) = own_side {
+                if hp_change.is_some() {
+                    result.own_side.push(crate::combat::OwnSideChange {
+                        delay_ms: delay,
+                        side,
+                        area,
+                    });
+                }
+                continue;
+            }
+            // An area for everybody also strikes the caster's own side. Here it matters where
+            // a condition names the NPCs it is meant for.
+            let names_npcs = npc
+                .and_then(|skill| tera_assets::npc_target_condition(skill, here))
+                .is_some_and(|condition| !condition.targets.is_empty());
+            if let Some(side) = crate::combat::OwnSide::among_all(kind)
+                && names_npcs
+                && hp_change.is_some()
+            {
+                result.own_side.push(crate::combat::OwnSideChange {
+                    delay_ms: delay,
+                    side,
+                    area,
+                });
+            }
             if follow_up {
                 follow_ups
                     .entry((id, delay))

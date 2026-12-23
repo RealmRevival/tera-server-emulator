@@ -1933,6 +1933,7 @@ mod tests {
             health,
             abnormalities,
             in_reaction: template == 22,
+            staggered: false,
             aggro_target: (template == 30).then_some(7),
             enraged: false,
         };
@@ -2096,6 +2097,64 @@ mod tests {
     }
 
     #[test]
+    fn nightmare_rk_9_wipes_only_with_its_mark() {
+        let mut catalog = catalog(
+            &[(9_350_074, 48_074), (9_350_075, 48_075)],
+            &[
+                (
+                    "npcs.tsv",
+                    "header\n935\t3000\t1\t65\t1000\t1\t0\tRK-9\t0\t0\t0\t0\t0\t0\t0\t0\t2\t0\t0\t0\t[]\n",
+                ),
+                (
+                    "npc_skills.json",
+                    r#"[{"HuntingZoneId":935,"TemplateId":3000,"Skills":[
+                        {"SkillId":1321,"AttackRange":500},{"SkillId":1322,"AttackRange":500}]}]"#,
+                ),
+            ],
+        );
+        catalog.load_embedded_world_content().unwrap();
+        let now = Instant::now();
+        // What follows skill 1321 while the boss carries `marks`.
+        let next = |marks: &[u32]| {
+            let mut registry = super::super::NpcRegistry::default();
+            let mut online = Online::default();
+            let key = tera_datacenter::QuestNpc {
+                hunting_zone_id: 935,
+                template_id: 3000,
+            };
+            let space = WorldSpace::Shared(5);
+            registry.gm_spawn(&online, &catalog, space, (key, 1), ([0.0; 3], 0));
+            let npc = registry.npcs.values_mut().next().unwrap();
+            let mut player = super::super::tick_bench::player(1, 5, Default::default());
+            (player.x, player.y) = (100.0, 0.0);
+            online.players.insert(1, player);
+            npc.add_aggro(1, 100.0);
+            let until = now + Duration::from_secs(90);
+            npc.abnormalities
+                .extend(marks.iter().map(|&mark| (mark, until)));
+            let views = npc.hate_list_views(&online);
+            let world = AiWorld {
+                online: Some(&online),
+                catalog: Some(&catalog),
+                ..AiWorld::default()
+            };
+            npc.combat_ai.started = Some(now);
+            npc.combat_ai.queued = Some(Queued {
+                work: 220,
+                checked: false,
+            });
+            let first = npc.choose_work_for(views[0], &views, world, now);
+            assert!(matches!(first, Chosen::Act(NpcAiAction::Skill(1321))));
+            npc.combat_ai.finish_work(0.0);
+            npc.choose_work_for(views[0], &views, world, now)
+        };
+        let wipes = |chosen: Chosen| matches!(chosen, Chosen::Act(NpcAiAction::Skill(1322)));
+        assert!(!wipes(next(&[])));
+        assert!(wipes(next(&[9_350_074])));
+        assert!(!wipes(next(&[9_350_074, 9_350_075])));
+    }
+
+    #[test]
     fn last_target_returns_to_the_player_a_selector_chose() {
         let fixture = Fixture::new();
         let views = [
@@ -2151,6 +2210,7 @@ mod tests {
             health: 1.0,
             abnormalities: Vec::new(),
             in_reaction: false,
+            staggered: false,
             aggro_target: None,
             enraged: false,
         };

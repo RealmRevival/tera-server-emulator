@@ -12,15 +12,29 @@ impl NpcRegistry {
         by: Option<i32>,
         now: Instant,
     ) {
+        if let Some(npc) = self.npcs.get(&npc_id) {
+            let fought = npc.aggro_target.or(npc.last_player_attacker);
+            self.finish_npc(online, npc_id, [by, fought], now);
+        }
+    }
+
+    /// The end of an NPC no player's hit kills: the first of these players who is still there
+    /// gets the kill credit, its action ends, and the events of its space hear of it.
+    pub(in crate::game::npcs) fn finish_npc(
+        &mut self,
+        online: &Online,
+        npc_id: u64,
+        credit: [Option<i32>; 2],
+        now: Instant,
+    ) {
         let Some(npc) = self.npcs.get_mut(&npc_id).filter(|npc| npc.alive) else {
             return;
         };
-        let fought = npc.aggro_target.or(npc.last_player_attacker);
         let cancelled = npc.die(now);
         // Only credit a scripted `killNpc` (e.g. Argon Predator 828:5000 when the spike dies) to
         // a player who actually fought/damaged that NPC; unaggroed cleanup kills (e.g. remaining
         // Agitated Ghilliedhus 827:5017 after Varkas dies) drop no loot and award no XP.
-        let credited = [by, fought].into_iter().flatten().find_map(|id| {
+        let credited = credit.into_iter().flatten().find_map(|id| {
             let player = online.players.get(&id)?;
             npc.space
                 .contains_player(player.id, player.zone)

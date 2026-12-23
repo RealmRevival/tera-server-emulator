@@ -5,6 +5,9 @@
 use super::*;
 use crate::game::{block, landing};
 
+/// `S_EACH_SKILL_RESULT` type of a hit that heals.
+pub(in crate::game::npcs) const HEALED: i16 = 2;
+
 pub(super) fn resolve_attack_hit(
     npc: &SpawnedNpc,
     attack: &ActiveNpcAttack,
@@ -15,7 +18,7 @@ pub(super) fn resolve_attack_hit(
     timing: Option<&crate::timing::Trace>,
 ) -> PlayerHits {
     // Allied villagers never damage players.
-    if npc.template.is_villager {
+    if npc.template.is_villager || impact.own_side.is_some() {
         return PlayerHits::default();
     }
     let space = npc.space;
@@ -34,30 +37,29 @@ pub(super) fn resolve_attack_hit(
 
     // Collect every living player standing inside the impact area (including bystanders when a
     // monster is fighting an allied NPC or another party member), ordered nearest-first.
-    let mut victims: Vec<(i32, f32)> = online
+    let mut victims: Vec<(i32, f32, Vec<Taken>)> = online
         .players
         .values()
-        .filter(|target| {
+        .filter_map(|target| {
             let at = [target.x, target.y, target.z];
             let sees = target.visible_npcs.contains(&npc_gid);
-            space.contains_player(target.id, target.zone)
+            let exposed = space.contains_player(target.id, target.zone)
                 && target.targetable()
                 && (sees || npc.out_of_view(at))
                 && !target
                     .skill_hit_invincibility
                     .as_ref()
                     .is_some_and(|window| window.blocks(impact.at, &attack.categories))
-                && !((impact.power > 0.0 || impact.damage > 0)
-                    && target.incoming_stats.immunity().ignores_attacks())
-                && if sees {
-                    attack.reaches(impact, player_body(at))
-                } else {
-                    attack.reaches_unseen(impact, npc.template.scale, player_body(at))
-                }
-        })
-        .map(|target| {
-            let d2 = dist_sq_3d(npc_xyz, [target.x, target.y, target.z]);
-            (target.id, d2)
+                && !(impact.harms()
+                    && !attack.breaks_immunity
+                    && target.incoming_stats.immunity().ignores_attacks());
+            if !exposed {
+                return None;
+            }
+            let subject = (!impact.conditions.is_empty()).then(|| Subject::player(target, catalog));
+            let wide = (!sees).then_some(npc.template.scale);
+            let taken = attack.taking(impact, player_body(at), subject.as_ref(), wide);
+            (!taken.is_empty()).then(|| (target.id, dist_sq_3d(npc_xyz, at), taken))
         })
         .collect();
     if victims.is_empty() {
@@ -67,15 +69,7 @@ pub(super) fn resolve_attack_hit(
         a.1.total_cmp(&b.1)
             .then_with(|| (b.0 == attack.target_id).cmp(&(a.0 == attack.target_id)))
     });
-    let max_targets = impact
-        .areas
-        .iter()
-        .map(|area| area.max_targets as usize)
-        .max()
-        .unwrap_or(0);
-    if max_targets > 0 && victims.len() > max_targets {
-        victims.truncate(max_targets);
-    }
+    victims.truncate(impact.most_targets().unwrap_or(usize::MAX));
 
     let own_effects = catalog.map_or_else(Vec::new, |catalog| {
         npc.skill_effects(Instant::now(), catalog)
@@ -95,12 +89,26 @@ pub(super) fn resolve_attack_hit(
         other: None,
         ..attacked
     };
+    // Whom an area takes counts for its limit and for a split loss, even if its condition fails.
+    let targets = victims.len();
+    let areas_on: std::collections::HashMap<i32, Vec<&SkillArea>> = victims
+        .iter()
+        .map(|(id, _, taken)| {
+            let striking = taken.iter().filter(|it| it.strikes);
+            (*id, striking.map(|it| it.area).collect::<Vec<_>>())
+        })
+        .filter(|(_, areas)| !areas.is_empty())
+        .collect();
+    let struck: Vec<i32> = victims
+        .iter()
+        .map(|&(id, ..)| id)
+        .filter(|id| areas_on.contains_key(id))
+        .collect();
     let stops = |target: &crate::online::Player, stance: &crate::online::BlockStance| {
         let xyz = [target.x, target.y, target.z];
         stance.covers(xyz, target.heading, npc_xyz, attack.blockable_all_around)
-            && (stance.wall.is_some() || !attack.ignores_block(impact, player_body(xyz)))
+            && (stance.wall.is_some() || !attack.ignores_block(&areas_on[&target.id]))
     };
-    let struck: Vec<i32> = victims.iter().map(|&(id, _)| id).collect();
     let sheltered = block::sheltered(online, &struck, |target| {
         target
             .block
@@ -109,14 +117,15 @@ pub(super) fn resolve_attack_hit(
     });
     let mut outcome = PlayerHits::default();
     for player_id in struck {
+        let areas = &areas_on[&player_id][..];
+        let power = impact.power_of(areas);
         let Some(target) = online.players.get_mut(&player_id) else {
             continue;
         };
         let target_gid = target.game_id();
         let target_xyz = [target.x, target.y, target.z];
         let shelter = sheltered.get(&player_id).copied();
-        let ignores_blocks =
-            target.block.is_some() && attack.ignores_block(impact, player_body(target_xyz));
+        let ignores_blocks = target.block.is_some() && attack.ignores_block(areas);
         // A sheltered player who holds a block uses it whatever side the attack comes from.
         let blocks = target
             .block
@@ -126,7 +135,11 @@ pub(super) fn resolve_attack_hit(
         let hit_id = *next_hit_id;
         let before_hp = target.hp;
         let sheet = target.incoming_stats.sheet();
-        let immunity = target.incoming_stats.immunity();
+        let immunity = if attack.breaks_immunity {
+            Default::default()
+        } else {
+            target.incoming_stats.immunity()
+        };
         let direction =
             crate::damage::Direction::from_positions(target_xyz, target.heading, npc_xyz);
         let defence = crate::passive_conditions::Defence {
@@ -139,7 +152,7 @@ pub(super) fn resolve_attack_hit(
             critical: false,
         };
         let mut critical = false;
-        let damage = if impact.power > 0.0 {
+        let damage = if power > 0.0 {
             let defender = crate::damage::Defender::player(
                 target.class,
                 target.level,
@@ -148,7 +161,7 @@ pub(super) fn resolve_attack_hit(
             )
             .with_stats(&sheet);
             let hit = crate::damage::Hit {
-                power: impact.power,
+                power,
                 physical_factor: f64::from(attack.type_factors.physical),
                 magical_factor: f64::from(attack.type_factors.magical),
                 damage_type: attack.type_factors.damage_type,
@@ -196,6 +209,13 @@ pub(super) fn resolve_attack_hit(
             // The area only applies effects.
             0
         };
+        // No block stops a fixed loss but a Shield Wall.
+        let walled = blocks && target.block.is_some_and(|stance| stance.wall.is_some());
+        let fixed = if walled {
+            0
+        } else {
+            FixedChange::of(areas.iter().copied(), targets).amount(target.max_hp)
+        };
         let mut defend_frame = None;
         let damage = if blocks {
             let blocked = target.block_hit(block::Hit {
@@ -214,7 +234,7 @@ pub(super) fn resolve_attack_hit(
                 .encode()
                 .ok()
             });
-            if blocked.damage <= 0 {
+            if blocked.damage <= 0 && fixed == 0 {
                 if let Some(frame) = defend_frame {
                     npc.tell(online, player_id, &frame);
                 }
@@ -245,7 +265,11 @@ pub(super) fn resolve_attack_hit(
                 damage: thrown_back,
             });
         }
+        // The loss follows the attack: the shield meets it last.
+        let loss = (-fixed).max(0);
+        let damage = damage.saturating_add(loss);
         let absorbed = target.absorb(damage);
+        let fixed_left = loss.min(damage - absorbed);
         if absorbed > 0
             && let Ok(frame) = (S_ABNORMALITY_DAMAGE_ABSORB {
                 Target: target.game_id(),
@@ -275,12 +299,18 @@ pub(super) fn resolve_attack_hit(
         let new_hp = target.hp;
         let max_hp = target.max_hp;
         let applied = before_hp - new_hp;
+        // The hit shows the last change, which is the fixed one.
+        let shown = match loss {
+            0 => applied,
+            _ if unharmed => 0,
+            _ => fixed_left,
+        };
         let died = new_hp == 0 && before_hp > 0;
         let target_mailbox = target.mailbox.clone();
         let target_work_mailbox = target.work_mailbox.clone();
         // What leaks through a block neither pushes nor carries abnormalities; allies beside it
         // get them.
-        let lands = applied > 0 || absorbed > 0 || unharmed || impact.power <= 0.0;
+        let lands = applied > 0 || absorbed > 0 || unharmed || power <= 0.0;
         let (mut afflictions, mut notices) = (Vec::new(), Vec::new());
         let mut reaction = None;
         let interrupted = target.action.clone();
@@ -288,8 +318,9 @@ pub(super) fn resolve_attack_hit(
             let mut roll = crate::damage::SplitMix(
                 ((u64::from(hit_id) << 32) ^ npc_gid ^ attack.skill_id).rotate_left(29),
             );
-            let area = attack
-                .push(impact, player_body(target_xyz))
+            let area = areas
+                .first()
+                .and_then(|area| area.reaction)
                 .filter(|_| shelter.is_none() && !immunity.blocks_reactions());
             let push = area.as_ref().map(|area| crate::online::Push {
                 area,
@@ -314,7 +345,10 @@ pub(super) fn resolve_attack_hit(
                 .and_then(|push| target.knock_down(catalog, push, &mut roll));
             let down = target.is_down(Instant::now());
             let mut held = target.is_held(catalog);
-            for effect in &impact.abnormalities {
+            let from_these = |effect: &&tera_datacenter::TargetAbnormality| {
+                effect.place.is_none() || areas.iter().any(|area| area.place == effect.place)
+            };
+            for effect in impact.abnormalities.iter().filter(from_these) {
                 let id = effect.abnormality_id;
                 let Some(duration_ms) = catalog.abnormality_duration(id) else {
                     continue;
@@ -325,6 +359,7 @@ pub(super) fn resolve_attack_hit(
                     strength: own_stats.abnormality_strength,
                     shift: Default::default(),
                     crowd: 1.0,
+                    breaks_immunity: attack.breaks_immunity,
                 };
                 match target.judge_landing(catalog, &attempt, down, &mut roll) {
                     landing::Verdict::Lands(time) => {
@@ -403,7 +438,7 @@ pub(super) fn resolve_attack_hit(
                 SkillId: attack.skill_id,
                 OriginSkill: attack.skill_id,
                 Id: hit_id,
-                Value: applied,
+                Value: shown,
                 Type: 1,
                 DamageType: 1,
                 Crit: critical,
@@ -439,6 +474,36 @@ pub(super) fn resolve_attack_hit(
             }
             for notice in notices {
                 let _ = target_mailbox.try_send(notice);
+            }
+        }
+        if fixed > 0
+            && !died
+            && let Some(target) = online.players.get_mut(&player_id)
+        {
+            let gain = (fixed as f64 * target.incoming_stats.healing_received()) as i64;
+            let healed = target.hp.saturating_add(gain).min(target.max_hp) - target.hp;
+            target.hp += healed;
+            let result = S_EACH_SKILL_RESULT {
+                Source: npc_gid,
+                Target: target_gid,
+                TemplateId: npc_template_id,
+                SkillId: attack.skill_id,
+                OriginSkill: attack.skill_id,
+                Id: hit_id,
+                Value: gain,
+                Type: HEALED,
+                ..Default::default()
+            };
+            let change = S_CREATURE_CHANGE_HP {
+                CurHp: target.hp,
+                MaxHp: target.max_hp,
+                Diff: healed,
+                Target: target_gid,
+                Source: npc_gid,
+                ..Default::default()
+            };
+            for frame in [result.encode(), change.encode()].into_iter().flatten() {
+                npc.tell(online, player_id, &frame);
             }
         }
         if died {
@@ -492,54 +557,115 @@ pub(super) struct PlayerHits {
     pub(super) recoils: Vec<crate::npcs::fights::Recoil>,
 }
 
-/// Every opposing NPC reached by this impact's area (up to `max_targets`), ordered nearest-first.
-pub(super) fn npc_hits(
+/// An NPC an impact may reach.
+pub(super) struct Candidate<'a> {
+    pub(super) id: u64,
+    pub(super) body: Body,
+    /// Set when the impact has conditions.
+    pub(super) subject: Option<Subject<'a>>,
+}
+
+/// Every NPC among `candidates` reached by this impact (up to the most targets of its areas),
+/// nearest first: opponents, or the attacker's own side for an impact that is meant for it.
+pub(super) fn npc_hits<'a>(
     npc: &SpawnedNpc,
     attack: &ActiveNpcAttack,
     impact: &NpcImpact,
-    index: &crate::npcs::fights::NpcIndex,
+    candidates: impl IntoIterator<Item = Candidate<'a>>,
+    catalog: Option<&'a tera_datacenter::RuntimeCatalog>,
 ) -> Vec<crate::npcs::fights::PendingNpcHit> {
     let npc_xyz = attack.position_at(impact.at);
-    let mut victims: Vec<(u64, [f32; 3], f32)> = index
-        .iter()
-        .filter(|&(&id, other)| {
-            id != npc.game_id
-                && other.space == npc.space
-                && !other.returning
-                && if npc.template.is_villager {
-                    other.hostile
-                } else {
-                    other.ally_fighter
+    let itself = Candidate {
+        id: npc.game_id,
+        body: npc.body(),
+        subject: (!impact.conditions.is_empty()).then(|| npc.subject(Instant::now(), catalog)),
+    };
+    let taking = |it: Candidate| {
+        let taken = attack.taking(impact, it.body, it.subject.as_ref(), None);
+        (!taken.is_empty()).then_some((it.id, it.body, taken))
+    };
+    let mut victims: Vec<(u64, Body, Vec<Taken>)> = match impact.own_side {
+        // The caster is struck wherever the area lies.
+        Some(OwnSide::Caster) => {
+            let on_itself = impact.areas.iter().map(|area| {
+                let asked = impact.condition(area).zip(itself.subject.as_ref());
+                Taken {
+                    area,
+                    strikes: asked
+                        .is_none_or(|(asks, who)| who.is_taken(asks) && who.is_struck(asks)),
                 }
-                && attack.reaches(impact, other.body)
-        })
-        .map(|(&id, other)| (id, other.xyz, dist_sq_3d(npc_xyz, other.xyz)))
-        .collect();
+            });
+            vec![(itself.id, itself.body, on_itself.collect())]
+        }
+        side => candidates
+            .into_iter()
+            .chain((side == Some(OwnSide::Allies)).then_some(itself))
+            .filter_map(taking)
+            .collect(),
+    };
     victims.sort_by(|a, b| {
-        a.2.total_cmp(&b.2)
+        let distance = |body: &Body| dist_sq_3d(npc_xyz, body.center);
+        distance(&a.1)
+            .total_cmp(&distance(&b.1))
             .then_with(|| (Some(b.0) == attack.target_npc).cmp(&(Some(a.0) == attack.target_npc)))
     });
-    let max_targets = impact
-        .areas
-        .iter()
-        .map(|area| area.max_targets as usize)
-        .max()
-        .unwrap_or(0);
-    if max_targets > 0 && victims.len() > max_targets {
-        victims.truncate(max_targets);
-    }
+    victims.truncate(impact.most_targets().unwrap_or(usize::MAX));
+    let targets = victims.len();
     victims
         .into_iter()
-        .map(|(target, _, _)| crate::npcs::fights::PendingNpcHit {
+        .filter_map(|(target, _, taken)| {
+            let striking = taken.iter().filter(|it| it.strikes);
+            let areas: Vec<_> = striking.map(|it| it.area).collect();
+            (!areas.is_empty()).then_some((target, areas))
+        })
+        .map(|(target, areas)| crate::npcs::fights::PendingNpcHit {
             attacker: npc.game_id,
             target,
             skill_id: attack.skill_id,
             categories: attack.categories.clone(),
             damage: impact.damage,
-            power: impact.power,
+            power: impact.power_of(&areas),
+            fixed: FixedChange::of(areas, targets),
+            own_side: impact.own_side.is_some(),
+            breaks_immunity: attack.breaks_immunity,
             stats: attack.attacker,
             type_factors: attack.type_factors,
             from: npc_xyz,
         })
         .collect()
+}
+
+/// The NPCs of `index` that an impact of `npc` may strike, or help when it is for its own side.
+pub(super) fn npc_candidates<'a>(
+    npc: &SpawnedNpc,
+    impact: &NpcImpact,
+    index: &'a crate::npcs::fights::NpcIndex,
+    catalog: Option<&'a tera_datacenter::RuntimeCatalog>,
+) -> impl Iterator<Item = Candidate<'a>> + use<'a> {
+    let conditional = !impact.conditions.is_empty();
+    let (own_id, space) = (npc.game_id, npc.space);
+    let hostile = npc.template.is_villager == impact.own_side.is_none();
+    index
+        .iter()
+        .filter(move |&(&id, other)| {
+            id != own_id
+                && other.space == space
+                && !other.returning
+                && if hostile {
+                    other.hostile
+                } else {
+                    other.ally_fighter
+                }
+        })
+        .map(move |(&id, other)| Candidate {
+            id,
+            body: other.body,
+            subject: conditional.then(|| Subject {
+                npc: Some(other.key),
+                health: other.health,
+                running: other.abnormalities.clone(),
+                staggered: other.staggered,
+                catalog,
+            }),
+        })
 }

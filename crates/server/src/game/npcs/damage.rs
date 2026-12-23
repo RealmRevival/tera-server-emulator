@@ -272,6 +272,7 @@ impl NpcRegistry {
                 strength: skill.strength,
                 shift: skill.shift,
                 crowd,
+                breaks_immunity: false,
             };
             match npc.judge_landing(&catalog, &attempt, now, roll) {
                 Verdict::Lands(time) => scale *= time,

@@ -87,7 +87,9 @@ impl SpawnedNpc {
             }
             Chosen::Wait => return false,
             Chosen::Pause => return true,
-            Chosen::Rules => self.select_attack(dist, attack_range),
+            Chosen::Rules => {
+                self.select_attack(dist, attack_range, player.map(|player| player.max_hp))
+            }
         };
         // The client knows no other attacks than the authored ones, and one it does not know
         // crashes it: an NPC without any (a training dummy) stands still.
@@ -184,6 +186,14 @@ impl SpawnedNpc {
         }
         let duration_ms = duration_ms.max(stage_offset.as_millis() as u64);
         let end_xyz = stage_xyz;
+        let key = self.template.key;
+        let key = (key.hunting_zone_id, key.template_id, raw_skill_id);
+        let conditions_of = |areas: &[SkillArea]| {
+            let places = areas.iter().filter_map(|area| area.place);
+            places
+                .filter_map(|at| Some((at, tera_assets::npc_target_condition(key, at)?)))
+                .collect::<Vec<_>>()
+        };
         // Damage the gameplay rules set for this NPC, for hits without an authored power.
         let damage = self.template.behavior.attack_damage.max(0);
         // A skill without an area for enemies (a step, a buff, help for allies) strikes nobody.
@@ -205,6 +215,8 @@ impl SpawnedNpc {
                     .filter(|effect| effect.delay_ms as i32 == impact.delay_ms)
                     .copied()
                     .collect(),
+                own_side: None,
+                conditions: conditions_of(&impact.areas),
             })
             .collect();
         if impacts.is_empty() && damage > 0 {
@@ -218,8 +230,22 @@ impl SpawnedNpc {
                     ..Default::default()
                 }],
                 abnormalities: skill.target_abnormalities.clone(),
+                own_side: None,
+                conditions: Vec::new(),
             });
         }
+        impacts.extend(skill.own_side.iter().map(|change| NpcImpact {
+            at: now + Duration::from_millis(change.delay_ms.max(0) as u64),
+            damage: 0,
+            power: 0.0,
+            areas: vec![crate::game::hit_area::scaled(
+                change.area,
+                self.template.scale,
+            )],
+            abnormalities: Vec::new(),
+            own_side: Some(change.side),
+            conditions: conditions_of(&[change.area]),
+        }));
         impacts.sort_by_key(|impact| impact.at);
         let hit_at = impacts.first().map(|impact| impact.at);
         let ends_at = (now + Duration::from_millis(duration_ms))
@@ -229,6 +255,7 @@ impl SpawnedNpc {
         impacts.reverse();
         let categories = skill.categories.clone();
         let ignore_defence = skill.ignore_defence;
+        let breaks_immunity = skill.breaks_immunity;
         let type_factors = skill.type_factors;
         let blockable_all_around = tera_assets::npc_blockable_all_around(
             self.template.key.hunting_zone_id,
@@ -247,6 +274,7 @@ impl SpawnedNpc {
                 categories,
                 ignore_defence,
                 blockable_all_around,
+                breaks_immunity,
                 action_id,
                 started_at: now,
                 speed,

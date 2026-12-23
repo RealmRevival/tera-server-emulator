@@ -432,6 +432,54 @@ pub struct NpcAttackSkill {
     /// of its targeting.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub target_abnormalities: Vec<super::TargetAbnormality>,
+    /// `Skill@breakInvincible`: no immunity of the target helps against it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub breaks_immunity: bool,
+    /// Areas that change the HP of the caster or its allies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own_side: Vec<OwnSideChange>,
+}
+
+/// An area that heals or harms its caster's own side.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct OwnSideChange {
+    #[serde(default)]
+    pub delay_ms: i32,
+    pub side: OwnSide,
+    /// Holds the change in [`SkillArea::hp_change`](super::SkillArea::hp_change).
+    pub area: super::SkillArea,
+}
+
+/// Whom of its own side an area reaches (`Area@type`).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum OwnSide {
+    /// `me`: the caster, wherever the area lies.
+    Caster,
+    /// `ally`, `party`, `raid`: the caster and its allies.
+    Allies,
+    /// `allyExceptMe`, `partyExceptMe`, `raidExceptMe`.
+    OtherAllies,
+}
+
+impl OwnSide {
+    /// The part of the caster's own side in an area for everybody.
+    pub fn among_all(kind: &str) -> Option<Self> {
+        match kind.to_ascii_lowercase().as_str() {
+            "all" => Some(Self::Allies),
+            "allexceptme" => Some(Self::OtherAllies),
+            _ => None,
+        }
+    }
+
+    pub fn parse(kind: &str) -> Option<Self> {
+        match kind.to_ascii_lowercase().as_str() {
+            "me" => Some(Self::Caster),
+            "ally" | "party" | "raid" => Some(Self::Allies),
+            "allyexceptme" | "partyexceptme" | "raidexceptme" => Some(Self::OtherAllies),
+            _ => None,
+        }
+    }
 }
 
 impl NpcAttackSkill {

@@ -161,10 +161,12 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Remaining per-skill abnormality conditions.
 - [ ] Links of 22 abnormalities to a stat of the caster in periodic damage and healing, shields (227, 228) and damage multipliers (162); list in `docs/GF_115_DIFFERENCES.md`. The stats of a caster still around should count at every change of the holder's stats.
 - [ ] Healing by player skills beyond normal and lock-on skills: buffs on allies, heals that follow a hit, projectiles, charged heals, allied NPCs and summons.
-- [ ] `HpDiff` of monster skills, a fixed change of HP (14,440 areas of 5,657 skills): the server ignores it, and with it the damage of most beams and waves.
 - [ ] Abnormalities monsters put on themselves (shields, moods): the AI asks for them, and the works that depend on them never come.
 - [ ] AI works with several possible next works (454 works of 222 monsters): the tables hold one next work only, so these chains end.
 - [ ] AI data for the bosses that have none (3047:1000, 3055:1000, Kelsaik, Lumikan): they rotate through their avoidable attacks.
+- [ ] Lethal monster skills with an unknown target condition (`unknown` in `combat/npc/hp_changes.tsv`), among them those of Lumikan, Gardan, Harnovog, Desolarus and Hellen; they need GF evidence.
+- [ ] Monster areas for everybody (`all`, `allExceptMe`) that strike the monster's own side without naming NPCs.
+- [ ] Monster skills that strike at every `Targeting@interval`, and the projectiles of monsters.
 - [ ] Walls that shelter from ordinary monster areas, and heights counted from the ground (GF ships neither flag; only the areas in `combat/npc/wide_areas.tsv` have them).
 - [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; shove immunity (287) and the equipment lock (338).
 - [ ] Cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.

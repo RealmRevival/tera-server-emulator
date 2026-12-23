@@ -45,6 +45,25 @@ impl SpawnedNpc {
         self.reaction.as_ref().filter(|it| it.is_running(now))
     }
 
+    pub(super) fn is_staggered(&self, now: Instant) -> bool {
+        self.reacting(now).is_some_and(|it| !it.knockdown)
+    }
+
+    /// What the conditions of skills may ask of it.
+    pub(super) fn subject<'a>(
+        &self,
+        now: Instant,
+        catalog: Option<&'a RuntimeCatalog>,
+    ) -> crate::game::target_condition::Subject<'a> {
+        crate::game::target_condition::Subject {
+            npc: Some(self.template.key),
+            health: self.health_ratio(),
+            running: self.running(now).collect(),
+            staggered: self.is_staggered(now),
+            catalog,
+        }
+    }
+
     pub(super) fn is_down(&self, now: Instant) -> bool {
         self.reacting(now).is_some_and(|it| it.knockdown)
     }

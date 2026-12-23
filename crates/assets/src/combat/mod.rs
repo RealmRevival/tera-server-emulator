@@ -10,6 +10,7 @@ mod passivities;
 mod reactions;
 mod resources;
 mod skills;
+mod target_conditions;
 
 pub use abnormalities::*;
 pub use classes::*;
@@ -21,3 +22,4 @@ pub use passivities::*;
 pub use reactions::*;
 pub use resources::*;
 pub use skills::*;
+pub use target_conditions::*;

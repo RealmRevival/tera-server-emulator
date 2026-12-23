@@ -33,6 +33,7 @@ mod dismantling;
 mod duels;
 mod enchanting;
 mod fallback_usage;
+mod fixed_damage;
 mod friends;
 mod gm;
 mod guilds;

@@ -321,12 +321,12 @@ fn attack_selection_uses_the_most_specific_health_phase_and_available_range() {
     let mut registry = NpcRegistry::default();
     registry.ensure_space(WorldSpace::Shared(5), &catalog);
     let npc = registry.npcs.values_mut().next().unwrap();
-    assert_eq!(npc.select_attack(20.0, 150.0).unwrap().skill_id, 1102);
+    assert_eq!(npc.select_attack(20.0, 150.0, None).unwrap().skill_id, 1102);
     npc.hp = 500;
-    assert_eq!(npc.select_attack(20.0, 150.0).unwrap().skill_id, 1103);
-    assert_eq!(npc.select_attack(75.0, 150.0).unwrap().skill_id, 1102);
+    assert_eq!(npc.select_attack(20.0, 150.0, None).unwrap().skill_id, 1103);
+    assert_eq!(npc.select_attack(75.0, 150.0, None).unwrap().skill_id, 1102);
     npc.hp = 250;
-    assert_eq!(npc.select_attack(20.0, 150.0).unwrap().skill_id, 1104);
+    assert_eq!(npc.select_attack(20.0, 150.0, None).unwrap().skill_id, 1104);
 }
 
 #[test]
@@ -360,7 +360,7 @@ fn the_rotation_leaves_out_attacks_nobody_can_avoid_unless_there_is_no_other() {
         (0..8)
             .map(|started| {
                 npc.attacks_started = started;
-                npc.select_attack(20.0, 150.0).unwrap().skill_id
+                npc.select_attack(20.0, 150.0, None).unwrap().skill_id
             })
             .collect::<std::collections::BTreeSet<_>>()
     };
@@ -798,6 +798,8 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             power: 0.0,
             areas: areas.clone(),
             abnormalities: Vec::new(),
+            own_side: None,
+            conditions: Vec::new(),
         }];
         if !cancelled {
             impacts.push(NpcImpact {
@@ -806,6 +808,8 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
                 power: 0.0,
                 areas: areas.clone(),
                 abnormalities: Vec::new(),
+                own_side: None,
+                conditions: Vec::new(),
             });
             impacts.push(NpcImpact {
                 at: protected,
@@ -813,6 +817,8 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
                 power: 0.0,
                 areas: areas.clone(),
                 abnormalities: Vec::new(),
+                own_side: None,
+                conditions: Vec::new(),
             });
         }
         npc.active_attack = Some(ActiveNpcAttack {
@@ -821,6 +827,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             categories: Vec::new(),
             ignore_defence: false,
             blockable_all_around: false,
+            breaks_immunity: false,
             target_id: 1,
             skill_id: 1101,
             action_id: if cancelled { 2 } else { 1 },
@@ -892,6 +899,8 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
                 ..Default::default()
             }],
             abnormalities: Vec::new(),
+            own_side: None,
+            conditions: Vec::new(),
         }];
         queue.push(Reverse(ImpactDeadline {
             npc_id: npc.game_id,
@@ -1984,6 +1993,7 @@ fn room_wide_wolf(space: WorldSpace) -> NpcRegistry {
         categories: Vec::new(),
         ignore_defence: false,
         blockable_all_around: false,
+        breaks_immunity: false,
         target_id: 1,
         skill_id: 1308,
         speed: 1.0,
@@ -2002,6 +2012,8 @@ fn room_wide_wolf(space: WorldSpace) -> NpcRegistry {
                 ..Default::default()
             }],
             abnormalities: Vec::new(),
+            own_side: None,
+            conditions: Vec::new(),
         }],
         ends_at: now + Duration::from_secs(30),
         end_xyz: npc.xyz,
@@ -2093,4 +2105,329 @@ fn an_npc_that_quests_hide_does_not_strike_players_who_cannot_see_it() {
     assert!(!npc.out_of_view(near) && npc.out_of_view(far));
     npc.template.hide_quest_id = 7;
     assert!(!npc.out_of_view(far));
+}
+
+/// The wolf of [`room_wide_wolf`] with an attack of `damage` and this change of HP.
+fn fixed_wolf(damage: i64, change: tera_datacenter::AreaHpChange) -> NpcRegistry {
+    let mut registry = room_wide_wolf(WorldSpace::Shared(5));
+    let npc = registry.npcs.values_mut().next().unwrap();
+    let impact = &mut npc.active_attack.as_mut().unwrap().impacts[0];
+    impact.damage = damage;
+    impact.areas[0].hp_change = Some(change);
+    registry
+}
+
+fn share(share: f64) -> tera_datacenter::AreaHpChange {
+    tera_datacenter::AreaHpChange {
+        share,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_fixed_loss_follows_the_attack_through_the_shield_and_shows_alone() {
+    /// HP left, the shown value and the change of HP of a player with 100 HP, made ready by
+    /// `prepare`.
+    fn struck_as(
+        damage: i64,
+        change: tera_datacenter::AreaHpChange,
+        prepare: impl Fn(&mut crate::online::Player),
+    ) -> (i64, i64, i64) {
+        let mut registry = fixed_wolf(damage, change);
+        let wolf = registry.npcs.keys().copied().collect();
+        let players = Players::default();
+        let mut player = tick_bench::player(1, 5, wolf);
+        let (mailbox, mut inbox) = tokio::sync::mpsc::channel(16);
+        player.mailbox = mailbox;
+        prepare(&mut player);
+        (player.x, player.y) = (100.0, 0.0);
+        players.lock().players.insert(1, player);
+        registry.dispatch_impacts(&players, None);
+        let (mut shown, mut diff) = (0, 0);
+        while let Ok(frame) = inbox.try_recv() {
+            match u16::from_le_bytes([frame[2], frame[3]]) {
+                S_EACH_SKILL_RESULT::OPCODE => {
+                    shown = S_EACH_SKILL_RESULT::decode(&frame).unwrap().Value;
+                }
+                S_CREATURE_CHANGE_HP::OPCODE => {
+                    diff = S_CREATURE_CHANGE_HP::decode(&frame).unwrap().Diff;
+                }
+                _ => {}
+            }
+        }
+        let hp = players.lock().players[&1].hp;
+        (hp, shown, diff)
+    }
+    let struck =
+        |damage, change, shield| struck_as(damage, change, |player| player.shield = shield);
+    assert_eq!(struck(10, share(-0.3), 0), (60, 30, -40));
+    assert_eq!(struck(0, share(-0.3), 0), (70, 30, -30));
+    // The shield takes the attack first, then what it can of the loss.
+    assert_eq!(struck(10, share(-0.3), 25), (85, 15, -15));
+    assert_eq!(struck(10, share(-0.3), 50), (100, 0, 0));
+    // More than the maximum kills, and the hit shows all of it.
+    assert_eq!(struck(0, share(-2.5), 0), (0, 250, -100));
+    assert_eq!(struck(20, share(0.1), 0), (90, 10, 10));
+    // Invincibility spares the HP of both.
+    let forever = tokio::time::Instant::now() + Duration::from_secs(60);
+    let invincible = struck_as(10, share(-0.3), |player| {
+        let immunity = crate::game::immunity::Immunity::unharmed();
+        player.incoming_stats.immunities = vec![(forever, immunity)];
+    });
+    assert_eq!(invincible, (100, 0, 0));
+    // Unless the skill breaks it.
+    let mut registry = fixed_wolf(10, share(-0.3));
+    let wolf = registry.npcs.values_mut().next().unwrap();
+    wolf.active_attack.as_mut().unwrap().breaks_immunity = true;
+    let players = Players::default();
+    let seen = registry.npcs.keys().copied().collect();
+    let mut player = tick_bench::player(1, 5, seen);
+    (player.x, player.y) = (100.0, 0.0);
+    let immunity = crate::game::immunity::Immunity::unharmed();
+    player.incoming_stats.immunities = vec![(forever, immunity)];
+    players.lock().players.insert(1, player);
+    registry.dispatch_impacts(&players, None);
+    assert_eq!(players.lock().players[&1].hp, 60);
+    // Less damage taken (104) halves the attack and leaves the loss alone, and so do defence
+    // and level.
+    let guarded = struck_as(20, share(-0.3), |player| {
+        player.incoming_stats.gear_defense = 1_000_000;
+        player.level = 70;
+        let effect = crate::skill_effects::RunningEffect {
+            effect: tera_datacenter::SkillEffect {
+                kind: 104,
+                method: 3,
+                value: 0.5,
+                target: None,
+                range: None,
+            },
+            stacks: 1,
+            categories: Vec::new(),
+        };
+        player.incoming_stats.skill_effects = vec![(forever, effect)];
+    });
+    let attack = 70 - guarded.0;
+    assert!((0..20).contains(&attack), "{attack}");
+    assert_eq!((guarded.1, guarded.2), (30, -30 - attack));
+}
+
+#[test]
+fn players_divide_a_split_loss() {
+    let mut registry = fixed_wolf(
+        0,
+        tera_datacenter::AreaHpChange {
+            points: -80.0,
+            split: true,
+            ..Default::default()
+        },
+    );
+    let wolf: HashSet<u64> = registry.npcs.keys().copied().collect();
+    let players = Players::default();
+    for id in 1..=4 {
+        let mut player = tick_bench::player(id, 5, wolf.clone());
+        (player.x, player.y) = (100.0, 0.0);
+        players.lock().players.insert(id, player);
+    }
+    registry.dispatch_impacts(&players, None);
+    assert!(
+        players
+            .lock()
+            .players
+            .values()
+            .all(|player| player.hp == 80)
+    );
+}
+
+#[test]
+fn a_monster_heals_its_side_and_can_end_itself() {
+    use tera_datacenter::OwnSide;
+    /// HP left of the caster and of another monster beside it, both with 400 of 1,000.
+    fn after(side: OwnSide, value: f64) -> [i64; 2] {
+        let mut registry = fixed_wolf(0, share(value));
+        let caster = *registry.npcs.keys().next().unwrap();
+        let mut other = room_wide_wolf(WorldSpace::Shared(5));
+        let (id, mut friend) = other.npcs.drain().next().unwrap();
+        friend.active_attack = None;
+        registry.npcs.insert(id, friend);
+        for npc in registry.npcs.values_mut() {
+            npc.hp = 400;
+        }
+        let attack = registry.npcs.get_mut(&caster).unwrap();
+        attack.active_attack.as_mut().unwrap().impacts[0].own_side = Some(side);
+        // A player beside them is not concerned.
+        let players = Players::default();
+        let seen = registry.npcs.keys().copied().collect();
+        let mut player = tick_bench::player(1, 5, seen);
+        (player.x, player.y) = (50.0, 0.0);
+        players.lock().players.insert(1, player);
+        registry.dispatch_impacts(&players, None);
+        assert_eq!(players.lock().players[&1].hp, 100);
+        assert_eq!(registry.npcs[&caster].alive, registry.npcs[&caster].hp > 0);
+        [caster, id].map(|id| registry.npcs[&id].hp)
+    }
+    assert_eq!(after(OwnSide::Caster, 0.1), [500, 400]);
+    assert_eq!(after(OwnSide::Caster, -1.0), [0, 400]);
+    assert_eq!(after(OwnSide::Allies, 0.8), [1_000, 1_000]);
+    assert_eq!(after(OwnSide::OtherAllies, -0.2), [400, 200]);
+}
+
+/// The conditions of areas `(0, 0)` to `(count - 1, 0)` of an NPC skill.
+fn conditions(
+    skill: (u16, u32, u32),
+    count: u32,
+) -> Vec<((u32, u32), &'static tera_assets::TargetCondition)> {
+    let at = |targeting| {
+        let place = (targeting, 0);
+        Some((place, tera_assets::npc_target_condition(skill, place)?))
+    };
+    (0..count).filter_map(at).collect()
+}
+
+#[test]
+fn an_area_strikes_only_those_who_meet_its_condition() {
+    // Antaroth's 1309: five tiers for the carriers of five abnormalities, and one for all.
+    let mut registry = fixed_wolf(0, share(0.0));
+    let wolf = registry.npcs.values_mut().next().unwrap();
+    let impact = &mut wolf.active_attack.as_mut().unwrap().impacts[0];
+    let area = impact.areas[0];
+    impact.areas = (0..6)
+        .map(|targeting| tera_datacenter::SkillArea {
+            place: Some((targeting, 0)),
+            hp_change: (targeting < 5).then(|| tera_datacenter::AreaHpChange {
+                targeting,
+                ..share(-0.1 * f64::from(targeting + 1))
+            }),
+            ..area
+        })
+        .collect();
+    impact.conditions = conditions((3017, 3000, 1309), 6);
+    assert_eq!(impact.conditions.len(), 5);
+    let seen: HashSet<u64> = registry.npcs.keys().copied().collect();
+    let players = Players::default();
+    let forever = tokio::time::Instant::now() + Duration::from_secs(60);
+    for (id, carried) in [(1, None), (2, Some(30_173_008)), (3, Some(30_173_011))] {
+        let mut player = tick_bench::player(id, 5, seen.clone());
+        (player.x, player.y) = (100.0, 0.0);
+        player.abnormalities = carried.map(|id| (id, forever)).into_iter().collect();
+        players.lock().players.insert(id, player);
+    }
+    registry.dispatch_impacts(&players, None);
+    let hp = |id| players.lock().players[&id].hp;
+    assert_eq!([1, 2, 3].map(hp), [100, 80, 50]);
+}
+
+#[test]
+fn a_lethal_area_for_a_helper_spares_the_players_and_other_npcs() {
+    use tera_datacenter::OwnSide;
+    let mut registry = fixed_wolf(0, share(-1.0));
+    let caster = *registry.npcs.keys().next().unwrap();
+    // Nightmare Verno's 1208, which kills his helper 467:46756.
+    let wolf = registry.npcs.get_mut(&caster).unwrap();
+    let impacts = &mut wolf.active_attack.as_mut().unwrap().impacts;
+    impacts[0].areas[0].place = Some((2, 0));
+    impacts[0].conditions = conditions((467, 46_704, 1208), 3);
+    let at = impacts[0].at;
+    let to_own_side = NpcImpact {
+        at,
+        damage: 0,
+        power: 0.0,
+        areas: impacts[0].areas.clone(),
+        abnormalities: Vec::new(),
+        own_side: Some(OwnSide::Allies),
+        conditions: impacts[0].conditions.clone(),
+    };
+    impacts.push(to_own_side);
+    let mut friend = |template_id| {
+        let mut other = room_wide_wolf(WorldSpace::Shared(5));
+        let (id, mut npc) = other.npcs.drain().next().unwrap();
+        npc.active_attack = None;
+        npc.template.key = tera_datacenter::QuestNpc {
+            hunting_zone_id: 467,
+            template_id,
+        };
+        registry.npcs.insert(id, npc);
+        id
+    };
+    let (helper, bystander) = (friend(46_756), friend(46_755));
+    let players = Players::default();
+    let seen = registry.npcs.keys().copied().collect();
+    let mut player = tick_bench::player(1, 5, seen);
+    (player.x, player.y) = (50.0, 0.0);
+    players.lock().players.insert(1, player);
+    registry.dispatch_impacts(&players, None);
+    assert_eq!(players.lock().players[&1].hp, 100);
+    let alive = |id: u64| registry.npcs[&id].alive;
+    assert_eq!([caster, helper, bystander].map(alive), [true, false, true]);
+}
+
+#[test]
+fn a_monster_that_ends_itself_ends_its_action_and_advances_its_dungeon() {
+    let mut catalog = RuntimeCatalog::default();
+    catalog
+        .apply_world_content(
+            r#"{"dungeonEvents":[{"zoneId":5,"trigger":{"eliminate":7},"tasks":[
+                {"action":{"message":{"text":"@dungeon:1","style":42}}}]}]}"#,
+        )
+        .unwrap();
+    let mut registry = fixed_wolf(0, share(-1.0));
+    registry.attach_catalog(Arc::new(catalog));
+    let id = *registry.npcs.keys().next().unwrap();
+    let wolf = registry.npcs.get_mut(&id).unwrap();
+    wolf.event_territory = Some(7);
+    let impact = &mut wolf.active_attack.as_mut().unwrap().impacts[0];
+    impact.own_side = Some(tera_datacenter::OwnSide::Caster);
+    let players = Players::default();
+    let mut player = tick_bench::player(1, 5, HashSet::from([id]));
+    let (mailbox, mut inbox) = mpsc::channel(16);
+    player.mailbox = mailbox;
+    players.lock().players.insert(1, player);
+    registry.dispatch_impacts(&players, None);
+    let mut told = Vec::new();
+    while let Ok(frame) = inbox.try_recv() {
+        told.push(u16::from_le_bytes([frame[2], frame[3]]));
+    }
+    let order = [S_ACTION_END::OPCODE, S_DESPAWN_NPC::OPCODE];
+    told.retain(|opcode| order.contains(opcode));
+    assert_eq!(told, order);
+    registry.run_events(&mut players.lock(), Instant::now());
+    let message = inbox.try_recv().unwrap();
+    let opcode = u16::from_le_bytes([message[2], message[3]]);
+    assert_eq!(opcode, S_DUNGEON_EVENT_MESSAGE::OPCODE);
+}
+
+#[test]
+fn an_npc_without_ai_never_picks_a_scripted_kill() {
+    use tera_datacenter::{AreaHpChange, NpcAttackSkill, OwnSide};
+    let skill = |id: u32, points: i64, own: Option<(OwnSide, f64)>| -> NpcAttackSkill {
+        let own = own.map_or_else(String::new, |(side, share)| {
+            format!(
+                r#","OwnSide":[{{"Side":"{side:?}","Area":{{"Radius":9,"HpChange":{{"Share":{share}}}}}}}]"#
+            )
+        });
+        serde_json::from_str(&format!(
+            r#"{{"SkillId":{id},"Impacts":[{{"Areas":[{{"Radius":300,"HpChange":{{"Points":{points}}}}}]}}]{own}}}"#
+        ))
+        .unwrap()
+    };
+    let mut registry = fixed_wolf(0, AreaHpChange::default());
+    let npc = registry.npcs.values_mut().next().unwrap();
+    npc.attack_skills = vec![
+        skill(1, -10_000_000_000, None),
+        skill(2, -500, None),
+        skill(3, 0, Some((OwnSide::Caster, -1.0))),
+        skill(4, 0, Some((OwnSide::OtherAllies, -1.0))),
+    ];
+    let mut picked = Vec::new();
+    for turn in 0..6 {
+        npc.attacks_started = turn;
+        picked.push(
+            npc.select_attack(20.0, 150.0, Some(1_000))
+                .unwrap()
+                .skill_id,
+        );
+    }
+    assert_eq!(picked, [2, 4, 2, 4, 2, 4]);
+    // For somebody weaker the second one is a kill as well.
+    npc.attack_skills.truncate(3);
+    assert!(npc.select_attack(20.0, 150.0, Some(500)).is_none());
 }

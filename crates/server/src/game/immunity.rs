@@ -27,6 +27,12 @@ impl Immunity {
             .collect()
     }
 
+    /// An immunity against the HP loss of hits.
+    #[cfg(test)]
+    pub fn unharmed() -> Self {
+        Self(Self::HIT_DAMAGE)
+    }
+
     fn has(self, bits: u32) -> bool {
         self.0 & bits != 0
     }

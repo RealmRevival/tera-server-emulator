@@ -4,7 +4,8 @@
 
 mod hits;
 mod launch;
-use hits::{npc_hits, resolve_attack_hit};
+pub(super) use hits::HEALED;
+use hits::{Candidate, npc_candidates, npc_hits, resolve_attack_hit};
 
 use super::combat_ai::Chosen;
 use super::{
@@ -12,7 +13,11 @@ use super::{
     broadcast_space, dist_sq_3d, game_id,
 };
 use crate::fallbacks::{Fallback, NpcReason, Usage};
-use crate::game::hit_area::{self, Body};
+use crate::game::{
+    hit_area::{self, Body},
+    hp_change::{FixedChange, ends_fight},
+    target_condition::Subject,
+};
 use std::{
     cmp::Reverse,
     collections::BinaryHeap,
@@ -20,7 +25,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tera_datacenter::NpcAiAction;
-use tera_datacenter::{NpcAttackSkill, SkillArea};
+use tera_datacenter::{NpcAttackSkill, OwnSide, SkillArea};
 use tera_protocol::{packets::*, wire::Packet};
 
 pub struct ActiveNpcAttack {
@@ -33,6 +38,8 @@ pub struct ActiveNpcAttack {
     pub ignore_defence: bool,
     /// A block stops this attack from every side, not only from the front.
     pub blockable_all_around: bool,
+    /// No immunity of the target helps against this attack.
+    pub breaks_immunity: bool,
     pub action_id: u32,
     pub started_at: Instant,
     /// Pace of the skill, fixed when it starts.
@@ -64,6 +71,56 @@ pub(super) struct NpcImpact {
     pub(super) areas: Vec<SkillArea>,
     /// Abnormalities for the players it strikes.
     pub(super) abnormalities: Vec<tera_datacenter::TargetAbnormality>,
+    /// Set when it only changes the HP of the attacker's own side; it strikes nobody then.
+    pub(super) own_side: Option<OwnSide>,
+    /// What its areas ask of their targets, by [`SkillArea::place`].
+    pub(super) conditions: Vec<((u32, u32), &'static tera_assets::TargetCondition)>,
+}
+
+/// An area that takes a creature as its target.
+struct Taken<'a> {
+    area: &'a SkillArea,
+    /// It does something to it; else its condition fails.
+    strikes: bool,
+}
+
+impl NpcImpact {
+    fn condition(&self, area: &SkillArea) -> Option<&'static tera_assets::TargetCondition> {
+        let place = area.place?;
+        let found = self.conditions.iter().find(|&&(at, _)| at == place);
+        found.map(|&(_, condition)| condition)
+    }
+
+    /// The power against a target that `areas` strike. Without conditions everybody takes that
+    /// of the strongest area.
+    fn power_of(&self, areas: &[&SkillArea]) -> f64 {
+        if self.conditions.is_empty() {
+            return self.power;
+        }
+        let strongest = self.areas.iter().fold(0.0, |most, area| area.atk.max(most));
+        let own = areas.iter().fold(0.0, |most, area| area.atk.max(most));
+        if own > 0.0 {
+            self.power * f64::from(own / strongest)
+        } else {
+            0.0
+        }
+    }
+
+    /// The most targets of the widest area, `None` without a limit.
+    fn most_targets(&self) -> Option<usize> {
+        let most = self.areas.iter().map(|area| area.max_targets).max();
+        most.and_then(|most| usize::try_from(most).ok())
+            .filter(|&most| most > 0)
+    }
+
+    /// Whether it can cost a target HP.
+    fn harms(&self) -> bool {
+        let loses = |area: &SkillArea| {
+            area.hp_change
+                .is_some_and(|change| change.points < 0.0 || change.share < 0.0)
+        };
+        self.power > 0.0 || self.damage > 0 || self.areas.iter().any(loses)
+    }
 }
 
 /// Resolves one NPC skill stage's root motion, wire `AnimSeq`, and `S_ACTION_STAGE` `Dest`:
@@ -175,29 +232,37 @@ impl ActiveNpcAttack {
         pos
     }
 
-    /// Whether `target` touches any authored area at the impact time.
-    fn reaches(&self, impact: &NpcImpact, target: Body) -> bool {
-        self.area_at(impact, target).is_some()
-    }
-
-    /// Whether a wide area of `impact` touches `target`. Those also reach players too far away
-    /// to see the NPC; whether a wall shelters from another area is not known, so it has to
-    /// see whom it strikes.
-    fn reaches_unseen(&self, impact: &NpcImpact, scale: f32, target: Body) -> bool {
+    /// The areas of `impact` that take `target`, who is `subject`, at the impact time. Only
+    /// `wide` ones, at this scale, reach players too far away to see the NPC; whether a wall
+    /// shelters from another area is not known, so it has to see whom it strikes.
+    fn taking<'a>(
+        &self,
+        impact: &'a NpcImpact,
+        target: Body,
+        subject: Option<&Subject>,
+        wide: Option<f32>,
+    ) -> Vec<Taken<'a>> {
         let origin = self.position_at(impact.at);
-        impact
-            .areas
-            .iter()
-            .any(|area| area.is_wide(scale) && self.area_reaches(area, origin, target))
-    }
-
-    /// The first area of `impact` that reaches `target`.
-    fn area_at<'a>(&self, impact: &'a NpcImpact, target: Body) -> Option<&'a SkillArea> {
-        let origin = self.position_at(impact.at);
-        impact
-            .areas
-            .iter()
-            .find(|area| self.area_reaches(area, origin, target))
+        let mut taken: Vec<Taken<'a>> = Vec::new();
+        for area in &impact.areas {
+            // Of the areas of one targeting only the first that takes a target counts.
+            let targeting = |area: &SkillArea| area.place.map(|(targeting, _)| targeting);
+            let again = targeting(area).is_some()
+                && taken.iter().any(|it| targeting(it.area) == targeting(area));
+            let asked = impact.condition(area).zip(subject);
+            if again
+                || wide.is_some_and(|scale| !area.is_wide(scale))
+                || asked.is_some_and(|(condition, subject)| !subject.is_taken(condition))
+                || !self.area_reaches(area, origin, target)
+            {
+                continue;
+            }
+            taken.push(Taken {
+                area,
+                strikes: asked.is_none_or(|(condition, subject)| subject.is_struck(condition)),
+            });
+        }
+        taken
     }
 
     fn area_reaches(&self, area: &SkillArea, origin: [f32; 3], target: Body) -> bool {
@@ -220,11 +285,6 @@ impl ActiveNpcAttack {
 }
 
 impl ActiveNpcAttack {
-    /// How the first area of `impact` that touches `target` pushes it.
-    fn push(&self, impact: &NpcImpact, target: Body) -> Option<tera_datacenter::AreaReaction> {
-        self.area_at(impact, target)?.reaction
-    }
-
     /// What the skill protects its caster, NPC template `npc`, from.
     pub(super) fn guard(
         &self,
@@ -237,17 +297,10 @@ impl ActiveNpcAttack {
         )
     }
 
-    /// Whether `impact` passes through a block: the skill ignores defence, or an area that
-    /// reaches `target` carries `subIgnoreDefence`.
-    fn ignores_block(&self, impact: &NpcImpact, target: Body) -> bool {
-        if self.ignore_defence {
-            return true;
-        }
-        let origin = self.position_at(impact.at);
-        impact
-            .areas
-            .iter()
-            .any(|area| area.ignore_defence && self.area_reaches(area, origin, target))
+    /// Whether the attack passes through the block of a target that `areas` strike: the skill
+    /// ignores defence, or one of them carries `subIgnoreDefence`.
+    fn ignores_block(&self, areas: &[&SkillArea]) -> bool {
+        self.ignore_defence || areas.iter().any(|area| area.ignore_defence)
     }
 }
 
@@ -303,7 +356,16 @@ impl NpcRegistry {
             else {
                 continue;
             };
-            let opposing: Vec<(u64, Body)> = self
+            let catalog = self.catalog.clone();
+            let catalog = catalog.as_deref();
+            let asks = |npc: &SpawnedNpc| {
+                let attack = npc.active_attack.as_ref();
+                attack
+                    .and_then(|attack| attack.impacts.last())
+                    .is_some_and(|impact| !impact.conditions.is_empty())
+            };
+            let conditional = self.npcs.get(&deadline.npc_id).is_some_and(asks);
+            let fighters: Vec<(Candidate, bool)> = self
                 .npcs
                 .values()
                 .filter(|other| {
@@ -311,55 +373,36 @@ impl NpcRegistry {
                         && other.alive
                         && other.space == space
                         && !other.returning
-                        && (!other.template.is_villager && other.can_be_attacked()) == is_villager
                 })
-                .map(|other| (other.game_id, other.body()))
+                .map(|other| {
+                    let hostile = !other.template.is_villager && other.can_be_attacked();
+                    let candidate = Candidate {
+                        id: other.game_id,
+                        body: other.body(),
+                        subject: conditional.then(|| other.subject(now, catalog)),
+                    };
+                    (candidate, hostile == is_villager)
+                })
                 .collect();
             let Some(npc) = self.npcs.get_mut(&deadline.npc_id) else {
                 continue;
             };
             let mut attack = npc.active_attack.take().unwrap();
             let impact = attack.impacts.pop().unwrap();
-            let npc_xyz = attack.position_at(impact.at);
-            let mut npc_victims: Vec<(u64, f32)> = opposing
+            let own = impact.own_side.is_some();
+            let candidates = fighters
                 .into_iter()
-                .filter(|&(_, body)| attack.reaches(&impact, body))
-                .map(|(id, body)| (id, dist_sq_3d(npc_xyz, body.center)))
-                .collect();
-            npc_victims.sort_by(|a, b| {
-                a.1.total_cmp(&b.1).then_with(|| {
-                    (Some(b.0) == attack.target_npc).cmp(&(Some(a.0) == attack.target_npc))
-                })
-            });
-            let max_targets = impact
-                .areas
-                .iter()
-                .map(|area| area.max_targets as usize)
-                .max()
-                .unwrap_or(0);
-            if max_targets > 0 && npc_victims.len() > max_targets {
-                npc_victims.truncate(max_targets);
-            }
-            for (target, _) in npc_victims {
-                self.npc_hits.push(super::fights::PendingNpcHit {
-                    attacker: npc.game_id,
-                    target,
-                    skill_id: attack.skill_id,
-                    categories: attack.categories.clone(),
-                    damage: impact.damage,
-                    power: impact.power,
-                    stats: attack.attacker,
-                    type_factors: attack.type_factors,
-                    from: npc_xyz,
-                });
-            }
+                .filter(|&(_, opposes)| opposes != own)
+                .map(|(candidate, _)| candidate);
+            self.npc_hits
+                .extend(npc_hits(npc, &attack, &impact, candidates, catalog));
             let hits = resolve_attack_hit(
                 npc,
                 &attack,
                 &impact,
                 &mut online,
                 &mut self.next_hit_id,
-                self.catalog.as_deref(),
+                catalog,
                 timing,
             );
             self.recoils.extend(hits.recoils);
@@ -382,10 +425,12 @@ impl NpcRegistry {
 }
 
 impl SpawnedNpc {
+    /// The attack of an NPC without an authored choice, against a player with `target_max_hp`.
     pub(super) fn select_attack(
         &self,
         distance: f32,
         attack_range: f32,
+        target_max_hp: Option<i64>,
     ) -> Option<&NpcAttackSkill> {
         let behavior = &self.template.behavior;
         let health = i128::from(self.hp) * 100;
@@ -415,7 +460,11 @@ impl SpawnedNpc {
         // jumps) play only when an authored work asks for them, and so do those nobody can
         // avoid: without authored AI nothing tells when the players earned one. A helper
         // that has nothing else still casts it.
-        let damaging = || self.attack_skills.iter().filter(|s| s.deals_damage());
+        let damaging = || {
+            self.attack_skills.iter().filter(|skill| {
+                skill.deals_damage() && !ends_fight(skill, target_max_hp, self.max_hp)
+            })
+        };
         let spared = damaging().any(|skill| !skill.is_inescapable());
         let attacks = || damaging().filter(move |skill| !(spared && skill.is_inescapable()));
         let in_range: Vec<&NpcAttackSkill> = attacks()
@@ -492,9 +541,10 @@ impl SpawnedNpc {
 
             while !use_deadlines && attack.impacts.last().is_some_and(|impact| impact.at <= now) {
                 let impact = attack.impacts.pop().unwrap();
+                let candidates = npc_candidates(self, &impact, npc_fight.0, catalog);
                 npc_fight
                     .1
-                    .extend(npc_hits(self, &attack, &impact, npc_fight.0));
+                    .extend(npc_hits(self, &attack, &impact, candidates, catalog));
                 let hits = resolve_attack_hit(
                     self,
                     &attack,
@@ -618,6 +668,7 @@ mod tests {
             categories: Vec::new(),
             ignore_defence: false,
             blockable_all_around: false,
+            breaks_immunity: false,
             action_id: 1,
             started_at: now,
             speed: 1.0,
@@ -638,8 +689,14 @@ mod tests {
             power: 0.0,
             areas,
             abnormalities: Vec::new(),
+            own_side: None,
+            conditions: Vec::new(),
         };
         (attack, impact)
+    }
+
+    fn reaches(attack: &ActiveNpcAttack, impact: &NpcImpact, at: [f32; 3]) -> bool {
+        !attack.taking(impact, standing(at), None, None).is_empty()
     }
 
     #[test]
@@ -653,7 +710,7 @@ mod tests {
             ..Default::default()
         };
         let (attack, impact) = attack(vec![beam]);
-        let hits = |x, y| attack.reaches(&impact, standing([x, y, 0.0]));
+        let hits = |x, y| reaches(&attack, &impact, [x, y, 0.0]);
         for x in [-480.0, 0.0, 250.0, 480.0] {
             assert!(hits(x, 0.0) && hits(x, 90.0) && hits(x, -90.0), "{x}");
             assert!(!hits(x, 160.0) && !hits(x, -160.0), "{x}");
@@ -671,7 +728,7 @@ mod tests {
             ..Default::default()
         };
         let (attack, impact) = attack(vec![room]);
-        let hits = |x, z| attack.reaches(&impact, standing([x, 0.0, z]));
+        let hits = |x, z| reaches(&attack, &impact, [x, 0.0, z]);
         // Without ground data everybody stands on the ground, at most 1,000 up or down.
         assert!(hits(19_900.0, 0.0) && hits(5_000.0, 900.0) && hits(5_000.0, -900.0));
         assert!(!hits(20_100.0, 0.0) && !hits(5_000.0, 1_100.0));

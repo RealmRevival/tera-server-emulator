@@ -96,18 +96,9 @@ fn wide_circles_and_far_rings_are_kept_and_malformed_ones_are_not() {
         "maxCount",
     ];
     let doc = document(elements, attributes, &names, "");
-    let sheltered = tera_assets::WideArea {
-        needs_sight: true,
-        on_ground: false,
-    };
-    let impacts = read_impacts(&doc, doc.root().unwrap(), 1.0, 0.0, &|_| None, &|place| {
-        if place == (0, 1) {
-            sheltered
-        } else {
-            Default::default()
-        }
-    })
-    .unwrap();
+    // The second area of this skill needs sight.
+    let skill = Some((118, 5_000, 4_110));
+    let impacts = read_impacts(&doc, doc.root().unwrap(), 1.0, 0.0, &|_| None, skill).unwrap();
     assert_eq!(impacts.strikes.len(), 1);
     let kept: Vec<_> = impacts.strikes[0]
         .areas
@@ -125,16 +116,110 @@ fn wide_circles_and_far_rings_are_kept_and_malformed_ones_are_not() {
 }
 
 #[test]
+fn fixed_changes_are_shares_up_to_five_and_go_to_the_side_they_name() {
+    // A text is named by its place: "ally" at 0, the changes after it.
+    let text = "ally\0-0.3\0-15000.500000\0-5\x000.02";
+    let at = |place: u32| place << 16;
+    // The type of an area, and its changes.
+    let areas: [(bool, &[u32]); 5] = [
+        (false, &[5]),
+        (false, &[10, 5]),
+        (false, &[24]),
+        (true, &[27]),
+        (false, &[]),
+    ];
+    let mut elements = vec![
+        element(1, 0, 0, 1, 1),
+        element(2, 0, 0, 2, 1),
+        element(3, 0, 0, 3, 1),
+        element(4, 0, 0, 4, areas.len() as u32),
+    ];
+    let mut attributes = Vec::new();
+    let first_effect = 4 + areas.len() as u32;
+    let mut first_change = first_effect + areas.len() as u32;
+    let mut effects = Vec::new();
+    let mut changes = Vec::new();
+    for (index, (friendly, values)) in areas.iter().enumerate() {
+        let start = attributes.len() as u32;
+        attributes.push([8 | 2 << 16, 100.0_f32.to_bits(), 0]);
+        if *friendly {
+            attributes.push([9 | 3 << 16, at(0), 0]);
+        }
+        let count = attributes.len() as u32 - start;
+        elements.push(element(5, start, count, first_effect + index as u32, 1));
+        effects.push(element(6, 0, 0, first_change, values.len() as u32));
+        first_change += values.len() as u32;
+        for &value in *values {
+            changes.push(element(7, attributes.len() as u32, 1, 0, 0));
+            attributes.push([10 | 3 << 16, at(value), 0]);
+        }
+    }
+    elements.extend(effects);
+    elements.extend(changes);
+    let names = [
+        "Skill",
+        "TargetingList",
+        "Targeting",
+        "AreaList",
+        "Area",
+        "Effect",
+        "HpDiff",
+        "maxRadius",
+        "type",
+        "value",
+    ];
+    let doc = document(elements, attributes, &names, text);
+    let read = |skill| read_impacts(&doc, doc.root().unwrap(), 1.0, 0.0, &|_| None, skill).unwrap();
+    let impacts = read(Some((9, 502, 1_106)));
+    let changes: Vec<_> = impacts.strikes[0]
+        .areas
+        .iter()
+        .map(|area| area.hp_change.map(|change| (change.points, change.share)))
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            Some((0.0, -0.3)),
+            Some((-15_000.5, -0.3)),
+            Some((0.0, -5.0)),
+            None
+        ]
+    );
+    let healed = impacts.own_side[0];
+    assert_eq!(healed.side, crate::combat::OwnSide::Allies);
+    assert_eq!(healed.area.hp_change.unwrap().share, 0.02);
+    // Some areas count points, small as they are, and others split.
+    let first = |skill| read(Some(skill)).strikes[0].areas[0];
+    let change = |skill| first(skill).hp_change.unwrap();
+    assert_eq!(change((681, 2_101, 1_101)).points, -0.3);
+    assert_eq!(change((468, 1_000, 1_304)).share, -0.3);
+    assert!(change((3018, 1_000, 1_305)).split);
+    // Nothing tells whom this kill is meant for.
+    assert_eq!(first((1000, 30_269_000, 1_302)).hp_change, None);
+    // Areas keep their place where conditions belong to them.
+    assert_eq!(first((468, 1_000, 1_304)).place, None);
+    assert_eq!(first((3017, 3_000, 1_309)).place, Some((0, 0)));
+    // Player skills do not have them yet.
+    assert!(
+        read(None).strikes[0]
+            .areas
+            .iter()
+            .all(|area| area.hp_change.is_none())
+    );
+}
+
+#[test]
 fn extracts_all_eligible_npc_attacks_in_order_without_repeating_ids() {
     let skills = [1, 2, 3, 4, 5, 6, 7, 8, 9, 1];
     let mut elements = vec![element(0, 0, 0, 1, 1), element(1, 0, 1, 2, 10)];
     let mut attributes = vec![[6 | 1 << 16, 100, 0]];
     for id in skills {
-        elements.push(element(0, attributes.len() as u32, 3, 12, 1));
+        elements.push(element(0, attributes.len() as u32, 4, 12, 1));
         attributes.extend([
             [7 | 1 << 16, 42, 0],
             [8 | 1 << 16, id, 0],
             [9 | 3 << 16, 0, 0],
+            [11 | 5 << 16, u32::from(id == 3), 0],
         ]);
     }
     elements.extend([
@@ -159,12 +244,17 @@ fn extracts_all_eligible_npc_attacks_in_order_without_repeating_ids() {
             "id",
             "type",
             "duration",
+            "breakInvincible",
         ],
         "normal",
     );
     let result = read(&doc).unwrap();
     assert_eq!(result.npcs.len(), 1);
     let group = &result.npcs[0];
+    let breaking = |skill: &&NpcAttackSkill| skill.breaks_immunity;
+    let breaking: Vec<_> = group.skills.iter().filter(breaking).collect();
+    assert_eq!(breaking.len(), 1);
+    assert_eq!(breaking[0].skill_id, 3);
     assert_eq!((group.hunting_zone_id, group.template_id), (100, 42));
     assert_eq!(
         group

@@ -158,6 +158,7 @@ impl Visit {
         };
         let strength = tera_assets::class_reactions(self.character().Class).abnormality_strength;
         let attempt = Attempt {
+            breaks_immunity: false,
             id,
             landing: Default::default(),
             strength: [strength; 4],
