@@ -479,6 +479,15 @@ impl EventTerritory {
         })
     }
 
+    /// The place in `rows` that a `roll` from 0 to 1 draws; `None` where nobody is drawn.
+    pub fn draw(rows: &[&EventTerritoryNpc], roll: f32) -> Option<usize> {
+        let mut sum = 0.0;
+        rows.iter().position(|row| {
+            sum += row.chance.unwrap_or(0.0);
+            roll < sum
+        })
+    }
+
     /// Whether a placed NPC is the one of `row`: the same template within `distance` of its
     /// place, or anywhere inside the fence if that place is random.
     pub fn stands_at(
@@ -525,6 +534,10 @@ pub struct EventTerritoryNpc {
     /// (`randomFormationSpawn`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub formation: bool,
+    /// The chance that it is the one NPC that stands in a territory which draws
+    /// (`randomSpawnProb`); what the chances leave to one is that nobody does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chance: Option<f32>,
     /// When it comes back after its death; without it, only another spawn step brings it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub respawn: Option<EventRespawn>,
@@ -617,8 +630,9 @@ impl DungeonEvents {
             .map(|&index| (index, &self.events[index]))
     }
 
+    /// Whether the zone is a dungeon with events, or with NPCs that stand there from the start.
     pub fn has_zone(&self, zone_id: i32) -> bool {
-        self.by_zone.contains_key(&zone_id)
+        self.by_zone.contains_key(&zone_id) || self.placed.contains_key(&zone_id)
     }
 
     pub fn territory(&self, id: u32) -> Option<&EventTerritory> {

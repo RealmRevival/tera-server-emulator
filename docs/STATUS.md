@@ -22,7 +22,8 @@
 - Cost of a tick (every 200 ms) in the fullest dungeons, five players: 9014 (280 NPCs) 0.9 ms idle and 2 ms with all of them fighting, 9089 (185) 0.2 and 5 ms, 9043 (240) 0.3 and 13 ms, 34 ms at most. The launcher does not build the path graphs of `tera-datacenter paths`. Without them a chase searches a grid, and with everything fighting at once the worst tick took 3.7 s in 9043 (0.7 s in the middle), 1.2 s in 9979, 0.9 s in 9089 and 46 ms in 9014.
 - Unit tests cover clearing, waiting, waves that are taken away, flags, alternatives, respawns, going home, the party of summons, random places and their height, formations, the restart of an empty and the closing of a cleared dungeon. Encrypted scenarios enter a territory, kill the party an event brings and meet the boss after its last death, and log in inside a dungeon that started over and one that did not, also with a paid run.
 - Timers run by name, up or down, and start the events of the seconds they pass; players see them (`S_CONTENTS_TIMER`, Confirmed in the client). Unit tests cover long ticks, stopping, resuming, hidden timers and latecomers; an encrypted scenario sees a countdown bring a boss.
-- Unknown or missing: the ordinary monsters of dungeons (about 8,900 places), 1,429 of 2,724 numbered event groups that no AI of their dungeon names, `startAggro`, and the scenes of six clear bosses.
+- 6,829 ordinary monsters stand in 73 dungeons from the start. A walk along the real paths to the first boss, with players of the fitting level in common gear, compares the fights with and without them; ten copies of the fullest dungeon tick in 9 ms idle.
+- Unknown or missing: the villagers, chests, traps and barricades of ordinary territories (about 2,900 places), 1,429 of 2,724 numbered event groups that no AI of their dungeon names, `startAggro`, and the scenes of six clear bosses.
 
 ## Learned passive skills (2026-12-23)
 
