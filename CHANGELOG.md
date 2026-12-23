@@ -15,6 +15,9 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Guards, travellers, workers and animals fill towns and roads: about 2,300 people who stood nowhere before.
 - Towns are inhabited: over 700 merchants, bankers, brokers, trainers and travel guides stand where they belong, and every large map sells potions.
 
+### Changed
+- 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
+
 ### Fixed
 - Trainers open the window for learning skills.
 - Find Weakness of the Archer shows the weak side of a monster, and a charged arrow or Thunderbolt from there strikes harder.

@@ -11,7 +11,7 @@ Measured on a catalog built from the GF client (format 141) with the server's ow
 | Missions | All 147 of the main story run to their end in a test; 226 of all 269 can be finished taken alone | 43 stop, below. 70 more wait for the placeholder quests 9999 and 99999 ("Unavailable Quest"), so GF itself has closed them |
 | Side quests | 1,658 of 2,322 can be finished taken alone | 664: a target (449) or the giver (170) stands nowhere, or a task has no known kind |
 | Quest tasks | 6,849 of 7,094 have a kind | 245: conditions (78), Vanguard rewards (34), teleports (29), Dark Rifts (25), movies, minigames and others |
-| Monsters | On the map 1,895 templates: 1,852 with XP, 1,657 with combat AI, 1,305 with loot. With events and dungeons 7,056: 7,013, 5,006 and 2,217 | Loot in dungeons, and AI at level 71 and up (226 of 406) |
+| Monsters | On the map 1,895 templates: 1,852 with XP, 1,752 with combat AI, 1,305 with loot. With events and dungeons 7,056: 7,013, at least 5,200 and 2,217 | Loot in dungeons, and AI at level 71 and up (at least 270 of 406) |
 | Client requests | 281 routed, 7 in part | 511 missing, most in guilds (67), commerce (66), PvP and matching (65), items (63), GM commands (46), and pets and mounts (46) |
 | Desktop checks | 0 of 98,798 marked in the [playtest register](docs/manual/README.md) | Apart from a few confirmed flows in [Status](docs/STATUS.md), such as Aldrey's shop, the results are headless |
 
