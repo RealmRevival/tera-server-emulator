@@ -72,7 +72,8 @@ async fn bitten(client: &mut TestClient) -> (S_EACH_SKILL_RESULT, S_CREATURE_CHA
     }
 }
 
-async fn hold(client: &mut TestClient, skill: u32) {
+/// Raises a block. Returns what the wolf has taken meanwhile.
+async fn hold(client: &mut TestClient, skill: u32) -> Vec<S_CREATURE_CHANGE_HP> {
     client
         .send(C_PRESS_SKILL {
             SkillId: (1u64 << 28) | u64::from(skill),
@@ -83,14 +84,23 @@ async fn hold(client: &mut TestClient, skill: u32) {
             Heading: 0,
         })
         .await;
-    // The wolf may bite once more before.
-    let held = loop {
-        let stage = client.receive_next::<S_ACTION_STAGE>().await;
-        if stage.GameId == player_game_id(1) {
-            break stage;
+    let mut losses = Vec::new();
+    loop {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_CREATURE_CHANGE_HP => {
+                losses.push(S_CREATURE_CHANGE_HP::decode(&packet).unwrap());
+            }
+            opcode::S_ACTION_STAGE => {
+                let stage = S_ACTION_STAGE::decode(&packet).unwrap();
+                if stage.GameId == player_game_id(1) {
+                    assert_eq!(stage.SkillId & 0x0FFF_FFFF, u64::from(skill));
+                    return losses;
+                }
+            }
+            _ => {}
         }
-    };
-    assert_eq!(held.SkillId & 0x0FFF_FFFF, u64::from(skill));
+    }
 }
 
 #[tokio::test]
@@ -101,8 +111,11 @@ async fn a_share_of_the_maximum_goes_through_a_block_and_can_kill() {
     assert_eq!((hit.Type, hit.Value, hit.Crit), (1, loss, false));
     assert_eq!((change.CurHp, change.Diff), (change.MaxHp - loss, -loss));
     // The block absorbs any attack, but not this.
-    hold(&mut client, HELD).await;
     let mut left = change.CurHp;
+    for change in hold(&mut client, HELD).await {
+        left -= loss;
+        assert_eq!((change.CurHp, change.Diff), (left, -loss));
+    }
     loop {
         let (hit, change) = bitten(&mut client).await;
         assert_eq!(hit.Value, loss);

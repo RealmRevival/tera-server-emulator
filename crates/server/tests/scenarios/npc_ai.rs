@@ -985,21 +985,22 @@ async fn server_dialog_close_resumes_patrol_without_a_client_close_event() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
     std::fs::write(temp.path().join("npcs.tsv"),
-        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n599\t121\t100\t1\t5000\t1.0\t1\tGuide\n").unwrap();
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n207\t6006\t100\t1\t5000\t1.0\t1\tGuide\n").unwrap();
     std::fs::write(
         temp.path().join("ambient_npcs.json"),
         r#"[{
-        "Spawn":{"ContinentId":5,"HuntingZoneId":599,"TemplateId":121,"X":16290,"Y":1253,"Z":-4410},
+        "Spawn":{"ContinentId":5,"HuntingZoneId":207,"TemplateId":6006,"X":16290,"Y":1253,"Z":-4410},
         "PatrolPoints":[{"ZoneId":5,"X":16900,"Y":1253,"Z":-4410}]
     }]"#,
     )
     .unwrap();
     std::fs::write(temp.path().join("quests.json"),
         r#"[{"QuestId":4001,"IsMission":true,"Title":"Meet Guide",
-        "StartNpc":{"HuntingZoneId":599,"TemplateId":121},
-        "Tasks":[{"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":121}],"RequiredCount":1}]}]}]"#).unwrap();
+        "StartNpc":{"HuntingZoneId":207,"TemplateId":6006},
+        "Tasks":[{"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":207,"TemplateId":6006}],"RequiredCount":1}]}]}]"#).unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
+    // This one walks 20 units a second, so it stays in reach, 350 units, on a slow machine too.
     let mut client = TestClient::connect(address, "first", 1).await;
     let walk = client.receive_next::<S_NPC_LOCATION>().await;
     assert_eq!(walk.MoveType, 0);
@@ -1016,20 +1017,24 @@ async fn server_dialog_close_resumes_patrol_without_a_client_close_event() {
         Value: 0,
     };
     client.send(open.clone()).await;
-    let stop = tokio::time::timeout(Duration::from_secs(30), async {
-        loop {
-            let movement = client.receive_next::<S_NPC_LOCATION>().await;
-            if movement.MoveType == 7 {
-                break movement;
+    // Opening the dialog interrupts the patrol.
+    let (mut stop, mut opened) = (None, false);
+    while stop.is_none() || !opened {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_NPC_LOCATION => {
+                let movement = S_NPC_LOCATION::decode(&packet).unwrap();
+                assert!(stop.is_none(), "it goes on during the dialog");
+                stop = (movement.MoveType == 7).then_some(movement);
             }
+            opcode::S_DIALOG_EVENT => {
+                assert_eq!(S_DIALOG_EVENT::decode(&packet).unwrap().Npc, walk.GameId);
+                opened = true;
+            }
+            _ => {}
         }
-    })
-    .await
-    .expect("opening the dialog should interrupt patrol");
-    assert_eq!(
-        client.receive_next::<S_DIALOG_EVENT>().await.Npc,
-        walk.GameId
-    );
+    }
+    let stop = stop.unwrap();
     client
         .send(C_DIALOG {
             Id: dialog.Id,

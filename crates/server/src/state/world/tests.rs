@@ -1756,3 +1756,88 @@ async fn damage_ends_a_root_of_a_player() {
     assert_eq!(S_ABNORMALITY_END::decode(&ended[0]).unwrap().Id, 501_300);
     assert_eq!(carried(&visit), [2, 2_105]);
 }
+
+#[tokio::test]
+async fn a_session_looks_for_ended_lifetimes_every_ten_seconds() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, mut visit) = entered_with(&dir, &Default::default(), "[]").await;
+    for _ in 0..2 {
+        let before = tokio::time::Instant::now();
+        crate::inventory::lifetimes::tick(db.clone(), Arc::default(), &mut visit)
+            .await
+            .unwrap();
+        let after = tokio::time::Instant::now();
+        let look = std::time::Duration::from_secs(10);
+        assert!((before + look..=after + look).contains(&visit.lifetimes.deadline()));
+    }
+}
+
+#[tokio::test]
+async fn an_item_that_ends_in_a_fight_stays_until_the_fight_is_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let players = online::Players::default();
+    let (db, mut visit) = entered_with(&dir, &players, "[]").await;
+    rusqlite::Connection::open(dir.path().join("test.db"))
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount)
+             VALUES (100,1,10001,0,0,1);
+             INSERT INTO item_ends VALUES (100,1);",
+        )
+        .unwrap();
+    let held = || {
+        let bag = tera_database::Container::Inventory;
+        db.lock().items(1, bag).unwrap().len()
+    };
+    let struck = Some(std::time::Instant::now());
+    players.lock().players.get_mut(&1).unwrap().pve_damaged_at = struck;
+    let npcs = crate::npcs::WorldNpcs::default();
+    crate::combat::tick(db.clone(), Arc::default(), npcs, &mut visit, None)
+        .await
+        .unwrap();
+    assert!(visit.combat.in_combat());
+    crate::inventory::lifetimes::tick(db.clone(), Arc::default(), &mut visit)
+        .await
+        .unwrap();
+    assert_eq!(held(), 1);
+    // It looks again soon, not only after ten seconds.
+    let soon = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+    assert!(visit.lifetimes.deadline() <= soon);
+    crate::combat::leave_fight(&mut visit).unwrap();
+    crate::inventory::lifetimes::tick(db.clone(), Arc::default(), &mut visit)
+        .await
+        .unwrap();
+    assert_eq!(held(), 0);
+}
+
+#[tokio::test]
+async fn a_flight_reports_its_time_every_three_seconds_and_at_its_end() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("flight_paths.json"),
+        r#"[{"Id":1,"Stages":[{"Continent":5,"Heading":0,"Steps":[
+              {"TimeMs":0,"Xyz":[16290.0,1253.0,-4400.0]},
+              {"TimeMs":5000,"Xyz":[17290.0,1253.0,-4400.0]}]}]}]"#,
+    )
+    .unwrap();
+    let (_db, mut visit) = entered_with(&dir, &Default::default(), "[]").await;
+    let catalog = visit.catalog.clone();
+    visit.take_off(crate::world::Flight {
+        path: 1,
+        pegasus: 1,
+        stage: 0,
+        started: None,
+        next_sync: None,
+        landing: (5, [17290.0, 1253.0, -4400.0], 0),
+    });
+    crate::handlers::travel::pegasus::begin_stage(&catalog, &mut visit).unwrap();
+    let started = visit.flight.unwrap().started.unwrap();
+    let seconds = std::time::Duration::from_secs;
+    assert_eq!(visit.flight_deadline(), Some(started + seconds(3)));
+    // Three seconds later the next report would come after the landing.
+    let earlier = started - seconds(3);
+    visit.flight.as_mut().unwrap().started = Some(earlier);
+    let progress = crate::handlers::travel::pegasus::tick(&catalog, &mut visit).unwrap();
+    assert!(!progress.landed);
+    assert_eq!(visit.flight_deadline(), Some(earlier + seconds(5)));
+}

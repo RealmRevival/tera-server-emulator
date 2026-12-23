@@ -333,7 +333,7 @@ async fn a_timed_companion_leaves_everyones_sight_when_its_time_is_over() {
 }
 
 /// Waits until the previous session has let go of the character.
-async fn left_world(db: &Database, account: &str, id: i32) {
+pub(super) async fn left_world(db: &Database, account: &str, id: i32) {
     while db.lock().select(account, id).unwrap().is_none() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }

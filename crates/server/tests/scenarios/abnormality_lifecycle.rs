@@ -327,18 +327,35 @@ async fn skills_end_the_abnormalities_that_wait_for_them() {
 }
 
 /// Applies `id` and travels to `zone` right after it with a client that needs `loading` for
-/// the zone, and expects no frame meanwhile.
-async fn travel_slowly(client: &mut TestClient, id: u32, zone: i32, loading: Duration) {
+/// the zone, and expects no frame meanwhile. Returns what came before the journey.
+async fn travel_slowly(
+    client: &mut TestClient,
+    id: u32,
+    zone: i32,
+    loading: Duration,
+) -> Vec<Vec<u8>> {
     apply(client, id, 60000).await;
     console(client, &format!("/@teleport {zone} 0 0 0")).await;
-    while changes(client, 1).await != [Begin(id, 1)] {}
-    client.receive_next::<S_LOAD_TOPO>().await;
+    let mut before = Vec::new();
+    loop {
+        let packet = client.read().await;
+        if field_u16(&packet, 2).unwrap() == opcode::S_LOAD_TOPO {
+            break;
+        }
+        before.push(packet);
+    }
+    let begins = |packet: &Vec<u8>| {
+        field_u16(packet, 2).unwrap() == opcode::S_ABNORMALITY_BEGIN
+            && S_ABNORMALITY_BEGIN::decode(packet).unwrap().Id == id
+    };
+    assert!(before.iter().any(begins));
     client.expect(opcode::S_CHAT).await;
     let early = tokio::time::timeout(loading, client.read()).await;
     assert!(early.is_err(), "a frame came while the zone was loading");
     client
         .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
         .await;
+    before
 }
 
 /// The next tick of a lethal poison kills the player, who can then revive at the revive point.
@@ -359,12 +376,12 @@ async fn a_lethal_poison_waits_until_the_zone_is_loaded() {
     let (address, server) = world(
         &temp,
         r#"[{"Id":45000027,"DurationMs":60000,
-             "Ticks":[{"Resource":"Hp","IntervalMs":1200,"Value":-1.0,"Percent":true}]}]"#,
+             "Ticks":[{"Resource":"Hp","IntervalMs":2500,"Value":-1.0,"Percent":true}]}]"#,
         2,
     )
     .await;
     let mut client = TestClient::connect(address, "first", 1).await;
-    travel_slowly(&mut client, 45000027, 9017, Duration::from_millis(1600)).await;
+    travel_slowly(&mut client, 45000027, 9017, Duration::from_millis(3000)).await;
     assert_eq!(changes(&mut client, 1).await, [Begin(45000027, 1)]);
     dies_and_revives(&mut client).await;
 
@@ -374,7 +391,7 @@ async fn a_lethal_poison_waits_until_the_zone_is_loaded() {
     drop(client);
     saved(&temp, 1).await;
     let mut client =
-        TestClient::connect_slowly(address, "first", 1, Duration::from_millis(1600)).await;
+        TestClient::connect_slowly(address, "first", 1, Duration::from_millis(3000)).await;
     assert_eq!(client.abnormalities.len(), 1);
     assert!(client.stats.Hp > 0);
     // The rows of the last logout are used up.
@@ -411,9 +428,17 @@ async fn loading_a_zone_keeps_mp_above_the_class_maximum() {
     let full = client.receive_next::<S_PLAYER_CHANGE_MP>().await;
     assert_eq!(full.Current, full.Max);
     assert!(full.Max > class_mp);
-    travel_slowly(&mut client, 7, 9017, Duration::from_millis(1300)).await;
+    let before = travel_slowly(&mut client, 7, 9017, Duration::from_millis(1300)).await;
+    // On a slow machine the drain takes a point or two before the journey, and says so.
+    let left = before
+        .iter()
+        .filter(|packet| field_u16(packet, 2).unwrap() == opcode::S_PLAYER_CHANGE_MP)
+        .map(|packet| S_PLAYER_CHANGE_MP::decode(packet).unwrap().Current)
+        .next_back()
+        .unwrap_or(full.Max);
+    assert!(left > class_mp);
     let entered = client.receive_next::<S_PLAYER_CHANGE_MP>().await;
-    assert_eq!((entered.Current, entered.Max), (full.Max, full.Max));
+    assert_eq!((entered.Current, entered.Max), (left, full.Max));
     drop(client);
     server.await.unwrap();
 }

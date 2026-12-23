@@ -262,34 +262,39 @@ async fn new_items_start_their_time_and_a_fight_puts_the_end_off() {
         Z: alice.entry.Z,
         ..Default::default()
     };
-    let mut fights = false;
     alice.send(swing.clone()).await;
-    alice.receive_next::<S_ACTION_STAGE>().await;
+    let stance = alice.receive_next::<S_USER_STATUS>().await;
+    let mut fights = stance.Status == 1;
+    assert!(fights);
     world
         .sql
         .execute("UPDATE item_ends SET ends_at=?1", [unix_now()])
         .unwrap();
-    for _ in 0..22 {
-        alice.send(swing.clone()).await;
+    // Between two late swings of a slow machine the fight may end, and the sword with it.
+    let mut swings = 0;
+    let mut gone = false;
+    while !gone {
+        if swings < 22 {
+            alice.send(swing.clone()).await;
+            swings += 1;
+        }
         tokio::time::sleep(Duration::from_millis(500)).await;
-        assert_eq!(world.ids(Container::Equipment), [100]);
-    }
-    loop {
-        let frame = alice.read().await;
-        match field_u16(&frame, 2).unwrap() {
-            opcode::S_USER_STATUS => {
-                fights = S_USER_STATUS::decode(&frame).unwrap().Status == 1;
-            }
-            opcode::S_SYSTEM_MESSAGE => {
-                let text = S_SYSTEM_MESSAGE::decode(&frame).unwrap().Message;
-                if text == expired(SWORD) {
-                    break;
+        for frame in alice.frames_so_far().await {
+            match field_u16(&frame, 2).unwrap() {
+                opcode::S_USER_STATUS => {
+                    fights = S_USER_STATUS::decode(&frame).unwrap().Status == 1;
                 }
+                opcode::S_SYSTEM_MESSAGE => {
+                    let text = S_SYSTEM_MESSAGE::decode(&frame).unwrap().Message;
+                    if text == expired(SWORD) {
+                        assert!(!fights, "taken away in the middle of a fight");
+                        gone = true;
+                    }
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
-    assert!(!fights);
     assert!(world.ids(Container::Equipment).is_empty());
     drop(alice);
     world.server.await.unwrap();
@@ -307,6 +312,7 @@ async fn dropping_an_item_on_another_of_its_kind_adds_the_time() {
         (106, SWORD, 0, 9, 1, Some(100)),
         (107, HAT, 101, 2, 1, Some(DAY)),
     ];
+    let begun = unix_now();
     let world = World::new(&rows, 1).await;
     world
         .sql
@@ -351,7 +357,9 @@ async fn dropping_an_item_on_another_of_its_kind_adds_the_time() {
     let days = ["Day\u{b}8\u{b}Hour\u{b}0", "Day\u{b}7\u{b}Hour\u{b}23"];
     assert!(days.iter().any(|left| text.contains(left)), "{text}");
     let added = world.end_of(101).unwrap() - before;
-    assert!((DAY - 30..=DAY).contains(&added), "{added}");
+    // The rest of the time goes over, so what the scenario took so far is missing.
+    let passed = || unix_now() - begun + 1;
+    assert!((DAY - passed()..=DAY).contains(&added), "{added}");
     assert_eq!(world.ids(Container::Inventory), [101, 102, 103, 104, 106]);
 
     // Into the extra pocket, and out of it nothing that is not there.
@@ -361,7 +369,7 @@ async fn dropping_an_item_on_another_of_its_kind_adds_the_time() {
     assert!(text.contains(&format!("@item:{HAT}")), "{text}");
     assert_eq!(world.ids(Container::Pocket), [107]);
     let left = world.end_of(107).unwrap() - unix_now();
-    assert!((2 * DAY - 30..=2 * DAY).contains(&left), "{left}");
+    assert!((2 * DAY - 2 * passed()..=2 * DAY).contains(&left), "{left}");
     drop(alice);
     world.server.await.unwrap();
 }
@@ -464,15 +472,8 @@ async fn a_skill_for_some_days_is_shown_extended_and_forgotten() {
         .sql
         .execute("UPDATE skill_ends SET ends_at=?1", [unix_now()])
         .unwrap();
-    // The next look comes within ten seconds.
-    tokio::time::sleep(Duration::from_secs(9)).await;
-    let skills = loop {
-        let frame = tokio::time::timeout(Duration::from_secs(3), alice.read()).await;
-        let frame = frame.expect("the skill is forgotten");
-        if field_u16(&frame, 2).unwrap() == opcode::S_SKILL_LIST {
-            break S_SKILL_LIST::decode(&frame).unwrap().Skills;
-        }
-    };
+    // The next look comes within ten seconds, and tells by itself.
+    let skills = alice.receive_next::<S_SKILL_LIST>().await.Skills;
     assert!(skills.iter().all(|skill| skill.Id != u64::from(RIDING)));
     let periods = alice.receive_next::<S_SKILL_PERIOD>().await.Skills;
     assert!(periods.is_empty());

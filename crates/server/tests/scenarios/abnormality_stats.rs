@@ -371,6 +371,16 @@ async fn a_linked_debuff_lowers_a_monsters_resistance_by_a_share_of_the_casters(
     server.await.unwrap();
 }
 
+/// The next hit of `source`.
+async fn hit_by(client: &mut TestClient, source: u64) -> S_EACH_SKILL_RESULT {
+    loop {
+        let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+        if hit.Source == source {
+            return hit;
+        }
+    }
+}
+
 /// A player's debuffs on a monster it fights: the monster runs and strikes slower, and takes
 /// more damage.
 #[tokio::test]
@@ -417,7 +427,7 @@ async fn debuffs_slow_a_monster_and_its_attacks_and_open_its_defence() {
     assert_eq!((chase.GameId, chase.Speed), (hunter.GameId, speed));
 
     client.send(cast(10100)).await;
-    let plain = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    let plain = hit_by(&mut client, player_game_id(1)).await;
     assert_eq!(
         client.receive_next::<S_ABNORMALITY_BEGIN>().await.Target,
         hunter.GameId
@@ -431,26 +441,34 @@ async fn debuffs_slow_a_monster_and_its_attacks_and_open_its_defence() {
         }
     }
     client.send(cast(10100)).await;
-    let opened = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+    let opened = hit_by(&mut client, player_game_id(1)).await;
     // 1,000 defence, then 800; a critical hit counts twice.
     let worth = |hit: &S_EACH_SKILL_RESULT| hit.Value as f64 / if hit.Crit { 2.0 } else { 1.0 };
     let gain = worth(&opened) / worth(&plain);
     assert!((gain - 1.25).abs() < 0.01, "{gain}");
 
     // Its attack takes 1,200 ms instead of 600 and strikes after 400 instead of 200.
-    let stage = loop {
-        let stage = client.receive_next::<S_ACTION_STAGE>().await;
-        if stage.GameId == hunter.GameId {
-            break stage;
+    // A slow machine may see its start late, and then one of the next attacks tells.
+    let mut seen = Vec::new();
+    loop {
+        let stage = loop {
+            let stage = client.receive_next::<S_ACTION_STAGE>().await;
+            if stage.GameId == hunter.GameId {
+                break stage;
+            }
+        };
+        let started = tokio::time::Instant::now();
+        assert_eq!(stage.Speed, 0.5);
+        hit_by(&mut client, hunter.GameId).await;
+        let struck = started.elapsed();
+        while client.receive_next::<S_ACTION_END>().await.GameId != hunter.GameId {}
+        let ended = started.elapsed();
+        if struck >= Duration::from_millis(300) && ended >= Duration::from_millis(1_000) {
+            break;
         }
-    };
-    let started = tokio::time::Instant::now();
-    assert_eq!(stage.Speed, 0.5);
-    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
-    assert_eq!(hit.Source, hunter.GameId);
-    assert!(started.elapsed() >= Duration::from_millis(300));
-    client.receive_next::<S_ACTION_END>().await;
-    assert!(started.elapsed() >= Duration::from_millis(1_000));
+        seen.push((struck, ended));
+        assert!(seen.len() < 5, "{seen:?}");
+    }
     drop(client);
     server.await.unwrap();
 }

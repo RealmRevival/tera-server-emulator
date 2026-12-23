@@ -105,7 +105,8 @@ fn hold(skill: u32) -> C_PRESS_SKILL {
 
 /// Holds the block `skill`. A bite staggers for a moment in which no skill starts, so a refused
 /// press is repeated until the block stands.
-async fn raise(client: &mut TestClient, skill: u32) {
+async fn raise(client: &mut TestClient, skill: u32) -> Vec<Vec<u8>> {
+    let mut before = Vec::new();
     loop {
         client.send(hold(skill)).await;
         loop {
@@ -114,10 +115,10 @@ async fn raise(client: &mut TestClient, skill: u32) {
                 opcode::S_ACTION_STAGE
                     if S_ACTION_STAGE::decode(&packet).unwrap().SkillId == hold(skill).SkillId =>
                 {
-                    return;
+                    return before;
                 }
                 opcode::S_CANNOT_START_SKILL => break,
-                _ => {}
+                _ => before.push(packet),
             }
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -129,53 +130,76 @@ async fn raise(client: &mut TestClient, skill: u32) {
 struct Bite {
     damage: i64,
     pushed: bool,
-    debuffed: bool,
-    /// Stamina named by `S_DEFEND_SUCCESS`.
+    /// Stamina named by `S_DEFEND_SUCCESS`, which comes before the hit.
     defended: Option<u32>,
+    /// A Shield Wall kept it off (`S_PROTECT`), so there was no hit.
     protected: bool,
 }
 
-/// Reads until a bite on `player` is over: the next one starts.
-async fn bite(client: &mut TestClient, player: u64) -> Bite {
-    let mut seen = Bite::default();
-    let mut struck = false;
-    loop {
-        let packet = client.read().await;
-        match field_u16(&packet, 2).unwrap() {
-            opcode::S_ACTION_STAGE => {
-                let stage = S_ACTION_STAGE::decode(&packet).unwrap();
-                if stage.SkillId & 0xffff == u64::from(BITE) && struck {
-                    return seen;
-                }
-            }
+/// The bites on `player` in `frames`, and how many debuffs it got. The session of the player
+/// puts those on, on a slow machine only after the next bite, so they are counted.
+fn bites_in(frames: &[Vec<u8>], player: u64) -> (Vec<Bite>, usize) {
+    let (mut bites, mut debuffs, mut defended) = (Vec::new(), 0, None);
+    for packet in frames {
+        match field_u16(packet, 2).unwrap() {
             opcode::S_EACH_SKILL_RESULT => {
-                let hit = S_EACH_SKILL_RESULT::decode(&packet).unwrap();
+                let hit = S_EACH_SKILL_RESULT::decode(packet).unwrap();
                 if hit.Target == player {
-                    (seen.damage, seen.pushed, struck) = (hit.Value, hit.ReactionEnable, true);
+                    bites.push(Bite {
+                        damage: hit.Value,
+                        pushed: hit.ReactionEnable,
+                        defended: defended.take(),
+                        protected: false,
+                    });
                 }
             }
             opcode::S_ABNORMALITY_BEGIN => {
-                let begun = S_ABNORMALITY_BEGIN::decode(&packet).unwrap();
-                seen.debuffed |= (begun.Target, begun.Id) == (player, DEBUFF);
+                let begun = S_ABNORMALITY_BEGIN::decode(packet).unwrap();
+                debuffs += usize::from((begun.Target, begun.Id) == (player, DEBUFF));
             }
             opcode::S_ABNORMALITY_REFRESH => {
-                let begun = S_ABNORMALITY_REFRESH::decode(&packet).unwrap();
-                seen.debuffed |= (begun.Target, begun.Id) == (player, DEBUFF);
+                let begun = S_ABNORMALITY_REFRESH::decode(packet).unwrap();
+                debuffs += usize::from((begun.Target, begun.Id) == (player, DEBUFF));
             }
             opcode::S_DEFEND_SUCCESS => {
-                let defended = S_DEFEND_SUCCESS::decode(&packet).unwrap();
-                if defended.GameId == player {
-                    assert!(!defended.Perfect && seen.damage == 0, "sent before the hit");
-                    (seen.defended, struck) = (Some(defended.Stamina), true);
+                let success = S_DEFEND_SUCCESS::decode(packet).unwrap();
+                if success.GameId == player {
+                    assert!(!success.Perfect && defended.is_none());
+                    defended = Some(success.Stamina);
                 }
             }
             opcode::S_PROTECT => {
-                assert_eq!(S_PROTECT::decode(&packet).unwrap().GameId, player);
-                (seen.protected, struck) = (true, true);
+                assert_eq!(S_PROTECT::decode(packet).unwrap().GameId, player);
+                bites.push(Bite {
+                    protected: true,
+                    ..Default::default()
+                });
             }
             _ => {}
         }
     }
+    (bites, debuffs)
+}
+
+/// Adds to `frames` what `client` reads until `enough` of the bites on `player` and its debuffs
+/// is there, and everything these cause. Returns all bites, and the debuffs with how many of
+/// the bites have certainly had theirs by then.
+async fn read_bites(
+    client: &mut TestClient,
+    player: u64,
+    frames: &mut Vec<Vec<u8>>,
+    enough: impl Fn(&[Bite], usize) -> bool,
+) -> (Vec<Bite>, usize, usize) {
+    let sure = loop {
+        let (bites, debuffs) = bites_in(frames, player);
+        if enough(&bites, debuffs) {
+            break bites.len();
+        }
+        frames.push(client.read().await);
+    };
+    frames.extend(client.frames_so_far().await);
+    let (bites, debuffs) = bites_in(frames, player);
+    (bites, debuffs, sure)
 }
 
 #[tokio::test]
@@ -185,28 +209,27 @@ async fn what_leaks_through_a_block_neither_pushes_nor_debuffs() {
     let mut client = TestClient::connect(address, "first", 1).await;
     let player = player_game_id(1);
 
-    let open = bite(&mut client, player).await;
-    assert!(
-        open.damage > 100 && open.pushed && open.debuffed,
-        "{open:?}"
-    );
-    let open_damage = open.damage;
-    raise(&mut client, HELD).await;
-    // Bites from before the block are still queued.
-    let mut blocked = open;
-    while blocked.defended.is_none() {
-        assert!(blocked.pushed, "{blocked:?}");
-        blocked = bite(&mut client, player).await;
-    }
-    assert_eq!(
-        blocked,
-        Bite {
-            // The debuff of the open bite halves the block value.
-            damage: open_damage - 50,
+    let mut frames = Vec::new();
+    let debuffed = |bites: &[Bite], debuffs| !bites.is_empty() && debuffs > 0;
+    read_bites(&mut client, player, &mut frames, debuffed).await;
+    frames.extend(raise(&mut client, HELD).await);
+    let blocked = |bites: &[Bite], _| bites.iter().any(|bite| bite.defended.is_some());
+    let (bites, debuffs, _) = read_bites(&mut client, player, &mut frames, blocked).await;
+    let (blocked, open): (Vec<_>, Vec<_>) = bites.iter().partition(|bite| bite.defended.is_some());
+    let damage = open[0].damage;
+    // One that follows at once, as on a slow machine, does not push again.
+    assert!(damage > 100 && open[0].pushed, "{open:?}");
+    assert!(open.iter().all(|bite| bite.damage == damage), "{open:?}");
+    for bite in blocked {
+        let leak = Bite {
+            // The debuff of the open bites halves the block value.
+            damage: damage - 50,
             defended: Some(0),
             ..Default::default()
-        }
-    );
+        };
+        assert_eq!(*bite, leak);
+    }
+    assert_eq!(debuffs, open.len(), "one for each open bite only");
     drop(client);
     server.await.unwrap();
 }
@@ -262,37 +285,31 @@ async fn a_block_without_a_value_costs_the_damage_in_stamina_and_breaks() {
 #[tokio::test]
 async fn an_ally_beside_a_blocker_takes_a_share_and_the_debuff() {
     let temp = tempfile::tempdir().unwrap();
-    let (address, server) = pack(&temp, 0, (300, ""), 1_000_000, 2).await;
+    let (address, server) = pack(&temp, 0, (100, ""), 1_000_000, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let mut boris = TestClient::connect(address, "second", 2).await;
     let ally = player_game_id(2);
 
-    let open = bite(&mut boris, ally).await;
-    assert!(open.pushed, "{open:?}");
+    let mut frames = Vec::new();
+    let (open, ..) = read_bites(&mut boris, ally, &mut frames, |bites, _| !bites.is_empty()).await;
+    let whole = open[0].damage;
+    assert!(open[0].pushed, "{open:?}");
     raise(&mut alice, HELD).await;
     assert_eq!(
         alice.receive_next::<S_DEFEND_SUCCESS>().await.GameId,
         player_game_id(1)
     );
     // The bites before the block are still queued for the ally.
-    let share = open.damage * 3 / 10;
-    loop {
-        let mut sheltered = bite(&mut boris, ally).await;
-        if sheltered.damage == open.damage {
-            continue;
-        }
-        // His session puts the debuff on, on a slow machine only after the next bite began.
-        sheltered.debuffed |= bite(&mut boris, ally).await.debuffed;
-        assert_eq!(
-            sheltered,
-            Bite {
-                damage: share,
-                debuffed: true,
-                ..Default::default()
-            }
-        );
-        break;
+    let sheltered = |bites: &[Bite], _| bites.iter().any(|bite| bite.damage != whole);
+    let (bites, debuffs, sure) = read_bites(&mut boris, ally, &mut frames, sheltered).await;
+    for bite in bites.iter().filter(|bite| bite.damage != whole) {
+        let share = Bite {
+            damage: whole * 3 / 10,
+            ..Default::default()
+        };
+        assert_eq!(*bite, share);
     }
+    assert!((sure..=bites.len()).contains(&debuffs), "one for each bite");
     drop((alice, boris));
     server.await.unwrap();
 }
@@ -300,7 +317,7 @@ async fn an_ally_beside_a_blocker_takes_a_share_and_the_debuff() {
 #[tokio::test]
 async fn a_shield_wall_stops_an_unblockable_attack_once() {
     let temp = tempfile::tempdir().unwrap();
-    let (address, server) = pack(&temp, 1, (300, r#","IgnoreDefence":true"#), 100, 2).await;
+    let (address, server) = pack(&temp, 1, (100, r#","IgnoreDefence":true"#), 100, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let mut boris = TestClient::connect(address, "second", 2).await;
     let (lancer, ally) = (player_game_id(1), player_game_id(2));
@@ -320,21 +337,27 @@ async fn a_shield_wall_stops_an_unblockable_attack_once() {
         201_811
     );
     // The ally behind the wall is spared by the same bite, and by that one only.
-    loop {
-        let sheltered = bite(&mut boris, ally).await;
-        if sheltered.protected {
-            assert_eq!(
-                sheltered,
-                Bite {
-                    protected: true,
-                    ..Default::default()
-                }
-            );
-            break;
-        }
-    }
-    let after = bite(&mut boris, ally).await;
-    assert!(after.damage > 0 && !after.protected, "{after:?}");
+    let spared_and_bitten = |bites: &[Bite], _| {
+        let spared = bites.iter().position(|bite| bite.protected);
+        spared.is_some_and(|spared| spared + 1 < bites.len())
+    };
+    let mut frames = Vec::new();
+    let (bites, debuffs, sure) = read_bites(&mut boris, ally, &mut frames, spared_and_bitten).await;
+    let codes: Vec<_> = frames.iter().map(|it| field_u16(it, 2).unwrap()).collect();
+    let wall = codes.iter().position(|&code| code == opcode::S_PROTECT);
+    let next = codes[wall.unwrap()..]
+        .iter()
+        .find(|code| [opcode::S_ACTION_STAGE, opcode::S_EACH_SKILL_RESULT].contains(code));
+    assert_eq!(
+        next,
+        Some(&opcode::S_ACTION_STAGE),
+        "no hit before the next bite"
+    );
+    let (spared, bitten): (Vec<_>, Vec<_>) = bites.iter().partition(|bite| bite.protected);
+    assert_eq!(spared.len(), 1, "{bites:?}");
+    assert!(bitten.iter().all(|bite| bite.damage > 0), "{bites:?}");
+    let each = sure - spared.len()..=bitten.len();
+    assert!(each.contains(&debuffs), "one for each bite but that");
     drop((alice, boris));
     server.await.unwrap();
 }

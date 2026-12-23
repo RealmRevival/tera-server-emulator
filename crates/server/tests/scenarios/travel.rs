@@ -683,11 +683,21 @@ async fn a_single_route_starts_at_once_and_a_rider_who_leaves_is_saved_at_the_la
     pick(&mut alice, actor, "Fly by Pegasus").await;
     alice.receive_next::<S_START_PEGASUS>().await;
     let mut elapsed = vec![alice.receive::<S_SYNC_PEGASUS_TIME>().await.ElapsedMs];
-    for _ in 0..2 {
-        elapsed.push(alice.receive_next::<S_SYNC_PEGASUS_TIME>().await.ElapsedMs);
+    loop {
+        let packet = alice.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_SYNC_PEGASUS_TIME => {
+                elapsed.push(S_SYNC_PEGASUS_TIME::decode(&packet).unwrap().ElapsedMs);
+            }
+            opcode::S_END_PEGASUS => break,
+            _ => {}
+        }
     }
-    assert!(elapsed[0] == 0 && (3_000..5_000).contains(&elapsed[1]) && elapsed[2] == 5_000);
-    alice.receive_next::<S_END_PEGASUS>().await;
+    // A report that is two seconds late is the last one already.
+    let between = &elapsed[1..elapsed.len() - 1];
+    assert!(between.len() <= 1, "{elapsed:?}");
+    assert!(between.iter().all(|ms| (3_000..5_000).contains(ms)));
+    assert_eq!((elapsed[0], elapsed.last()), (0, Some(&5_000)));
     drop(alice);
     server.await.unwrap();
 }

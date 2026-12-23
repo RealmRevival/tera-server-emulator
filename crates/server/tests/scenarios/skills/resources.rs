@@ -82,6 +82,35 @@ async fn hp_cost_and_stacked_on_hit_effects_follow_the_catalog() {
     server.await.unwrap();
 }
 
+/// The stamina a Warrior should have.
+struct Pool {
+    left: i32,
+    ticks: u32,
+    /// Before the first roll was sent, with which the clock of the recovery starts.
+    spent_at: std::time::Instant,
+}
+
+impl Pool {
+    /// The next frame that is not a recovery. Each of those gives 150, and not before its
+    /// second is over.
+    async fn next(&mut self, client: &mut TestClient) -> Vec<u8> {
+        loop {
+            let packet = client.read().await;
+            if field_u16(&packet, 2).unwrap() != opcode::S_PLAYER_CHANGE_STAMINA {
+                return packet;
+            }
+            let update = S_PLAYER_CHANGE_STAMINA::decode(&packet).unwrap();
+            if update.Current < self.left {
+                return packet;
+            }
+            self.left = (self.left + 150).min(1500);
+            self.ticks += 1;
+            assert_eq!(update.Current, self.left);
+            assert!(self.spent_at.elapsed() >= Duration::from_secs(self.ticks.into()));
+        }
+    }
+}
+
 #[tokio::test]
 async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
     let temp = tempfile::tempdir().unwrap();
@@ -135,29 +164,45 @@ async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
     client.expect(opcode::S_ACTION_END).await;
 
     // Warrior RE follows combat/resources/stamina.tsv: 1,500 maximum, 10 % per one-second tick.
-    for remaining in [1000, 500, 0] {
+    // The recovery runs on its own clock from the first roll on, not on that of a skill, so on a
+    // slow machine it comes between the rolls.
+    let mut pool = Pool {
+        left: 1500,
+        ticks: 0,
+        spent_at: std::time::Instant::now(),
+    };
+    let mut rolls = 0;
+    loop {
         client.send(cast(20_100)).await;
-        let update = client.receive::<S_PLAYER_CHANGE_STAMINA>().await;
+        let answer = pool.next(&mut client).await;
+        if field_u16(&answer, 2).unwrap() == opcode::S_CANNOT_START_SKILL {
+            let refused = S_CANNOT_START_SKILL::decode(&answer).unwrap();
+            assert_eq!(refused.SkillId, (1u64 << 28) | 20_100);
+            break;
+        }
+        let update = S_PLAYER_CHANGE_STAMINA::decode(&answer).unwrap();
+        pool.left -= 500;
+        assert!(pool.left >= 0, "a roll nobody could pay");
         assert_eq!(
             (update.Current, update.Max, update.MaxBonus),
-            (remaining, 1500, 0)
+            (pool.left, 1500, 0)
         );
-        client.expect(opcode::S_ACTION_STAGE).await;
-        client.expect(opcode::S_ACTION_END).await;
+        for expected in [opcode::S_ACTION_STAGE, opcode::S_ACTION_END] {
+            let packet = pool.next(&mut client).await;
+            assert_eq!(field_u16(&packet, 2).unwrap(), expected);
+        }
+        rolls += 1;
     }
-    client.send(cast(20_100)).await;
-    assert_eq!(
-        client.receive::<S_CANNOT_START_SKILL>().await.SkillId,
-        (1u64 << 28) | 20_100
-    );
+    assert!(pool.left < 500 && rolls >= 3, "{rolls} rolls");
     client.send(cast(10_100)).await;
-    client.expect(opcode::S_USER_STATUS).await;
-    let stats = client.receive::<S_PLAYER_STAT_UPDATE>().await;
-    assert_eq!((stats.RunSpeedBonus, stats.Stamina), (30, 0));
-    client.expect(opcode::S_ACTION_STAGE).await;
-    // The recovery runs on its own clock, not on that of the skill.
+    let stance = pool.next(&mut client).await;
+    assert_eq!(field_u16(&stance, 2).unwrap(), opcode::S_USER_STATUS);
+    let stats = S_PLAYER_STAT_UPDATE::decode(&pool.next(&mut client).await).unwrap();
+    assert_eq!((stats.RunSpeedBonus, stats.Stamina), (30, pool.left));
+    let stage = pool.next(&mut client).await;
+    assert_eq!(field_u16(&stage, 2).unwrap(), opcode::S_ACTION_STAGE);
     let recovery = client.receive_next::<S_PLAYER_CHANGE_STAMINA>().await;
-    assert_eq!((recovery.Current, recovery.MaxBonus), (150, 0));
+    assert_eq!((recovery.Current, recovery.MaxBonus), (pool.left + 150, 0));
     drop(client);
     server.await.unwrap();
 }

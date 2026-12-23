@@ -291,6 +291,7 @@ impl HeadlessClient {
     /// sent. What other sessions and monsters cause waits in the player's work queue or in its
     /// mailbox, and the answer to a ping can overtake both. A player who inspects itself sends
     /// the request through the one and gets the answer through the other, behind all of that.
+    /// The frames may show a hit from after the request without what it causes.
     pub async fn frames_so_far(&mut self) -> Vec<Vec<u8>> {
         self.send(C_REQUEST_USER_PAPERDOLL_INFO {
             Name: self.name.clone(),

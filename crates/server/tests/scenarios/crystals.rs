@@ -741,7 +741,7 @@ async fn crystals_stay_put_in_battle_and_a_monster_breaks_them() {
                 r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":502},"Name":"Wolf","Level":5,
                     "MaxHp":5000,"Behavior":{"Aggressive":true,"AggroRadius":300.0,
                     "AlertRadius":350.0,"AttackRange":250.0,"AttackDamage":2000,
-                    "AttackCooldownMs":300},
+                    "AttackCooldownMs":3000},
                     "Spawns":[{"ZoneId":5,"X":17000.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
             ),
             (

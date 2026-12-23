@@ -166,10 +166,10 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
         &temp,
         r#"{"GatheringNodes":[{
         "Id":4,"TemplateId":90,"Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},
-        "Reward":{"ItemId":500,"Amount":2},"PrepareMs":1500,"RespawnMs":60000
+        "Reward":{"ItemId":500,"Amount":2},"PrepareMs":3000,"RespawnMs":60000
     }]}"#,
     );
-    let (address, server) = host_test_world(db, catalog, Some(5), 4).await;
+    let (address, server) = host_test_world(db.clone(), catalog, Some(5), 4).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let mut boris = TestClient::connect(address, "second", 2).await;
     let owned = alice.receive::<S_SPAWN_COLLECTION>().await;
@@ -187,7 +187,7 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
     };
     alice.send(start.clone()).await;
     let started = alice.receive::<S_COLLECTION_PICKSTART>().await;
-    assert_eq!((started.User, started.Duration), (player_game_id(1), 1500));
+    assert_eq!((started.User, started.Duration), (player_game_id(1), 3000));
     // No gear changes meanwhile.
     alice
         .send(C_UNEQUIP_ITEM {
@@ -247,6 +247,7 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
     ping(&mut alice).await;
     ping(&mut boris).await;
     drop(alice);
+    companions::left_world(&db, "first", 1).await;
     // Most of the minute passes.
     let left = Duration::from_millis(500);
     let ready = std::time::SystemTime::now() + left;
