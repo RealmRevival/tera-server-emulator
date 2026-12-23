@@ -87,7 +87,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/resources/stamina.tsv` | Class resource maximum, tick and recovery rates (negative: decay), with level-dependent maximums, the abnormality held while full and whether death empties it |
 | `combat/resources/block_costs.tsv` | Stamina a blocked hit costs per class (share of the maximum for a hit as large as the block value), from monsters and from players; classes without a row pay nothing |
 | `combat/resources/mana.tsv` | Class mana management mode, heartbeat cycle, recovery or decay amount, and decay delays |
-| `combat/target_count_adjust.tsv` | Damage share by number of targets hit |
+| `combat/target_count_adjust.tsv` | The share of its damage that a strike keeps against each of so many targets (`normal`), and a shot or flying projectile against the target it strikes at this place (`pierce`). GF names the rule in its texts, but does not ship the numbers |
+| `combat/skills/target_count_exceptions.tsv` | Flying projectiles that lose nothing (`exempt`) or by both shares (`both`), and how sure that is. Targets that a skill locked on are no matter of this table: each is struck alone and takes everything |
 | `progression/class_levels.tsv` | Maximum HP and MP by class and level |
 | `progression/item_levels.tsv` | Equipment level of each item with an `itemLevelId` (base level, per-enchant and per-step additions); the character item level weights these by slot |
 | `progression/equipment_evolution.tsv` | Gear that evolves into another item: required enchant, result, whether it must be bound, price and materials (`item:amount`). Holds the certain evolutions of items without masterwork or awakening whose result matches the client's `EquipmentEvolutionData`; chance-based ones are left out |

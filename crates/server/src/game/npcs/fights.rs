@@ -10,6 +10,7 @@ use std::{collections::HashMap, time::Instant};
 use tera_protocol::{packets::*, wire::Packet};
 
 use super::{NpcRegistry, SpawnedNpc, WorldSpace, dist_sq_2d};
+use crate::game::target_count::Crowd;
 use crate::online::Online;
 
 /// Where an NPC stood at the start of the tick, for target searches, hit checks and the AI's
@@ -53,6 +54,8 @@ pub(super) struct PendingNpcHit {
     /// It comes from the target's own side, or the target itself: only `fixed` counts.
     pub(super) own_side: bool,
     pub(super) breaks_immunity: bool,
+    /// Its target among those of the strike.
+    pub(super) place: Crowd,
     pub(super) stats: crate::damage::Attacker,
     pub(super) type_factors: tera_datacenter::TypeFactors,
     pub(super) from: [f32; 3],
@@ -290,7 +293,11 @@ impl NpcRegistry {
                     seen_from(target_size),
                     &mut crate::damage::SplitMix(seed.rotate_left(17)),
                 );
-                crate::stats::scaled(amount, dealt)
+                let contact = seen_from(target_size);
+                let share = hit
+                    .place
+                    .share(Default::default(), 0.0, &own_effects, contact);
+                crate::stats::scaled(amount, dealt * share)
             }
             None => hit.damage,
         };

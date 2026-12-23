@@ -46,7 +46,7 @@ pub use combat::{
     NpcProjectile, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate, OwnSide, OwnSideChange,
     PUSHED_MOTION, PassiveTarget, PlayerSkill, ProjectileSpec, Push, SelfAbnormality, SkillAnimSeq,
     SkillArea, SkillConnection, SkillDash, SkillDefence, SkillImpact, SkillLaunch, SkillPlacement,
-    StaminaDrain, SummonCommand, TargetAbnormality, TargetingCost, TypeFactors,
+    Spread, StaminaDrain, SummonCommand, TargetAbnormality, TargetingCost, TypeFactors,
 };
 pub use combat_ai::{
     CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiCut, NpcAiMove,

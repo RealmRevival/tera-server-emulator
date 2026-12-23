@@ -15,6 +15,7 @@ use super::{
     broadcast_space, dist_sq_3d, game_id,
 };
 use crate::fallbacks::{Fallback, NpcReason, Usage};
+use crate::game::target_count::{self, Crowd};
 use crate::game::{
     hit_area::{self, Body},
     hp_change::{FixedChange, ends_fight},
@@ -160,6 +161,17 @@ impl NpcImpact {
         } else {
             0.0
         }
+    }
+
+    /// The place of each of `victims`, whose striking areas these are, among those that the first
+    /// of its areas takes. An emulator choice: players and NPCs count apart.
+    fn places<'a>(&self, victims: impl Iterator<Item = &'a [Taken<'a>]>) -> Vec<Crowd> {
+        let index = |area: &SkillArea| self.areas.iter().position(|it| std::ptr::eq(it, area));
+        let first = |taken: &'a [Taken<'a>]| {
+            let striking = taken.iter().find(|it| it.strikes);
+            striking.or(taken.first()).and_then(|it| index(it.area))
+        };
+        target_count::places(&victims.map(first).collect::<Vec<_>>(), 0)
     }
 
     /// The most targets of the widest area, `None` without a limit.

@@ -119,6 +119,7 @@ tables! {
     STAMINA => "combat/resources/stamina.tsv",
     STAMINA_RECOVERY_DELAYS => "combat/resources/recovery_delays.tsv",
     TARGET_COUNT_ADJUST => "combat/target_count_adjust.tsv",
+    TARGET_COUNT_EXCEPTIONS => "combat/skills/target_count_exceptions.tsv",
     PROJECTILE_FLIGHTS => "combat/skills/projectile_flights.tsv",
     ABNORMALITY_EFFECTS => "coverage/abnormality_effects.tsv",
     PASSIVITY_EFFECTS => "coverage/passivity_effects.tsv",

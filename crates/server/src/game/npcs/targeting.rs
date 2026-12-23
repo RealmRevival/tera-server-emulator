@@ -97,6 +97,17 @@ impl NpcRegistry {
         visible: &HashSet<u64>,
         query: TargetQuery<'_>,
     ) -> Vec<u64> {
+        let found = self.targets_by_area(space, visible, query);
+        found.into_iter().map(|(target, _)| target).collect()
+    }
+
+    /// The targets of `query`, each with the first of its areas that takes it.
+    pub fn targets_by_area(
+        &self,
+        space: WorldSpace,
+        visible: &HashSet<u64>,
+        query: TargetQuery<'_>,
+    ) -> Vec<(u64, usize)> {
         let TargetQuery {
             origin,
             heading,
@@ -129,7 +140,7 @@ impl NpcRegistry {
                         <= (range + range.min(80.0)).powi(2)
                 }))
         {
-            return vec![explicit_target];
+            return vec![(explicit_target, 0)];
         }
         if explicit_only {
             return Vec::new();
@@ -175,7 +186,7 @@ impl NpcRegistry {
             .collect();
         hits.sort_by(|(a, _), (b, _)| a.total_cmp(b));
         hits.into_iter()
-            .map(|(_, id)| id)
+            .map(|(_, id)| (id, 0))
             .take(max_targets.max(1))
             .collect()
     }
@@ -189,10 +200,13 @@ impl NpcRegistry {
         areas: &[tera_datacenter::SkillArea],
         origin: [f32; 3],
         heading: i16,
-    ) -> Vec<u64> {
+    ) -> Vec<(u64, usize)> {
         let facing = hit_area::facing(heading);
-        let mut found: Vec<(f32, u64)> = Vec::new();
-        for area in areas.iter().filter(|area| !area.players_only) {
+        let mut found: Vec<(f32, u64, usize)> = Vec::new();
+        for (index, area) in areas.iter().enumerate() {
+            if area.players_only {
+                continue;
+            }
             let mut struck: Vec<(f32, u64)> = self
                 .npcs
                 .within(space)
@@ -227,14 +241,14 @@ impl NpcRegistry {
             if area.max_targets > 0 {
                 struck.truncate(area.max_targets as usize);
             }
-            found.extend(struck);
+            found.extend(struck.into_iter().map(|(at, id)| (at, id, index)));
         }
         found.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut seen = HashSet::new();
         found
             .into_iter()
-            .map(|(_, id)| id)
-            .filter(|&id| seen.insert(id))
+            .map(|(_, id, area)| (id, area))
+            .filter(|&(id, _)| seen.insert(id))
             .collect()
     }
 

@@ -43,6 +43,8 @@ pub(super) struct Blow<'a> {
     pub(super) debuffs: &'a [TargetAbnormality],
     /// Factor on the landing chance for the number of targets struck at once.
     pub(super) crowd: f64,
+    /// What its damage keeps for that number.
+    pub(super) share: f64,
     pub(super) authored_power: bool,
 }
 
@@ -360,7 +362,8 @@ pub(super) fn strike_opponent(
         let dealt = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll)
             * crate::passive_conditions::outgoing(&passives, &attack, taken)
             * target.damage_while_casting()
-            * pvp;
+            * pvp
+            * blow.share;
         (
             crate::stats::scaled(
                 crate::stats::scaled(outcome.amount, dealt),

@@ -114,7 +114,11 @@ pub enum AbnormalityEffectType {
     StackTrigger = 248,
     /// Keeps every crystal of a dying holder whole.
     CrystalImmunity = 249,
-    /// Ends the cooldown of the skills in category `value`; evaluated for glyphs.
+    /// The number of targets does not weaken the hits of the holder: its value stands instead of
+    /// that share, and may grow with every further target.
+    Undivided = 253,
+    /// Starts or ends the cooldown of the skills in category `value`
+    /// (`combat/abnormality_cooldowns.tsv`).
     SkillCooldownReset = 261,
     /// Brings the abnormality named by its value along with this one.
     Companion = 264,
@@ -211,6 +215,7 @@ impl AbnormalityEffectType {
         Self::Immunity,
         Self::StackTrigger,
         Self::CrystalImmunity,
+        Self::Undivided,
         Self::SkillCooldownReset,
         Self::Companion,
         Self::StaminaGain,
@@ -289,6 +294,7 @@ impl AbnormalityEffectType {
             245 => Some(Self::Immunity),
             248 => Some(Self::StackTrigger),
             249 => Some(Self::CrystalImmunity),
+            253 => Some(Self::Undivided),
             261 => Some(Self::SkillCooldownReset),
             264 => Some(Self::Companion),
             280 => Some(Self::StaminaGain),
@@ -373,6 +379,7 @@ impl AbnormalityEffectType {
             Self::Immunity => "Immunity",
             Self::StackTrigger => "StackTrigger",
             Self::CrystalImmunity => "CrystalImmunity",
+            Self::Undivided => "Undivided",
             Self::SkillCooldownReset => "SkillCooldownReset",
             Self::Companion => "Companion",
             Self::StaminaGain => "StaminaGain",
@@ -447,6 +454,7 @@ impl AbnormalityEffectType {
                 | Self::CategoryImmunity
                 | Self::CrystalWard
                 | Self::CrystalImmunity
+                | Self::Undivided
                 | Self::SkillAttackSpeed
                 | Self::StackTrigger
                 | Self::Immunity

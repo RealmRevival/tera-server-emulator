@@ -852,6 +852,24 @@ impl RuntimeCatalog {
         (1.0 + sum).max(0.0)
     }
 
+    /// What passivities add to the share that a skill keeps against several targets (type 229,
+    /// method 1). Method 3 stands only in glyphs of Mindblast, which deals no damage.
+    pub fn passive_target_count_bonus(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        passivities
+            .iter()
+            .filter_map(|id| self.passivities.get(id))
+            .filter(|effect| {
+                effect.r#type == 229
+                    && effect.method == 1
+                    && effect.value.is_finite()
+                    && effect
+                        .skill_category
+                        .is_some_and(|cat| cat == 9999 || categories.contains(&cat))
+            })
+            .map(|effect| f64::from(effect.value))
+            .sum()
+    }
+
     /// Extra Edge a landed hit of matching skill categories adds (type 171, method 2).
     pub fn passive_edge_bonus(&self, passivities: &[i32], categories: &[i32]) -> i32 {
         passivities

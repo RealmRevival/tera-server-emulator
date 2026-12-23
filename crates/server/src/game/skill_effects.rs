@@ -10,6 +10,7 @@
 //! | 167 | critical chance | method 2 adds points, method 3 adds shares |
 //! | 230 | MP cost | only the newest counts |
 //! | 239 | cost in the class resource | add up |
+//! | 253 | share of the damage against several targets | the first counts |
 //! | 316 | hits count as from behind | one is enough |
 //!
 //! The first two read no method. Stacks scale each change.
@@ -194,6 +195,23 @@ pub fn damage_dealt<'a>(
     (1.0 + shares).max(0.0)
 }
 
+/// The share of the damage a hit of the holder of `effects` keeps against each of `targets`,
+/// when an abnormality sets it (type 253). GF names it: "Increases skill damage by 50% every time
+/// its number of targets increases, up to a maximum of 5".
+pub fn undivided<'a>(
+    effects: impl IntoIterator<Item = &'a RunningEffect>,
+    contact: Contact,
+    targets: usize,
+) -> Option<f64> {
+    let running = effects
+        .into_iter()
+        .find(|running| running.works_on(253, contact))?;
+    let further = running.effect.range.map_or(0.0, |[least, most]| {
+        (targets as f64).min(f64::from(most)) - f64::from(least)
+    });
+    Some(running.value() + further.max(0.0) * f64::from(running.effect.step))
+}
+
 /// What `effects` do to the critical chance of a hit of their holder.
 pub fn critical_chance<'a>(
     effects: impl IntoIterator<Item = &'a RunningEffect>,
@@ -227,6 +245,7 @@ mod tests {
                 value,
                 target: None,
                 range: None,
+                step: 0.0,
             },
             stacks: 1,
             categories: Vec::new(),
@@ -300,6 +319,20 @@ mod tests {
             healing_received([&blessing, &wound], Contact::HEALING),
             0.75,
         );
+    }
+
+    #[test]
+    fn some_abnormalities_keep_the_damage_undivided() {
+        let mut bane = running(253, 3, 1.0);
+        assert_eq!(undivided([&bane], MONSTER, 7), Some(1.0));
+        // Nexus Bane: half as much again for each further target, three times with five.
+        (bane.effect.range, bane.effect.step) = (Some([1.0, 5.0]), 0.5);
+        for (targets, share) in [(1, 1.0), (2, 1.5), (5, 3.0), (9, 3.0)] {
+            assert_eq!(undivided([&bane], MONSTER, targets), Some(share));
+        }
+        // Rain of Arrows alone.
+        bane.categories = vec![6005];
+        assert_eq!(undivided([&bane], MONSTER, 5), None);
     }
 
     #[test]

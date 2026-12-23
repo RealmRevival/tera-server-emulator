@@ -21,6 +21,7 @@ pub(crate) mod skill_effects;
 pub(crate) mod stat_sheet;
 pub(crate) mod stats;
 pub(crate) mod target_condition;
+pub(crate) mod target_count;
 pub(crate) mod terrain;
 pub(crate) mod territory;
 pub(crate) mod vanguard;

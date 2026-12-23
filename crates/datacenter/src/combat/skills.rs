@@ -593,6 +593,35 @@ impl SkillAnimSeq {
     }
 }
 
+/// How a strike of a player skill weakens when it takes several targets, by the `type` of the
+/// skill. Every attack that monsters play is [`Self::Shared`].
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum Spread {
+    /// Every target takes the less, the more there are.
+    #[default]
+    Shared,
+    /// Each target takes a little less than the one before it: shots (`instance` and
+    /// `combo_instance`).
+    InOrder,
+    /// Flying projectiles (`userslug`): by the order of the whole flight. What bursts from them
+    /// loses nothing.
+    Flight,
+}
+
+impl Spread {
+    pub(crate) fn of(kind: &str) -> Self {
+        match kind {
+            "instance" | "combo_instance" => Self::InOrder,
+            "userslug" => Self::Flight,
+            _ => Self::Shared,
+        }
+    }
+
+    pub(crate) fn is_shared(&self) -> bool {
+        *self == Self::Shared
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct PlayerSkill {
@@ -741,6 +770,8 @@ pub struct PlayerSkill {
     /// (`Bullet@detachTime`). It strikes the targets that the client's crosshair found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shot_leaves_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Spread::is_shared")]
+    pub spread: Spread,
     /// Abnormalities the skill applies to its caster: `Targeting` areas of type `me` at their
     /// targeting time, and `abnormalityOnShot` at its invoke time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

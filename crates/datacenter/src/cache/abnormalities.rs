@@ -242,9 +242,13 @@ pub struct SkillEffect {
     /// Creatures on the other side of the hit it is limited to; `None` for everyone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<crate::PassiveTarget>,
-    /// Bounds of the healing received so far (105), or of the factor rolled per hit (162).
+    /// Bounds of the healing received so far (105), of the factor rolled per hit (162), or of the
+    /// number of targets that counts (253).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<[f32; 2]>,
+    /// What each further target adds to the value (253).
+    #[serde(default, skip_serializing_if = "crate::combat::is_zero_f32")]
+    pub step: f32,
 }
 
 /// Resource a periodic abnormality effect changes (`AbnormalityEffect` types 51, 52 and 53).
