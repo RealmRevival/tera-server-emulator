@@ -213,6 +213,12 @@ pub(super) async fn resolve_skill_hits(
     let taken = explicit_target != 0 && targets.contains(&explicit_target);
     let crowd = tera_assets::multi_hit_landing(template_id, raw_skill_id, targets.len() as u32);
     let reaction_strength = visit.reaction_strength();
+    // A push that ends at a distance counts it from the caster, not from its projectile.
+    let caster = visit.location().1;
+    let pushed_from = |area: &tera_datacenter::AreaReaction| match area.push {
+        Some(push) if push.relative && projectile.is_some() => caster,
+        _ => xyz,
+    };
     // How the hit pushes a monster that stands at `body`.
     let area_reaction = |body: Option<crate::game::hit_area::Body>| {
         crate::npcs::area_reaction(&reach.areas, xyz, heading, body?, spec.reaction)
@@ -348,7 +354,7 @@ pub(super) async fn resolve_skill_hits(
             let push = area.as_ref().map(|area| crate::online::Push {
                 area,
                 id: hit_id,
-                from: xyz,
+                from: pushed_from(area),
                 heading,
                 strength: reaction_strength,
                 level: level as i32,
@@ -623,7 +629,7 @@ pub(super) async fn resolve_skill_hits(
         let push = area.as_ref().map(|area| crate::online::Push {
             area,
             id: hit_id,
-            from: xyz,
+            from: pushed_from(area),
             heading,
             strength: reaction_strength,
             level: level as i32,

@@ -388,6 +388,19 @@ impl Visit {
         self.speed_verdict(verdict)
     }
 
+    /// Measures the run so far and starts the next one where the player is now, so that a jump
+    /// from there counts.
+    pub(crate) fn restart_speed_check(&mut self) -> io::Result<()> {
+        self.flush_speed_check()?;
+        if self.movement_checks {
+            let start = self.state.xyz;
+            let _ = self
+                .speed_check
+                .sample(start, std::time::Instant::now(), || 0.0);
+        }
+        Ok(())
+    }
+
     fn speed_verdict(&mut self, verdict: speed_check::Verdict) -> io::Result<()> {
         match verdict {
             speed_check::Verdict::Fine => Ok(()),

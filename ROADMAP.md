@@ -203,7 +203,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] Shots strike each named target once, and only those on the way to the crosshair.
 - [x] All projectiles of player skills, from the client data, each with its own share of the power.
 - [ ] Damage of arrows and piercing shells that falls with the targets they went through (Penetrating Arrow).
-- [ ] The pull of Bladestorm.
+- [x] Pushes and pulls of skills, for monsters, players and duelists.
+- [ ] Pushes of about 430 skills of newer monsters whose direction is unknown, and object NPCs that stop a pushed player.
 - [ ] Attacks that still hurt nobody: the Gunner's Bombardment (a place picked on the ground), the bounces of Arc Bomb, and projectiles that follow others (`followed`, `condition_hit`).
 - [ ] Charged shots start on the client's own request after `S_GRANT_SKILL`; the server still lets them go itself, without a crosshair.
 - [x] Monster skills that strike at every `Targeting@interval`, and the projectiles of monsters.

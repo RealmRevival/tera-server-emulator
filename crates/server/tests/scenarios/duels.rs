@@ -5,6 +5,7 @@ const DUEL: i32 = 11;
 const JAB: u32 = 10100;
 const FINISHER: u32 = 10200;
 const BLOCK: u32 = 20100;
+const SHOVE: u32 = 170_100;
 const THROW: u32 = 10300;
 /// Carries its caster 200 units ahead within two seconds.
 const LUNGE: u32 = 10400;
@@ -47,7 +48,11 @@ async fn duelists() -> (
                     "Power": 1.0, "Areas": [{{"Radius": 300.0, "Atk": 1.0}}]}}]}},
                 {{"TemplateId": 10101, "SkillId": {THROW}, "StageDurationsMs": [100], "TotalAtk": 1.0,
                   "Impacts": [{{"DelayMs": 0, "Power": 1.0, "TargetingId": -1, "Areas": [{{"Radius": 300.0,
-                    "Atk": 1.0, "Reaction": {{"PvpBasicRate": 1000000.0, "BasicMotion": 2}}}}]}}]}}]"#,
+                    "Atk": 1.0, "Reaction": {{"PvpBasicRate": 1000000.0, "BasicMotion": 2}}}}]}}]}},
+                {{"TemplateId": 10101, "SkillId": {SHOVE}, "StageDurationsMs": [100], "TotalAtk": 1.0,
+                  "Impacts": [{{"DelayMs": 0, "Power": 1.0, "TargetingId": -1, "Areas": [{{"Radius": 300.0,
+                    "Atk": 1.0, "Reaction": {{"PvpBasicRate": 1000000.0, "BasicMotion": 1, "Push": {{
+                      "Value": 120.0, "Speed": 500.0, "EndSpeed": 500.0}}}}}}]}}]}}]"#,
             skill(JAB, 0.1),
             skill(FINISHER, 1000.0)
         ),
@@ -55,7 +60,7 @@ async fn duelists() -> (
     .unwrap();
     std::fs::write(
         temp.path().join("reactions.json"),
-        r#"[{"Body":10101,"Motion":2,"ReactionId":1010102,"DurationMs":5000,"FrontMs":200}]"#,
+        r#"[{"Body":10101,"Motion":2,"ReactionId":1010102,"DurationMs":5000,"FrontMs":200},{"Body":10101,"Motion":1,"ReactionId":1010101,"DurationMs":850}]"#,
     )
     .unwrap();
     blocks::grant_block_value(&temp, 1000);
@@ -250,6 +255,19 @@ async fn a_duelist_is_thrown_down_and_cannot_strike_back_from_the_ground() {
             }
         }
     }
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_duelist_is_pushed_away() {
+    let (mut alice, mut boris, server, _temp) = duelists().await;
+    begin(&mut alice, &mut boris).await;
+    alice.send(swing(SHOVE)).await;
+    let hit = boris.receive_next::<S_EACH_SKILL_RESULT>().await;
+    // Both stand on one spot: it goes where Alice faces.
+    assert!(hit.ReactionPush);
+    assert_eq!((hit.ReactionX, hit.ReactionY), (16_380.0, 1_253.0));
     drop((alice, boris));
     server.await.unwrap();
 }

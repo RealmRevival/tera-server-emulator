@@ -218,6 +218,12 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - The ignored test `attack_skills_reach_the_monster_in_front` needs a local catalog. It casts what each class can start at level 70, without gear, at one monster from eight distances, and fails when an attack hurts nobody that is not in its list of exceptions. It covers Fusions and Implosion, Runeburst on an enemy with runemarks, skills behind a locked category and those of polishing options. It takes about twelve minutes and has a row for each distance. The last run made 1,135 casts of 1,119 skills: 760 hurt the monster somewhere, 62 were refused because they only start from another state, and 11 with power hurt nobody for the reasons that the test lists.
 - Scenarios cover volleys, shells that burst once or wait for a second press, the edge of a big body, second hits in a crowd and after a cut, blades that strike on their way and hand over to another, delayed shots, a stab that turns into another skill, a guard that strikes and a charge that goes off by itself. They also cover a shot at locked targets without a lock in three packets, a guard pressed again and again, a blade whose owner dies, and a flight cut short by its life. Walls have no scenario, since tests have no terrain. All headless.
 
+## Pushes and pulls (2026-12-23)
+
+- Catalog format 126 joins the client's speeds of `DynamicReaction` with curated directions and distances (`Push`): 2,565 areas of 688 player skill rows and 2,379 areas of monsters.
+- Unit tests cover the way of every kind of push, a wall, large monsters, how long a push takes, and which reports of a pulled client count. Scenarios let a player pull a monster into its next strike and fail with a boss, a monster pull a player whose client stays silent, and a duelist push another. All headless.
+- The ignored test of all attacks takes the size of its monster from `TERA_AUDIT_SIZE`. At a medium one 760 of 1,135 casts hurt it, as without pushes; nothing lost its hits.
+
 ## Reactions of players (2026-12-22)
 
 - Catalog format 72 joins the client's `basicRate`, `miniRate` and `ignoreSkill` of every area with curated motions (`combat/npc/area_reactions.tsv`, `combat/skills/area_reactions.tsv`) and adds `reactions.json`: stagger and knockdown of 99 player bodies and about 590 NPC bodies with time and distance. An NPC area without a row (5,885 areas of skills the older data lacks) uses the common motions, knockdown 2 and stagger 1.

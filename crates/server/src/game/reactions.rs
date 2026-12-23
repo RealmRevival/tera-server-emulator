@@ -14,7 +14,7 @@
 use std::time::{Duration, Instant};
 
 use tera_assets::ReactionDirection;
-use tera_datacenter::{AreaReaction, BodyReaction, NpcSize, RuntimeCatalog};
+use tera_datacenter::{AreaReaction, BodyReaction, NpcSize, PUSHED_MOTION, RuntimeCatalog};
 use tera_protocol::packets::S_EACH_SKILL_RESULT;
 
 use crate::{
@@ -157,6 +157,8 @@ pub struct Reaction {
     pub by: Causer,
     pub heading: i16,
     pub ends: Instant,
+    /// Where a push carries the creature, instead of the animation of the reaction.
+    slides_to: Option<[f32; 3]>,
     /// In between no further reaction works.
     protects_from: Instant,
     protects_until: Instant,
@@ -185,6 +187,86 @@ pub struct Cause {
     pub attacker_heading: i16,
     pub direction: u8,
     pub by: Causer,
+    pub slide: Option<Slide>,
+}
+
+/// The way of a push.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slide {
+    pub to: [f32; 3],
+    /// How long the client takes for it.
+    pub lasts: Duration,
+}
+
+/// Where the push of `area` carries a creature `at` a place that a strike from `from`, facing
+/// `heading`, gives a reaction with this `motion`. Large monsters stay where they are, and so
+/// does everybody whom it throws down instead. `clear` tells how far the way is open.
+///
+/// ```text
+/// d = distance from the centre, v = value of the push
+/// pull: min(v, d), or max(d - v, 0) when relative
+/// push: v, or max(v - d, 0) when relative
+/// ```
+pub fn slide(
+    area: &AreaReaction,
+    motion: u8,
+    size: Option<NpcSize>,
+    at: [f32; 3],
+    (from, heading): ([f32; 3], i16),
+    clear: impl FnOnce([f32; 3], [f32; 3]) -> [f32; 3],
+) -> Option<Slide> {
+    let push = area
+        .push
+        .as_ref()
+        .filter(|_| motion == PUSHED_MOTION && size != Some(NpcSize::Large))?;
+    let facing = crate::game::hit_area::facing(heading);
+    let ahead = facing + push.ahead_angle.to_radians();
+    let centre = [
+        from[0] + ahead.cos() * push.ahead,
+        from[1] + ahead.sin() * push.ahead,
+    ];
+    let (dx, dy) = (at[0] - centre[0], at[1] - centre[1]);
+    let away = dx.hypot(dy);
+    let length = match (push.pull, push.relative) {
+        (true, false) => push.value.min(away),
+        (true, true) => (away - push.value).max(0.0),
+        (false, false) => push.value,
+        (false, true) => (push.value - away).max(0.0),
+    };
+    let outward = if push.facing || away < 0.01 {
+        facing + push.angle.to_radians()
+    } else {
+        dy.atan2(dx)
+    };
+    let sign = if push.pull { -length } else { length };
+    let end = [
+        at[0] + outward.cos() * sign,
+        at[1] + outward.sin() * sign,
+        at[2],
+    ];
+    let to = if length < 0.1 { at } else { clear(at, end) };
+    Some(Slide {
+        to,
+        lasts: push.duration(way(at, to).1),
+    })
+}
+
+/// Direction and length of the way over the ground.
+fn way(from: [f32; 3], to: [f32; 3]) -> ([f32; 2], f32) {
+    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+    let length = dx.hypot(dy);
+    if length < 0.01 {
+        ([1.0, 0.0], 0.0)
+    } else {
+        ([dx / length, dy / length], length)
+    }
+}
+
+impl Slide {
+    /// Whether a push by `area` may take the place of `running`.
+    pub fn may_cut(area: &AreaReaction, running: Option<&Reaction>) -> bool {
+        area.push.is_some_and(|push| push.cuts) && running.is_some_and(|it| it.slides_to.is_some())
+    }
 }
 
 /// Heading from `at` to `to`; `None` when they stand on one spot.
@@ -213,8 +295,8 @@ impl Reaction {
         let facing = toward(cause.at, cause.from).unwrap_or(cause.heading);
         let direction = ReactionDirection::from_code(cause.direction);
         let heading = match direction {
-            // A stagger never turns.
-            _ if !cause.knockdown => cause.heading,
+            // A stagger never turns, and neither does a push.
+            _ if !cause.knockdown || cause.slide.is_some() => cause.heading,
             ReactionDirection::Default if traits.faces_attacker => facing,
             ReactionDirection::Default | ReactionDirection::Keep => cause.heading,
             ReactionDirection::ToAttacker => facing,
@@ -222,15 +304,26 @@ impl Reaction {
             ReactionDirection::AsAttacker => cause.attacker_heading,
             ReactionDirection::AgainstAttacker => cause.attacker_heading.wrapping_add(i16::MIN),
         };
-        let way = crate::game::hit_area::facing(heading);
-        let sign = body.distance.signum();
+        let (axis, distance) = cause.slide.map_or_else(
+            || {
+                let way = crate::game::hit_area::facing(heading);
+                let sign = body.distance.signum();
+                ([way.cos() * sign, way.sin() * sign], body.distance.abs())
+            },
+            |slide| way(cause.at, slide.to),
+        );
+        // It holds the creature until the push is over (an emulator choice): the end of the
+        // reaction names where that is.
+        let slid = cause.slide.map_or(now, |slide| now + slide.lasts);
+        let ends = after(body.duration_ms).max(slid);
         Self {
             skill_id: packed(body.reaction_id),
             id: cause.id,
             knockdown: cause.knockdown,
             by: cause.by,
             heading,
-            ends: after(body.duration_ms),
+            ends,
+            slides_to: cause.slide.map(|slide| slide.to),
             protects_from: after(traits.no_reaction.start),
             protects_until: after(traits.no_reaction.end),
             up_at: after(
@@ -238,8 +331,8 @@ impl Reaction {
                     .saturating_add(tera_assets::constant("reaction_cancel_ms") as u32),
             ),
             start: cause.at,
-            axis: [way.cos() * sign, way.sin() * sign],
-            distance: body.distance.abs(),
+            axis,
+            distance,
             progress: 0.0,
             last: cause.at,
             reported: false,
@@ -249,8 +342,11 @@ impl Reaction {
     }
 
     /// Puts the reaction into the result of the hit, from which the client starts it `at` the
-    /// place of the struck creature.
+    /// place of the struck creature. For a push that is where it ends, and the client lets the
+    /// creature slide there.
     pub fn show(&self, result: &mut S_EACH_SKILL_RESULT, at: [f32; 3]) {
+        let at = self.slides_to.unwrap_or(at);
+        result.ReactionPush = self.slides_to.is_some();
         result.ReactionEnable = true;
         result.ReactionId = self.id;
         result.ReactionSkillId = self.skill_id;
@@ -275,8 +371,16 @@ impl Reaction {
         self.is_running(now) && self.protects_from < now && now < self.protects_until
     }
 
+    /// Where a push has carried a player whose client has not told anything of the way.
+    pub fn unreported_end(&self) -> Option<[f32; 3]> {
+        self.slides_to.filter(|_| !self.reported)
+    }
+
     /// Where it carries the creature.
     pub fn destination(&self) -> [f32; 3] {
+        if let Some(end) = self.slides_to {
+            return end;
+        }
         [
             self.start[0] + self.axis[0] * self.distance,
             self.start[1] + self.axis[1] * self.distance,
@@ -309,6 +413,7 @@ impl Reaction {
         let (dx, dy) = (xyz[0] - self.start[0], xyz[1] - self.start[1]);
         let (mut progress, side) = (dx * x + dy * y, dx * y - dy * x);
         let mut start = self.start;
+        let (mut axis, mut distance) = (self.axis, self.distance);
         if self.reported {
             if side.abs() > Self::SIDE_GAP {
                 return false;
@@ -323,11 +428,17 @@ impl Reaction {
             start[1] += along * y - side * x;
             start[2] = xyz[2].clamp(start[2], start[2] + Self::START_GAP);
             progress -= along;
+            // A push ends at one place, wherever the client saw it begin.
+            if let Some(end) = self.slides_to {
+                start = xyz;
+                (axis, distance) = way(start, end);
+                progress = 0.0;
+            }
         }
         let climb = xyz[2] - start[2];
         let elapsed = now.saturating_duration_since(self.began).as_secs_f32();
         if progress < self.progress - Self::JITTER
-            || progress > self.distance + Self::JITTER
+            || progress > distance + Self::JITTER
             || climb > Self::RISE + progress
             || -climb > Self::RISE + progress + crate::world::FALL_SPEED * elapsed
             || !free(self.last, xyz)
@@ -335,6 +446,7 @@ impl Reaction {
             return false;
         }
         self.start = start;
+        (self.axis, self.distance) = (axis, distance);
         self.reported = true;
         self.progress = self.progress.max(progress);
         self.last = xyz;
@@ -524,8 +636,150 @@ mod tests {
             attacker_heading: 0,
             by: Causer::default(),
             direction: 0,
+            slide: None,
         };
         Reaction::new(&body, &cause, now)
+    }
+
+    fn pushing(push: tera_datacenter::Push) -> AreaReaction {
+        AreaReaction {
+            push: Some(tera_datacenter::Push {
+                speed: 500.0,
+                end_speed: 500.0,
+                ..push
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// Where a push ends for a creature 100 units ahead of the attacker at the origin, who faces
+    /// along y.
+    fn ends_at(push: tera_datacenter::Push) -> [i32; 2] {
+        let slide = slide(
+            &pushing(push),
+            PUSHED_MOTION,
+            None,
+            [100.0, 0.0, 5.0],
+            ([0.0; 3], 16_384),
+            |_, to| to,
+        )
+        .unwrap();
+        assert_eq!(slide.to[2], 5.0);
+        [slide.to[0].round() as i32, slide.to[1].round() as i32]
+    }
+
+    #[test]
+    fn a_pull_ends_at_the_centre_and_a_push_at_its_distance() {
+        use tera_datacenter::Push;
+        let to_centre = |value, relative| Push {
+            pull: true,
+            relative,
+            value,
+            ..Default::default()
+        };
+        // Implosion pulls by 40 units; no pull goes past the centre.
+        assert_eq!(ends_at(to_centre(40.0, false)), [60, 0]);
+        assert_eq!(ends_at(to_centre(225.0, false)), [0, 0]);
+        assert_eq!(ends_at(to_centre(30.0, true)), [30, 0]);
+        assert_eq!(ends_at(to_centre(150.0, true)), [100, 0]);
+        let away = |value, relative| Push {
+            relative,
+            value,
+            ..Default::default()
+        };
+        assert_eq!(ends_at(away(155.0, false)), [255, 0]);
+        assert_eq!(ends_at(away(600.0, true)), [600, 0]);
+        assert_eq!(ends_at(away(80.0, true)), [100, 0]);
+        // Boomerang Shuriken takes its targets along; Counter pulls to a point ahead.
+        let along = Push {
+            facing: true,
+            ..away(100.0, false)
+        };
+        assert_eq!(ends_at(along), [100, 100]);
+        assert_eq!(
+            ends_at(Push {
+                angle: 180.0,
+                ..along
+            }),
+            [100, -100]
+        );
+        let ahead = Push {
+            ahead: 50.0,
+            ..to_centre(1_000.0, false)
+        };
+        assert_eq!(ends_at(ahead), [0, 50]);
+    }
+
+    #[test]
+    fn only_a_stagger_pushes_and_nothing_moves_a_large_monster() {
+        let area = pushing(tera_datacenter::Push {
+            value: 100.0,
+            ..Default::default()
+        });
+        let moves = |motion, size| {
+            let at = [100.0, 0.0, 0.0];
+            slide(&area, motion, size, at, ([0.0; 3], 0), |_, to| to).is_some()
+        };
+        assert!(moves(PUSHED_MOTION, None) && moves(PUSHED_MOTION, Some(NpcSize::Medium)));
+        assert!(!moves(PUSHED_MOTION, Some(NpcSize::Large)) && !moves(2, None));
+        // A wall is where it ends.
+        let at = [100.0, 0.0, 0.0];
+        let walled = slide(&area, 1, None, at, ([0.0; 3], 0), |_, _| [130.0, 0.0, 0.0]);
+        let walled = walled.unwrap();
+        assert_eq!(walled.to, [130.0, 0.0, 0.0]);
+        assert!((walled.lasts.as_secs_f32() - 0.06).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_pulled_client_may_only_go_the_way_of_the_pull() {
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
+        let end = [500.0, 0.0, 0.0];
+        let pulled = || {
+            let body = BodyReaction {
+                npc: false,
+                body: 10101,
+                motion: 1,
+                reaction_id: 1_010_101,
+                duration_ms: 850,
+                front_ms: 0,
+                distance: 0.0,
+            };
+            let cause = Cause {
+                id: 7,
+                knockdown: false,
+                at: [0.0; 3],
+                heading: 9,
+                from: end,
+                attacker_heading: 0,
+                by: Causer::default(),
+                direction: 0,
+                slide: Some(Slide {
+                    to: end,
+                    lasts: Duration::from_millis(1_200),
+                }),
+            };
+            Reaction::new(&body, &cause, now)
+        };
+        let mut pull = pulled();
+        assert_eq!((pull.heading, pull.ends), (9, at(1_200)));
+        assert_eq!(pull.unreported_end(), Some(end));
+        let mut result = S_EACH_SKILL_RESULT::default();
+        pull.show(&mut result, [0.0; 3]);
+        assert!(result.ReactionPush && result.ReactionX == 500.0);
+        let skill = pull.skill_id;
+        let mut report = |xyz, ms| pull.accept(skill, None, xyz, at(ms), |_, _| true);
+        // The client saw it begin 40 units off. The way ends at the same place.
+        assert!(report([-30.0, 25.0, 0.0], 50));
+        assert!(report([240.0, 12.0, 0.0], 400));
+        assert!(!report([240.0, 90.0, 0.0], 450), "beside the way");
+        assert!(!report([100.0, 18.0, 0.0], 450), "back");
+        assert!(!report([540.0, 0.0, 0.0], 800), "past the end");
+        assert!(report(end, 800));
+        assert!(!report(end, 1_800), "long over");
+        assert_eq!(pull.unreported_end(), None);
+        let mut pull = pulled();
+        assert!(!pull.accept(skill, None, [0.0, 400.0, 0.0], now, |_, _| true));
     }
 
     #[test]
@@ -606,6 +860,7 @@ mod tests {
             attacker_heading: 0,
             by: Causer::default(),
             direction: 0,
+            slide: None,
         };
         let mut down = Reaction::new(&body, &cause, now);
         // It turns to the attacker and flies backward.

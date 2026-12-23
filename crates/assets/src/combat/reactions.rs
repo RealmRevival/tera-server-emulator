@@ -71,6 +71,64 @@ pub struct AreaReactions {
     pub pvp_mini: f32,
     /// Points it adds to the gauge that forces a knockdown.
     pub gauge: u32,
+    pub push: Option<AreaPush>,
+}
+
+/// Where an area pushes or pulls whom it staggers. The client data keeps only how fast.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AreaPush {
+    pub pull: bool,
+    /// `value` is how far from the centre it ends, not how far it goes.
+    pub relative: bool,
+    pub value: f32,
+    /// It goes along the facing of the attacker, turned by `angle` degrees, and not along the
+    /// line through the centre.
+    pub facing: bool,
+    pub angle: f32,
+    /// It may take the place of an earlier push that still runs.
+    pub cuts: bool,
+}
+
+/// Reads a push from the columns after `column`.
+fn push(row: &Row, column: usize) -> AreaPush {
+    AreaPush {
+        pull: row.text(column) == "pull",
+        relative: row.text(column + 1) == "relative",
+        value: row.get(column + 2),
+        facing: row.text(column + 3) == "facing",
+        angle: row.get(column + 4),
+        cuts: row.get::<u8>(column + 5) != 0,
+    }
+}
+
+/// How area `(targeting, area)` of a player skill pushes (`combat/skills/pushes.tsv`).
+fn skill_area_push(template_id: u32, skill_id: u32, place: (u32, u32)) -> Option<AreaPush> {
+    type Key = (u32, u32, (u32, u32));
+    static TABLE: OnceLock<HashMap<Key, AreaPush>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table = HashMap::new();
+        for row in rows(crate::tables::SKILL_PUSHES) {
+            for place in places(row.text(7)).into_iter().flatten() {
+                table.extend(
+                    row.text(8)
+                        .split(',')
+                        .map(|skill| ((row.get(0), parse(&row, skill), place), push(&row, 1))),
+                );
+            }
+        }
+        table
+    });
+    of_class(template_id, |class| {
+        table.get(&(class, skill_id, place)).copied()
+    })
+}
+
+/// How area `(targeting, area)` of an NPC skill (zone, template, skill) pushes
+/// (`combat/npc/pushes.tsv`).
+fn npc_area_push(skill: (u16, u32, u32), place: (u32, u32)) -> Option<AreaPush> {
+    static TABLE: OnceLock<AreaTable<AreaPush>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| area_table(crate::tables::NPC_PUSHES, 9, |row| push(row, 1)));
+    table.get(&(skill, place)).copied()
 }
 
 /// The areas a row names: all of a skill, or `targeting/area` places.
@@ -117,6 +175,7 @@ pub fn skill_area_reactions(
                 pvp_basic: row.get(9),
                 pvp_mini: row.get(10),
                 gauge: 0,
+                push: None,
             };
             for place in places(row.text(11)) {
                 table.extend(
@@ -129,11 +188,15 @@ pub fn skill_area_reactions(
         table
     });
     let skill_id = rows_of(template_id, skill_id);
-    of_class(template_id, |class| {
+    let reactions = of_class(template_id, |class| {
         table
             .get(&(class, skill_id, Some(place)))
             .or_else(|| table.get(&(class, skill_id, None)))
             .copied()
+    })?;
+    Some(AreaReactions {
+        push: skill_area_push(template_id, skill_id, place),
+        ..reactions
     })
 }
 
@@ -172,7 +235,7 @@ pub fn npc_area_reactions(
         table
     });
     let skill = (hunting_zone_id, template_id, skill_id);
-    table
+    let reactions = table
         .get(&(skill, Some(place)))
         .or_else(|| table.get(&(skill, None)))
         .copied()
@@ -180,7 +243,11 @@ pub fn npc_area_reactions(
             basic_motion: 2,
             mini_motion: 1,
             ..Default::default()
-        })
+        });
+    AreaReactions {
+        push: npc_area_push(skill, place),
+        ..reactions
+    }
 }
 
 /// How an area that reaches farther than 10,000 units, or lies around a point that far away,
@@ -328,6 +395,14 @@ mod tests {
         let last = skill_area_reactions(10101, 10100, (4, 0)).unwrap();
         assert_eq!((last.basic_motion, last.second), (2, (0, 0.0)));
         assert_eq!(skill_area_reactions(10101, 1, (0, 0)), None);
+        // Implosion pulls by 60 units with its last strike, and Backstab does not push.
+        let last = skill_area_reactions(10105, 390_120, (2, 0)).unwrap();
+        let pull = last.push.unwrap();
+        assert!(pull.pull && !pull.relative && pull.cuts);
+        assert_eq!(pull.value, 60.0);
+        assert_eq!(first.push, None);
+        let wind = npc_area_reactions(994, 1000, 1114, (4, 0)).push.unwrap();
+        assert_eq!((wind.pull, wind.value), (true, 300.0));
         let ordinary = npc_area_reactions(1, 1, 1, (0, 0));
         assert_eq!((ordinary.basic_motion, ordinary.mini_motion), (2, 1));
         assert_eq!(npc_area_reactions(13, 5007, 6029, (0, 0)).basic_motion, 0);
