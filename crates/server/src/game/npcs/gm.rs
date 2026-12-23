@@ -101,12 +101,8 @@ impl NpcRegistry {
                         npc.leave_combat(online);
                     }
                 }
-                GmNpcAction::Pause => {
-                    npc.ai_off = true;
-                    npc.drop_attack();
-                    npc.next_attack_at = None;
-                }
-                GmNpcAction::Resume => npc.ai_off = false,
+                GmNpcAction::Pause => npc.turn_ai(online, false),
+                GmNpcAction::Resume => npc.turn_ai(online, true),
                 GmNpcAction::Kill => {}
             }
         }

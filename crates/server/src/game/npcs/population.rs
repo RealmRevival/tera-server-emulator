@@ -14,6 +14,15 @@ use super::{NpcStatus, SpawnedNpc, WorldSpace};
 struct Room {
     npcs: HashMap<u64, SpawnedNpc>,
     rest: Option<Rest>,
+    /// Something has changed since the last tick ended. The next one has to see it first.
+    touched: bool,
+}
+
+impl Room {
+    fn touch(&mut self) {
+        self.rest = None;
+        self.touched = true;
+    }
 }
 
 /// A space nobody has to look after for now.
@@ -34,13 +43,13 @@ impl Population {
         self.homes.insert(id, npc.space);
         let room = self.rooms.entry(npc.space).or_default();
         room.npcs.insert(id, npc);
-        room.rest = None;
+        room.touch();
     }
 
     pub(super) fn remove(&mut self, id: &u64) -> Option<SpawnedNpc> {
         let space = self.homes.remove(id)?;
         let room = self.rooms.get_mut(&space)?;
-        room.rest = None;
+        room.touch();
         room.npcs.remove(id)
     }
 
@@ -51,7 +60,7 @@ impl Population {
     /// The NPC to change it, so its space wakes.
     pub(super) fn get_mut(&mut self, id: &u64) -> Option<&mut SpawnedNpc> {
         let room = self.rooms.get_mut(self.homes.get(id)?)?;
-        room.rest = None;
+        room.touch();
         room.npcs.get_mut(id)
     }
 
@@ -73,7 +82,7 @@ impl Population {
     ) -> impl Iterator<Item = &mut SpawnedNpc> {
         let room = self.rooms.get_mut(&space);
         room.into_iter().flat_map(|room| {
-            room.rest = None;
+            room.touch();
             room.npcs.values_mut()
         })
     }
@@ -97,7 +106,7 @@ impl Population {
         mut stays: impl FnMut(&SpawnedNpc) -> bool,
     ) {
         if let Some(room) = self.rooms.get_mut(&space) {
-            room.rest = None;
+            room.touch();
             room.npcs.retain(|id, npc| {
                 let stays = stays(npc);
                 if !stays {
@@ -128,11 +137,14 @@ impl Population {
         }
     }
 
-    /// After a tick: lets the spaces rest that have no players and nothing left to do.
+    /// After a tick: lets the spaces rest that have no players and nothing left to do. One that
+    /// has changed stays awake for another tick: the events run last, and what they do to an NPC
+    /// can concern others.
     pub(super) fn settle(&mut self, occupied: impl Fn(WorldSpace) -> bool) {
         self.rooms.retain(|_, room| !room.npcs.is_empty());
         for (space, room) in &mut self.rooms {
-            if room.rest.is_none()
+            if !std::mem::take(&mut room.touched)
+                && room.rest.is_none()
                 && !occupied(*space)
                 && room.npcs.values().all(SpawnedNpc::is_at_rest)
             {
@@ -182,7 +194,7 @@ impl SpawnedNpc {
 impl Population {
     pub(super) fn values_mut(&mut self) -> impl Iterator<Item = &mut SpawnedNpc> {
         self.rooms.values_mut().flat_map(|room| {
-            room.rest = None;
+            room.touch();
             room.npcs.values_mut()
         })
     }
@@ -275,7 +287,7 @@ mod tests {
         assert!(registry.npcs.resting().is_empty());
         let soon = Instant::now() + Duration::from_millis(60);
         registry.npcs.get_mut(&id).unwrap().respawn_at = Some(soon);
-        assert_eq!(ticks_to_rest(&mut registry, &players), 1);
+        assert_eq!(ticks_to_rest(&mut registry, &players), 2);
         assert!(!registry.npcs[&id].alive);
         std::thread::sleep(Duration::from_millis(70));
         registry.tick(&players, &usage, None);
@@ -286,6 +298,48 @@ mod tests {
         players.lock().players.insert(1, gone);
         registry.tick(&players, &usage, None);
         assert!(registry.npcs.resting().is_empty());
+    }
+
+    #[test]
+    fn a_tick_follows_every_change_before_a_space_rests() {
+        let (mut registry, players) = tick_bench::build(1, 2, 0);
+        let ids: Vec<u64> = registry.npcs.keys().copied().collect();
+        registry.npcs.get_mut(&ids[1]).unwrap().summoner = Some(super::super::summons::Summoner {
+            id: ids[0],
+            leaves_with_owner: true,
+        });
+        ticks_to_rest(&mut registry, &players);
+        // An event kills the summoner at the end of a tick.
+        registry.kill_npc(&players.lock(), ids[0], None, Instant::now());
+        registry.npcs.settle(|_| false);
+        assert!(registry.npcs.resting().is_empty());
+        ticks_to_rest(&mut registry, &players);
+        assert!(!registry.npcs.contains_key(&ids[1]), "the summon has left");
+    }
+
+    #[test]
+    fn nothing_that_a_player_left_behind_keeps_a_space_awake() {
+        let (mut registry, players) = tick_bench::build(1, 2, 1);
+        let ids: Vec<u64> = registry.npcs.keys().copied().collect();
+        // One NPC that never moves talks to the player when its line breaks.
+        let talk = std::sync::Arc::new(());
+        registry
+            .npcs
+            .get_mut(&ids[0])
+            .unwrap()
+            .presentation
+            .fixed_pose = true;
+        let conversation = std::sync::Arc::downgrade(&talk);
+        let now = Instant::now();
+        registry.dialog_event(&players.lock(), ids[0], 1, (0, 1, 0), conversation, now);
+        assert_eq!(registry.npcs[&ids[0]].dialog_partners.len(), 1);
+        // The other watches the player when an event turns its AI off.
+        let watching = registry.npcs.get_mut(&ids[1]).unwrap();
+        (watching.alert_target, watching.state) = (Some(1), NpcStatus::Caution);
+        watching.turn_ai(&players.lock(), false);
+        players.lock().players.remove(&1);
+        ticks_to_rest(&mut registry, &players);
+        assert!(registry.npcs[&ids[1]].ai_off);
     }
 
     #[test]

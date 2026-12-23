@@ -93,11 +93,7 @@ impl NpcRegistry {
                             .template_id
                             .is_none_or(|id| npc.template.key.template_id == id)
                 }) {
-                    npc.ai_off = !turn.on;
-                    if npc.ai_off {
-                        npc.drop_attack();
-                        npc.next_attack_at = None;
-                    }
+                    npc.turn_ai(online, turn.on);
                 }
             }
             DungeonEventAction::UpdateQuest(step) => {

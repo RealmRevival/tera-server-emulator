@@ -40,6 +40,24 @@ fn nearest_perceiving<'a>(
 }
 
 impl SpawnedNpc {
+    /// Turns its AI on or off. Without it, it neither fights on nor watches anybody.
+    pub(super) fn turn_ai(&mut self, online: &Online, on: bool) {
+        self.ai_off = !on;
+        if self.ai_off {
+            self.drop_attack();
+            self.next_attack_at = None;
+            self.stop_watching(online);
+        }
+    }
+
+    /// The player it was watching is out of its sight.
+    fn stop_watching(&mut self, online: &Online) {
+        if self.alert_target.take().is_some() {
+            self.turn(online, self.spawn_heading);
+            self.set_state(online, NpcStatus::Peace, 0);
+        }
+    }
+
     pub(super) fn perceive(
         &mut self,
         online: &Online,
@@ -121,12 +139,7 @@ impl SpawnedNpc {
                         }
                     }
                 }
-                _ => {
-                    if self.alert_target.take().is_some() {
-                        self.turn(online, self.spawn_heading);
-                        self.set_state(online, NpcStatus::Peace, 0);
-                    }
-                }
+                _ => self.stop_watching(online),
             }
         }
     }

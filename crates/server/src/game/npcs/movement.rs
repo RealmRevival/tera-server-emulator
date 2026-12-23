@@ -197,7 +197,8 @@ impl SpawnedNpc {
     /// when the AI defines one, otherwise the authored patrol route.
     pub(super) fn idle(&mut self, online: &Online, now: Instant) {
         self.maybe_balloon(online, now);
-        if self.presentation.fixed_pose || self.in_conversation(online, now) {
+        // Partners who have gone are forgotten in either case.
+        if self.in_conversation(online, now) || self.presentation.fixed_pose {
             return;
         }
         if self.template.behavior.random_move.is_some() {
