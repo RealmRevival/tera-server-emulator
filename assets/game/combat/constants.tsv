@@ -52,6 +52,7 @@ max_ignore_defence	33333
 max_skill_attack_advantage_level	65
 party_absence_sec	300
 party_invite_sec	20
+party_loading_sec	180
 party_loot_bound_method	1
 party_loot_fitting_class	1
 party_loot_gear_only	0

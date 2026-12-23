@@ -72,8 +72,17 @@ impl Directory {
 
     /// Tells party `id` what it recruits for.
     fn show_recruiting(&self, id: u64) -> io::Result<()> {
+        let shown = self.recruiting(id)?;
+        for member in &self.groups[&id] {
+            send(member, shown.clone());
+        }
+        Ok(())
+    }
+
+    /// What the window of a member of party `id` shows about its recruiting.
+    pub(super) fn recruiting(&self, id: u64) -> io::Result<Vec<u8>> {
         let run = &self.runs[&id];
-        let shown = S_ADD_INTER_PARTY_MATCH_POOL {
+        S_ADD_INTER_PARTY_MATCH_POOL {
             Contents: vec![MatchPoolContent {
                 Members: run
                     .roles
@@ -90,11 +99,7 @@ impl Directory {
             }],
             ..Default::default()
         }
-        .encode()?;
-        for member in &self.groups[&id] {
-            send(member, shown.clone());
-        }
-        Ok(())
+        .encode()
     }
 
     /// Party `id` looks for nobody any more.
@@ -296,6 +301,7 @@ impl Directory {
         }
         let full = members.len() >= run.seats as usize;
         let question = run.question()?;
+        self.pass_lead_on(id)?;
         self.publish(id)?;
         for (player, _) in &joined {
             send(player, question.clone());
@@ -409,6 +415,39 @@ mod tests {
         parties.desert(1);
         parties.desert(3);
         assert!(!parties.take_dropout(1) && parties.take_dropout(3));
+    }
+
+    #[test]
+    fn nobody_joins_a_party_without_anybody_online() {
+        let (mut parties, _alice) = recruiting();
+        let mut boris = wait(&mut parties, 2, Damage);
+        let asked = question(&mut boris).unwrap();
+        parties.disconnect(1);
+        parties.answer_join(2, asked, true).unwrap();
+        assert_eq!(parties.members(1).len(), 1);
+        assert_eq!(parties.waits_for(2), [HIDEOUT]);
+        // Even if somebody came in just then, the lead would be with who is there.
+        let id = parties.group(1).unwrap();
+        parties.join_run(id, 2).unwrap();
+        assert_eq!(parties.members(1)[0].id, 2);
+    }
+
+    #[test]
+    fn who_comes_back_sees_that_the_party_recruits() {
+        let (mut parties, _alice) = recruiting();
+        let mut boris = wait(&mut parties, 2, Damage);
+        let asked = question(&mut boris).unwrap();
+        parties.answer_join(2, asked, true).unwrap();
+        parties.disconnect(1);
+        let (alice, mut to_alice, _) = player(1);
+        parties.rejoin(alice).unwrap();
+        let frames = std::iter::from_fn(|| to_alice.try_recv().ok());
+        let shown = frames
+            .filter(|frame| field_u16(frame, 2).unwrap() == S_ADD_INTER_PARTY_MATCH_POOL::OPCODE)
+            .map(|frame| S_ADD_INTER_PARTY_MATCH_POOL::decode(&frame).unwrap());
+        let shown: Vec<_> = shown.collect();
+        assert_eq!((shown.len(), shown[0].Contents[0].Id), (1, 9087));
+        assert_eq!(shown[0].Contents[0].Members.len(), 2);
     }
 
     #[test]

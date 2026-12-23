@@ -3,7 +3,8 @@
 //! that belongs to the party: its lead passes to the next member online, its loot rules and its
 //! copy of a dungeon stay. In a party of friends that lasts as long as somebody is online. In
 //! one of the matching pool the others wait [`patience`] for them, and a party with nobody online
-//! ends after the same time (both emulator choices).
+//! ends after the same time (both emulator choices). While a member who comes back loads the
+//! world the time stands still, up to [`loading_limit`] in one absence.
 
 use std::{
     io,
@@ -20,11 +21,43 @@ pub(super) fn patience() -> Duration {
     Duration::from_secs_f64(tera_assets::constant("party_absence_sec"))
 }
 
+/// How long the world may load for a member before its time goes on (an emulator choice).
+fn loading_limit() -> Duration {
+    Duration::from_secs_f64(tera_assets::constant("party_loading_sec"))
+}
+
 /// A member who is not in the world.
 pub(super) struct Absence {
     since: Instant,
-    /// It has been selected in the lobby and loads the world: nothing runs out for it now.
-    returning: bool,
+    /// Since when it loads the world, after it was selected in the lobby.
+    loading: Option<Instant>,
+    /// How long it has loaded the world before, without coming in.
+    loaded: Duration,
+}
+
+impl Absence {
+    /// The loading time that does not count until `now`.
+    fn spared(&self, now: Instant) -> Duration {
+        let loading = self.loading.map(|at| now.saturating_duration_since(at));
+        (self.loaded + loading.unwrap_or_default()).min(loading_limit())
+    }
+
+    /// Whether nothing runs out for it now.
+    pub(super) fn is_loading(&self, now: Instant) -> bool {
+        self.loading.is_some() && self.spared(now) < loading_limit()
+    }
+
+    fn lasts(&self, now: Instant) -> bool {
+        now < self.since + patience() + self.spared(now)
+    }
+
+    /// It loads no longer. Returns how much time this has spared it.
+    fn stop_loading(&mut self, now: Instant) -> Duration {
+        let before = self.loaded;
+        self.loaded = self.spared(now);
+        self.loading = None;
+        self.loaded - before
+    }
 }
 
 impl Directory {
@@ -65,7 +98,8 @@ impl Directory {
         };
         let absence = Absence {
             since: Instant::now(),
-            returning: false,
+            loading: None,
+            loaded: Duration::ZERO,
         };
         self.absent.insert(player, absence);
         if let Some(run) = self.runs.get_mut(&id) {
@@ -80,6 +114,9 @@ impl Directory {
         self.tell_others(player, &gone);
         if self.pass_lead_on(id)? {
             self.publish(id)?;
+        } else if self.is_absent(self.groups[&id][0].id) {
+            // Nobody is there whom others could join.
+            self.stop_recruiting(id)?;
         }
         Ok(())
     }
@@ -98,18 +135,26 @@ impl Directory {
     /// there that its party still has: then it stands where it was.
     pub fn returns(&mut self, player: i32, zone: i32) -> Option<u64> {
         let absence = self.absent.get_mut(&player)?;
-        absence.returning = true;
+        absence.loading.get_or_insert_with(Instant::now);
         self.enter_copy(player, zone)
     }
 
     /// `player` has not come back after all.
     pub fn stays_away(&mut self, player: i32) {
+        self.end_loading(player, Instant::now());
+        let id = self.group(player).filter(|_| self.is_absent(player));
+        if let Some(run) = id.and_then(|id| self.runs.get_mut(&id)) {
+            run.leave(player);
+        }
+    }
+
+    /// The time of `player` goes on, also that to enter its party's dungeon.
+    fn end_loading(&mut self, player: i32, now: Instant) {
         if let Some(absence) = self.absent.get_mut(&player) {
-            absence.returning = false;
-            absence.since = Instant::now();
+            let spared = absence.stop_loading(now);
             let id = self.group(player);
             if let Some(run) = id.and_then(|id| self.runs.get_mut(&id)) {
-                run.leave(player);
+                run.wait_longer(player, spared);
             }
         }
     }
@@ -121,6 +166,7 @@ impl Directory {
         let Some(id) = self.group(one).filter(|_| self.is_absent(one)) else {
             return Ok(0);
         };
+        self.end_loading(one, Instant::now());
         self.absent.remove(&one);
         let members = self.groups.get_mut(&id).unwrap();
         let count = members.len();
@@ -130,27 +176,40 @@ impl Directory {
         // It leads if nobody else is there.
         self.pass_lead_on(id)?;
         self.publish(id)?;
-        // Its client asks for the dungeon anew.
-        if let Some(run) = self.runs.get(&id)
-            && !run.is_inside(one)
-        {
-            send(&player, run.question()?);
+        if let Some(run) = self.runs.get_mut(&id) {
+            if !run.is_inside(one) && !run.stands_in(&player) {
+                // Its client asks for the dungeon anew.
+                send(&player, run.question()?);
+            }
+            if run.recruits.is_some() {
+                send(&player, self.recruiting(id)?);
+            }
         }
         Ok(count)
     }
 
     /// Gives up the places nobody came back to.
     pub(super) fn end_absences(&mut self, now: Instant) -> io::Result<()> {
-        let lasts = |absence: &Absence| absence.returning || now < absence.since + patience();
+        // Who loads for too long does not keep the copy open either.
+        let absent = self.absent.iter();
+        let stuck = absent.filter(|(_, it)| it.loading.is_some() && !it.is_loading(now));
+        for player in stuck.map(|(&player, _)| player).collect::<Vec<_>>() {
+            self.end_loading(player, now);
+            if let Some(id) = self.group(player)
+                && let Some(run) = self.runs.get_mut(&id)
+            {
+                run.leave(player);
+            }
+        }
         let ended = |members: &Vec<Player>| {
             let mut absences = members.iter().map(|one| self.absent.get(&one.id));
-            absences.all(|absence| absence.is_some_and(|absence| !lasts(absence)))
+            absences.all(|absence| absence.is_some_and(|absence| !absence.lasts(now)))
         };
         let deserted = self.groups.iter().filter(|(_, members)| ended(members));
         let deserted: Vec<u64> = deserted.map(|(&id, _)| id).collect();
         let given_up = self.absent.iter().filter(|&(&player, absence)| {
             let run = self.group(player).and_then(|id| self.runs.get(&id));
-            !lasts(absence) && run.is_some_and(|run| run.strangers.contains(&player))
+            !absence.lasts(now) && run.is_some_and(|run| run.strangers.contains(&player))
         });
         let given_up: Vec<i32> = given_up.map(|(&player, _)| player).collect();
         for player in given_up {
@@ -257,8 +316,8 @@ mod tests {
         parties.end_runs(Instant::now() + patience() / 2).unwrap();
         // While she loads nothing runs out.
         parties.returns(1, 5);
+        parties.end_runs(Instant::now() + patience()).unwrap();
         let later = Instant::now() + 2 * patience();
-        parties.end_runs(later).unwrap();
         parties.rejoin(alice.clone()).unwrap();
         assert_eq!(roster(&parties, 1), [(1, true), (2, false)]);
         parties.end_runs(later).unwrap();
@@ -285,6 +344,114 @@ mod tests {
         assert_eq!(roster(&parties, 3), [(3, true), (2, false)]);
         parties.leave(3).unwrap();
         assert!(parties.groups.is_empty() && parties.absent.is_empty());
+    }
+
+    #[test]
+    fn loading_the_world_does_not_hold_a_place_for_ever() {
+        let mut parties = Directory::default();
+        let ((alice, _a, _), (boris, _b, _), (clara, _c, _)) = (player(1), player(2), player(3));
+        let content = Content {
+            dungeon: 9087,
+            free_roles: false,
+        };
+        let party = vec![alice.clone(), boris.clone(), clara.clone()];
+        parties
+            .gm_make_party(alice, vec![boris.clone(), clara])
+            .unwrap();
+        let party = party.into_iter().map(|one| (one, MatchRole::Damage));
+        parties.start_run(party.collect(), content, 3).unwrap();
+        let id = parties.group(1).unwrap();
+        parties.bind_run(id).unwrap();
+        for member in [1, 2] {
+            parties.moved(member, 9087).unwrap();
+        }
+        let start = Instant::now();
+        // Boris was inside, Clara had not entered yet. Both load for one second less than they
+        // may.
+        parties.disconnect(2);
+        parties.disconnect(3);
+        for member in [2, 3] {
+            parties.returns(member, 9087 * i32::from(member == 2));
+        }
+        let second = Duration::from_secs(1);
+        let almost = start + loading_limit() - second;
+        for member in [2, 3] {
+            parties.absent.get_mut(&member).unwrap().loading = Some(start);
+            parties.end_loading(member, almost);
+        }
+        // Neither the place nor the time to enter has run on.
+        parties.end_runs(almost + patience() - 2 * second).unwrap();
+        assert_eq!(parties.members(1).len(), 3);
+        // Selecting again and again wins no more than the second that is left.
+        for _ in 0..3 {
+            parties.absent.get_mut(&2).unwrap().loading = Some(almost);
+            parties.end_loading(2, almost + 60 * second);
+        }
+        let over = start + patience() + loading_limit();
+        parties.end_runs(over - second / 2).unwrap();
+        assert_eq!(parties.members(1).len(), 2, "Clara has not entered");
+        assert!(parties.take_dropout(3));
+        parties.end_runs(over + second).unwrap();
+        assert_eq!(parties.members(1).len(), 1);
+        assert!(parties.take_dropout(2));
+    }
+
+    #[test]
+    fn who_loads_for_too_long_does_not_keep_the_copy_open() {
+        let mut parties = Directory::default();
+        let ((alice, _a, _), (boris, _b, _)) = (player(1), player(2));
+        parties
+            .gm_make_party(alice.clone(), vec![boris.clone()])
+            .unwrap();
+        let party = [alice, boris.clone()].map(|one| (one, MatchRole::Damage));
+        let content = Content {
+            dungeon: 9087,
+            free_roles: false,
+        };
+        parties.start_run(party.into(), content, 3).unwrap();
+        let copy = parties.moved(2, 9087).unwrap();
+        parties.disconnect(2);
+        parties.returns(2, 9087);
+        let id = parties.group(2).unwrap();
+        let start = Instant::now();
+        parties.end_runs(start + loading_limit() / 2).unwrap();
+        assert!(parties.runs[&id].is_inside(2));
+        parties.end_runs(start + loading_limit()).unwrap();
+        assert!(!parties.runs[&id].is_inside(2));
+        // If it comes in after all, it counts again.
+        let inside = Player {
+            instance: copy,
+            ..boris
+        };
+        parties.rejoin(inside).unwrap();
+        assert!(parties.runs[&id].is_inside(2));
+    }
+
+    #[test]
+    fn nobody_is_matched_who_is_leaving_the_world() {
+        let mut parties = Directory::default();
+        let content = Content {
+            dungeon: 9087,
+            free_roles: false,
+        };
+        let ((alice, _a, _), (boris, to_boris, _)) = (player(1), player(2));
+        let pair = || [alice.clone(), boris.clone()].map(|one| (one, MatchRole::Damage));
+        parties
+            .gm_make_party(alice.clone(), vec![boris.clone()])
+            .unwrap();
+        // The session has closed the mailbox and waits for the directory.
+        drop(to_boris);
+        assert!(!parties.start_run(pair().into(), content, 2).unwrap());
+        let waits = |parties: &mut Directory| {
+            let wish = parties.enqueue(pair().into(), vec![content], false, |_| None);
+            wish.unwrap()
+        };
+        assert!(!waits(&mut parties));
+        let (boris, _b, _) = player(2);
+        let pair = [alice.clone(), boris].map(|one| (one, MatchRole::Damage));
+        parties.disconnect(2);
+        assert!(!parties.start_run(pair.into(), content, 2).unwrap());
+        assert!(parties.runs.is_empty() && parties.waits_for(1).is_empty());
     }
 
     #[test]

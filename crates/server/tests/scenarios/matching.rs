@@ -790,12 +790,26 @@ async fn the_door_looks_again_at_entries_and_levels() {
 
 #[tokio::test]
 async fn a_party_that_ends_while_a_member_logs_in_leaves_nobody_in_its_dungeon() {
+    let exit = tera_assets::dungeon_place(DAILY).unwrap().exit.unwrap();
+    for (portal, place) in [(false, OUTSIDE), (true, (exit.0, exit.1))] {
+        end_a_party_during_a_login(portal, place).await;
+    }
+}
+
+async fn end_a_party_during_a_login(portal: bool, place: (i32, [f32; 3])) {
     let scene = scene(3, false).await;
     let (mut alice, mut boris) = scene.pair().await;
     alice.send(wish(DAILY, &[(1, DAMAGE), (2, DAMAGE)])).await;
     for client in [&mut alice, &mut boris] {
         asked(client, DAILY).await;
-        enter(client, DAILY).await;
+    }
+    enter(&mut boris, DAILY).await;
+    if portal {
+        // It leads into the party's copy too, but stores no way back.
+        command(&mut alice, &format!("/@teleport {DAILY} 68482 125779 776")).await;
+        assert_eq!(arrive(&mut alice).await.0, DAILY);
+    } else {
+        enter(&mut alice, DAILY).await;
     }
     drop(alice);
     boris.receive_next::<S_CHANGE_PARTY_MANAGER>().await;
@@ -805,7 +819,7 @@ async fn a_party_that_ends_while_a_member_logs_in_leaves_nobody_in_its_dungeon()
     boris.receive_next::<S_LEAVE_PARTY>().await;
     let loaded = frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
     alice.write(loaded).await;
-    assert_eq!(arrive(&mut alice).await, OUTSIDE);
+    assert_eq!(arrive(&mut alice).await, place);
     drop((alice, boris));
     scene.server.await.unwrap();
 }

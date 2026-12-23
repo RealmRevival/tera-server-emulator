@@ -65,6 +65,27 @@ impl Directory {
         content: Content,
         seats: u32,
     ) -> io::Result<bool> {
+        if !self.are_all_there(&members) {
+            return Ok(false);
+        }
+        self.begin_run(members, content, seats)
+    }
+
+    /// Whether none of `members` has left the world since they were looked up. Whoever is
+    /// leaving has closed its mailbox and may still wait for this directory.
+    pub(super) fn are_all_there(&self, members: &[(Player, MatchRole)]) -> bool {
+        let mut members = members.iter();
+        members.all(|(player, _)| !self.is_absent(player.id) && !player.mailbox.is_closed())
+    }
+
+    /// Starts the run of a party whose members are known to have been there. One who leaves now
+    /// is away from it like anybody else.
+    pub(super) fn begin_run(
+        &mut self,
+        members: Vec<(Player, MatchRole)>,
+        content: Content,
+        seats: u32,
+    ) -> io::Result<bool> {
         let Some((leader, _)) = members.first() else {
             return Ok(false);
         };
@@ -297,10 +318,15 @@ impl Directory {
     /// Kicks those who have not entered in time from the parties the pool has made.
     fn kick_latecomers(&mut self, now: Instant) -> io::Result<()> {
         let mut late = Vec::new();
+        let absent = &self.absent;
+        let loads = |member: &i32| absent.get(member).is_some_and(|it| it.is_loading(now));
         for (&id, run) in &mut self.runs {
-            run.deadlines.retain(|&member, &mut deadline| {
-                if now >= deadline && !run.entered.contains(&member) {
-                    late.push((id, member));
+            run.deadlines.retain(|member, &mut deadline| {
+                if loads(member) {
+                    return true;
+                }
+                if now >= deadline && !run.entered.contains(member) {
+                    late.push((id, *member));
                 }
                 now < deadline
             });
@@ -357,10 +383,27 @@ impl Run {
         self.inside.contains(&player)
     }
 
+    /// Counts `player` as inside if it is in this copy: it may have loaded so long that nobody
+    /// expected it any more. Whether it is.
+    pub(super) fn stands_in(&mut self, player: &Player) -> bool {
+        let here = player.instance == Some(self.copy);
+        if here {
+            self.inside.insert(player.id);
+        }
+        here
+    }
+
     /// Whether somebody is in the party for this run alone, so that nobody may end it or lead
     /// it elsewhere.
     pub(super) fn has_strangers(&self) -> bool {
         self.made || !self.strangers.is_empty()
+    }
+
+    /// Gives `player` more time to enter.
+    pub(super) fn wait_longer(&mut self, player: i32, time: Duration) {
+        if let Some(deadline) = self.deadlines.get_mut(&player) {
+            *deadline += time;
+        }
     }
 
     /// Asks a member whether it enters now.
