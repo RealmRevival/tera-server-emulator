@@ -2,6 +2,7 @@
 
 ## Latest changes
 
+- **2026-12-23 a level up fills HP and MP completely (`state/world/progression.rs`; no catalog rebuild)**: It filled them to the values of the class alone, without gear and passives (2,007 of 2,371 in one walk). `S_CREATURE_CHANGE_HP` and `S_PLAYER_CHANGE_MP` follow the stat update of the new level now. The dead stay dead. On desktop: gain a level while wounded and look at both bars.
 - **2026-12-23 people of the story stand only where the story has them (`npc/phases.tsv`, `npcs/presentation.rs`; no catalog rebuild)**: Walked through the missions of Stepstone Isle over the encrypted transport. Village and camp had six Anyas at once, two of Emun, Karlati, Lacedir and Deplen on one spot, and Walgrey at the camp from the start.
   - 62 placed NPCs had no rule (22 of the client's ambient map had been overlooked before) and 126 rows counted tasks as GF does not (it shortened 15 quests).
   - An NPC that an event brings obeys its rule too. Before, Anya and Emun stood in the woods while the player still talked to the first Anya.

@@ -289,7 +289,13 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     assert_eq!(done.CompensationType, 1);
     let levelup = client.receive::<S_USER_LEVELUP>().await;
     assert_eq!(levelup.Level, 2);
-    client.expect(opcode::S_PLAYER_STAT_UPDATE).await;
+    // The new level fills HP and MP to the maxima that the character really has.
+    let stats = client.receive::<S_PLAYER_STAT_UPDATE>().await;
+    let hp = client.receive::<S_CREATURE_CHANGE_HP>().await;
+    let mp = client.receive::<S_PLAYER_CHANGE_MP>().await;
+    assert_eq!((stats.Hp, stats.Mp), (stats.MaxHp, stats.MaxMp));
+    assert_eq!((hp.CurHp, hp.MaxHp), (stats.MaxHp, stats.MaxHp));
+    assert_eq!((mp.Current, mp.Max), (stats.MaxMp, stats.MaxMp));
     // A level may bring glyphs and points for them.
     client.expect(opcode::S_CREST_INFO).await;
     let exp = client.receive::<S_PLAYER_CHANGE_EXP>().await;

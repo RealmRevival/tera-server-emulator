@@ -70,7 +70,14 @@ impl Visit {
                 }
             }
             drop(online);
+            // A new level fills HP and MP up to what the stats of that level and the gear give;
+            // the saved progression knows only the numbers of the class. The dead stay dead.
+            let filled = self.change_vitals(|vitals| {
+                vitals.hp = vitals.max_hp;
+                vitals.mp = vitals.max_mp;
+            })?;
             frames.push(self.build_stat_update().encode()?);
+            frames.extend(filled.unwrap_or_default());
             let catalog = self.catalog.clone();
             let glyphs = crate::handlers::glyphs::leveled(&catalog, self, previous_level)?;
             frames.extend(glyphs);

@@ -295,6 +295,8 @@ Issue #30. An NPC that a quest takes away stays until the named task is done, an
 
 People of the story in two places (2026-12-23). A walk through the missions of Stepstone Isle over the encrypted transport met six Anyas at once in the village and at the camp, Walgrey at the camp from the start, and Anya and Emun in the woods before their scene. 62 placed NPCs had no row in `npc/phases.tsv`, 126 rows named a task by a number that GF does not use (it shortened 15 quests), and an NPC that an event brings ignored its rule. All three are fixed. Ten templates belong to missions 59907 and 59908, which GF lacks, and never appear. **Inferred**, as GF does not ship the rules; a scenario covers Walgrey, Emun, Anya and Deplen, and an ignored test goes through every task with the GF catalog. **Unknown:** when Anya `827:226` should stand beside the Tiaran Sapling; GF's map has her there and no rule names her.
 
+Level up (2026-12-23). It filled HP and MP only to the values of the class, so a bonus from gear or passives was missing from the bar: 2,007 of 2,371 in one walk. Both are filled to the maxima that the character has, and the client gets them with the new stats. Who is dead stays dead.
+
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 
 ## Abnormality stats and immunities (2026-12-22)
