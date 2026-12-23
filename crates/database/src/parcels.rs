@@ -8,10 +8,12 @@
 use crate::{
     Store,
     inventory::{
-        Container,
+        Container, Crystal,
         changes::{
-            WriteScope, add_copies, change_balance, free_slots, max_stack, plain_copies, take_plain,
+            WriteScope, add_copies, change_balance, free_slots, max_stack, move_copies,
+            plain_copies, take_plain,
         },
+        lifetimes::{end_of, new_end, set_end},
         state::{STATEFUL, plain, roll},
     },
 };
@@ -310,7 +312,7 @@ impl Store {
         tx.execute(
             "INSERT INTO character_parcels
              (character_id,recipient,sender_id,sender,sender_lists,title,body,money,sent_at)
-             VALUES (?1,?2,?3,?4,1,?5,?6,?7,unixepoch())",
+             VALUES (?1,?2,?3,?4,1,?5,?6,?7,server_time())",
             params![
                 target,
                 recipient,
@@ -646,9 +648,14 @@ fn empty_parcel(tx: &impl WriteScope, owner: i32, id: u32) -> Result<TakeParcel>
     if parcel.money > 0 && change_balance(tx, owner, parcel.money)?.is_none() {
         return Ok(TakeParcel::Refused);
     }
+    let from_system: bool = tx.query_row(
+        "SELECT sender_id=0 FROM character_parcels WHERE id=?1",
+        [id],
+        |row| row.get(0),
+    )?;
     let items = items_of(tx, id)?;
     for item in &items {
-        match unpack(tx, owner, item)? {
+        match unpack(tx, owner, item, from_system)? {
             Some(true) => {}
             Some(false) => return Ok(TakeParcel::BagFull),
             None => return Ok(TakeParcel::Refused),
@@ -662,7 +669,15 @@ fn empty_parcel(tx: &impl WriteScope, owner: i32, id: u32) -> Result<TakeParcel>
 
 /// Puts one attachment into the bag. Copies of a stackable item join its stacks; anything else
 /// keeps its row. `false` without room, `None` without the item.
-fn unpack(tx: &impl WriteScope, owner: i32, item: &ParcelItem) -> Result<Option<bool>> {
+///
+/// The time of an item from the system starts now, unless it runs already. What a player sent
+/// had an owner before: it keeps its end, or has none.
+fn unpack(
+    tx: &impl WriteScope,
+    owner: i32,
+    item: &ParcelItem,
+    from_system: bool,
+) -> Result<Option<bool>> {
     let found: Option<(bool, bool)> = tx
         .query_row(
             &format!(
@@ -676,12 +691,14 @@ fn unpack(tx: &impl WriteScope, owner: i32, item: &ParcelItem) -> Result<Option<
     let Some((bound, stateful)) = found else {
         return Ok(None);
     };
-    if item.enchant == 0 && !stateful && max_stack(tx, item.item)? > 1 {
+    let ends_at = end_of(tx, item.instance)?;
+    if item.enchant == 0 && !stateful && ends_at.is_none() && max_stack(tx, item.item)? > 1 {
         tx.execute(
             "DELETE FROM inventory_items WHERE db_id=?1",
             [item.instance],
         )?;
-        return add_copies(tx, owner, item.item, item.amount, bound).map(Some);
+        let put = if from_system { add_copies } else { move_copies };
+        return put(tx, owner, item.item, item.amount, bound).map(Some);
     }
     let Some(&slot) = free_slots(tx, owner, 1)?.first() else {
         return Ok(Some(false));
@@ -691,6 +708,9 @@ fn unpack(tx: &impl WriteScope, owner: i32, item: &ParcelItem) -> Result<Option<
                 soulbound=soulbound OR binds_on_pickup(item_id) WHERE db_id=?1",
         params![item.instance, slot],
     )?;
+    if from_system && ends_at.is_none() {
+        set_end(tx, item.instance, new_end(tx, item.item)?)?;
+    }
     Ok(Some(true))
 }
 
@@ -798,7 +818,7 @@ pub(crate) fn insert_parcel(
     }
     tx.execute(
         "INSERT INTO character_parcels (character_id,recipient,sender,title,body,money,sent_at)
-         VALUES (?1,COALESCE((SELECT name FROM characters WHERE id=?1),''),?2,?3,?4,?5,unixepoch())",
+         VALUES (?1,COALESCE((SELECT name FROM characters WHERE id=?1),''),?2,?3,?4,?5,server_time())",
         params![owner, sender, title, body, money.max(0)],
     )?;
     let id = tx.last_insert_rowid();
@@ -806,4 +826,72 @@ pub(crate) fn insert_parcel(
         return Ok(None);
     }
     Ok(Some(id as u32))
+}
+
+/// Mails items that wait in [`Container::Ended`] to `owner`, with all that is on them. What was
+/// bound stays bound.
+pub(crate) fn return_items(tx: &Transaction<'_>, owner: i32, items: &[i64]) -> Result<()> {
+    let letter = NewParcel {
+        sender: "TERA System",
+        title: "Returned items",
+        body: "These items of yours had expired. You can use them for some more time.",
+        money: 0,
+        item_id: 0,
+        item_amount: 0,
+    };
+    for items in items.chunks(PARCEL_SLOTS) {
+        insert_parcel(tx, owner, &letter)?;
+        let mut parcel = Filling::new(tx, owner)?;
+        for &item in items {
+            tx.execute(
+                "UPDATE inventory_items SET character_id=?2,container=?3,slot=?4 WHERE db_id=?1",
+                params![item, owner, Container::Mail as u32, parcel.slot as i64],
+            )?;
+            parcel.record(item)?;
+        }
+    }
+    Ok(())
+}
+
+/// Mails the `crystals` of a piece of `gear` that ended to its owner, one slot each. A bound one
+/// stays bound, and one of a kind that `binds` to its gear stays bound to that too.
+pub(crate) fn return_crystals(
+    tx: &Transaction<'_>,
+    owner: i32,
+    gear: u32,
+    crystals: &[Crystal],
+    binds: impl Fn(u32) -> bool,
+) -> Result<()> {
+    let letter = NewParcel {
+        sender: "TERA System",
+        title: "Returned crystals",
+        body: "An item of yours has expired. These are the crystals it held.",
+        money: 0,
+        item_id: 0,
+        item_amount: 0,
+    };
+    insert_parcel(tx, owner, &letter)?;
+    let mut parcel = Filling::new(tx, owner)?;
+    for crystal in crystals {
+        tx.execute(
+            "INSERT INTO inventory_items (character_id,item_id,container,slot,amount,soulbound)
+             VALUES (?1,?2,?3,?4,1,?5)",
+            params![
+                owner,
+                crystal.item,
+                Container::Mail as u32,
+                parcel.slot as i64,
+                crystal.bound
+            ],
+        )?;
+        let instance = tx.last_insert_rowid();
+        if crystal.bound && binds(crystal.item) {
+            tx.execute(
+                "INSERT INTO item_traits(instance,bound_to) VALUES (?1,?2)",
+                params![instance, gear],
+            )?;
+        }
+        parcel.record(instance)?;
+    }
+    Ok(())
 }

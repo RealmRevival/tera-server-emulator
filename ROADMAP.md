@@ -43,8 +43,9 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 ### 5. Largest missing systems
 
 - [ ] The trade broker: no request is handled.
+- [ ] Item lifetimes on desktop: the time in the tooltip, an item that ends while worn, combining two, a riding skill for some days. Then end dates for the 759 event items, a permanent book over a timed skill, and the second check of the hours when a trade completes.
 - [ ] Masterwork gear: the state per item exists, but nothing fills, sends or grants it.
-- [ ] Item lifetimes, which also hold back 166 token shop offers.
+- [x] Item lifetimes (`periodInMinute`, `linkSkillPeriodDay`), which also brought back 141 token shop offers.
 - [ ] Battlegrounds and dungeon matching (over 70 quest tasks need battleground wins), then raids.
 - [ ] Mounts and companions beyond summoning, fishing, and the rest of guilds.
 
@@ -127,7 +128,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Loot drops, pickup rights, the changed-slot highlight and the equip sound (issue #11).
 - [ ] The mailbox: received and sent mails, a mail with text, money and items, taking the selected and all, the draft with its fee, the unread notice, and times and expiry as the client shows them; then `C_FINDNAME`.
 - [ ] Lost quest items requested in the journal, with a free slot and with a full bag; then the 24 entries without a known amount or task and the offer to repeat a failed task (`C_ROLLBACK_QUEST`).
-- [ ] Token shops: use an XX token and a class glyph token, buy twice in a row, and check the titles, the token count and the refusals (too few tokens, full bag). Then item lifetimes (`ItemData@periodInMinute`), which bring back 166 offers and 18 shops, binding goods that bind on pickup, and token and point shops at NPCs (`services/token_merchants.tsv`).
+- [ ] Token shops: use an XX token and a class glyph token, buy twice in a row, and check the titles, the token count and the refusals (too few tokens, full bag). Then token and point shops at NPCs (`services/token_merchants.tsv`).
 - [ ] Items that do not stack take one slot each, and stacks end at the client's size; then the same for merging stacks in the bank, and `ItemData@slotLimit`.
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.

@@ -59,6 +59,27 @@ CREATE TABLE IF NOT EXISTS item_traits (
     masterwork INTEGER,
     bound_to INTEGER NOT NULL DEFAULT 0
 );
+-- When an item ends, in Unix seconds. An item without a row lasts for good.
+CREATE TABLE IF NOT EXISTS item_ends (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    ends_at INTEGER NOT NULL
+);
+-- Items that have ended. They belong to nobody (character 0) and wait here for a while, in case
+-- the clock was wrong. `ran_at` is the running time of the server at which they came.
+CREATE TABLE IF NOT EXISTS ended_items (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    owner INTEGER NOT NULL,
+    ran_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ended_items_owner ON ended_items(owner);
+-- The latest time the server knows of, in Unix seconds, the seconds it has run so far, and a later
+-- time that the computer's clock claimed and no second start has confirmed.
+CREATE TABLE IF NOT EXISTS server_time (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    seen_at INTEGER NOT NULL,
+    ran INTEGER NOT NULL,
+    claimed INTEGER
+);
 CREATE INDEX IF NOT EXISTS idx_inventory_char ON inventory_items(character_id, container, slot);
 CREATE TABLE IF NOT EXISTS inventory_seeded (character_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS equipment_seeded (character_id INTEGER PRIMARY KEY);
@@ -120,6 +141,23 @@ CREATE TABLE IF NOT EXISTS broker_proceeds (
 CREATE TABLE IF NOT EXISTS character_learned_skills (
     character_id INTEGER NOT NULL,
     skill_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, skill_id)
+);
+-- When a skill learned for some days ends, in Unix seconds.
+CREATE TABLE IF NOT EXISTS skill_ends (
+    character_id INTEGER NOT NULL,
+    skill_id INTEGER NOT NULL,
+    ends_at INTEGER NOT NULL,
+    PRIMARY KEY (character_id, skill_id),
+    FOREIGN KEY (character_id, skill_id)
+        REFERENCES character_learned_skills(character_id, skill_id) ON DELETE CASCADE
+);
+-- Skills that have ended, like `ended_items`.
+CREATE TABLE IF NOT EXISTS ended_skills (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    skill_id INTEGER NOT NULL,
+    ends_at INTEGER NOT NULL,
+    ran_at INTEGER NOT NULL,
     PRIMARY KEY (character_id, skill_id)
 );
 CREATE TABLE IF NOT EXISTS character_client_settings (

@@ -12,6 +12,7 @@ use crate::{
     },
     stat_sheet::linked_stats,
 };
+use std::time::{SystemTime, UNIX_EPOCH};
 use tera_assets::effects::PassivityEffectType as Effect;
 use tera_datacenter::{PassiveRegeneration, PassiveTrigger};
 

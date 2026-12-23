@@ -74,6 +74,15 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
             }))
         })
         .map_err(io::Error::other)?;
+    let lifetimes = config.catalog.clone();
+    let clock = {
+        let store = config.db.lock();
+        store
+            .limit_lifetimes(move |item| lifetimes.items.lifetime(item))
+            .and_then(|()| store.start_clock())
+            .map_err(io::Error::other)?
+    };
+    warn_about(&clock);
 
     let [listener, status_listener] = emu_runtime::bind_all([
         ("game", config.host.as_str(), config.game_port),
@@ -90,6 +99,26 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
         stop,
         task,
     })
+}
+
+/// Tells the operator when the computer's clock is not what the server goes by.
+fn warn_about(clock: &tera_database::ClockStart) {
+    let days = |seconds: i64| seconds as f64 / 86_400.0;
+    let trust = "If it is right, run the GM command /@trust_clock";
+    if let Some(claimed) = clock.claimed {
+        tracing::warn!(
+            "This computer's clock is {:.1} days ahead of the last time the server knew. A wrong \
+             clock would end timed items and skills, so they go on from that time. {trust}, or \
+             start the server again at least six hours later.",
+            days(claimed.max(clock.computer) - clock.used)
+        );
+    } else if clock.used > clock.computer {
+        tracing::warn!(
+            "This computer's clock is {:.1} days behind the last time the server knew. Timed items \
+             and skills go on from that time. {trust}.",
+            days(clock.used - clock.computer)
+        );
+    }
 }
 
 async fn run(
@@ -140,6 +169,7 @@ async fn run(
     let sim_timing = timing.clone();
     let sim_parties = parties.clone();
     let mut sim_close = closing.subscribe();
+    let clock = db.lock().clock();
     let sim_task = tokio::spawn(async move {
         // The accelerated scenario clock omits automatic regeneration.
         let tick_ms = if limit.is_some() { 80 } else { NPC_TICK_MS };
@@ -268,6 +298,7 @@ async fn run(
         let ctx = ServerContext {
             name: Arc::clone(&name),
             db: Arc::clone(&db),
+            clock: clock.clone(),
             players: players.clone(),
             parties: parties.clone(),
             npcs: world_npcs.clone(),

@@ -65,6 +65,20 @@ fn read_items(
             effects.insert(id, (passivity_list(&row, "passivityLink"), chance));
         }
     })?;
+    for sheet in sheets(doc, "RestrictionPeriodItemTrade")? {
+        for entry in doc.children(sheet)? {
+            let default = fields(doc, Some(entry))?.number("hour");
+            if default > 0 {
+                items.trade_hours.insert(0, default);
+            }
+            for item in doc.children(entry)? {
+                let item = fields(doc, Some(item))?;
+                items
+                    .trade_hours
+                    .insert(item.number("templateId"), item.number("hour"));
+            }
+        }
+    }
     rows(doc, "ContinentData", |row| {
         if ["battleField", "citywar"].contains(&row.text("channelType")) {
             items.battlefields.insert(row.integer("id", 0));
@@ -172,13 +186,22 @@ fn read_items(
         if row.value("destroyable").is_some() && !row.flag("destroyable") {
             items.indestructible.insert(id);
         }
-        if row.integer("periodInMinute", 0) > 0 || row.integer("linkSkillPeriodDay", 0) > 0 {
-            items.timed.insert(id);
+        // -1 marks the variant of a timed item that lasts for good.
+        let minutes = row.integer("periodInMinute", 0).max(0) as u32;
+        if minutes > 0 && row.flag("periodByWebAdmin") {
+            items.event_items.insert(id);
+        } else if minutes > 0 {
+            items.lifetimes.entry(id).or_insert(minutes);
+            let group = row.number("periodItemCategoryId");
+            if group > 0 {
+                items.lifetime_groups.entry(id).or_insert(group);
+            }
         }
         for (field, least, values) in [
             ("maxStack", 2, &mut items.max_stacks),
             ("slotLimit", 1, &mut items.stack_limits),
             ("decompositionId", 1, &mut items.decompositions),
+            ("linkSkillPeriodDay", 1, &mut items.skill_days),
         ] {
             let value = row.number(field);
             if value >= least {

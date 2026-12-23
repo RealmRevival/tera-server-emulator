@@ -1,11 +1,11 @@
 # GM command catalog
 
-`commands.tsv` lists the GM console command keywords (548 commands). The `tera-assets` crate embeds it; the server, the launcher's GM page and `tera-codegen progress` read it from there.
+`commands.tsv` lists the GM console command keywords (551 commands). The `tera-assets` crate embeds it; the server, the launcher's GM page and `tera-codegen progress` read it from there.
 
 | Column | Meaning |
 | --- | --- |
 | `command` | Keyword without the `/@` prefix |
-| `source` | `std` for a standard GM console keyword |
+| `source` | `std` for a standard GM console keyword, `own` for one of this emulator |
 | `category` | Category ID from `categories.tsv` |
 | `scope` | `out` for diagnostics, anti-cheat and billing commands the emulator will not implement |
 | `params` | `name:int:min:max:default` or `name:text:::default`, separated by `;`. A `?` after the name marks an optional parameter. Only implemented commands list their parameters |

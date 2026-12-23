@@ -369,8 +369,12 @@ packet S_END_PRODUCE {
 
 packet C_MERGE_ITEM {
     stamp Stamp;
-    uint64 FirstItem;
-    uint64 SecondItem;
+    # The item that was dragged, by its place in the bag.
+    int32 FirstPocket;
+    int32 FirstSlot;
+    # The item it was dropped on.
+    int32 SecondPocket;
+    int32 SecondSlot;
 }
 
 packet C_MERGE_ITEM_EXECUTE {

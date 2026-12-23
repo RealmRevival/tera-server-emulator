@@ -142,11 +142,12 @@ async fn offer(
         _ => return system_message("SMT_NO_ITEM", &[]),
     };
     let slot = request.Slot;
-    let stack = with_database(db, move |db| {
+    let (stack, now) = with_database(db, move |db| {
         let items = db.items(player, container).map_err(io::Error::other)?;
-        Ok(items
+        let stack = items
             .into_iter()
-            .find(|item| i64::from(item.position.slot) == i64::from(slot)))
+            .find(|item| i64::from(item.position.slot) == i64::from(slot));
+        Ok((stack, db.clock().now()))
     })
     .await?;
     let Some(stack) = stack else {
@@ -165,6 +166,11 @@ async fn offer(
     if !catalog.items.is_tradable(stack.template) {
         let link = format!("@item:{}", stack.template);
         return system_message("SMT_CANNOT_TRADE_THISITEM", &[("ItemName", &link)]);
+    }
+    let hours = catalog.items.hours_to_trade(stack.template);
+    if stack.ends_at.is_some_and(|end| end - now <= hours * 3_600) {
+        let hours = hours.to_string();
+        return system_message("SMT_TRADE_CANNOT_TRADE_PERIOD_ITEM", &[("hour", &hours)]);
     }
     let item = TradeItem {
         db_id: stack.db_id,

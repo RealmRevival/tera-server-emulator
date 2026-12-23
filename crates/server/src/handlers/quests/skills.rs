@@ -14,13 +14,13 @@ use crate::{
 
 /// Builds `S_SKILL_LIST` combining level-granted skills with manually learned skills, keeping
 /// only the highest rank of each active skill family. The notices of locked skill categories
-/// follow it.
+/// and the ends of those learned for some days follow it.
 pub async fn skills(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let current = current_skills(db, &catalog, visit).await?;
+    let current = current_skills(db.clone(), &catalog, visit).await?;
     let list = |&(id, active): &(u64, bool)| SkillListEntry {
         Id: id,
         Active: active,
@@ -29,6 +29,7 @@ pub async fn skills(
         Skills: current.iter().map(list).collect(),
     };
     let mut frames = vec![list.encode()?];
+    frames.extend(crate::inventory::lifetimes::skill_periods(db, visit).await?);
     frames.extend(visit.locked_category_notices()?);
     visit.startable = Some(Startable::of(&catalog, visit, &current));
     Ok(frames)

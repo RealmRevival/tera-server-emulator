@@ -29,6 +29,7 @@ async fn wait_until(deadline: Option<Instant>) {
 pub(crate) struct ServerContext {
     pub(crate) name: Arc<str>,
     pub(crate) db: persistence::Database,
+    pub(crate) clock: tera_database::Clock,
     pub(crate) players: online::Players,
     pub(crate) parties: party::Parties,
     pub(crate) npcs: npcs::WorldNpcs,
@@ -403,6 +404,10 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         }
                         _ = wait_until(active.companion_leaves_at) => {
                             session.out.send_all(crate::companions::hide(active)?).await?;
+                        }
+                        _ = wait_until(Some(active.lifetimes.deadline())), if active.entered() => {
+                            let frames = crate::inventory::lifetimes::tick(ctx.db.clone(), ctx.catalog.clone(), active).await?;
+                            session.out.send_all(frames).await?;
                         }
                         _ = wait_until(active.fall_recall_at) => {
                             session.out.send_all(active.reserved_fall_recall()?).await?;

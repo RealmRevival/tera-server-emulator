@@ -63,6 +63,16 @@ impl ItemDetails<'_> {
         self.0.state.traits.extra_sets as i32
     }
 
+    /// When the item ends, in Unix seconds; 0 for good.
+    pub fn ends_at(&self) -> i64 {
+        self.0.ends_at.unwrap_or(0)
+    }
+
+    /// Seconds until the item ends; -2 for good, by which the client knows the difference.
+    pub fn seconds_left(&self, now: i64) -> i64 {
+        self.0.ends_at.map_or(-2, |end| (end - now).max(0))
+    }
+
     /// Template of the gear a crystal is bound to.
     pub fn bound_to(&self) -> i32 {
         self.0.state.traits.bound_to as i32

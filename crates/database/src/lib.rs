@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-pub use rusqlite::Result as StoreResult;
+pub use rusqlite::{Error as StoreError, Result as StoreResult};
 mod abnormalities;
 mod achievements;
+mod clock;
 mod companions;
 mod contacts;
 mod friends;
@@ -14,7 +15,9 @@ mod quest_progress;
 mod schema;
 mod services;
 mod settings;
+mod skill_ends;
 pub use abnormalities::SavedAbnormality;
+pub use clock::{Clock, ClockStart, computer_time};
 pub use companions::{AdoptOutcome, Companion, NewCompanion};
 pub use contacts::Contact;
 pub use friends::{AskFriend, EndedFriend, Friend, FriendKind, FriendLimits, Peer};
@@ -23,9 +26,9 @@ pub use guilds::{
     NewGuild,
 };
 pub use inventory::{
-    Container, Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput, ExpandOutcome,
-    ExpansionCost, Item, ItemCondition, ItemSlot, ItemState, ItemTraits, MoveItem, MoveOutcome,
-    SOCKETS, TradeItem, TradeOffer, TradeOutcome,
+    Container, Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput, EndedItems,
+    ExpandOutcome, ExpansionCost, Item, ItemCondition, ItemSlot, ItemState, ItemTraits, KeptItem,
+    MoveItem, MoveOutcome, SOCKETS, TimedItem, TradeItem, TradeOffer, TradeOutcome,
 };
 pub use journal::SavedQuest;
 pub use parcels::{
@@ -40,6 +43,7 @@ use rusqlite::{Connection, OptionalExtension, Result, functions::FunctionFlags, 
 pub use schema::OpenError;
 pub use services::{EvolveOutcome, Fare, ItemEvolution, SaleStack, SavedPosition, TokenPurchase};
 pub use settings::SettingsOwner;
+pub use skill_ends::SkillLesson;
 use std::{collections::HashSet, path::Path};
 use tera_protocol::packets::{C_CREATE_USER, LobbyEntry, LobbySlot};
 
@@ -47,6 +51,7 @@ pub struct Store {
     connection: Connection,
     selected_ids: HashSet<i32>,
     journal_version: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    clock: Clock,
 }
 
 pub struct Selected {
@@ -90,10 +95,13 @@ impl Store {
             connection: db,
             selected_ids: HashSet::new(),
             journal_version,
+            clock: Clock::new(),
         };
         store.limit_stacks(|_| u32::MAX)?;
         store.bind_on_pickup(|_| false)?;
         store.roll_options(|_| Ok(None))?;
+        store.limit_lifetimes(|_| None)?;
+        store.publish_clock()?;
         Ok(store)
     }
 
@@ -172,6 +180,16 @@ impl Store {
             .optional()
     }
 
+    pub fn character_named(&self, name: &str) -> Result<Option<i32>> {
+        self.connection
+            .query_row(
+                "SELECT id FROM characters WHERE name=?1 COLLATE NOCASE",
+                [name],
+                |row| row.get(0),
+            )
+            .optional()
+    }
+
     pub fn create(&self, account: &str, c: &C_CREATE_USER) -> Result<bool> {
         Ok(self.create_with_id(account, c)?.is_some())
     }
@@ -227,6 +245,11 @@ impl Store {
         )? == 1;
         if deleted {
             tx.execute("DELETE FROM inventory_items WHERE character_id=?1", [id])?;
+            tx.execute(
+                "DELETE FROM inventory_items
+                 WHERE db_id IN (SELECT instance FROM ended_items WHERE owner=?1)",
+                [id],
+            )?;
             parcels::forget_character(&tx, id)?;
             if let Some(guild) = guild {
                 guilds::settle(&tx, guild)?;

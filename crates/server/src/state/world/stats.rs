@@ -594,11 +594,11 @@ impl Visit {
 
     pub fn initial_vitals_packets(&self) -> io::Result<Vec<Vec<u8>>> {
         let vitals = self.vitals();
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
+        let now = S_SERVER_TIME {
+            Time: self.clock.now(),
+        };
         Ok(vec![
-            frame(opcode::S_SERVER_TIME, &now.to_le_bytes())?,
+            now.encode()?,
             frame(opcode::S_GUARD_PK_POLICY, &[1])?,
             self.build_stat_update().encode()?,
             S_PLAYER_CHANGE_STAMINA {

@@ -103,6 +103,8 @@ pub const IMPLEMENTED: &[&str] = &[
     "makemoney",
     "setmoney",
     "set_money",
+    "list_ended",
+    "return_ended",
     // Quests
     "start_quest",
     "next_task",
@@ -145,6 +147,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "msg_system",
     "list",
     "show_time",
+    "trust_clock",
     // Diagnostics
 ];
 
@@ -152,6 +155,8 @@ pub const IMPLEMENTED: &[&str] = &[
 pub enum Source {
     /// A standard GM console command keyword.
     Standard,
+    /// Only this emulator has it.
+    Own,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -283,6 +288,7 @@ pub fn commands() -> &'static [Command] {
                     name: cell(0),
                     source: match cell(1) {
                         "std" => Source::Standard,
+                        "own" => Source::Own,
                         other => panic!("gm/commands.tsv:{line}: unknown source `{other}`"),
                     },
                     category,

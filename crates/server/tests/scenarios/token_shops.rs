@@ -11,9 +11,9 @@ const GEAR: u32 = 19740;
 const PRICE: i32 = 5;
 const SHOP: i32 = 20;
 
-/// A good of the XX shop and a token with a shop that both have a lifetime in the test catalog.
-const TIMED_GEAR: u32 = 19741;
-const TIMED_TOKEN: u32 = 201041;
+/// A good of the XX shop and a token with a shop that both belong to an event in the test catalog.
+const EVENT_GEAR: u32 = 19741;
+const EVENT_TOKEN: u32 = 201041;
 
 /// Alice's bag as `(db_id, item, slot, amount)` rows, and a catalog that knows a few tokens.
 fn fixture(
@@ -36,7 +36,7 @@ fn fixture(
         directory.join("item_metadata.json"),
         r#"{"equipment":{},"categories":{},"cooldowns":{},
             "max_stacks":{"98309":10,"89897":10,"299010":10},
-            "timed":[19741,201041]}"#,
+            "lifetimes":{"19740":1440},"event_items":[19741,201041]}"#,
     )
     .unwrap();
     let token = |id| {
@@ -48,7 +48,7 @@ fn fixture(
         directory.join("item_use.json"),
         format!(
             "[{}]",
-            [XX, 4921, 89897, TIMED_TOKEN, 206854].map(token).join(",")
+            [XX, 4921, 89897, EVENT_TOKEN, 206854].map(token).join(",")
         ),
     )
     .unwrap();
@@ -159,7 +159,7 @@ async fn a_token_opens_its_shop_and_pays_over_several_stacks() {
     assert_eq!((at(&list, 24), at(&list, 28)), (7, 0));
     assert_eq!((list[32], at(&list, 33)), (0, XX as i32));
     assert_eq!(field_u16(&list, 37).unwrap(), 37);
-    // One of the goods has a lifetime and is not on offer.
+    // One of the goods belongs to an event and is not on offer.
     let goods = shop.tabs[0].goods.len() - 1;
     assert_eq!(field_u16(&list, 41).unwrap() as usize, goods);
     assert_eq!(at(&list, 45), 983091);
@@ -251,7 +251,7 @@ async fn a_token_shop_takes_nothing_from_forged_requests() {
         (100, XX, 0, 10),
         (101, 89897, 1, 2),
         (102, 4921, 2, 1),
-        (103, TIMED_TOKEN, 3, 1),
+        (103, EVENT_TOKEN, 3, 1),
     ];
     let (db, catalog, _) = fixture(temp.path(), &stock);
     let before = bag(&db);
@@ -262,7 +262,7 @@ async fn a_token_shop_takes_nothing_from_forged_requests() {
     for (token, id, reason) in [
         (89897, 101, "A merchant takes this token"),
         (4921, 102, "No shop for this token is known"),
-        (TIMED_TOKEN, 103, "lifetimes do not work yet"),
+        (EVENT_TOKEN, 103, "its event is over"),
     ] {
         alice.send(use_token(token, id)).await;
         let answer = alice.receive::<S_CHAT>().await.Message;
@@ -275,15 +275,15 @@ async fn a_token_shop_takes_nothing_from_forged_requests() {
     assert!(until_pong(&mut alice).await.is_empty());
 
     let contract = open(&mut alice).await;
-    // Goods of another shop, goods with a lifetime, the token itself, other contracts and other
+    // Goods of another shop, goods of an event, the token itself, other contracts and other
     // players.
     assert!(
         tera_assets::token_shop(XX)
             .unwrap()
-            .price(TIMED_GEAR)
+            .price(EVENT_GEAR)
             .is_some()
     );
-    alice.send(add(contract, TIMED_GEAR, 1)).await;
+    alice.send(add(contract, EVENT_GEAR, 1)).await;
     let foreign = tera_assets::token_shop(97000).unwrap().tabs[0].goods[0].0;
     alice.send(add(contract, foreign, 1)).await;
     alice.send(add(contract, XX, 1)).await;

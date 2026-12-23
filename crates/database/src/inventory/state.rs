@@ -3,7 +3,7 @@
 //! options and the flags that go with them. The rows hang on the instance, so moving an item
 //! carries them and deleting it deletes them. Whatever recreates an item from its kind and
 //! amount must take plain items only ([`Item::is_plain`], [`PLAIN`]).
-use super::Item;
+use super::{Item, lifetimes::ENDS_AT};
 use crate::Store;
 use rusqlite::{Connection, Result, Transaction, TransactionBehavior, params};
 
@@ -20,7 +20,7 @@ pub(crate) const STATEFUL: &str = "(EXISTS (SELECT 1 FROM equipment_wear WHERE i
 /// SQL condition on a row of `inventory_items`: its kind and amount say everything about it.
 /// The same as [`Item::is_plain`].
 pub(crate) fn plain() -> String {
-    format!("enchant=0 AND soulbound=0 AND NOT {STATEFUL}")
+    format!("enchant=0 AND soulbound=0 AND {ENDS_AT} IS NULL AND NOT {STATEFUL}")
 }
 
 /// SQL condition on a row of `inventory_items`: no crystal would be lost with the item.
@@ -70,7 +70,21 @@ impl Item {
     /// Whether kind and amount say everything about the item. Only such items may join a stack
     /// or be made anew elsewhere.
     pub fn is_plain(&self) -> bool {
+        self.is_common() && self.ends_at.is_none()
+    }
+
+    /// Whether at most an end sets the item apart from others of its kind.
+    fn is_common(&self) -> bool {
         self.enchant == 0 && !self.soulbound && !self.stateful
+    }
+
+    /// Whether a player may put this stack and `other` together. Those that end at different
+    /// times stay apart.
+    pub(super) fn stacks_with(&self, other: &Self) -> bool {
+        self.template == other.template
+            && self.is_common()
+            && other.is_common()
+            && self.ends_at == other.ends_at
     }
 }
 

@@ -41,6 +41,7 @@ mod healing;
 mod inventory;
 mod journal;
 mod landing;
+mod lifetimes;
 mod mail;
 mod merchant;
 mod monster_stats;

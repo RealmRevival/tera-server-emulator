@@ -30,10 +30,7 @@ use crate::{
     vitals::Vitals,
     world::Visit,
 };
-use std::{
-    io,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::io;
 use tera_assets::gm::{self as catalog, IMPLEMENTED, ParamKind};
 use tera_database::{CharacterProgression, Container, ExpandOutcome, ExpansionCost};
 use tera_protocol::{packets::*, wire::Packet};

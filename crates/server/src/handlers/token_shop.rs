@@ -164,18 +164,19 @@ impl TokenShop {
     }
 }
 
-/// What `shop` sells here. Goods with a lifetime are kept out, and a token with one opens
-/// nothing: the server does not model lifetimes, so they would be permanent.
+/// What `shop` sells here. Goods of an event are kept out, and a token of one opens nothing:
+/// nobody knows when they should end, so they would last for good.
 fn on_offer(
     catalog: &RuntimeCatalog,
     shop: &tera_assets::TokenShop,
 ) -> Option<tera_assets::TokenShop> {
     let mut shop = shop.clone();
-    if catalog.items.is_timed(shop.token_id) {
+    if catalog.items.is_event_item(shop.token_id) {
         return None;
     }
     for tab in &mut shop.tabs {
-        tab.goods.retain(|&(item, _)| !catalog.items.is_timed(item));
+        tab.goods
+            .retain(|&(item, _)| !catalog.items.is_event_item(item));
     }
     shop.tabs.retain(|tab| !tab.goods.is_empty());
     (!shop.tabs.is_empty()).then_some(shop)
@@ -225,7 +226,7 @@ pub(crate) async fn open(
         return begin(db, visit, goods).await;
     }
     system_chat(if shop.is_some() {
-        "The shop for this token is closed: item lifetimes do not work yet."
+        "The shop for this token is closed: its event is over."
     } else if tera_assets::merchant_takes_token(token) {
         "A merchant takes this token, but token merchants do not trade yet."
     } else {

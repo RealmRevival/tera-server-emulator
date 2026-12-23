@@ -5,6 +5,7 @@
 mod binding;
 pub(crate) mod crystals;
 pub(crate) mod details;
+pub(crate) mod lifetimes;
 pub(crate) mod warehouse;
 pub use warehouse::open_warehouse_dialog;
 
@@ -139,6 +140,7 @@ impl Inventory<'_> {
                     Damaged: item.damaged,
                     SoulboundStatus: i32::from(item.soulbound),
                     BoundToPlayer: if item.soulbound { self.owner as u64 } else { 0 },
+                    AvailableUntil: ItemDetails(&item).ends_at(),
                     ..Default::default()
                 })
                 .collect(),
@@ -278,6 +280,7 @@ impl Inventory<'_> {
             } else {
                 String::new()
             },
+            SecRemaining: ItemDetails(&item).seconds_left(self.db.clock().now()),
             ..Default::default()
         }
         .encode()

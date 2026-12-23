@@ -305,15 +305,10 @@ pub(super) async fn handshake(
         opcode::C_REQUEST_GAMESTAT_PING => vec![S_RESPONSE_GAMESTAT_PONG::default().encode()?],
         opcode::C_GUARD_PK_POLICY => vec![S_GUARD_PK_POLICY::default().encode()?],
         opcode::C_SERVER_TIME => {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(io::Error::other)?;
-            vec![
-                S_SERVER_TIME {
-                    Time: i64::try_from(now.as_secs()).map_err(io::Error::other)?,
-                }
-                .encode()?,
-            ]
+            let time = S_SERVER_TIME {
+                Time: ctx.clock.now(),
+            };
+            vec![time.encode()?]
         }
         _ => return Ok(Handled),
     };

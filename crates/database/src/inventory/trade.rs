@@ -5,7 +5,8 @@ use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, para
 
 use super::{
     Container, ItemCondition, ItemState,
-    changes::{add_item, change_balance, free_slot, remove_from_container},
+    changes::{change_balance, free_slot, move_copies, remove_from_container},
+    lifetimes::{end_of, set_end},
     state::{self, STATEFUL},
 };
 use crate::Store;
@@ -53,8 +54,8 @@ enum Parcel {
     Copies,
     /// The row itself.
     Row,
-    /// Part of a row that must not join a stack.
-    Split,
+    /// Part of a row that must not join a stack, and when it ends.
+    Split(Option<i64>),
 }
 
 impl Store {
@@ -129,7 +130,8 @@ fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Par
     if item.amount == 0 || item.amount > held || state::read(tx, item.db_id)? != item.state {
         return Ok(None);
     }
-    let plain = item.stackable && condition.enchant == 0 && !stateful;
+    let ends_at = end_of(tx, item.db_id)?;
+    let plain = item.stackable && condition.enchant == 0 && !stateful && ends_at.is_none();
     if !plain && item.amount == held {
         tx.execute(
             "UPDATE inventory_items SET container=?2 WHERE db_id=?1",
@@ -148,13 +150,17 @@ fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Par
     if !remove_from_container(tx, owner, container, item.db_id, held, item.amount)? {
         return Ok(None);
     }
-    Ok(Some(if plain { Parcel::Copies } else { Parcel::Split }))
+    Ok(Some(if plain {
+        Parcel::Copies
+    } else {
+        Parcel::Split(ends_at)
+    }))
 }
 
 /// Puts a taken stack into the recipient's bag; `false` when it is full.
 fn give(tx: &Transaction<'_>, recipient: i32, item: &TradeItem, parcel: &Parcel) -> Result<bool> {
     if matches!(parcel, Parcel::Copies) {
-        return add_item(tx, recipient, item.template, item.amount);
+        return move_copies(tx, recipient, item.template, item.amount, false);
     }
     let Some(slot) = free_slot(tx, recipient)? else {
         return Ok(false);
@@ -177,6 +183,9 @@ fn give(tx: &Transaction<'_>, recipient: i32, item: &TradeItem, parcel: &Parcel)
                 item.condition.enchant
             ],
         )?;
+        if let Parcel::Split(ends_at) = parcel {
+            set_end(tx, tx.last_insert_rowid(), *ends_at)?;
+        }
     }
     Ok(true)
 }

@@ -344,10 +344,24 @@ pub struct ItemCatalog {
     /// exist.
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) decompositions: HashMap<u32, u32>,
-    /// Items with a lifetime (`ItemData@periodInMinute`), and those that teach a skill for some
-    /// days (`ItemData@linkSkillPeriodDay`).
+    /// Minutes an item lasts (`ItemData@periodInMinute`), from when it first reaches a bag.
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) lifetimes: HashMap<u32, u32>,
+    /// Items that end at a time the operator of a server set for an event
+    /// (`ItemData@periodByWebAdmin`). GF does not ship these times.
     #[serde(default)]
-    pub(crate) timed: BTreeSet<u32>,
+    pub(crate) event_items: BTreeSet<u32>,
+    /// Items with the same number here add their time to each other
+    /// (`ItemData@periodItemCategoryId`).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) lifetime_groups: HashMap<u32, u32>,
+    /// Days an item teaches its skill for (`ItemData@linkSkillPeriodDay`).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) skill_days: HashMap<u32, u32>,
+    /// Hours an item must last to be traded (`RestrictionPeriodItemTrade`): 0 names the value of
+    /// all items without their own.
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) trade_hours: HashMap<u32, u32>,
     /// Items that bind to whoever receives them (`ItemData@boundType="Loot"`).
     #[serde(default)]
     pub(crate) bind_on_pickup: BTreeSet<u32>,
@@ -517,7 +531,11 @@ impl ItemCatalog {
             battlefields: BTreeSet::new(),
             untradable: BTreeSet::new(),
             indestructible: BTreeSet::new(),
-            timed: BTreeSet::new(),
+            lifetimes: HashMap::new(),
+            event_items: BTreeSet::new(),
+            lifetime_groups: HashMap::new(),
+            skill_days: HashMap::new(),
+            trade_hours: HashMap::new(),
             max_stacks: HashMap::new(),
             stack_limits: HashMap::new(),
             decompositions: HashMap::new(),
@@ -576,6 +594,11 @@ impl ItemCatalog {
 
     pub fn crystal(&self, template: u32) -> Option<&Crystal> {
         self.crystals.get(&template)
+    }
+
+    /// Whether crystal `template` stays bound to the kind of gear it was in.
+    pub fn crystal_binds(&self, template: u32) -> bool {
+        self.crystal(template).is_some_and(|crystal| crystal.binds)
     }
 
     /// Crystals item `template` can hold.
@@ -640,10 +663,34 @@ impl ItemCatalog {
         !self.indestructible.contains(&template)
     }
 
-    /// Whether `template`, or the skill it teaches, should end after some time. The server does
-    /// not model lifetimes, so a copy it hands out is permanent.
-    pub fn is_timed(&self, template: u32) -> bool {
-        self.timed.contains(&template)
+    /// Seconds a new `template` lasts. `None` for good.
+    pub fn lifetime(&self, template: u32) -> Option<i64> {
+        self.lifetimes.get(&template).map(|&m| i64::from(m) * 60)
+    }
+
+    /// Whether `template` should end at a time that is not known. The server hands such items
+    /// out for good.
+    pub fn is_event_item(&self, template: u32) -> bool {
+        self.event_items.contains(&template)
+    }
+
+    /// Items of the same group can add their time to each other. Stacks have no part in it.
+    pub fn lifetime_group(&self, template: u32) -> Option<u32> {
+        let group = self.lifetime_groups.get(&template).copied();
+        group.filter(|_| self.max_stack(template) == 1)
+    }
+
+    /// Seconds a character keeps the skill that `template` teaches. `None` for good.
+    pub fn skill_time(&self, template: u32) -> Option<i64> {
+        let days = self.skill_days.get(&template)?;
+        Some(i64::from(*days) * 86_400)
+    }
+
+    /// Hours an item with an end must have left to be traded.
+    pub fn hours_to_trade(&self, template: u32) -> i64 {
+        let hours = self.trade_hours.get(&template);
+        let hours = hours.or_else(|| self.trade_hours.get(&0));
+        hours.copied().map_or(0, i64::from)
     }
 
     /// The most one stack of `template` holds (`ItemData@maxStack`): 1 for items that do not

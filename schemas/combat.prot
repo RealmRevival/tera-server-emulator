@@ -9,6 +9,19 @@ packet S_SKILL_LIST {
     array<SkillListEntry> Skills;
 }
 
+struct SkillPeriodEntry {
+    uint32 Id;
+    # Unix seconds; 0 for a skill whose time only runs in the game.
+    int64 EndsAt = 0;
+    # Milliseconds of such a skill.
+    int32 PlayTimeLeft = 0;
+}
+
+# Skills that end. The client forgets the list it had before.
+packet S_SKILL_PERIOD {
+    array<SkillPeriodEntry> Skills;
+}
+
 struct SkillLearnRequirement {
     uint32 Id;
     bool Active = true;

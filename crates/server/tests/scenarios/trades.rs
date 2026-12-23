@@ -39,7 +39,8 @@ impl Market {
             temp.path().join("item_metadata.json"),
             format!(
                 r#"{{"equipment":{{}},"categories":{{"{SWORD}":"dual"}},"cooldowns":{{}},
-                    "untradable":[{KEEPSAKE}],"option_pools":{{"{SWORD}":[1]}}}}"#
+                    "untradable":[{KEEPSAKE}],"option_pools":{{"{SWORD}":[1]}},
+                    "trade_hours":{{"0":12,"{ORE}":1}}}}"#
             ),
         )
         .unwrap();
@@ -563,4 +564,43 @@ async fn leaving_before_the_exchange_ends_the_trade() {
     drop(alice);
     server.await.unwrap();
     drop(temp);
+}
+
+#[tokio::test]
+async fn an_item_that_ends_soon_cannot_be_offered() {
+    // 11 hours are left of the sword, 13 of the herbs, and two of the ore, which needs one.
+    let ends = |item: u32, hours: i64| {
+        format!(
+            "INSERT INTO item_ends SELECT db_id,unixepoch()+{hours}*3600 FROM inventory_items
+             WHERE item_id={item} AND soulbound=0;"
+        )
+    };
+    let extra = [ends(SWORD, 11), ends(HERBS, 13), ends(ORE, 2)].concat();
+    let mut market = Market::open(&extra).await;
+    let id = market.begin().await;
+    market.alice.send(add(id, 3, 1)).await;
+    let refusal = "SMT_TRADE_CANNOT_TRADE_PERIOD_ITEM";
+    told(&mut market.alice, refusal, &[("hour", "12")]).await;
+    market.alice.send(add(id, 0, 4)).await;
+    market.boxes().await;
+    market.boris.send(add(id, 0, 5)).await;
+    let offered = market.boxes().await;
+    assert_eq!(records(&offered.RequesterItems), [(HERBS, 4)]);
+    assert_eq!(records(&offered.TargetItems), [(ORE, 5)]);
+    market.alice.send(done(id, 1)).await;
+    market.boxes().await;
+    market.boris.send(done(id, 2)).await;
+    market.alice.receive_next::<S_TRADE_ACCEPT>().await;
+    // A part of a stack ends with the rest of it.
+    let herbs = |owner: i32| {
+        let items = market.db.lock().items(owner, Container::Inventory).unwrap();
+        let herbs = items.into_iter().filter(|item| item.template == HERBS);
+        herbs
+            .map(|item| (item.amount, item.ends_at.unwrap()))
+            .collect::<Vec<_>>()
+    };
+    let (kept, given) = (herbs(1), herbs(2));
+    assert_eq!(kept[0].0, 6);
+    assert!(given.contains(&(4, kept[0].1)), "{given:?}");
+    market.close().await;
 }

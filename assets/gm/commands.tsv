@@ -117,6 +117,8 @@ temper_item	std	items	in			Temper (reroll bonuses of) an equipped item.
 unidentifysuccess	std	items	in			Force the next identification to succeed.
 ware_list	std	items	in			Print the bank contents.
 ware_range	std	items	in			Print a slot range of the bank.
+list_ended	own	items	in	name?:text:::	[name]	List the items and skills of a character (yours by default) that have ended and are still kept.
+return_ended	own	items	in	id:int:0:9000000000000000000:0;name?:text:::	<id> [name]	Give back what ended: one item or skill by its number in list_ended, or everything with 0. Items come by mail.
 limited_drop_reset_point	std	economy	in		<gauge>	Reset limited drop gauge points.
 limited_drop_set_point	std	economy	in		<gauge> <points>	Set limited drop gauge points.
 makemoney	std	economy	in	amount:int:1:2000000000:100000	<amount>	Add money (copper).
@@ -505,6 +507,7 @@ set_world_worldparam	std	server	in			Set a world parameter.
 show_time	std	server	in			Show the server time.
 sysconfig_world	std	server	in			Print or set world system configuration.
 view_channel	std	server	in			Print channel populations.
+trust_clock	own	server	in			Take this computer's clock as right when the server goes by another time. Items and skills may end from it.
 apm_add	std	diagnostics	out			Add APM (anti-macro) points.
 apm_ask	std	diagnostics	out			Send an APM (anti-macro) question.
 apm_reset	std	diagnostics	out			Reset APM (anti-macro) state.

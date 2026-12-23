@@ -190,15 +190,31 @@ pub(super) async fn run(
                 Vec::new(),
             ))
         }
-        "show_time" => {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(io::Error::other)?
-                .as_secs();
-            let day = now % 86_400;
+        "trust_clock" => {
+            let (before, now) = with_database(ctx.db.clone(), |db| {
+                let before = db.trust_computer_clock().map_err(io::Error::other)?;
+                Ok::<_, io::Error>((before, db.clock().now()))
+            })
+            .await?;
             Ok(Outcome::done(
                 format!(
-                    "Server time {:02}:{:02}:{:02} UTC (unix {now}).",
+                    "The server goes by this computer's clock now, {} s from before.",
+                    now - before
+                ),
+                vec![S_SERVER_TIME { Time: now }.encode()?],
+            ))
+        }
+        "show_time" => {
+            let now = ctx.clock.now();
+            let day = now % 86_400;
+            let ahead = now - tera_database::computer_time();
+            let apart = match ahead {
+                -60..=60 => String::new(),
+                _ => format!(" The computer's clock differs by {} s.", -ahead),
+            };
+            Ok(Outcome::done(
+                format!(
+                    "Server time {:02}:{:02}:{:02} UTC (unix {now}).{apart}",
                     day / 3600,
                     day / 60 % 60,
                     day % 60

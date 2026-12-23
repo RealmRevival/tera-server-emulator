@@ -20,7 +20,7 @@ use std::{
     collections::{HashMap, HashSet},
     io,
     sync::Arc,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use tera_assets::CancelCondition;
 use tera_database::{Selected, SettingsOwner};
@@ -111,6 +111,10 @@ pub struct Visit {
     pub follower_tick: Option<tokio::time::Instant>,
     /// When the time of the companion that is out is over.
     pub companion_leaves_at: Option<tokio::time::Instant>,
+    /// Items and skills that end.
+    pub(crate) lifetimes: crate::inventory::lifetimes::Lifetimes,
+    /// What ends go by, and the only time to send to a client.
+    pub(crate) clock: tera_database::Clock,
     /// The skills the character may start, once its skill list went out.
     pub(crate) startable: Option<crate::quests::skills::Startable>,
     /// Quest state that lives only for the session: escorts, defences, hidden trackers and
@@ -473,16 +477,20 @@ fn prepare_character(
     catalog: &RuntimeCatalog,
     account: &str,
     selected: &mut Selected,
-) -> io::Result<(Inputs, HashSet<i32>)> {
+) -> io::Result<(Inputs, HashSet<i32>, Vec<u32>)> {
     let id = selected.character.Id;
     let class = selected.character.Class;
+    let (ended, undressed) = crate::inventory::lifetimes::end_before_entry(store, catalog, id)?;
     store
         .ensure_starter_items(id, class)
         .map_err(io::Error::other)?;
-    if selected.character.Equipment == [0; 48] {
+    let naked = selected.character.Equipment == [0; 48];
+    if naked {
         store
             .ensure_starter_equipment(id, class)
             .map_err(io::Error::other)?;
+    }
+    if naked || undressed {
         selected.character = store
             .list(account)
             .map_err(io::Error::other)?
@@ -498,7 +506,7 @@ fn prepare_character(
         tracing::warn!(character = id, %error, "Belts and brooches keep their old slots");
     }
     let hidden = store.hidden_tracked_quests(id).map_err(io::Error::other)?;
-    Ok((Inputs::load(store, catalog, id)?, hidden))
+    Ok((Inputs::load(store, catalog, id)?, hidden, ended))
 }
 
 impl Visit {
@@ -517,7 +525,7 @@ impl Visit {
                 return Ok(None);
             };
             // Until Visit exists there is no Drop handler to release the reservation.
-            let (stat_inputs, hidden_tracked_quests) =
+            let (stat_inputs, hidden_tracked_quests, ended) =
                 prepare_character(store, &catalog, &account, &mut state)
                     .inspect_err(|_| store.release(id))?;
             let abnormalities = store
@@ -573,6 +581,8 @@ impl Visit {
                 regeneration: Default::default(),
                 follower_tick: None,
                 companion_leaves_at: None,
+                lifetimes: crate::inventory::lifetimes::Lifetimes::new(ended),
+                clock: store.clock(),
                 startable: None,
                 quest: QuestSession {
                     escort: None,
@@ -837,10 +847,7 @@ impl Visit {
             Exp: tera_assets::cumulative_exp(level, self.state.exp),
             LevelExp: self.state.exp,
             NextLevelExp: tera_assets::exp_to_next(level).unwrap_or(0),
-            ServerTime: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(io::Error::other)?
-                .as_secs(),
+            ServerTime: self.clock.now() as u64,
             ..Default::default()
         };
         Ok(vec![

@@ -5,6 +5,7 @@
 use super::{
     Container,
     expansion::slots,
+    lifetimes::{ENDS_AT, new_end, set_end},
     state::{NO_CRYSTALS, STATEFUL, plain, roll},
 };
 use rusqlite::{Connection, OptionalExtension, Result, Savepoint, Transaction, params};
@@ -45,12 +46,39 @@ pub(crate) fn max_stack(connection: &Connection, item: u32) -> Result<u32> {
 /// [`add_item`] for copies that are all `bound` to the character or all free, except that those
 /// of a kind that binds on pickup ([`crate::Store::bind_on_pickup`]) are always bound. The two
 /// never share a stack.
+///
+/// The time of a kind with a lifetime ([`crate::Store::limit_lifetimes`]) starts here. The new
+/// copies and the stacks of the kind that run already then all last until the latest of their
+/// ends. Stacks that last for good stay apart.
 pub(crate) fn add_copies(
     tx: &impl WriteScope,
     owner: i32,
     item: u32,
     amount: u32,
     bound: bool,
+) -> Result<bool> {
+    let ends_at = new_end(tx, item)?;
+    place_copies(tx, owner, item, amount, bound, ends_at)
+}
+
+/// Puts copies that had an owner before, and no end, into the bag. Their time does not start now.
+pub(crate) fn move_copies(
+    tx: &impl WriteScope,
+    owner: i32,
+    item: u32,
+    amount: u32,
+    bound: bool,
+) -> Result<bool> {
+    place_copies(tx, owner, item, amount, bound, None)
+}
+
+fn place_copies(
+    tx: &impl WriteScope,
+    owner: i32,
+    item: u32,
+    amount: u32,
+    bound: bool,
+    ends_at: Option<i64>,
 ) -> Result<bool> {
     if item == 0 || amount == 0 || amount > i32::MAX as u32 {
         return Ok(false);
@@ -60,20 +88,28 @@ pub(crate) fn add_copies(
         || tx
             .prepare_cached("SELECT binds_on_pickup(?1)")?
             .query_row([item], |row| row.get(0))?;
-    let open: Vec<(i64, u32)> = tx
+    // Single items never share a stack, nor an end.
+    let stacks: Vec<(i64, u32, Option<i64>)> = tx
         .prepare_cached(&format!(
-            "SELECT db_id,amount FROM inventory_items
-                 WHERE character_id=?1 AND container=0 AND item_id=?2
-                   AND enchant=0 AND soulbound=?4 AND amount<?3 AND NOT {STATEFUL}
+            "SELECT db_id,amount,{ENDS_AT} FROM inventory_items
+                 WHERE character_id=?1 AND container=0 AND item_id=?2 AND ?3>1
+                   AND enchant=0 AND soulbound=?4 AND NOT {STATEFUL}
+                   AND ({ENDS_AT} IS NULL)=?5 AND COALESCE({ENDS_AT}>server_time(),1)
                  ORDER BY slot, db_id"
         ))?
-        .query_map(params![owner, item, max_stack, bound], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?
+        .query_map(
+            params![owner, item, max_stack, bound, ends_at.is_none()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?
         .collect::<Result<_>>()?;
+    let ends_at = stacks
+        .iter()
+        .filter_map(|stack| stack.2)
+        .chain(ends_at)
+        .max();
     let mut left = amount;
     let mut filled = Vec::new();
-    for (id, held) in open {
+    for &(id, held, _) in stacks.iter().filter(|stack| stack.1 < max_stack) {
         let added = left.min(max_stack - held);
         if added > 0 {
             filled.push((id, added));
@@ -91,6 +127,11 @@ pub(crate) fn add_copies(
             params![id, added],
         )?;
     }
+    for (id, _, end) in stacks {
+        if end != ends_at {
+            set_end(tx, id, ends_at)?;
+        }
+    }
     for slot in free {
         let added = left.min(max_stack);
         tx.execute(
@@ -98,8 +139,10 @@ pub(crate) fn add_copies(
              VALUES (?1,?2,0,?3,?4,?5)",
             params![owner, item, slot, added, bound],
         )?;
+        let instance = tx.last_insert_rowid();
+        set_end(tx, instance, ends_at)?;
         if added == 1 {
-            roll(tx, tx.last_insert_rowid(), item)?;
+            roll(tx, instance, item)?;
         }
         left -= added;
     }
@@ -197,10 +240,12 @@ pub(crate) fn consume_inventory_item(
 ) -> Result<bool> {
     let stack: Option<(i64, u32)> = tx
         .query_row(
-            "SELECT db_id,amount FROM inventory_items
-         WHERE character_id=?1 AND item_id=?2 AND container=0 AND amount>0
-         AND (?3 IS NULL OR db_id=?3)
-         ORDER BY slot,db_id LIMIT 1",
+            &format!(
+                "SELECT db_id,amount FROM inventory_items
+                 WHERE character_id=?1 AND item_id=?2 AND container=0 AND amount>0
+                 AND (?3 IS NULL OR db_id=?3)
+                 ORDER BY {ENDS_AT} IS NULL,{ENDS_AT},slot,db_id LIMIT 1"
+            ),
             params![owner, item, db_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -211,8 +256,8 @@ pub(crate) fn consume_inventory_item(
     remove_stack(tx, owner, id, amount, 1)
 }
 
-/// Takes `amount` copies from the bag, those without a state of their own first. Items that hold
-/// crystals are never taken.
+/// Takes `amount` copies from the bag, those without a state of their own first, and of them
+/// those that end first. Items that hold crystals are never taken.
 pub(crate) fn remove_items(
     tx: &impl WriteScope,
     owner: i32,
@@ -234,7 +279,7 @@ pub(crate) fn remove_from(
         let mut query = tx.prepare_cached(&format!(
             "SELECT db_id,amount FROM inventory_items
              WHERE character_id=?1 AND container=?3 AND item_id=?2 AND {NO_CRYSTALS}
-             ORDER BY enchant>0,{STATEFUL},slot,db_id"
+             ORDER BY enchant>0,{STATEFUL},{ENDS_AT} IS NULL,{ENDS_AT},slot,db_id"
         ))?;
         query
             .query_map(params![owner, item, container as u32], |row| {

@@ -692,12 +692,12 @@ pub(crate) async fn sweep(
 }
 
 async fn expire(db: Database, players: &Players) -> io::Result<()> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |time| time.as_secs() as i64);
     let recipients: std::collections::BTreeSet<i32> = with_database(db.clone(), move |store| {
+        // Here because it happens as often, not because it belongs to mail.
+        store.keep_time().map_err(io::Error::other)?;
+        store.delete_ended(SWEEP_SIZE).map_err(io::Error::other)?;
         store
-            .expire_parcels(now - LIFETIME_S, SWEEP_SIZE)
+            .expire_parcels(store.clock().now() - LIFETIME_S, SWEEP_SIZE)
             .map_err(io::Error::other)
     })
     .await?

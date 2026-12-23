@@ -223,8 +223,9 @@ async fn verify_needle_and_thread(native_contract: bool) {
     if native_contract {
         client
             .send(C_MERGE_ITEM {
-                FirstItem: 103,
-                SecondItem: 101,
+                FirstSlot: 2,
+                SecondSlot: 0,
+                ..Default::default()
             })
             .await;
     } else {

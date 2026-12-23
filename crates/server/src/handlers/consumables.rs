@@ -4,7 +4,7 @@
 
 use std::{io, sync::Arc, time::Duration};
 
-use tera_database::Container;
+use tera_database::{Container, Item, SkillLesson};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
@@ -13,8 +13,8 @@ use crate::{
     inventory,
     persistence::{Database, with_database},
     quests::engine::{self, Progress, Scope},
-    social::system_chat,
-    world::{ItemCooldown, Visit},
+    social::{system_chat, system_message},
+    world::{ItemCooldown, StackRef, Visit},
 };
 
 pub(crate) struct PendingRecipe {
@@ -104,31 +104,46 @@ async fn open_merge_contract(
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
     let request = C_MERGE_ITEM::decode(packet)?;
     let owner = visit.character().Id;
-    let cat = catalog.clone();
-    let tool = with_database(db.clone(), move |store| {
-        let bag = store
-            .items(owner, Container::Inventory)
-            .map_err(io::Error::other)?;
-        let mut tool = None;
-        for id in [request.FirstItem, request.SecondItem]
-            .into_iter()
-            .filter(|&id| id > 0)
-        {
-            let Some(item) = i64::try_from(id)
-                .ok()
-                .and_then(|id| bag.iter().find(|item| item.db_id == id))
-            else {
-                return Ok(None);
-            };
-            if cat.items.mix_timing(item.template).is_some()
-                && tool.replace((item.template, item.db_id)).is_some()
-            {
-                return Ok(None);
-            }
-        }
-        Ok(tool)
+    let places = [
+        (request.FirstPocket, request.FirstSlot),
+        (request.SecondPocket, request.SecondSlot),
+    ];
+    if places[0] == places[1] || visit.vitals().hp <= 0 {
+        return Ok(Some(Vec::new()));
+    }
+    let bag = with_database(db.clone(), move |store| {
+        let items = |bag| store.items(owner, bag).map_err(io::Error::other);
+        let mut both = items(Container::Inventory)?;
+        both.extend(items(Container::Pocket)?);
+        Ok(both)
     })
     .await?;
+    let find = |(pocket, slot): (i32, i32)| {
+        let container = match pocket {
+            0 => Container::Inventory,
+            1 => Container::Pocket,
+            _ => return None,
+        };
+        bag.iter().find(|item| {
+            item.position.container == container && u32::try_from(slot) == Ok(item.position.slot)
+        })
+    };
+    let (Some(first), Some(second)) = (find(places[0]), find(places[1])) else {
+        return Ok(Some(Vec::new()));
+    };
+    if first.ends_at.is_some() && second.ends_at.is_some() {
+        return extend(db, catalog, visit, first, second).await.map(Some);
+    }
+    if places.iter().any(|&(pocket, _)| pocket != 0) {
+        return system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[]).map(Some);
+    }
+    let mut tools = [first, second]
+        .into_iter()
+        .filter(|item| catalog.items.mix_timing(item.template).is_some());
+    let tool = match (tools.next(), tools.next()) {
+        (Some(tool), None) => Some((tool.template, tool.db_id)),
+        _ => None,
+    };
     let Some((id, instance)) = tool else {
         return Ok(Some(Vec::new()));
     };
@@ -137,6 +152,63 @@ async fn open_merge_contract(
             .await?
             .unwrap_or_default(),
     ))
+}
+
+/// Adds the time that `dragged` has left to `target` and uses it up. Only an item that is bound
+/// while the other is not stays instead, so that no bound time gets onto a free item.
+async fn extend(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    dragged: &Item,
+    target: &Item,
+) -> io::Result<Vec<Vec<u8>>> {
+    if [dragged, target].iter().any(|item| {
+        visit
+            .contracts
+            .holds(StackRef::new(item.db_id, item.template))
+    }) {
+        return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
+    }
+    let group = |item: &Item| catalog.items.lifetime_group(item.template);
+    match (group(dragged), group(target)) {
+        (Some(one), Some(other)) if one == other => {}
+        (Some(_), Some(_)) => return system_message("SMT_PERIOD_ITEM_CANT_MERGE_CATEGORY", &[]),
+        _ => return system_message("SMT_PERIOD_ITEM_CANT_MERGE_ITEM", &[]),
+    }
+    let (spent, kept) = if dragged.soulbound && !target.soulbound {
+        (target, dragged)
+    } else {
+        (dragged, target)
+    };
+    let (owner, spent, id) = (visit.character().Id, spent.db_id, kept.db_id);
+    let known = catalog.clone();
+    let extended = with_database(db.clone(), move |store| {
+        let binds = |crystal| known.items.crystal_binds(crystal);
+        store
+            .extend_item(owner, spent, id, binds)
+            .map_err(io::Error::other)
+    })
+    .await?;
+    let Some((ends_at, mailed)) = extended else {
+        return system_message("SMT_PERIOD_ITEM_CANT_MERGE_FAIL", &[]);
+    };
+    visit.lifetimes.extended(id);
+    let left = ends_at - visit.clock.now();
+    let mut frames = inventory::initial(db.clone(), catalog, visit).await?;
+    if mailed {
+        frames.push(crate::handlers::mail::counters(db, owner).await?);
+    }
+    frames.extend(system_message(
+        "SMT_PERIOD_ITEM_CANT_MERGE_SUCCESS",
+        &[
+            ("ItemName", &format!("@item:{}", kept.template)),
+            ("Day", &(left / 86_400).to_string()),
+            ("Hour", &(left % 86_400 / 3_600).to_string()),
+            ("Min", &(left % 3_600 / 60).to_string()),
+        ],
+    )?);
+    Ok(frames)
 }
 
 async fn use_configured_item(
@@ -155,7 +227,7 @@ async fn use_configured_item(
     // Territory-only items work only where an area section enables them, as the client
     // already enforces once the section's lists arrive.
     if !crate::item_sections::allows(visit, item) {
-        return crate::social::system_message("SMT_CANT_USE_ITEM_MISS_AREA", &[]).map(Some);
+        return system_message("SMT_CANT_USE_ITEM_MISS_AREA", &[]).map(Some);
     }
     let id = match request.DbId {
         0 => None,
@@ -209,39 +281,28 @@ async fn use_configured_item(
         if visit.vitals().hp <= 0 {
             return Ok(Some(Vec::new()));
         }
-        let vitals = visit.vitals();
-        let (hp, mp) = (vitals.hp, vitals.mp);
-        let learned = with_database(db.clone(), move |store| {
-            let already = store
-                .learned_skills(owner)
-                .map_err(io::Error::other)?
-                .contains(&u64::from(skill_id));
-            if already {
-                return Ok(false);
-            }
-            if !store
-                .consume_healing_item(owner, item, id, hp, mp)
-                .map_err(io::Error::other)?
-            {
-                return Ok(false);
-            }
+        let time = catalog.items.skill_time(item);
+        let lesson = with_database(db.clone(), move |store| {
             store
-                .learn_skill(owner, u64::from(skill_id))
-                .map_err(io::Error::other)?;
-            Ok(true)
+                .learn_from_item(owner, item, id, u64::from(skill_id), time)
+                .map_err(io::Error::other)
         })
         .await?;
-        if !learned {
-            return Ok(Some(Vec::new()));
-        }
-        let mut frames = vec![
-            S_SKILL_LEARN_RESULT {
-                Success: true,
-                NewSkill: skill_id,
-                ..Default::default()
+        let mut frames = match lesson {
+            SkillLesson::Refused => return Ok(Some(Vec::new())),
+            SkillLesson::Learned => vec![
+                S_SKILL_LEARN_RESULT {
+                    Success: true,
+                    NewSkill: skill_id,
+                    ..Default::default()
+                }
+                .encode()?,
+            ],
+            SkillLesson::Extended => {
+                let name = format!("@skill:{skill_id}");
+                system_message("SMT_EXTEND_SKILL_PERIOD", &[("SkillName", &name)])?
             }
-            .encode()?,
-        ];
+        };
         frames.extend(crate::quests::skills::skills(db.clone(), catalog.clone(), visit).await?);
         frames.extend(inventory::initial(db, catalog, visit).await?);
         return Ok(Some(frames));

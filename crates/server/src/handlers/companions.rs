@@ -11,7 +11,6 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
 use crate::{
-    achievements::unix_seconds,
     actors,
     followers::{Follower, FollowerKind},
     game::terrain,
@@ -76,7 +75,7 @@ async fn list(
     let owner = visit.character().Id;
     let owned = with_database(db, move |store| {
         store
-            .companions(owner, unix_seconds())
+            .companions(owner, store.clock().now())
             .map_err(io::Error::other)
     })
     .await?;
@@ -125,7 +124,7 @@ pub async fn adopt(
     };
     let owner = visit.character().Id;
     let storage = catalog.companions.storage;
-    let now = unix_seconds();
+    let now = visit.clock.now();
     let new = NewCompanion {
         template: template.id,
         energy: template.max_energy,
@@ -174,7 +173,7 @@ async fn toggle(
     let owner = visit.character().Id;
     let companion = with_database(db.clone(), move |store| {
         let owned = store
-            .companions(owner, unix_seconds())
+            .companions(owner, store.clock().now())
             .map_err(io::Error::other)?;
         let named = owned.into_iter().find(|companion| {
             companion.id as u64 == request.CompanionId && companion.template == request.ServantId
@@ -196,7 +195,7 @@ async fn toggle(
 /// Puts `companion` beside its owner until it is dismissed or its time is over.
 fn show(visit: &mut Visit, companion: &Companion, actor: Follower) -> io::Result<Vec<Vec<u8>>> {
     visit.companion_leaves_at = (companion.expires_at > 0).then(|| {
-        let left = (companion.expires_at - unix_seconds()).max(0) as u64;
+        let left = (companion.expires_at - visit.clock.now()).max(0) as u64;
         Instant::now() + Duration::from_secs(left)
     });
     visit.set_follower(FollowerKind::Companion, Some(actor))
@@ -235,7 +234,7 @@ pub async fn enter(
     let owner = visit.character().Id;
     let active = with_database(db, move |store| {
         store
-            .active_companion(owner, unix_seconds())
+            .active_companion(owner, store.clock().now())
             .map_err(io::Error::other)
     })
     .await?;

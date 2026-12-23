@@ -60,6 +60,7 @@ impl Inventory<'_> {
                     Amount: item.amount as i32,
                     Enchant: item.enchant as i32,
                     Soulbound: item.soulbound,
+                    AvailableUntil: ItemDetails(&item).ends_at(),
                     ..Default::default()
                 })
                 .collect(),

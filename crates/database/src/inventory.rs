@@ -4,6 +4,7 @@ pub(crate) mod changes;
 mod crystals;
 mod dismantling;
 pub(crate) mod expansion;
+pub(crate) mod lifetimes;
 pub(crate) mod state;
 mod trade;
 mod upgrading;
@@ -18,6 +19,7 @@ use crate::Store;
 pub use crystals::Detached;
 pub use dismantling::{DismantleInput, DismantleOutcome, DismantleOutput};
 pub use expansion::{ExpandOutcome, ExpansionCost};
+pub use lifetimes::{EndedItems, KeptItem, TimedItem};
 pub use state::{Crystal, ItemState, ItemTraits, SOCKETS};
 pub use trade::{TradeItem, TradeOffer, TradeOutcome};
 pub use upgrading::ItemCondition;
@@ -30,6 +32,8 @@ pub enum Container {
     Pocket = 101,
     /// Attachments of mails this character has received and not taken yet.
     Mail = 102,
+    /// Items that have ended. They have no owner, so nothing a player does finds them.
+    Ended = 103,
     Equipment = 14,
 }
 
@@ -56,7 +60,7 @@ impl Container {
             Self::Pocket => 80,
             Self::Equipment => 24,
             Self::Vault => 100,
-            Self::Mail => 0,
+            Self::Mail | Self::Ended => 0,
         }
     }
 
@@ -102,6 +106,8 @@ pub struct Item {
     pub failure_bonus: u32,
     /// A failed enchant attempt damaged the item.
     pub damaged: bool,
+    /// When the item ends, in Unix seconds. `None` for good.
+    pub ends_at: Option<i64>,
     /// Crystals, options and flags of this instance.
     pub state: ItemState,
     /// Anything of the above is stored for this instance.
@@ -115,8 +121,9 @@ fn columns() -> String {
          COALESCE((SELECT wear FROM equipment_wear WHERE instance=db_id),0),
          COALESCE((SELECT failure_bonus FROM item_upgrades WHERE instance=db_id),0),
          COALESCE((SELECT damaged FROM item_upgrades WHERE instance=db_id),0),
-         {}",
-        state::STATEFUL
+         {},{}",
+        state::STATEFUL,
+        lifetimes::ENDS_AT
     )
 }
 
@@ -141,6 +148,7 @@ fn row_item(row: &Row<'_>) -> Result<Item> {
         damaged: row.get(9)?,
         state: ItemState::default(),
         stateful: row.get(10)?,
+        ends_at: row.get(11)?,
     })
 }
 
@@ -285,10 +293,7 @@ impl Store {
         let partial = amount > 0 && amount < stack.amount;
         let merge = amount > 0
             && target.as_ref().is_some_and(|item| {
-                item.is_plain()
-                    && stack.is_plain()
-                    && item.template == stack.template
-                    && (item.amount > 1 || stack.amount > 1)
+                item.stacks_with(&stack) && (item.amount > 1 || stack.amount > 1)
             });
         // GF right-click deposits request slot zero even when occupied.
         // Keep compatible merges, but never withdraw an unrelated item implicitly.
@@ -343,7 +348,9 @@ impl Store {
                     "INSERT INTO inventory_items (character_id,item_id,container,slot,amount,enchant,soulbound)
                      VALUES (?1,?2,?3,?4,?5,?6,?7)",
                     params![owner, stack.template, to as u32, slot, amount, stack.enchant, stack.soulbound])?;
-                tx.last_insert_rowid()
+                let id = tx.last_insert_rowid();
+                lifetimes::set_end(&tx, id, stack.ends_at)?;
+                id
             };
             tx.commit()?;
             return Ok(MoveOutcome::Moved(id));

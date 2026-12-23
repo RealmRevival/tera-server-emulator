@@ -55,6 +55,58 @@ pub(super) async fn run(
                 Vec::new(),
             ))
         }
+        "list_ended" | "return_ended" => {
+            let listing = name == "list_ended";
+            let wanted = args.text(usize::from(!listing)).to_owned();
+            let own = visit.character().Name.clone();
+            let id = args.int(0).filter(|&id| !listing && id != 0);
+            let found = with_database(ctx.db.clone(), move |db| {
+                let name = if wanted.is_empty() { &own } else { &wanted };
+                let Some(target) = db.character_named(name).map_err(io::Error::other)? else {
+                    return Ok(None);
+                };
+                if !listing {
+                    let items = db
+                        .return_ended_items(target, id)
+                        .map_err(io::Error::other)?;
+                    let skills = db
+                        .return_ended_skills(target, id.map(|id| id as u64))
+                        .map_err(io::Error::other)?;
+                    let text = format!(
+                        "{items} item(s) went back by mail, {skills} skill(s) are learned again."
+                    );
+                    return Ok(Some((target, items, skills, text)));
+                }
+                let mut lines = Vec::new();
+                for item in db.ended_items(target).map_err(io::Error::other)? {
+                    lines.push(format!(
+                        "{}: item #{}x{}",
+                        item.db_id, item.template, item.amount
+                    ));
+                }
+                for (skill, _) in db.ended_skills(target).map_err(io::Error::other)? {
+                    lines.push(format!("{skill}: skill"));
+                }
+                let count = lines.len();
+                lines.truncate(40);
+                let text = format!("{count} ended and still kept. {}", lines.join(", "));
+                Ok::<_, io::Error>(Some((target, 0, 0, text)))
+            })
+            .await?;
+            let Some((target, items, skills, text)) = found else {
+                return Ok(Outcome::fail("No character has that name."));
+            };
+            let mut frames = Vec::new();
+            if items > 0 {
+                crate::handlers::mail::notify(ctx.db.clone(), &ctx.players, target).await?;
+            }
+            // Somebody else who is online sees the skill after the next login.
+            if skills > 0 && target == owner {
+                frames = crate::quests::skills::skills(ctx.db.clone(), ctx.catalog.clone(), visit)
+                    .await?;
+            }
+            Ok(Outcome::done(text, frames))
+        }
         "item_del" => {
             let item = int(args, 0) as u32;
             let mut left = args.int(1).unwrap_or(1).max(1) as u32;
