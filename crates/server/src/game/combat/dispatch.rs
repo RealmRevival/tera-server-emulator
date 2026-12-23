@@ -9,7 +9,7 @@ async fn start_requested(
     catalog: Arc<RuntimeCatalog>,
     npcs: WorldNpcs,
     visit: &mut Visit,
-    cast: SkillCast,
+    mut cast: SkillCast,
 ) -> io::Result<Vec<Vec<u8>>> {
     let skill = skill_template(cast.skill_id);
     let is_shot = catalog.combat.is_lock_on_shot(visit.template_id(), skill);
@@ -22,9 +22,15 @@ async fn start_requested(
                 .any(|&id| visit.combat.has_fired_lock(id))
                 || shot.is_some_and(gives_its_caster))
     };
-    if is_shot && !fires()
-        || !crate::quests::skills::may_start(db.clone(), &catalog, visit, skill).await?
-    {
+    let mut allowed = !(is_shot && !fires())
+        && crate::quests::skills::may_start(db.clone(), &catalog, visit, skill).await?;
+    if allowed && !is_shot && !visit.is_button(&catalog, skill) {
+        match opened_by(&catalog, visit, skill) {
+            Some(button) => cast.button = Some(button),
+            None => allowed = false,
+        }
+    }
+    if !allowed {
         let refused = S_CANNOT_START_SKILL {
             SkillId: cast.skill_id,
         };
@@ -183,6 +189,7 @@ pub async fn dispatch(
                 npcs,
                 visit,
                 SkillCast {
+                    button: None,
                     skill_id: req.SkillId,
                     xyz: [req.X, req.Y, req.Z],
                     heading: req.Heading,
@@ -209,6 +216,7 @@ pub async fn dispatch(
                 npcs,
                 visit,
                 SkillCast {
+                    button: None,
                     skill_id: req.SkillId,
                     xyz: [req.X, req.Y, req.Z],
                     heading: req.Heading,
@@ -230,6 +238,7 @@ pub async fn dispatch(
                 npcs,
                 visit,
                 SkillCast {
+                    button: None,
                     skill_id: req.SkillId,
                     xyz: [req.X, req.Y, req.Z],
                     heading: req.Heading,
@@ -256,6 +265,7 @@ pub async fn dispatch(
                 npcs,
                 visit,
                 SkillCast {
+                    button: None,
                     skill_id: req.SkillId,
                     xyz: [req.X, req.Y, req.Z],
                     heading: req.Heading,
@@ -292,6 +302,7 @@ pub async fn dispatch(
                 npcs,
                 visit,
                 SkillCast {
+                    button: None,
                     skill_id: req.SkillId,
                     xyz: [req.X, req.Y, req.Z],
                     heading: req.Heading,
@@ -319,6 +330,7 @@ pub async fn dispatch(
                 npcs,
                 visit,
                 SkillCast {
+                    button: None,
                     skill_id: req.SkillId,
                     xyz: [req.X, req.Y, req.Z],
                     heading: req.Heading,
@@ -346,6 +358,7 @@ pub async fn dispatch(
                 npcs,
                 visit,
                 SkillCast {
+                    button: None,
                     skill_id,
                     xyz,
                     heading,

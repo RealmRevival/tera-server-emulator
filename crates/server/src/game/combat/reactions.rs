@@ -37,6 +37,7 @@ impl Visit {
     /// Takes the running action away.
     pub(super) fn take_action(&mut self) -> Option<ActiveSkill> {
         let taken = self.combat.active_skill.take()?;
+        self.combat.debts_changed = true;
         self.publish_action(None);
         Some(taken)
     }

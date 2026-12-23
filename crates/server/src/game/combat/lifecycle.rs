@@ -81,6 +81,9 @@ pub async fn tick(
     let now = tokio::time::Instant::now();
     let mut frames = Vec::new();
 
+    if visit.combat.debts_changed {
+        frames.extend(settle_debts(&catalog, visit)?);
+    }
     frames.extend(reactions::tick(visit)?);
     // A targeting is paid before anything it does.
     frames.extend(costs::tick(visit, now)?);
@@ -357,6 +360,7 @@ pub async fn tick(
                         npcs.clone(),
                         visit,
                         SkillCast {
+                            button: None,
                             skill_id: encode_action_skill_id(follow_up),
                             xyz,
                             heading,

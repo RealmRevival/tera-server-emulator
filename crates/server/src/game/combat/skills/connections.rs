@@ -5,9 +5,9 @@ fn emits_abnormality(skill: &tera_datacenter::PlayerSkill, abnormality_id: u32) 
     skill
         .connection_effect
         .is_some_and(|effect| effect.abnormality_id == abnormality_id)
-        || skill
-            .self_abnormalities
-            .iter()
+        || [&skill.self_abnormalities, &skill.start_abnormalities]
+            .into_iter()
+            .flatten()
             .any(|effect| effect.abnormality_id == abnormality_id)
 }
 
@@ -26,17 +26,56 @@ fn is_chain_marker_abnormality(
         })
 }
 
+/// The button through which the character may start `skill` now, a skill that nobody learns.
+///
+/// It is a further step of a chain. Either its button would play it if pressed, and then it costs
+/// what the button costs. Or the running skill, or one that has just ended, leads to it by a way
+/// whose condition the server does not know; then it counts as a button of its own.
+pub(in crate::game::combat) fn opened_by(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    skill: u32,
+) -> Option<u32> {
+    let template = visit.template_id();
+    let now = tokio::time::Instant::now();
+    let buttons = visit.learned_skills().iter().copied();
+    let mut pressed = buttons.chain(visit.unlocked_skills()).filter(|&button| {
+        // The skill that a button turns into is another name for it.
+        let turns_into = catalog.combat.player_skill(template, button);
+        turns_into.is_some_and(|button| button.redirect_skill_id == skill)
+            || connected_cast(catalog, visit, button, CHAIN_MEMORY)
+                .is_some_and(|(id, ..)| id == skill)
+    });
+    if let Some(button) = pressed.next() {
+        return Some(button);
+    }
+    let previous = visit.combat.last_cast.as_ref()?;
+    let leads = [previous.skill_id, previous.button_id]
+        .into_iter()
+        .filter_map(|id| catalog.combat.player_skill(template, id))
+        .any(|prior| {
+            let known = |rule: &tera_datacenter::SkillConnection| rule.skill_id == skill;
+            prior.next_skill_id == skill
+                || prior.connect_next_skill_id == skill
+                || prior.opens.contains(&skill) && !prior.connections.iter().any(known)
+        });
+    (leads && previous.ready_at <= now && now < previous.expires_at + CHAIN_MEMORY).then_some(skill)
+}
+
+/// What the button `requested` plays now, with the button it stands for and the mark that this
+/// uses up. The running skill goes on with its chain for `memory` after the usual time.
 pub(in crate::game::combat) fn connected_cast(
     catalog: &RuntimeCatalog,
     visit: &Visit,
     requested: u32,
+    memory: Duration,
 ) -> Option<(u32, u32, Option<u32>)> {
     let now = tokio::time::Instant::now();
     let previous = visit
         .combat
         .last_cast
         .as_ref()
-        .filter(|cast| cast.expires_at > now);
+        .filter(|cast| cast.expires_at + memory > now);
     connected_cast_after(catalog, visit, requested, previous)
 }
 
@@ -109,7 +148,8 @@ fn connected_cast_after(
     // Unwrap pure redirect / ChangeSkill wrappers (e.g. Valkyrie Slash 10199 -> 10100 or
     // 15100 during Ragnarok, or Brawler Counter 20100 -> 20112 after Punch even while 20111's
     // abnormality is still active) before resolving the target skill's own combo connections.
-    // A `change` skill always turns into its redirect skill, also when it has stages.
+    // A `change` skill always turns into its redirect skill, also when it has stages like Blade
+    // Waltz: only that skill goes on with the chain.
     let mut redirected = false;
     if !button_skill.is_connect
         && (button_skill.redirect_skill_id != 0 || button_skill.stage_durations_ms.is_empty())
@@ -149,6 +189,14 @@ fn connected_cast_after(
                     .filter(|&abn| is_chain_marker_abnormality(catalog, template, skill, abn));
                 matched = Some((action, consumed));
                 break;
+            }
+            // Nothing follows this step yet, so it plays itself (Boomerang Shuriken).
+            if matched.is_none()
+                && let Some(marker) = required_abnormality
+                && !skill.stage_durations_ms.is_empty()
+            {
+                let marks = is_chain_marker_abnormality(catalog, template, button_skill, marker);
+                matched = Some((skill, marks.then_some(marker)));
             }
         } else if matched.is_none() {
             let consumed = required_abnormality

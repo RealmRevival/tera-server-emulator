@@ -240,6 +240,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] Runemarks of the Valkyrie and Runeburst.
 - [x] Elements of the Sorcerer and the Fusion skills.
 - [x] Power of skills by the HP of their caster or target.
+- [x] Abnormalities at the start of a skill, and the cooldowns they start and reset.
+- [ ] Weak points for the Archer (Weakness Exposed).
+- [ ] Blocks by the punches of the Brawler, with perfect blocks (Concentrate, Pugilism Mastery).
 - [ ] Reclamation of the Valkyrie.
 - [x] Critical rates of whole skills, for monsters and in duels, and critical power against monsters (36).
 - [ ] Item options run headless; confirm the tooltip on desktop. Unidentified gear and the window that chooses options run headless too; confirm on desktop that a right click opens it, or players need "Identify all gear" or `/@identify_items` to wear that gear. Missing: a source of the item later choices cost (94412, "[Event] Special Companion Pass", an event currency), taking back a draw of a reroll token (contract 108, the tokens work headless), the second set (86, 87), merging (96), masterwork, the lines of the 234 items of `RandomEquipmentTemplate`, and passivity types 10 to 12, 14 to 16, 169, 213, 220, 226 and 232.

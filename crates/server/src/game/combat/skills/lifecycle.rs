@@ -78,6 +78,7 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
                     npcs,
                     visit,
                     SkillCast {
+                        button: None,
                         skill_id: encode_action_skill_id(release_id),
                         xyz,
                         heading,

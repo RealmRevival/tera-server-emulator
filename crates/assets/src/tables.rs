@@ -78,6 +78,8 @@ tables! {
     SKILL_PUSHES => "combat/skills/pushes.tsv",
     SKILL_AREA_REACTIONS => "combat/skills/area_reactions.tsv",
     SKILL_BLOCKABLE_ALL_AROUND => "combat/skills/blockable_all_around.tsv",
+    ABNORMALITY_COOLDOWNS => "combat/abnormality_cooldowns.tsv",
+    SKILL_START_ABNORMALITIES => "combat/skills/start_abnormalities.tsv",
     SKILL_CONNECTION_EFFECTS => "combat/skills/connection_effects.tsv",
     SKILL_CONNECTIONS => "combat/skills/connections.tsv",
     COUNTER_HITS => "combat/skills/counter_hits.tsv",

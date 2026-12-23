@@ -902,6 +902,10 @@ pub(super) async fn resolve_skill_hits(
     if let Some(skill) = skill_info.filter(|_| !spec.second_hit) {
         frames.extend(visit.strike_own_marks(skill, &reach)?);
     }
+    if reached {
+        let struck = tera_assets::CancelCondition::SkillStruck;
+        frames.extend(visit.cancel_abnormalities_by_skill(struck, skill_categories)?);
+    }
     if reached && strong.exploding.is_some() {
         visit.combat.edge.spend();
         frames.push(visit.build_stat_update().encode()?);
@@ -965,11 +969,18 @@ pub(super) async fn resolve_skill_hits(
         frames.extend(visit.charge_element(&catalog, raw_skill_id)?);
         // HP, MP, class resource and abnormalities of the landed targeting; MP is scaled by
         // MP-on-hit passivities.
-        for (place, gain) in
-            tera_assets::on_hit_gains(template_id, raw_skill_id, spec.targeting_index)
-                .iter()
-                .enumerate()
-        {
+        // Of targetings that ask for marks only those count whose marks the strike found.
+        let mut found: BTreeSet<_> = met
+            .iter()
+            .map(|met| met.marked.targeting() as i32)
+            .collect();
+        if met.is_empty() {
+            found.insert(spec.targeting_index);
+        }
+        let gains = found
+            .into_iter()
+            .flat_map(|targeting| tera_assets::on_hit_gains(template_id, raw_skill_id, targeting));
+        for (place, gain) in gains.enumerate() {
             let weight = |flat: bool| if flat { 1.0 } else { gain_weight };
             let mut vitals = visit.vitals();
             if vitals.hp > 0 {

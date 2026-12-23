@@ -812,6 +812,27 @@ pub fn skill_connection_categories(
         .map_or(&[], Vec::as_slice)
 }
 
+/// The abnormalities that `skill_id` puts on its caster when it starts, with their delays in
+/// milliseconds before its own speed (`combat/skills/start_abnormalities.tsv`).
+pub fn start_abnormalities(template_id: u32, skill_id: u32) -> &'static [(u32, u32)] {
+    type Given = HashMap<(i32, u32), Vec<(u32, u32)>>;
+    static TABLE: OnceLock<Given> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table = Given::new();
+            for row in rows(crate::tables::SKILL_START_ABNORMALITIES) {
+                let class: i32 = row.get(0);
+                for skill in ids::<u32>(&row, 3) {
+                    let given = (row.get(1), row.get(2));
+                    table.entry((class, skill)).or_default().push(given);
+                }
+            }
+            table
+        })
+        .get(&(class_of(template_id), skill_id))
+        .map_or(&[], Vec::as_slice)
+}
+
 /// A guaranteed on-shot effect used by another skill's connection rule.
 pub fn skill_connection_effect(template: u32, skill: u32, next: u32) -> Option<(u32, u32)> {
     type Key = (u32, u32, u32);

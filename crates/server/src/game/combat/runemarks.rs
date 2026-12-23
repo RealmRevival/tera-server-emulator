@@ -223,6 +223,13 @@ fn changed(met: &[Met], carrier: Option<u64>) -> Option<(&Met, i32)> {
         .filter(|&(_, count)| count != 0)
 }
 
+impl Marked {
+    /// The targeting that asked for as many marks as the strike found.
+    pub(super) fn targeting(&self) -> u32 {
+        self.targeting
+    }
+}
+
 /// The marks and one strike of a skill.
 pub(super) struct Marking {
     rules: &'static [RunemarkRule],

@@ -20,6 +20,9 @@ pub enum CancelCondition {
     SkillStarted = 3,
     /// The holder enters combat.
     CombatStarted = 4,
+    /// A skill of the listed category strikes somebody; the strike itself still has the
+    /// abnormality.
+    SkillStruck = 5,
     /// The holder has no MP left.
     MpEmpty = 6,
     /// The holder's mana barrier (effect 228) is used up, or no MP are left to pay for it.
@@ -64,6 +67,57 @@ pub fn abnormality_hp_on_hit(id: u32) -> Option<bool> {
         })
         .get(&id)
         .copied()
+}
+
+/// When an abnormality changes the cooldown of skills (effect 261).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CooldownMoment {
+    Begun,
+    /// It ran out by itself.
+    Expired,
+    /// It ended, for whatever reason.
+    Ended,
+}
+
+/// What an abnormality does with the cooldown of skills (`combat/abnormality_cooldowns.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CooldownChange {
+    pub skill_category: i32,
+    pub when: CooldownMoment,
+    /// It starts the cooldown; otherwise it takes it away.
+    pub starts: bool,
+    /// It starts only the cooldown of skills that are ready.
+    pub only_ready: bool,
+}
+
+/// What abnormality `id` does with the cooldown of skills.
+pub fn abnormality_cooldowns(id: u32) -> &'static [CooldownChange] {
+    static TABLE: OnceLock<HashMap<u32, Vec<CooldownChange>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table = HashMap::<_, Vec<CooldownChange>>::new();
+            for row in rows(crate::tables::ABNORMALITY_COOLDOWNS) {
+                let (does, when) = row.text(2).split_once('_').expect("what and when");
+                table.entry(row.get(0)).or_default().push(CooldownChange {
+                    skill_category: row.get(1),
+                    when: match when {
+                        "begun" => CooldownMoment::Begun,
+                        "expired" => CooldownMoment::Expired,
+                        "ended" => CooldownMoment::Ended,
+                        other => panic!("unknown moment {other}"),
+                    },
+                    starts: match does {
+                        "start" => true,
+                        "reset" => false,
+                        other => panic!("unknown cooldown change {other}"),
+                    },
+                    only_ready: row.get::<u8>(3) != 0,
+                });
+            }
+            table
+        })
+        .get(&id)
+        .map_or(&[], Vec::as_slice)
 }
 
 /// How an abnormality stacks, refreshes and ends (`combat/abnormality_rules.tsv`).

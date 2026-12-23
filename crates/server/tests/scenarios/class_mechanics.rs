@@ -86,7 +86,7 @@ pub(super) fn learned(class: i32, skills: &[u32]) -> (&'static str, String) {
     )
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(super) struct Seen {
     /// Skill and damage of each hit; a critical one counts as an ordinary one.
     pub(super) hits: Vec<(u64, f64)>,
@@ -257,6 +257,46 @@ async fn a_valkyrie_builds_runemarks_and_spends_them_in_a_burst() {
     // Without marks there is nothing to burst.
     let empty = cast(&mut client, RUNEBURST, 300).await;
     assert!(empty.hits.is_empty() && empty.marks.is_empty());
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn shining_crescent_goes_on_only_after_seven_marks() {
+    const BUTTON: u32 = 110_199;
+    const AGAIN: u32 = 110_101;
+    /// It opens the second strike.
+    const OPEN: u32 = 10_155_052;
+    let mut files = valkyrie();
+    let button = format!(
+        r#"[{{"TemplateId":10113,"SkillId":{BUTTON},"Categories":[13011],"CooldownMs":3000,
+              "RedirectSkillId":{CRESCENT},
+              "Connections":[{{"SkillId":{AGAIN},"RequiredAbnormality":{OPEN}}}]}},{},"#,
+        blow(10_113, AGAIN)
+    );
+    files[0].1 = files[0].1.replacen('[', &button, 1);
+    files[1] = learned(VALKYRIE, &[GLAIVE, BUTTON]);
+    files[2].1 = files[2].1.replacen(
+        '[',
+        &format!(r#"[{{"Id":{OPEN},"DurationMs":1000,"IsBuff":true}},"#),
+        1,
+    );
+    let (_temp, mut client, _, server) = before_a_target(VALKYRIE, &files).await;
+    // Too few marks: nothing follows, and the cooldown begins.
+    cast(&mut client, GLAIVE, 0).await;
+    let weak = cast(&mut client, BUTTON, 100).await;
+    assert_eq!(weak.hits[0].0, action(CRESCENT));
+    assert!(!weak.begun.contains(&OPEN), "{weak:?}");
+    assert!(cast(&mut client, BUTTON, 0).await.refused);
+    tokio::time::sleep(Duration::from_millis(3000)).await;
+
+    for _ in 0..4 {
+        cast(&mut client, GLAIVE, 0).await;
+    }
+    let strong = cast(&mut client, BUTTON, 0).await;
+    assert!(strong.begun.contains(&OPEN), "{strong:?}");
+    assert_eq!(cast(&mut client, BUTTON, 0).await.hits[0].0, action(AGAIN));
+    assert!(cast(&mut client, BUTTON, 0).await.refused);
     drop(client);
     server.await.unwrap();
 }
