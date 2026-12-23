@@ -100,8 +100,6 @@ impl NpcStatus {
     }
 }
 
-/// Gap left between an NPC and its target when root motion is shortened to reach it.
-const ROOT_MOTION_STOP_SHORT: f32 = 40.0;
 /// Height difference a projectile still treats as the same level: the aim point sits on the
 /// target's body while NPC positions are at its feet.
 pub const PROJECTILE_HEIGHT_TOLERANCE: f32 = 200.0;
@@ -333,6 +331,8 @@ pub struct SpawnedNpc {
     path_retry_at: Option<Instant>,
     /// Failed path searches in a row.
     path_failures: u8,
+    /// Where the target was at the last step toward it.
+    chased: Option<[f32; 3]>,
 }
 
 impl SpawnedNpc {
@@ -454,6 +454,7 @@ impl SpawnedNpc {
         self.end_anger();
         self.route = Default::default();
         self.path_failures = 0;
+        self.chased = None;
         let carried = self.abnormalities.iter().map(|&(id, _)| id);
         self.left_behind = carried.collect();
         if dist_sq_3d(self.xyz, self.spawn_xyz) > 4.0 {

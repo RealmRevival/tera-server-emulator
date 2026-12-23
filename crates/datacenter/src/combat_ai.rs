@@ -327,6 +327,8 @@ pub enum NpcAiCondition {
         direction: i32,
         range: i32,
         skill_id: u32,
+        #[serde(default)]
+        min_rate: f32,
         max_rate: f32,
         #[serde(default)]
         pick: u8,
@@ -335,8 +337,9 @@ pub enum NpcAiCondition {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         skill_category: Option<CategoryUse>,
     },
-    /// Target within `skill_range(skill_id) * rate` (`IsInSkillAttackRange`).
-    InSkillRange(u32, f32),
+    /// Target from the nearest reach times the first rate to `attackRangeMax` times the second
+    /// away (`IsInSkillAttackRange`).
+    InSkillRange(u32, f32, f32),
     /// Target's class ID is one of the listed classes (`GetTargetClass()`).
     TargetClassIn(Vec<i32>),
     /// `IsPrevAttack(mode, work) == expected`: with `last_only` the most recent work started
@@ -681,7 +684,7 @@ impl NpcCombatAi {
             let mut own = own.to_vec();
             for condition in &mut own {
                 if let NpcAiCondition::TargetInSector { skill_id: id, .. }
-                | NpcAiCondition::InSkillRange(id, _) = condition
+                | NpcAiCondition::InSkillRange(id, ..) = condition
                 {
                     *id = moved(*id);
                 }
@@ -888,7 +891,7 @@ mod tests {
               "cuts": [{"work": 2}, {"work": 3}], "attacks": [
                 {"id": 1, "action": {"skill": 1101}, "angerAction": {"skill": 2101},
                  "probability": 1.0, "distanceRate": 1.0, "cooldownMs": 0,
-                 "conditions": [{"inSkillRange": [1102, 1.0]}],
+                 "conditions": [{"inSkillRange": [1102, 1.0, 1.0]}],
                  "nexts": [{"attack": 2, "probability": 0.5}, {"attack": 3, "probability": 0.5}],
                  "nextTrigger": {"trigger": 1, "probability": 1.0}},
                 {"id": 2, "action": {"skill": 1102}, "probability": 0.0, "distanceRate": 1.0,
@@ -930,7 +933,7 @@ mod tests {
         assert!(first.anger_action.is_none(), "it has no 4101");
         assert!(matches!(
             first.conditions[..],
-            [NpcAiCondition::InSkillRange(3102, _)]
+            [NpcAiCondition::InSkillRange(3102, ..)]
         ));
         let nexts: Vec<_> = first.nexts.iter().map(|next| next.attack).collect();
         assert_eq!(nexts, [2]);

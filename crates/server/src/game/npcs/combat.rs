@@ -11,8 +11,8 @@ pub(super) use projectiles::{Launched, Projectiles};
 
 use super::combat_ai::Chosen;
 use super::{
-    ImpactDeadline, NpcRegistry, Obstacles, Online, Players, ROOT_MOTION_STOP_SHORT, SpawnedNpc,
-    broadcast_space, dist_sq_3d, game_id,
+    ImpactDeadline, NpcRegistry, Obstacles, Online, Players, SpawnedNpc, broadcast_space,
+    dist_sq_3d, game_id,
 };
 use crate::fallbacks::{Fallback, NpcReason, Usage};
 use crate::game::target_count::{self, Crowd};
@@ -28,7 +28,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tera_datacenter::NpcAiAction;
-use tera_datacenter::{NpcAttackSkill, NpcLaunch, OwnSide, SkillArea};
+use tera_datacenter::{AreasAt, NpcAttackSkill, NpcLaunch, OwnSide, SkillArea};
 use tera_protocol::{packets::*, wire::Packet};
 
 pub struct ActiveNpcAttack {
@@ -65,6 +65,8 @@ pub struct ActiveNpcAttack {
     pub later_stages: Vec<(u32, Instant, [f32; 3], Vec<ActionStageAnimSeq>)>,
     /// The NPC this attack aims at, when it is not a player.
     pub target_npc: Option<u64>,
+    /// Where its areas lie, unless they go with the caster.
+    pub(super) areas_at: Option<[f32; 3]>,
     /// Where the middle of its target was when it began: its projectiles fly there.
     pub(super) aim: [f32; 3],
     /// Whom the areas with a shared `Targeting@id` have struck already.
@@ -194,14 +196,15 @@ impl NpcImpact {
 /// Resolves one NPC skill stage's root motion, wire `AnimSeq`, and `S_ACTION_STAGE` `Dest`:
 /// - `AnimSeq.Distance` on the wire is always non-negative (`AnimationData@moveDir` gives the
 ///   direction on the client, while the server advances along `heading + move_dir`).
-/// - Forward-only stages (`move_dir == 0`) stop short of a target in the front ±90° sector.
+/// - Forward-only stages (`move_dir == 0`) stop `gap` short of a target in the front ±90°
+///   sector, where the two bodies touch.
 /// - Whenever a stage's distance is shortened (including to `0.0`), every authored `AnimSeq`
 ///   entry is sent so the client does not fall back to the full default `AnimationData` travel;
 ///   unmodified stages send an empty `AnimSeq` and `Dest = [0.0; 3]`.
 pub(super) fn resolve_stage_motion(
     start_xyz: [f32; 3],
     heading: i16,
-    target_xyz: [f32; 3],
+    (target_xyz, gap): ([f32; 3], f32),
     npc_scale: f32,
     skill_move_rate: f32,
     seqs: &[tera_datacenter::SkillAnimSeq],
@@ -227,7 +230,7 @@ pub(super) fn resolve_stage_motion(
         let diff = to_target.wrapping_sub(heading);
         if diff.unsigned_abs() <= 0x3fff {
             let dist_2d = (target_xyz[0] - start_xyz[0]).hypot(target_xyz[1] - start_xyz[1]);
-            let limit = (dist_2d - ROOT_MOTION_STOP_SHORT).max(0.0);
+            let limit = (dist_2d - gap).max(0.0);
             if limit < raw_total {
                 clamped_to_target = true;
                 limit
@@ -322,6 +325,11 @@ impl ActiveNpcAttack {
         pos
     }
 
+    /// Where its areas have their center at `at`.
+    pub(super) fn center_at(&self, at: Instant) -> [f32; 3] {
+        self.areas_at.unwrap_or_else(|| self.position_at(at))
+    }
+
     /// The areas of `impact` that take `target`, who is `subject`, at the impact time. Only
     /// `wide` ones, at this scale, reach players too far away to see the NPC; whether a wall
     /// shelters from another area is not known, so it has to see whom it strikes.
@@ -332,7 +340,7 @@ impl ActiveNpcAttack {
         subject: Option<&Subject>,
         wide: Option<f32>,
     ) -> Vec<Taken<'a>> {
-        let origin = self.position_at(impact.at);
+        let origin = self.center_at(impact.at);
         let mut taken: Vec<Taken<'a>> = Vec::new();
         for area in &impact.areas {
             // Of the areas of one targeting only the first that takes a target counts.
@@ -680,7 +688,7 @@ impl SpawnedNpc {
             while attack.gifts.last().is_some_and(|due| due.at <= now) {
                 let due = attack.gifts.pop().unwrap();
                 self.aftermath.push(super::gifts::Aftermath::Gift {
-                    origin: attack.position_at(due.at),
+                    origin: attack.center_at(due.at),
                     heading: attack.heading,
                     due: Box::new(due),
                 });
@@ -751,6 +759,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_areas_of_an_aimed_skill_lie_where_its_target_stood() {
+        let (mut attack, impact) = attack(vec![SkillArea {
+            radius: 40.0,
+            angle: 360.0,
+            ..Default::default()
+        }]);
+        let from = attack.start_xyz;
+        let mut skill: NpcAttackSkill = serde_json::from_value(serde_json::json!({
+            "SkillId": 1101, "AttackRange": 200.0, "AttackRangeMax": 400.0
+        }))
+        .unwrap();
+        let target = [300.0, 0.0, 30.0];
+        let place = |skill: &NpcAttackSkill, target| launch::areas_place(skill, 5, from, target);
+        assert_eq!(place(&skill, target), None);
+        for places in [AreasAt::Target, AreasAt::TowardTarget] {
+            skill.areas_at = places;
+            assert_eq!(place(&skill, target), Some(target));
+            // No farther than the skill is made for.
+            assert_eq!(place(&skill, [0.0, 900.0, 30.0]), Some([0.0, 400.0, 0.0]));
+        }
+        let mut strikes = |at, areas_at| {
+            attack.areas_at = areas_at;
+            let taken = attack.taking(&impact, standing(at), None, None);
+            !taken.is_empty()
+        };
+        assert!(!strikes(target, None), "too far from the caster");
+        assert!(strikes(target, Some(target)));
+        // It is settled when the skill begins: who has gone on is safe, also beside the caster.
+        assert!(!strikes([300.0, 100.0, 30.0], Some(target)));
+        assert!(!strikes([10.0, 0.0, 0.0], Some(target)));
+    }
+
+    #[test]
     fn authored_telegraph_respects_rotated_sector_and_both_radii() {
         let area = SkillArea {
             radius: 80.0,
@@ -808,6 +849,7 @@ mod tests {
             motion: Vec::new(),
             later_stages: Vec::new(),
             target_npc: None,
+            areas_at: None,
             aim: [0.0; 3],
             struck: Vec::new(),
             thrown_from: None,
@@ -923,8 +965,14 @@ mod tests {
             move_dir: 0,
             pace: None,
         }];
-        let (end, dest, wire) =
-            resolve_stage_motion([100.0, 0.0, 0.0], 0, [130.0, 0.0, 0.0], 1.0, 1.0, &seqs);
+        let (end, dest, wire) = resolve_stage_motion(
+            [100.0, 0.0, 0.0],
+            0,
+            ([130.0, 0.0, 0.0], 40.0),
+            1.0,
+            1.0,
+            &seqs,
+        );
         assert_eq!(end, [100.0, 0.0, 0.0]);
         assert_eq!(dest, end);
         assert_eq!(wire.len(), 1);
@@ -951,9 +999,9 @@ mod tests {
                 pace: None,
             },
         ];
-        // Target at x = 200 -> stop short at 200 - ROOT_MOTION_STOP_SHORT (40) = 160 units forward.
+        // Target at x = 200, bodies touch at 40 -> 160 units forward.
         let (end, dest, wire) =
-            resolve_stage_motion([0.0; 3], 0, [200.0, 0.0, 0.0], 1.0, 1.0, &seqs);
+            resolve_stage_motion([0.0; 3], 0, ([200.0, 0.0, 0.0], 40.0), 1.0, 1.0, &seqs);
         assert!((end[0] - 160.0).abs() < 0.01);
         assert_eq!(dest, end);
         assert_eq!(wire.len(), 2);
@@ -973,14 +1021,14 @@ mod tests {
         }];
         // Unshortened back-jump with npc_scale = 1.5 -> moves -300 along X, empty wire AnimSeq, Dest = 0.
         let (end, dest, wire) =
-            resolve_stage_motion([0.0; 3], 0, [50.0, 0.0, 0.0], 1.5, 1.0, &seqs);
+            resolve_stage_motion([0.0; 3], 0, ([50.0, 0.0, 0.0], 40.0), 1.5, 1.0, &seqs);
         assert!((end[0] + 300.0).abs() < 0.1);
         assert_eq!(dest, [0.0; 3]);
         assert!(wire.is_empty());
 
         // Slowed by skill_move_rate = 0.5 -> moves -150 along X, positive wire Distance = 150.
         let (end, dest, wire) =
-            resolve_stage_motion([0.0; 3], 0, [50.0, 0.0, 0.0], 1.5, 0.5, &seqs);
+            resolve_stage_motion([0.0; 3], 0, ([50.0, 0.0, 0.0], 40.0), 1.5, 0.5, &seqs);
         assert!((end[0] + 150.0).abs() < 0.1);
         assert_eq!(dest, [0.0; 3]);
         assert_eq!(wire.len(), 1);

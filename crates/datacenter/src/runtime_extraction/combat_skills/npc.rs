@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
+use crate::AreasAt;
 
 pub(super) fn npc(
     doc: &Document,
@@ -163,12 +164,22 @@ fn attack(
     };
     let authored_range = finite(attrs.float_or_text("attackRange"), 0.0);
     let area_range = impact_reach(&impacts);
-    let range = match (authored_range > 0.0, area_range > 0.0) {
-        // Its projectiles reach farther than its own areas.
-        (true, true) if launches.is_empty() => authored_range.min(area_range),
-        (true, _) => authored_range,
-        (false, true) => area_range,
-        (false, false) => 130.0,
+    let range = if authored_range > 0.0 {
+        authored_range
+    } else if area_range > 0.0 {
+        area_range
+    } else {
+        130.0
+    };
+    // Without one, or with an empty text, it is the reach itself. Some say 0.
+    let farthest = attrs.text("attackRangeMax").trim().parse().ok();
+    let farthest = farthest.unwrap_or_else(|| attrs.float("attackRangeMax", f32::NAN));
+    let farthest = (farthest.is_finite() && farthest != authored_range).then_some(farthest);
+    let targetings = fields(doc, targeting_list(doc, skill)?)?;
+    let areas_at = match targetings.text("adjustTargetingPos") {
+        "toTarget" => AreasAt::Target,
+        "toTargetWithGeo" => AreasAt::TowardTarget,
+        _ => AreasAt::Caster,
     };
     let duration = impacts
         .last()
@@ -196,6 +207,9 @@ fn attack(
         duration_ms: duration as u64,
         hit_delay_ms: hit_delay_ms as u64,
         attack_range: range.clamp(1.0, 10_000.0),
+        attack_range_min: tera_assets::npc_nearest_reach(zone, template_id, skill_id),
+        attack_range_max: farthest,
+        areas_at,
         damage_multiplier: 1.0,
         total_atk,
         type_factors: type_factors(attrs),

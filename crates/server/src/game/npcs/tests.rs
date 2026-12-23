@@ -453,6 +453,9 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
     let mut registry = NpcRegistry::default();
     registry.ensure_space(WorldSpace::Shared(5), &catalog);
     let npc = registry.npcs.values_mut().next().unwrap();
+    npc.attack_skills = vec![
+        serde_json::from_value(serde_json::json!({"SkillId": 3104, "AttackRange": 60.0})).unwrap(),
+    ];
     npc.template.behavior.combat_ai = Some(NpcCombatAi {
         ignores_new_target: false,
         attacks: vec![
@@ -465,6 +468,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
                 cooldown_ms: 0,
                 conditions: vec![
                     NpcAiCondition::TargetInSector {
+                        min_rate: 0.0,
                         direction: 180,
                         range: 60,
                         skill_id: 3104,
@@ -542,6 +546,83 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
         npc.choose_work_for(rogue, &[rogue], super::combat_ai::AiWorld::default(), now),
         Chosen::Act(NpcAiAction::Skill(2101))
     ));
+}
+
+/// Works 1101 to 1103, each only for a target in the reach of its skill, for a monster twice
+/// as large as usual.
+fn large_monster() -> NpcRegistry {
+    use tera_datacenter::{NpcAiAction, NpcAiAttack, NpcAiCondition, NpcCombatAi, QuestNpc};
+    let directory = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| {
+        std::fs::write(directory.path().join(name), text).unwrap();
+    };
+    write(
+        "npcs.tsv",
+        "header\n9\t502\t1\t1\t100000\t2\t0\tWolf\t0\t0\t0\t0\t0\t0\t0\t0\t2\t0\t0\t0\t[]\n",
+    );
+    write(
+        "npc_skills.json",
+        r#"[{"HuntingZoneId":9,"TemplateId":502,"Skills":[
+            {"SkillId":1101,"AttackRange":100.0,"AttackRangeMin":40.0},
+            {"SkillId":1102,"AttackRange":100.0,"AttackRangeMin":100.0,"AttackRangeMax":300.0},
+            {"SkillId":1103,"AttackRange":20.0,"AttackRangeMax":0.0}]}]"#,
+    );
+    let catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+    let mut registry = NpcRegistry::default();
+    let key = QuestNpc {
+        hunting_zone_id: 9,
+        template_id: 502,
+    };
+    let online = Players::default();
+    let (space, place) = (WorldSpace::Shared(5), ([0.0; 3], 0));
+    registry.gm_spawn(&online.lock(), &catalog, space, (key, 1), place);
+    let npc = registry.npcs.values_mut().next().unwrap();
+    let work = |id, skill| NpcAiAttack {
+        id,
+        action: NpcAiAction::Skill(skill),
+        anger_action: None,
+        probability: 1.0,
+        // Far enough for the condition alone to decide.
+        distance_rate: 10.0,
+        cooldown_ms: 0,
+        conditions: vec![NpcAiCondition::InSkillRange(skill, 1.0, 1.0)],
+        nexts: Vec::new(),
+        next_trigger: None,
+        ignores_new_target: false,
+    };
+    npc.template.behavior.combat_ai = Some(NpcCombatAi {
+        // It has no 1104.
+        attacks: vec![work(3, 1103), work(4, 1104), work(1, 1101), work(2, 1102)],
+        ..Default::default()
+    });
+    npc.combat_ai.started = Some(Instant::now());
+    registry
+}
+
+#[test]
+fn the_reach_of_a_monster_grows_with_its_size_and_has_a_near_end() {
+    use super::combat_ai::{AiWorld, Chosen, TargetView};
+    use tera_datacenter::NpcAiAction;
+    let mut registry = large_monster();
+    let npc = registry.npcs.values_mut().next().unwrap();
+    let from = npc.xyz;
+    let mut chosen = |distance: f32| {
+        let place = [from[0] + distance, from[1], from[2]];
+        let view = TargetView::new(from, place, distance, Some(0)).of(1);
+        match npc.choose_work_for(view, &[view], AiWorld::default(), Instant::now()) {
+            Chosen::Act(NpcAiAction::Skill(skill)) => Some(skill),
+            _ => None,
+        }
+    };
+    // A farthest reach of 0 counts as none given.
+    assert_eq!(chosen(39.0), Some(1103));
+    // Nearer than 40 times two, neither of the others is for it.
+    assert_eq!(chosen(79.0), None);
+    assert_eq!(chosen(81.0), Some(1101));
+    assert_eq!(chosen(199.0), Some(1101));
+    assert_eq!(chosen(201.0), Some(1102));
+    assert_eq!(chosen(599.0), Some(1102));
+    assert_eq!(chosen(601.0), None);
 }
 
 #[test]
@@ -846,6 +927,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             motion: vec![(now, npc.xyz)],
             later_stages: Vec::new(),
             started_at: now,
+            areas_at: None,
             aim: npc.xyz,
             struck: Vec::new(),
             thrown_from: None,
@@ -2151,6 +2233,7 @@ fn room_wide_wolf(space: WorldSpace) -> NpcRegistry {
         motion: vec![(now, npc.xyz)],
         later_stages: Vec::new(),
         started_at: now,
+        areas_at: None,
         aim: npc.xyz,
         struck: Vec::new(),
         thrown_from: None,

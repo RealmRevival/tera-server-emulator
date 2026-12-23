@@ -75,7 +75,10 @@ impl NpcRegistry {
         let template = catalog.combat.npc(spawn.npc)?.clone();
         let id = NEXT_WORLD_NPC_ID.fetch_add(1, Ordering::Relaxed);
         let max_hp = template.max_hp.max(1);
-        let attack_skills = catalog.combat.npc_attack_skills(spawn.npc).to_vec();
+        let mut attack_skills = catalog.combat.npc_attack_skills(spawn.npc).to_vec();
+        for skill in &mut attack_skills {
+            skill.reach_as_far_as(template.scale);
+        }
         let suicides = super::gifts::suicides(&attack_skills, max_hp, catalog);
         // Above or below the ground a monster could never take a step. Villagers may sit on
         // things the geometry leaves out.
@@ -163,6 +166,7 @@ impl NpcRegistry {
                 route: Default::default(),
                 path_retry_at: None,
                 path_failures: 0,
+                chased: None,
             },
         );
         self.npcs.get_mut(&id)

@@ -151,7 +151,10 @@ impl SpawnedNpc {
             | (u64::from(raw_skill_id) & 0xFFFF);
         let target_gid = target_npc.unwrap_or_else(|| game_id(target_id));
         let body = target_npc.and_then(|id| npc_index.get(&id));
+        let areas_at = areas_place(skill, self.space.zone_id(), npc_xyz, target_xyz);
         let aim = projectiles::middle(body.map_or_else(|| player_body(target_xyz), |it| it.body));
+        let gap =
+            self.body().radius + body.map_or(super::super::PLAYER_BODY.0, |it| it.body.radius);
         // Every authored stage is played in order; later stages start when the previous
         // stage's duration has elapsed (a jump's landing is its own stage).
         // Each stage resolves its root motion independently, matching `Skill::StageProcessOnTick`.
@@ -163,7 +166,7 @@ impl SpawnedNpc {
             let (next_xyz, dest, wire_seqs) = resolve_stage_motion(
                 stage_xyz,
                 npc_heading,
-                target_xyz,
+                (target_xyz, gap),
                 self.template.scale,
                 self.effects.skill_move_rate,
                 seqs,
@@ -263,6 +266,7 @@ impl SpawnedNpc {
                     .rev()
                     .collect(),
                 target_npc,
+                areas_at,
                 aim,
                 struck: Vec::new(),
                 thrown_from: None,
@@ -361,6 +365,34 @@ impl SpawnedNpc {
         });
         strikes.chain(own_side).chain(launches).collect()
     }
+}
+
+/// Where the areas of `skill` lie if they do not go with its caster at `from`: where its target
+/// stands now, at most as far away as the skill can be used.
+pub(super) fn areas_place(
+    skill: &NpcAttackSkill,
+    zone: i32,
+    from: [f32; 3],
+    target: [f32; 3],
+) -> Option<[f32; 3]> {
+    if skill.areas_at == AreasAt::Caster {
+        return None;
+    }
+    let away = super::super::dist_sq_2d(from, target).sqrt();
+    let farthest = skill.farthest().max(0.0);
+    let far = away > farthest;
+    let place = if far {
+        let part = farthest / away;
+        let [x, y] = [0, 1].map(|axis| from[axis] + (target[axis] - from[axis]) * part);
+        [x, y, from[2]]
+    } else {
+        target
+    };
+    // Short of a target too far away it lies on the ground whatever the skill says.
+    if far || skill.areas_at == AreasAt::TowardTarget {
+        return Some(crate::game::terrain::walk_reachable(zone, from, place, false).end);
+    }
+    Some(place)
 }
 
 /// Turn speed in degrees per second for a `rotateSpeed` of 1: authored speeds of 10 and more

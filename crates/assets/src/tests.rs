@@ -186,6 +186,9 @@ fn abnormality_rules_the_client_data_lacks() {
     // Some attacks of Kylos keep their pace whatever slows it.
     assert!(npc_skill_keeps_pace(982, 3000, 1114));
     assert!(!npc_skill_keeps_pace(982, 3000, 1101));
+    // An attack its AI does not use on a target beside it.
+    assert_eq!(npc_nearest_reach(3, 10, 1108), 250.0);
+    assert_eq!(npc_nearest_reach(3, 10, 1101), 0.0);
     // Hammered cuts them by a share of the physical attack.
     assert_eq!(abnormality_stat_link(10_153_142, 1004), Some((1001, -0.1)));
     // Periodic damage does not read links yet.

@@ -211,6 +211,10 @@ pub(crate) fn default_full_angle() -> f32 {
     360.0
 }
 
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
+}
+
 pub(crate) fn default_attack_range() -> f32 {
     140.0
 }
@@ -399,8 +403,18 @@ pub struct NpcAttackSkill {
     pub duration_ms: u64,
     #[serde(default, deserialize_with = "null_to_default")]
     pub hit_delay_ms: u64,
+    /// Authored `attackRange`, for a monster of ordinary size.
     #[serde(default = "default_attack_range", deserialize_with = "null_to_default")]
     pub attack_range: f32,
+    /// How near a target may be for conditions of the AI that ask for the reach.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attack_range_min: f32,
+    /// `attackRangeMax`, if it differs from `attackRange`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack_range_max: Option<f32>,
+    /// Where its areas lie.
+    #[serde(default, skip_serializing_if = "AreasAt::is_caster")]
+    pub areas_at: AreasAt,
     #[serde(default = "default_one_f32")]
     pub damage_multiplier: f32,
     /// Authored `totalAtk`.
@@ -447,6 +461,39 @@ pub struct NpcAttackSkill {
     /// Areas that give abnormalities to the caster or its allies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gifts: Vec<NpcGift>,
+}
+
+/// `TargetingList@adjustTargetingPos`: where the areas of an aimed skill lie. It is settled when
+/// the skill begins; the target may walk out of them.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum AreasAt {
+    /// Around the caster (`notUse`).
+    #[default]
+    Caster,
+    /// Where the target stands (`toTarget`).
+    Target,
+    /// As far toward the target as the ground lets one walk (`toTargetWithGeo`).
+    TowardTarget,
+}
+
+impl AreasAt {
+    fn is_caster(&self) -> bool {
+        *self == Self::Caster
+    }
+}
+
+impl NpcAttackSkill {
+    /// How far away from its caster it can be used: `attackRangeMax`, or `attackRange`.
+    pub fn farthest(&self) -> f32 {
+        self.attack_range_max.unwrap_or(self.attack_range)
+    }
+
+    /// Makes the reach that of a monster `scale` times as large as usual.
+    pub fn reach_as_far_as(&mut self, scale: f32) {
+        self.attack_range *= scale;
+        self.attack_range_min *= scale;
+        self.attack_range_max = self.attack_range_max.map(|range| range * scale);
+    }
 }
 
 /// A `ProjectileSkill` in a targeting of an NPC skill.

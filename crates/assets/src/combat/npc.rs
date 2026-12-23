@@ -227,22 +227,39 @@ pub fn npc_skill_keeps_pace(hunting_zone_id: u16, template_id: u32, skill_id: u3
         .contains(&(hunting_zone_id, template_id, skill_id))
 }
 
+/// How near a target may be for the AI of an NPC of ordinary size to use a skill
+/// (`combat/npc/nearest_reach.tsv`).
+pub fn npc_nearest_reach(hunting_zone_id: u16, template_id: u32, skill_id: u32) -> f32 {
+    static TABLE: OnceLock<HashMap<(u16, u32, u32), f32>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let reaches = rows(crate::tables::NPC_NEAREST_REACH);
+        let skills = reaches.flat_map(|row| {
+            let nearest = row.get(2);
+            skills_of(&row, 3)
+                .into_iter()
+                .map(move |key| (key, nearest))
+        });
+        skills.collect()
+    });
+    let nearest = table.get(&(hunting_zone_id, template_id, skill_id));
+    nearest.copied().unwrap_or(0.0)
+}
+
 /// The `(zone, template, skill)` keys of a table that lists skills per template.
 fn skills_by_template(table: crate::tables::Table) -> HashSet<(u16, u32, u32)> {
-    rows(table)
-        .flat_map(|row| {
-            let (zone, template) = (row.get(0), row.get(1));
-            row.text(2)
-                .split(',')
-                .map(|skill| {
-                    let skill = skill
-                        .parse()
-                        .unwrap_or_else(|_| panic!("{}:{}: invalid skill", row.name, row.line));
-                    (zone, template, skill)
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect()
+    let rows = rows(table);
+    rows.flat_map(|row| skills_of(&row, 2)).collect()
+}
+
+/// The `(zone, template, skill)` keys of a row whose `column` lists skills.
+fn skills_of(row: &crate::table::Row, column: usize) -> Vec<(u16, u32, u32)> {
+    let (zone, template) = (row.get(0), row.get(1));
+    let skills = row.text(column).split(',').map(|skill| {
+        let skill = skill.parse();
+        let skill = skill.unwrap_or_else(|_| panic!("{}:{}: invalid skill", row.name, row.line));
+        (zone, template, skill)
+    });
+    skills.collect()
 }
 
 /// HP bar count of a boss gauge (`combat/boss_gauge_layers.tsv`), when it has more than one.

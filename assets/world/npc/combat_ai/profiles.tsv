@@ -3295,326 +3295,80 @@ attacks	attacks[]	cuts[]	flee	flee.distance	flee.healthRatio	flee.probability	ig
 	8		null								3294			
 	10		null				true			2	3295			1
 	9		null				true			2	3296			1
-	5		null								3297			
-	11		null							2	3298			
-	10		null							2	3299			
-	6		null								3300			
-	8			200.0	0.1	0.5				2	3301			1
-	9			200.0	0.1	0.5				2	3302			2
-	12			200.0	0.1	0.5				2	3303			
-	9			200.0	0.1	0.5				2	3304			
-	4		null							2	3305			
-	25		null						107	2	3306	10		2
-	6		null							2	3307			
-	8		null							2	3308			
-	15		null							2	3309			
-	11			200.0	0.1	0.5				2	3310			
-	13		null								3311			
-	8		null								3312			
-	3		null								3313			
-	3			500.0	0.1	0.5					3314			
-	9		null								3315			
-	5		null								3316			
-	9		null								3317			1
-	8		null								3318			
-	8		null								3319			
-	7			350.0	0.1	0.5				2	3320			
-	9			350.0	0.1	0.5				2	3321			
-	3			350.0	0.1	0.5					3322			
-	9		null							2	3323			
-	4		null							2	3324			
-	10			350.0	0.1	0.5				2	3325			
-	7		null							2	3326			1
-	6		null							2	3327			1
-	10		null							2	3328			2
-	36		null						107	2	3329	8		2
-	9			350.0	0.1	0.5					3330			
-	10			350.0	0.1	0.5					3331			
-	10			350.0	0.1	0.5					3332			
-	17			350.0	0.1	0.5					3333			
-	15			350.0	0.1	0.5					3334			
-	10			350.0	0.1	0.5					3335			
-	12			350.0	0.1	0.5				2	3336			
-	2		null								3337			
-	9		null								3338			3
-	7		null								3339			
-	9		null							2	3340			
-	4		null								3341			
-	11		null								3342			3
-	11		null							2	3343			
-	9		null							2	3344			
-	6			350.0	0.1	0.5				2	3345			
-	10			350.0	0.1	0.5				2	3346			
-	9		null							2	3347			
-	10		null							2	3348			
-	6			350.0	0.1	0.5				2	3349			
-	9			350.0	0.1	0.5				2	3350			1
-	8		null							2	3351			
-	8		null							2	3352			
-	5		null								3353			
-	5		null								3354			
-	3		null								3355			
-	6			350.0	0.1	0.5				2	3356			1
-	4			350.0	0.1	0.5				2	3357			
-	11			350.0	0.1	0.5				2	3358			1
-	26		null						107	2	3359	12		3
-	36		null						107	2	3360	8		2
-	8			350.0	0.1	0.5				2	3361			
-	36		null						107	2	3362	8		2
-	8			350.0	0.1	0.5				2	3363			
-	7			500.0	0.1	0.5					3364			1
-	4			500.0	0.1	0.5				2	3365			
-	12			500.0	0.1	0.5				2	3366			
-	20		null						107	2	3367	4		1
-	2		null								3368			
-	23		null						107	2	3369	8		3
-	4			500.0	0.1	0.5					3370			
-	6		null								3371			
-	5			500.0	0.1	0.5					3372			
-	9			500.0	0.1	0.5				2	3373			
-	7			500.0	0.1	0.5					3374			
-	12			500.0	0.1	0.5				2	3375			
-	3		null								3376			
-	3		null								3377			
-	4		null								3378			
-	10			500.0	0.1	0.5					3379			1
-	10			500.0	0.1	0.5					3380			1
-	7		null								3381			1
-	6		null								3382			1
-	7		null								3383			1
-	11		null							2	3384			
-	7			500.0	0.1	0.5				2	3385			
-	7		null								3386			
-	10			500.0	0.1	0.5					3387			
-	10			500.0	0.1	0.5					3388			
-	11		null								3389			
-	10		null								3390			
-	9		null								3391			
-	8		null								3392			
-	24		null						107	2	3393	10		2
-	9		null							2	3394			
-	8		null							2	3395			
-	9		null							2	3396			
-	4		null								3397			
-	7		null								3398			
-	5		null								3399			
-	4		null								3400			
-	3		null								3401			
-	20		null						107	2	3402	4		1
-	26		null						107	2	3403	2		2
-	12			500.0	0.1	0.5				2	3404			
-	9		null							2	3405			
-	9		null								3406			
-	8		null							2	3407			
-	10		null								3408			
-	8		null								3409			
-	6		null								3410			
-	9		null								3411			
-	4		null								3412			
-	9		null								3413			1
-	12			500.0	0.1	0.5					3414			1
-	9			500.0	0.1	0.5					3415			2
-	10		null								3416			3
-	6		null								3417			
-	10		null							2	3418			1
-	2		null								3419			
-	7		null								3420			
-	10		null								3421			3
-	17		null							2	3422			1
-	17		null							2	3423			1
-	10		null							2	3424			1
-	31		null						107	2	3425	3		2
-	11		null							2	3426			
-	11		null							2	3427			1
-	9		null							2	3428			1
-	7		null								3429			
-	31		null						107	2	3430	3		2
-	10		null							2	3431			1
-	11		null								3432			
-	7			500.0	0.1	0.5					3433			
-	10		null								3434			1
-	8		null								3435			1
-	8		null								3436			
-	25		null						8	2	3437	4		2
-	13		null							2	3438			1
-	10		null								3439			
-	7			500.0	0.1	0.5					3440			1
-	1			1000.0	0.2	0.1	true			2	3441			
-	2		null							2	3442			
-	4		null								3443			
-	3		null								3444			
-	12		null							2	3445			1
-	10		null							2	3446			1
-	13		null							2	3447			1
-	12		null							2	3448			2
-	57		null				true			2	3449	1		35
-	26		null							2	3450	3		2
-	16		null								3451			
-	15		null							2	3452			1
-	5		null								3453			
-	4		null								3454			
-	15		null							2	3455			1
-	12		null								3456			
-	10		null								3457			3
-	13		null								3458			
-	63		null				true			3	3459	1		7
-	1		null								3460			
-	1		null								3461			
-	15		null							2	3462	1		3
-	14		null								3463		1	3
-	11		null								3464			3
-	2		null								3465			1
-	11		null								3466			3
-	11		null								3467			3
-	7		null								3468			30
-	7		null								3469			27
-	7		null								3470			32
-	7		null								3471			31
-	9		null								3472			3
-	3		null				true				3473	1		
-	1		null								3474			
-	1		null				true				3475			
-	7		null				true				3476			
-	4		null				true				3477			
-	12		null							2	3478			1
-	2			1000.0	0.2	0.1				2	3479			
-	11		null								3480	1		
-	2		null								3481			1
-	2		null								3482			1
-	2		null								3483			1
-	2		null								3484			1
-	2		null								3485			1
-	2		null								3486			1
-	2		null								3487			1
-	2		null								3488			1
-	2		null								3489			1
-	3		null								3490			
-	9		null								3491			2
-	12		null							2	3492		1	1
-	8		null							2	3493			
-	13		null							2	3494			1
-	11		null							2	3495			
-	5		null								3496			1
-	6		null								3497			
-	4		null								3498			1
-	26		null					215	107	2	3499	12		3
-	10		null							2	3500			1
-	5		null								3501			1
-	3		null						107		3502			2
-	3		null								3503		1	
-	5		null							2	3504			
-	3		null							2	3505			
-	11		null								3506			
-	11		null								3507			1
-	11		null								3508		1	
-	11		null								3509		1	
-	3		null								3510			
-	8		null								3511			
-	6		null								3512			
-	1			1000.0	0.2	0.1					3513			
-	16		null							2	3514			1
-	17		null							2	3515			1
-	13		null							2	3516			1
-	8		null								3517			
-	6		null							2	3518			1
-	3		null								3519			
-	7		null							2	3520			
-	10		null							2	3521			
-	6		null								3522			
-	3		null							2	3523			2
-	1		null								3524			
-	3		null								3525			
-	5			1000.0	0.2	0.1					3526			
-	7		null								3527			
-	6		null								3528			
-	66		null				true			3	3529	1		7
-	14		null								3530		1	3
-	3		null								3531			
-	7			1000.0	0.2	0.1				4	3532		4	
-	44		null				true			2	3533	1		26
-	25		null							2	3534	3		2
-	2		null				true				3535			
-	4		null				true			4	3536			
-	2		null				true				3537			
-	52			1000.0	0.2	0.1	true			2	3538			11
-	38		null				true			2	3539			6
-	6		null				true				3540			
-	2		null								3541			
-	66		null				true			3	3542	1		7
-	14		null								3543		1	3
-	1			1000.0	0.2	0.1				2	3544			
-	9		null							2	3545			1
-	1			1000.0	0.2	0.1				2	3546			
-	2			1000.0	0.2	0.1					3547			
-	7		null						107		3548			2
-	6		null								3549		4	
-	11		null								3550		1	
-	11		null								3551		1	
-	4		null							2	3552			
-	3		null								3553			
-	4			1000.0	0.2	0.1					3554			
-	2			1000.0	0.2	0.1				2	3555			2
-	6		null								3556			
-	3		null								3557			2
-	6			1000.0	0.2	0.1					3558			
-	42		null				true				3559			7
-	37		null				true			4	3560			10
-	7			1000.0	0.2	0.1				4	3561		4	
-	2			1000.0	0.2	0.1				2	3562			
-	12		null							2	3563		1	1
-	2		null								3564			
-	3		null								3565		1	
-	4		null								3566			
-	4		null				true			4	3567			
-	3		null				true				3568			
-	47		null				true			3	3569			9
-	17		null							2	3570			1
-	46		null				true			4	3571			15
-	5		null								3572			
-	4		null								3573			
-	4		null								3574			
-	7		null								3575			
-	7		null								3576			
-	8		null					1	3		3577			
-	14		null								3578			3
-	12		null								3579			2
-	6		null								3580			
-	6		null								3581			
-	6		null								3582			
-	5		null								3583			
-	4		null								3584			
-	4		null								3585			
-	5		null								3586			
-	8		null								3587			
-	6		null								3588			
-	7		null						1		3589			
-	27		null								3590	2		2
-	14		null								3591			4
-	10		null								3592			1
-	6		null								3593			
-	12		null								3594			2
-	9		null								3595			1
-	15		null							2	3596			1
-	12		null							2	3597		1	1
-	11		null								3598		1	
-	11		null								3599		1	
-	3		null								3600		1	
-	13		null				true				3601			2
-	16		null				true				3602	1		2
-	15		null				true				3603	1		3
-	15		null				true				3604	1		2
-	10		null				true				3605			1
-	11		null				true				3606			1
-	7		null				true				3607			1
-	8		null				true				3608			2
-	6		null								3609			
-	12		null								3610		1	2
-	12		null								3611		1	2
-	49		null				true			4	3612			5
-	13		null							2	3613			1
-	12		null				true			2	3614			
-	4		null				true			4	3615			
-	2		null				true				3616			
-	59		null				true			5	3617			11
-	59		null				true			5	3618			7
-	62		null				true			5	3619			13
+	6		null								3297			
+	11			200.0	0.1	0.5				2	3298			
+	2		null								3299			
+	4			350.0	0.1	0.5				2	3300			
+	11			350.0	0.1	0.5				2	3301			1
+	10			500.0	0.1	0.5					3302			1
+	10			500.0	0.1	0.5					3303			1
+	3		null								3304			
+	20		null						107	2	3305	4		1
+	26		null						107	2	3306	2		2
+	12		null							2	3307			2
+	57		null				true			2	3308	1		35
+	26		null							2	3309	3		2
+	15		null							2	3310			1
+	63		null				true			3	3311	1		7
+	1		null								3312			
+	1		null								3313			
+	14		null								3314		1	3
+	11		null								3315			3
+	1		null				true				3316			
+	11		null								3317	1		
+	2		null								3318			1
+	2		null								3319			1
+	2		null								3320			1
+	2		null								3321			1
+	2		null								3322			1
+	2		null								3323			1
+	2		null								3324			1
+	2		null								3325			1
+	2		null								3326			1
+	9		null								3327			2
+	12		null							2	3328		1	1
+	6		null								3329			
+	3		null						107		3330			2
+	3		null								3331		1	
+	11		null								3332		1	
+	11		null								3333		1	
+	3		null								3334			
+	7		null							2	3335			
+	3		null							2	3336			2
+	66		null				true			3	3337	1		7
+	14		null								3338		1	3
+	3		null								3339			
+	44		null				true			2	3340	1		26
+	25		null							2	3341	3		2
+	2		null				true				3342			
+	52			1000.0	0.2	0.1	true			2	3343			11
+	38		null				true			2	3344			6
+	66		null				true			3	3345	1		7
+	14		null								3346		1	3
+	2			1000.0	0.2	0.1					3347			
+	7		null						107		3348			2
+	6		null								3349		4	
+	11		null								3350		1	
+	11		null								3351		1	
+	4		null							2	3352			
+	12		null							2	3353		1	1
+	2		null								3354			
+	3		null								3355		1	
+	3		null				true				3356			
+	47		null				true			3	3357			9
+	12		null							2	3358		1	1
+	11		null								3359		1	
+	11		null								3360		1	
+	3		null								3361		1	
+	13		null				true				3362			2
+	16		null				true				3363	1		2
+	15		null				true				3364	1		3
+	15		null				true				3365	1		2
+	10		null				true				3366			1
+	11		null				true				3367			1
+	7		null				true				3368			1
+	8		null				true				3369			2
+	12		null								3370		1	2
+	12		null								3371		1	2
+	12		null				true			2	3372			
+	2		null				true				3373			

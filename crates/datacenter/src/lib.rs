@@ -43,7 +43,7 @@ pub use cache::{Material, Recipe};
 
 pub use cache::{EpEffect, EpLevel, EpOwner, EpPage, EpPerk, EpPerkLevel, EpSystem};
 pub use combat::{
-    AbnormalityLanding, AreaHpChange, AreaReaction, BodyReaction, Burst, ChargeStage,
+    AbnormalityLanding, AreaHpChange, AreaReaction, AreasAt, BodyReaction, Burst, ChargeStage,
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, FriendlyArea, FriendlySide,
     FriendlyStrike, GivenAbnormality, HitCylinder, LootRule, NpcAggroRule, NpcAttackFallbacks,
     NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcGift, NpcLaunch, NpcLootBag, NpcLootItem,

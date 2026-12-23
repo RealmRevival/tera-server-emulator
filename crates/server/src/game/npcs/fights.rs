@@ -480,7 +480,12 @@ impl SpawnedNpc {
         if held_position {
             self.path_failures = 0;
         }
-        let approach = self.approach(held_position, dist, now) * STEP_INTO_REACH;
+        let reach = self.approach(held_position, dist, now);
+        let mut approach = reach * STEP_INTO_REACH;
+        let last = self.chased.replace(target_xyz);
+        if last.is_some_and(|last| super::dist_sq_2d(last, target_xyz) > 1.0) {
+            approach = approach.min((reach - RUNS_ON).max(reach * NEAREST));
+        }
         !held_position && dist > approach && self.chase(online, target_xyz, approach)
     }
 }
@@ -488,6 +493,10 @@ impl SpawnedNpc {
 /// A monster that chases its target goes this share of its reach near, so that a player who runs
 /// is still in reach when the attack begins. An emulator choice.
 const STEP_INTO_REACH: f32 = 0.8;
+/// Who runs gets about this far until it can strike, more than a small monster has to spare: it
+/// goes so much nearer, but not nearer than this share of its reach. Emulator choices.
+const RUNS_ON: f32 = 30.0;
+const NEAREST: f32 = 0.2;
 
 /// The work channel is replaced on each map load. A weak handle identifies
 /// the exact presence without keeping an old mailbox alive.

@@ -24,6 +24,7 @@ pub(super) fn resolve_attack_hit(
     let space = npc.space;
     let npc_gid = npc.game_id;
     let npc_xyz = attack.position_at(impact.at);
+    let center = attack.center_at(impact.at);
     let npc_hz_u16 = npc.template.key.hunting_zone_id;
     let npc_template_id = npc.template.key.template_id;
     let skills_of = npc.template.key.skill_lender().template_id;
@@ -59,7 +60,7 @@ pub(super) fn resolve_attack_hit(
             let subject = (!impact.conditions.is_empty()).then(|| Subject::player(target, catalog));
             let wide = (!sees).then_some(npc.template.scale);
             let taken = attack.taking(impact, player_body(at), subject.as_ref(), wide);
-            (!taken.is_empty()).then(|| (target.id, dist_sq_3d(npc_xyz, at), taken))
+            (!taken.is_empty()).then(|| (target.id, dist_sq_3d(center, at), taken))
         })
         .collect();
     if victims.is_empty() {
@@ -358,7 +359,7 @@ pub(super) fn resolve_attack_hit(
             let push = area.as_ref().map(|area| crate::online::Push {
                 area,
                 id: hit_id,
-                from: npc_xyz,
+                from: crate::game::reactions::pushed_from(area, center, npc_xyz),
                 heading: attack.heading,
                 strength: npc.reaction_strength(catalog),
                 level: npc.template.level,
@@ -627,7 +628,7 @@ pub(super) fn npc_hits<'a>(
     if impact.launch.is_some() {
         return Vec::new();
     }
-    let npc_xyz = attack.position_at(impact.at);
+    let center = attack.center_at(impact.at);
     let itself = Candidate {
         id: npc.game_id,
         body: npc.body(),
@@ -660,7 +661,7 @@ pub(super) fn npc_hits<'a>(
             .collect(),
     };
     victims.sort_by(|a, b| {
-        let distance = |body: &Body| dist_sq_3d(npc_xyz, body.center);
+        let distance = |body: &Body| dist_sq_3d(center, body.center);
         distance(&a.1)
             .total_cmp(&distance(&b.1))
             .then_with(|| (Some(b.0) == attack.target_npc).cmp(&(Some(a.0) == attack.target_npc)))
@@ -690,7 +691,7 @@ pub(super) fn npc_hits<'a>(
                 place,
                 stats: attack.attacker,
                 type_factors: attack.type_factors,
-                from: npc_xyz,
+                from: attack.position_at(impact.at),
             },
         )
         .collect()

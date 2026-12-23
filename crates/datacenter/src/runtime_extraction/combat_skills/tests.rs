@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{
-    NpcGift, OwnSide, StringTable, Value, runtime_extraction::abnormalities::abnormalities,
+    AreasAt, NpcGift, OwnSide, StringTable, Value, runtime_extraction::abnormalities::abnormalities,
 };
 
 fn element(name: u32, attrs: u32, count: u32, children: u32, child_count: u32) -> [u32; 6] {
@@ -339,6 +339,66 @@ pub(in crate::runtime_extraction) fn tree(root: Node) -> Document {
     }
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     document(elements, attributes, &names, &texts.join("\0"))
+}
+
+#[test]
+fn the_reach_of_an_npc_skill_is_what_it_says_and_not_its_area() {
+    let skill = |id: u32, attributes: &str, place: &str| {
+        let area = node("Area", "type=enemy maxRadius=80", Vec::new());
+        let targeting = node(
+            "Targeting",
+            "time=200",
+            vec![node("AreaList", "", vec![area])],
+        );
+        let sequence = node("AnimSeq", "duration=1000", Vec::new());
+        let stages = node("StageList", "", vec![node("Stage", "", vec![sequence])]);
+        let children = vec![
+            node("Action", "", vec![stages]),
+            node("TargetingList", place, vec![targeting]),
+        ];
+        let attributes = format!("templateId=10 id={id} type=normal totalAtk=10 {attributes}");
+        node("Skill", &attributes, children)
+    };
+    let skills = vec![
+        skill(
+            1108,
+            "attackRange=295 attackRangeMax=400",
+            "adjustTargetingPos=toTargetWithGeo",
+        ),
+        skill(
+            1102,
+            "attackRange=295 attackRangeMax=295",
+            "adjustTargetingPos=toTarget",
+        ),
+        skill(
+            1103,
+            "attackRange=295 attackRangeMax=0",
+            "adjustTargetingPos=notUse",
+        ),
+        skill(1104, "", ""),
+    ];
+    let doc = tree(node(
+        "DataCenter",
+        "",
+        vec![node("SkillData", "huntingZoneId=3", skills)],
+    ));
+    let result = read(&doc).unwrap();
+    let skill = |id: u32| {
+        let mut skills = result.npcs[0].skills.iter();
+        skills.find(|skill| skill.skill_id == id).unwrap()
+    };
+    let places = [1108, 1102, 1103, 1104].map(|id| skill(id).areas_at);
+    let (target, toward) = (AreasAt::Target, AreasAt::TowardTarget);
+    assert_eq!(places, [toward, target, AreasAt::Caster, AreasAt::Caster]);
+    let reach = |id: u32| {
+        let skill = skill(id);
+        let (nearest, farthest) = (skill.attack_range_min, skill.attack_range_max);
+        (skill.attack_range, nearest, farthest)
+    };
+    assert_eq!(reach(1108), (295.0, 250.0, Some(400.0)));
+    assert_eq!(reach(1102), (295.0, 0.0, None));
+    assert_eq!(reach(1103), (295.0, 0.0, Some(0.0)), "never in reach");
+    assert_eq!(reach(1104), (80.0, 0.0, None), "that of its area");
 }
 
 #[test]

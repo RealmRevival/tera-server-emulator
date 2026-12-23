@@ -1185,8 +1185,15 @@ fn evaluate(
     at: &Situation<'_>,
     target: TargetView,
 ) -> Option<Option<TargetView>> {
-    let range = |skill_id: u32, rate: f32| {
-        scaled_range(skill_range(at.skills, skill_id, at.fallback_range), rate)
+    // From where to where a skill the NPC has may be used, by what the rates make of it.
+    let reach = |skill_id: u32, nearest: f32, farthest: f32| {
+        let mut skills = at.skills.iter();
+        let skill = skills.find(|skill| skill.skill_id == skill_id)?;
+        // Some are never in reach (0). Then the last work of a pattern would have to be played,
+        // which does not exist yet: until then their plain reach counts.
+        let max = Some(skill.farthest()).filter(|&max| max > 0.0);
+        let max = max.unwrap_or(skill.attack_range);
+        Some((skill.attack_range_min * nearest, max * farthest))
     };
     let select = |direction: i32,
                   spread: i32,
@@ -1265,24 +1272,30 @@ fn evaluate(
             direction,
             range: spread,
             skill_id,
+            min_rate,
             max_rate,
             pick: mode,
             skill_category,
-        } => select(
-            *direction,
-            *spread,
-            0.0,
-            range(*skill_id, *max_rate),
-            *mode,
-            None,
-            None,
-            *skill_category,
-            None,
-            None,
-        )
-        .map(Some),
-        NpcAiCondition::InSkillRange(skill_id, rate) => {
-            check(target.distance <= range(*skill_id, *rate))
+        } => {
+            let (nearest, farthest) = reach(*skill_id, *min_rate, *max_rate)?;
+            select(
+                *direction,
+                *spread,
+                nearest,
+                farthest,
+                *mode,
+                None,
+                None,
+                *skill_category,
+                None,
+                None,
+            )
+            .map(Some)
+        }
+        NpcAiCondition::InSkillRange(skill_id, min_rate, max_rate) => {
+            let (nearest, farthest) = reach(*skill_id, *min_rate, *max_rate)?;
+            let away = super::dist_sq_2d(at.origin, target.xyz).sqrt();
+            check(away >= nearest && away <= farthest)
         }
         NpcAiCondition::TargetClassIn(classes) => {
             check(target.class.is_some_and(|class| classes.contains(&class)))
@@ -1397,16 +1410,11 @@ fn evaluate(
             compare: op,
             value,
         } => {
-            let reach =
-                at.works.iter().find(|attack| attack.id == *work).and_then(
-                    |attack| match attack.action {
-                        NpcAiAction::Skill(skill) => {
-                            Some(skill_range(at.skills, skill, at.fallback_range))
-                        }
-                        _ => None,
-                    },
-                )?;
-            let (near, far) = (reach * min_rate, reach * max_rate);
+            let mut works = at.works.iter();
+            let NpcAiAction::Skill(skill) = works.find(|attack| attack.id == *work)?.action else {
+                return None;
+            };
+            let (near, far) = reach(skill, *min_rate, *max_rate)?;
             let count = at
                 .candidates
                 .iter()
