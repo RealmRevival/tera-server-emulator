@@ -53,6 +53,7 @@ pub(crate) fn write(
         "option_changes",
         changes.materials.len() + changes.tokens.len(),
     );
+    write_table(directory, counts, "boxes", &super::boxes::boxes(doc)?)?;
     let coins = super::adventure_coins::adventure_coins(doc)?;
     write_json(&directory.join("adventure_coins.json"), &coins)?;
     counts.insert("adventure_coins", coins.levels.len());

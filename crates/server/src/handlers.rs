@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 pub(crate) mod binding;
+pub(crate) mod boxes;
 pub(crate) mod broker;
 pub(crate) mod channels;
 pub(crate) mod coins;
@@ -250,6 +251,8 @@ impl Registry {
             C_COLLECTION_PICKSTART => C_COLLECTION_PICKSTART => Gathering,
             C_COLLECTION_PICKEND => C_COLLECTION_PICKEND => Gathering,
             C_USE_ITEM => C_USE_ITEM => Consumable,
+            C_GACHA_TRY => C_GACHA_TRY => Consumable,
+            C_GACHA_CANCEL => C_GACHA_CANCEL => Consumable,
             C_MERGE_ITEM => C_MERGE_ITEM => Consumable,
             C_MERGE_ITEM_EXECUTE => C_MERGE_ITEM_EXECUTE => Consumable,
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Consumable,

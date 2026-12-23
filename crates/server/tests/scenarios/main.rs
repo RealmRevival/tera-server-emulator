@@ -27,6 +27,7 @@ mod abnormality_stats;
 mod auras;
 mod binding;
 mod blocks;
+mod boxes;
 mod broker;
 mod class_mechanics;
 mod coins;

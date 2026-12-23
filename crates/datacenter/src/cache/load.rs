@@ -146,8 +146,10 @@ impl RuntimeCatalog {
                 .into_iter()
                 .map(|row| (row.id, row))
                 .collect();
+        let boxes = read_json::<Vec<ItemBox>>(&directory.join("boxes.json"))?;
         let mut catalog = Self {
             decompositions,
+            boxes: boxes.into_iter().map(|known| (known.id, known)).collect(),
             inventory_expansion,
             option_changes: read_json(&directory.join("option_changes.json"))?,
             companions: read_json(&directory.join("companions.json"))?,

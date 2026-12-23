@@ -40,6 +40,7 @@ impl RuntimeCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{BoxContents, Opener};
     use std::collections::HashSet;
     use tera_assets::effects::PassivityEffectType;
 
@@ -94,6 +95,29 @@ mod tests {
             let mut goods = shop.tabs.iter().flat_map(|tab| &tab.goods);
             let all = goods.all(|&(item, _)| use_of(catalog, reach, item).is_some());
             return all.then_some("token");
+        }
+        if catalog.item_box(item).is_some() {
+            // Every class finds something in it, and all of that has a use.
+            let all = (0..13).all(|class| {
+                let opener = Opener {
+                    class,
+                    race: 0,
+                    gender: 0,
+                };
+                let BoxContents::Known { fixed, draws } = catalog.box_contents(item, opener) else {
+                    return false;
+                };
+                let drawn = draws.iter().flat_map(|draw| &draw.goods);
+                let mut goods = fixed.iter().chain(drawn);
+                goods.all(|&(item, _, _)| {
+                    let useful = use_of(catalog, reach, item).is_some();
+                    if !useful {
+                        println!("no use for {item}");
+                    }
+                    useful
+                })
+            });
+            return all.then_some("box");
         }
         if let Some(crystal) = items.crystal(item) {
             let works = crystal.passivities.iter().any(|id| {

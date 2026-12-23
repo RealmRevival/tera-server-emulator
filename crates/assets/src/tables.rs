@@ -134,6 +134,8 @@ tables! {
     DUNGEONS => "services/dungeons.tsv",
     DUNGEON_CLEARS => "services/dungeon_clears.tsv",
     DUNGEONS_PAID_ON_ENTRY => "services/dungeons_paid_on_entry.tsv",
+    BOX_CHANCES => "services/box_chances.tsv",
+    BOX_GOODS => "services/box_goods.tsv",
     ADVENTURE_COIN_ITEMS => "services/adventure_coin_items.tsv",
     DUNGEON_PLACES => "services/dungeon_places.tsv",
     ACHIEVEMENT_ANY_CONDITION => "progression/achievement_any_condition.tsv",

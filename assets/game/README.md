@@ -86,6 +86,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/repair.tsv` | Price and materials to repair a damaged item, per `materialRepairId` and enchant; every listed repair is certain |
 | `progression/skill_polishing_exp.tsv` | Total skill polishing experience at which each level ends, from level 0, and the points the level gives |
 | `progression/skill_polishing_items.tsv` | Skill polishing experience of items: used from the bag (`use`), on pickup (`pickup`), or on pickup for the party (`party`), and the character level an item from the bag needs |
+| `services/box_chances.tsv` | Chances of the goods of which one comes out of a box, in the order of the client data (`Gacha`, `RandomReward`), per class, race and gender where it has lists of their own. GF ships the goods, not the chances. Inferred: only boxes whose goods and amounts agree with GF one by one are listed |
+| `services/box_goods.tsv` | Goods of boxes that open without a window and of which GF ships no goods (`ItemConversion`): one draw comes, with all of its rows. Draw 0 tells the amount of a fixed good. Inferred; where GF tells how many sets there are and how large, they agree |
 | `services/adventure_coin_items.tsv` | Adventure coins of the item skills, with their certainty: known, or read from the name of the item |
 | `services/dungeons_paid_on_entry.tsv` | Dungeons whose runs are paid on entry instead of when the first fight begins |
 | `services/merchant_items.tsv` | Goods of each world merchant in shop order, with `buyPrice` x `priceRevision` and the `sellPrice` paid back |

@@ -64,6 +64,59 @@ pub fn adventure_coin_skill(skill: i32) -> Option<i32> {
         .copied()
 }
 
+/// The chances of the goods one of which comes out of the box `item`, in the order in which the
+/// client data lists them for these classes, races and genders (one bit each, 0 for all;
+/// `services/box_chances.tsv`).
+pub fn box_chances(item: u32, whom: [u32; 3]) -> Option<&'static [f64]> {
+    type Chances = HashMap<(u32, [u32; 3]), Vec<f64>>;
+    static TABLE: OnceLock<Chances> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::BOX_CHANCES)
+            .map(|row| {
+                let set = |column| match row.text(column) {
+                    "-" => 0,
+                    _ => 1 << row.get::<u32>(column),
+                };
+                let chances = row.text(4).split(',').map(|chance| {
+                    let chance = chance.parse().ok();
+                    chance.unwrap_or_else(|| panic!("box {}: invalid chance", row.text(0)))
+                });
+                ((row.get(0), [set(1), set(2), set(3)]), chances.collect())
+            })
+            .collect()
+    });
+    table.get(&(item, whom)).map(Vec::as_slice)
+}
+
+/// Goods of a box that the client data does not ship (`services/box_goods.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoxGood {
+    /// One draw comes, with all of its goods. Draw 0 only tells the amount of fixed goods.
+    pub draw: u32,
+    pub chance: f64,
+    pub item: u32,
+    pub min: u32,
+    pub max: u32,
+}
+
+pub fn box_goods(item: u32) -> &'static [BoxGood] {
+    static TABLE: OnceLock<HashMap<u32, Vec<BoxGood>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table: HashMap<u32, Vec<BoxGood>> = HashMap::new();
+        for row in rows(crate::tables::BOX_GOODS) {
+            table.entry(row.get(0)).or_default().push(BoxGood {
+                draw: row.get(1),
+                chance: row.get(2),
+                item: row.get(3),
+                min: row.get(4),
+                max: row.get(5),
+            });
+        }
+        table
+    });
+    table.get(&item).map_or(&[], Vec::as_slice)
+}
+
 /// A kill that clears a dungeon (`services/dungeon_clears.tsv`): any of a dungeon's rows clears it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DungeonClear {
