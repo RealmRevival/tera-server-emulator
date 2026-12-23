@@ -48,6 +48,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
   | 70, Frost Flower from a quest at level 65 | 4 to 11 | 7 to 26 | 1 to 4 hours (made for a party) |
   | 70, Kaia's Soul +9 | 4 to 13 | 10 to 36 | 2 to 10 hours (made for a party) |
 
+- [ ] After that set nothing better can be had. It can be enchanted to +12, but not with what the world gives. In this order: Vitality Fragments from the dungeons 9809, 9794 and 3027, and Precious Sky Lotus at the Development Merchant of Highwatch; other loot for the dungeons from level 65 on, which drop no gear; designs for mythical gear, whose pollen the last three steps take.
 - [ ] After that set nothing better can be had. In this order: loot for the dungeons from level 65 on, which drop no gear and no material for it; enchanting of Kaia's Soul, Mahtnan and Frost Flower with a source for Precious Sky Lotus; designs for mythical gear.
   The 21 million per second expected before came from the best parties on servers of 2019 and 2020 with unknown gear; for this version no such number is known. Their high critical shares agree with our formula. The last three rows are without EP. Quest gear is enough for the level 70 zones: "The Well-meaning Barakas" (50549) gives every class a full set at level 65.
 
@@ -261,7 +262,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Items, services and later systems
 
-- [ ] Enchanting and repair (contracts 88 and 95) run headless; confirm the windows on desktop. Missing: costs and chances of enchant rows 1125 to 1144 and of 1103, 1106, 1109 and 1112 from +10 (no source), item experience, additives and protection items, enchant scrolls, the announcement of high enchants.
+- [ ] Enchanting and repair (contracts 88 and 95) run headless; confirm the windows on desktop. Missing: costs and chances of enchant rows 1125 to 1136 and 1141 to 1144, and of 1103, 1106, 1109 and 1112 from +10 (no source), item experience, additives and protection items, enchant scrolls, the announcement of high enchants.
 - [ ] Dismantling (contract 90) runs headless; confirm it on desktop, and refuse running players.
 - [ ] Unlocking the extra pocket (its expansion runs), presets, binding and combining through the client's own requests (no stand-in remains since the custom chat commands were removed).
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.

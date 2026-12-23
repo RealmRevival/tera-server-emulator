@@ -89,17 +89,8 @@ impl Walker {
             DbId: item.db_id as u64,
             ..Default::default()
         };
-        let update = crate::inventory::dispatch(
-            self.db.clone(),
-            self.catalog.clone(),
-            &self.visit,
-            opcode::C_USE_ITEM,
-            using.encode().unwrap(),
-        );
-        let frames = update.await.unwrap().apply(&mut self.visit).await.unwrap();
-        self.read(frames);
-        let now = self.db.lock().item(1, item.db_id).unwrap().unwrap();
-        if now.position.container == Container::Equipment {
+        self.gear(opcode::C_USE_ITEM, using.encode().unwrap()).await;
+        if self.held(item).position.container == Container::Equipment {
             return;
         }
         let asked = BindItemContract {
@@ -121,6 +112,80 @@ impl Walker {
             self.bind(opcode::C_BIND_ITEM_EXECUTE, agreed.encode().unwrap())
                 .await;
         }
+    }
+
+    /// Takes `item` off, enchants it to `goal` in the window for it and wears it again. Returns
+    /// the attempts; the materials and the money are there.
+    async fn enchant(&mut self, item: &tera_database::Item, goal: u32) -> u32 {
+        let taking = C_UNEQUIP_ITEM {
+            GameId: self.visit.game_id(),
+            ProfileSlot: item.position.slot,
+            ItemId: item.template,
+            InvenSlot: u32::MAX,
+            ..Default::default()
+        };
+        self.gear(opcode::C_UNEQUIP_ITEM, taking.encode().unwrap())
+            .await;
+        let asking = C_REQUEST_CONTRACT {
+            Type: 88,
+            ..Default::default()
+        };
+        self.merge = None;
+        self.enchanting(opcode::C_REQUEST_CONTRACT, asking.encode())
+            .await;
+        let contract = self.merge.take().expect("the window for enchanting");
+        let (id, template) = (item.db_id as u64, item.template as i32);
+        let listing = C_REGISTER_ENCHANT_ITEM {
+            ContractId: contract,
+            DbId: id,
+            ItemId: template,
+        };
+        self.enchanting(opcode::C_REGISTER_ENCHANT_ITEM, listing.encode())
+            .await;
+        let mut attempts = 0;
+        while self.held(item).enchant < goal {
+            attempts += 1;
+            assert!(
+                attempts < 500,
+                "{template} stays at +{}",
+                self.held(item).enchant
+            );
+            let trying = C_REQUEST_ENCHANT {
+                ContractId: contract,
+                DbId: id,
+                ItemId: template,
+            };
+            self.enchanting(opcode::C_REQUEST_ENCHANT, trying.encode())
+                .await;
+        }
+        let closing = C_CANCEL_CONTRACT {
+            Type: 88,
+            Id: contract,
+        };
+        self.enchanting(opcode::C_CANCEL_CONTRACT, closing.encode())
+            .await;
+        self.wear(item).await;
+        attempts
+    }
+
+    fn held(&self, item: &tera_database::Item) -> tera_database::Item {
+        self.db.lock().item(1, item.db_id).unwrap().unwrap()
+    }
+
+    async fn enchanting(&mut self, code: u16, request: std::io::Result<Vec<u8>>) {
+        let (db, catalog) = (self.db.clone(), self.catalog.clone());
+        let request = request.unwrap();
+        let answer =
+            crate::handlers::enchanting::dispatch(db, catalog, &mut self.visit, code, &request);
+        let answer = answer.await.unwrap();
+        self.read(answer.unwrap_or_default());
+    }
+
+    async fn gear(&mut self, code: u16, request: Vec<u8>) {
+        let (db, catalog) = (self.db.clone(), self.catalog.clone());
+        let update = crate::inventory::dispatch(db, catalog, &self.visit, code, request);
+        let frames = update.await.unwrap().apply(&mut self.visit).await.unwrap();
+        self.read(frames);
     }
 
     async fn bind(&mut self, code: u16, request: Vec<u8>) {
@@ -175,13 +240,40 @@ fn the_quest_gear_of_level_65_opens_what_asks_for_it() {
                 (512.0..513.0).contains(&reached),
                 "class {class}: {reached}"
             );
+
+            // Enough for any luck; not all of it can be had in the world yet (`docs/STATUS.md`).
+            const MATERIALS: std::ops::RangeInclusive<u32> = 9_456..=9_463;
+            for item in MATERIALS.filter(|item| *item != 9_462) {
+                walker.db.lock().grant_loot(1, item, 5_000, 0).unwrap();
+            }
+            const PURSE: u32 = 2_000_000_000;
+            let gold = |walker: &Walker| walker.db.lock().money(1).unwrap();
+            for _ in 0..3 {
+                let mut store = walker.db.lock();
+                store.grant_loot(1, 20_000_000, PURSE, 20_000_000).unwrap();
+            }
+            for (goal, asked) in [(3, 517.0), (6, 522.0), (9, 526.0), (12, 532.0)] {
+                let before = gold(&walker);
+                let mut attempts = 0;
+                for item in worn.iter().filter(|it| (1..=5).contains(&it.position.slot)) {
+                    attempts += walker.enchant(item, goal).await;
+                }
+                let level = walker.visit.item_level();
+                let spent = (before - gold(&walker)) / 10_000;
+                println!("  +{goal}: item level {level}, {attempts} attempts, {spent} gold");
+                assert!(level >= asked, "+{goal}: {level}");
+            }
+            for item in MATERIALS.filter(|item| *item != 9_462) {
+                println!("  {} of {item}", 5_000 - walker.holds(item));
+            }
         });
     }
     // Before the end sets had levels the same gear counted as 76.
     for level in [65, 68, 70] {
         let (before, now) = (open(&catalog, level, 75.8), open(&catalog, level, 512.0));
-        let best = open(&catalog, level, 526.0);
-        println!("level {level}\n  before {before:?}\n  now {now:?}\n  +12 {best:?}");
+        let steps = [517.1, 522.1, 527.2].map(|reached| open(&catalog, level, reached));
+        println!("level {level}\n  before {before:?}\n  +0 {now:?}\n  +3, +6, +9 {steps:?}");
+        let best = &steps[2];
         for (few, more) in [
             (&before.dungeons, &now.dungeons),
             (&before.matched, &now.matched),

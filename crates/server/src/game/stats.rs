@@ -390,7 +390,11 @@ mod tests {
         assert!(of(kaias_soul, 0) >= 498.0 && of(kaias_soul, 9) >= 501.0);
         assert!(of(legendary, 0) >= 504.0 && of(mythical, 12) >= 510.0);
         assert!((512.0..513.0).contains(&of(frost_flower, 0)));
-        assert!((526.0..527.0).contains(&of(frost_flower, 12)));
+        // The dungeons that drop the material for its next three steps.
+        for (enchant, asked) in [(3, 517.0), (6, 522.0), (9, 526.0)] {
+            let level = of(frost_flower, enchant);
+            assert!((asked..asked + 2.0).contains(&level), "+{enchant}: {level}");
+        }
         // A better set begins above the weaker one at its best, and grades follow one another.
         assert!(of(kaias_fury, 15) < of(kaias_soul, 0));
         assert!(of(mythical, 12) < of(frost_flower, 0));

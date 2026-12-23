@@ -245,6 +245,31 @@ fn equipment_item_level_follows_level_table_and_enchant_steps() {
     assert!((plus_12 - (448.0 + 10.0 * 0.9 + 2.0 * 1.1)).abs() < 1e-3);
 }
 
+/// The client ships how many kinds of material a step of Frost Flower takes, and the texts of
+/// the materials name their steps.
+#[test]
+fn every_step_of_frost_flower_takes_the_materials_its_texts_name() {
+    const VITALITY: u32 = 9_456;
+    const LUMINOUS: u32 = 9_460;
+    const MAGNIFICENT: u32 = 9_461;
+    const LOTUS: u32 = 9_463;
+    for row in 1_137..=1_140 {
+        for enchant in 0..12 {
+            let step = enchant_step(row, enchant).unwrap();
+            let pollen = if enchant < 9 { LUMINOUS } else { MAGNIFICENT };
+            let mut wanted = vec![VITALITY, pollen, LOTUS];
+            // Stamina Seal, Victory Glyph, Prestige Emblem.
+            wanted.extend((enchant >= 3).then(|| 9_456 + enchant / 3));
+            let mut taken: Vec<u32> = step.materials.iter().map(|it| it.0).collect();
+            wanted.sort_unstable();
+            taken.sort_unstable();
+            assert_eq!(taken, wanted, "row {row}, +{enchant}");
+            assert_eq!((step.level_loss, step.damage), (0.0, 0.0));
+        }
+        assert!(enchant_step(row, 12).is_none());
+    }
+}
+
 #[test]
 fn world_merchants_sell_their_configured_lists() {
     // Aldrey, Tiarania's general store: lists 1601 and 1602 of menu 59901.

@@ -503,7 +503,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 ## Item levels of the last sets (2026-12-23)
 
 - **What was wrong:** Kaia's Soul, Mahtnan and Frost Flower had no item level, 337 items, and counted by the level of the item, 65. The full Frost Flower set that every class gets from a quest at level 65 (50549) came to 76, so nearly every dungeon and Vanguard request of level 65 and above stayed closed.
-- **Now, with the jewellery, belt, brooch and underwear of that quest:** the full set has 512 at +0 and 526 at +12. **Inferred**, as GF does not ship the levels: the first dungeon that came with Frost Flower asks for 512, the last for 526. The other sets lie between: Kaia's Fury 461 to 496, Kaia's Soul 498 to 507 (its dungeons 498 and 501), Mahtnan rare 501, legendary 504, mythical 507 to 511 (504 and 510), Frost Flower mythical from 518. A better set begins above the weaker one at its best where they are of different kinds, and grades keep their order at each enchant.
+- **Now, with the jewellery, belt, brooch and underwear of that quest:** the full set has 512 at +0, 517 at +3, 522 at +6, 527 at +9 and 532 at +12. **Inferred**, as GF does not ship the levels: the first dungeon for it asks for 512, and the texts of the materials name the dungeons that give those for the next three steps, which ask for 516 and 517, 520 to 522, and 524 to 526. The other sets lie between: Kaia's Fury 461 to 496, Kaia's Soul 498 to 507 (its dungeons 498 and 501), Mahtnan rare 501, legendary 504, mythical 507 to 511 (504 and 510), Frost Flower mythical from 518. A better set begins above the weaker one at its best where they are of different kinds, and grades keep their order at each enchant.
 - 219 items are twins of others with a level, same category, rank and stats, and have the same; among them are the jewellery, belt and brooch of the quest. The belts and brooches of Kaia's Fury and the Starshimmer jewellery are one step above the best before them (**Inferred**).
 - **What opens** with the quest gear at +0, by an ignored test that plays the quest with a class of each kind of armour, opens the boxes, binds and wears what comes out (item level 512.1 for each):
 
@@ -511,15 +511,40 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   |---|---|---|---|
   | 65 | 0 to 1 of 1 | 0 to 1 (9809) | 1 to 5 |
   | 68 | 0 to 7 of 7 | 0 to 1 (9809) | 1 to 9 |
-  | 70 | 0 to 21 of 21 | 0 to 1 (9809); 6 at +12 | 1 to 9; 14 at +12 |
+  | 70 | 0 to 21 of 21 | 0 to 1 (9809); 2 at +1, 3 at +3, 5 at +6, 6 at +9 | 1 to 9; 14 at +9 |
 
-  Nothing that was open closes. The other dungeons of the matching window ask for 513 to 524, which needs enchants, and **no enchant row of these sets has costs yet**: GF ships how many kinds of material a step takes, but neither chances nor amounts nor prices.
+  Nothing that was open closes. The other dungeons of the matching window ask for 513 to 524, which needs enchants (below).
 - **Seconds to kill** at level 70 with the quest gear, all classes but Lancer and Reaper, by the simple bot of `ROADMAP.md`: 4 to 11 for an ordinary monster of Exodor and 7 to 26 for an elite, against 5 to 16 and 13 to 32 with Kaia's Soul +9 in the same run. At +12 it would be 2 to 7 and 5 to 24.
 - **Unverified on desktop.**
 
+## Enchanting Frost Flower (2026-12-23)
+
+- **Rows 1137 to 1140** (weapon, hands, body, feet) take the set from +0 to +12. **Confirmed**: twelve steps, and which materials each takes; the texts of the materials name their steps, and GF ships how many kinds there are (three, from +4 on four).
+
+  | Steps | Always | Pollen | Fourth material | Dungeons by its text |
+  |---|---|---|---|---|
+  | 1 to 3 | Vitality Fragment, Precious Sky Lotus | Luminous | - | 9809, 9794 (fragments) |
+  | 4 to 6 | the same | Luminous | Stamina Seal | 3105, 3027 |
+  | 7 to 9 | the same | Luminous | Victory Glyph | 9068, 3036, 3109 |
+  | 10 to 12 | the same | Magnificent | Prestige Emblem | 9920, 3209, 3047 |
+
+- **An emulator choice**, as GF ships neither: chances and fees are those of Kaia's Fury, the set before with costs (certain to +3, then 80 to 45%), and a failure adds 1%. Amounts are ours: one fragment an attempt, and 1 to 8 of the others. No failure takes a level or damages the gear; the official notes took both away with Mahtnan, the set before (**Inferred** for Frost Flower).
+- An ignored test (`story_walk/gear.rs`) enchants the quest set of three classes in the window to +12 with materials it is given: 63 to 69 attempts in one run.
+- **What it takes on average for the four pieces**, with all adventure coins of an evening (1,440) in the best dungeon that is open, a report for each run and one of each material from it:
+
+  | Steps | Attempts | Fourth material, pollen, fragments | Fees and lotus (gold) | Evenings |
+  |---|---|---|---|---|
+  | to +3 | 12 | -, 18, 12 | 1,900 + 12,000 | 2.5 |
+  | to +6 | 15 | 56, 42, 15 | 3,600 + 18,700 | 10 |
+  | to +9 | 16 | 54, 74, 16 | 6,000 + 36,800 | 13 |
+  | to +12 | 22 | 63, 24, 22 | 13,800 + 57,700 | 12 |
+
+- **Three materials have no source yet, so nobody can enchant the set in play:** Vitality Fragments (GF names 9794, 9809, 3105 and 3027; two in three runs would do), Precious Sky Lotus (the Development Merchant of Highwatch, 183:2005, is not placed and does not have it; GF ships its price, 1,000 gold with the fee of merchants), and from +10 on Magnificent Pollen (from dismantling mythical Frost Flower, which nothing gives). Luminous Pollen, seals, glyphs and emblems come one at a time with the Vanguard requests of the dungeons.
+- Rows 1125 to 1136 (Kaia's Soul, Mahtnan) and 1141 to 1144 (28 copies of Frost Flower with one material) stay without costs. The dungeons that gave the materials for Kaia's Soul and Mahtnan are closed in this version.
+
 ## Enchanting and repair (2026-12-22)
 
-- Contract 88 registers, unregisters, starts and attempts an enchant; contract 95 repairs damaged gear. Catalog format 78 links items to their enchant row, its highest level and their repair row; chances and costs come from `progression/enchanting.tsv` (1,590 steps) and `progression/repair.tsv` (316). Of 9,724 items with an enchant row, 8,942 can reach their maximum, 366 stop at +10 and 416 cannot be enchanted. Unit tests cover the draws, their distribution and the transaction; encrypted scenarios cover every refusal, opening while running or dead, cancelling, success, lost levels, damage, repair and a disconnect. Packet layouts are read from the client; the windows are unverified on desktop. Additives, item experience and enchant scrolls are missing.
+- Contract 88 registers, unregisters, starts and attempts an enchant; contract 95 repairs damaged gear. Catalog format 78 links items to their enchant row, its highest level and their repair row; chances and costs come from `progression/enchanting.tsv` (1,638 steps) and `progression/repair.tsv` (316). Of 9,724 items with an enchant row, 9,026 can reach their maximum, 366 stop at +10 and 332 cannot be enchanted. Unit tests cover the draws, their distribution and the transaction; encrypted scenarios cover every refusal, opening while running or dead, cancelling, success, lost levels, damage, repair and a disconnect. Packet layouts are read from the client; the windows are unverified on desktop. Additives, item experience and enchant scrolls are missing.
 
 ## Who may wear what (2026-12-22)
 
