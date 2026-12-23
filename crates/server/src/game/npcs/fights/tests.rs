@@ -482,7 +482,9 @@ fn assert_assist(
 #[ignore = "requires a locally generated GF 115.02 catalog"]
 fn stepstone_runtime_catalog() {
     let catalog = stepstone_catalog();
-    assert_eq!(catalog.document_text(81257), Some(1));
+    let letter = catalog.document_page(81257).unwrap();
+    assert_eq!(letter.text_id, 1);
+    assert!(letter.close_button.is_some());
     assert_eq!(catalog.attack_speed_for(201550, &[2018]), 20);
     assert_eq!(catalog.attack_speed_for(201550, &[2001]), 0);
     let mut registry = NpcRegistry::default();

@@ -307,7 +307,11 @@ async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     visit.contracts.enchant = Some(crate::enchanting::ItemContract { id: 11, item: None });
     visit.follower_tick = Some(tokio::time::Instant::now());
     let owner = visit.game_id();
-    let first = visit.dialogs.read_document(owner, 1, 2).unwrap();
+    let letter = tera_datacenter::DocumentPage {
+        text_id: 2,
+        close_button: None,
+    };
+    let first = visit.dialogs.read_document(owner, 1, &letter).unwrap();
     let page = S_DIALOG::decode(&first[0]).unwrap();
     // A document page has no speaker, uses the item dialog type (#29), and provides an explicit
     // close button with `AutoClose` so clicking it closes the window and sends `C_DIALOG`.
@@ -329,7 +333,7 @@ async fn travel_clears_old_interactions_before_topology_acknowledgement() {
     assert!(visit.contracts.enchant.is_none());
     assert!(visit.follower_tick.is_none());
     visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
-    let second = visit.dialogs.read_document(owner, 1, 2).unwrap();
+    let second = visit.dialogs.read_document(owner, 1, &letter).unwrap();
     assert_eq!(second.len(), 1, "no stale document close after reentry");
     assert_ne!(S_DIALOG::decode(&second[0]).unwrap().Id, id);
 }

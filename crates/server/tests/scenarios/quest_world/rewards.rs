@@ -25,7 +25,7 @@ async fn emun_document_opens_owned_letter_again_without_double_credit() {
         ),
         (
             "villager_dialogues.json",
-            r#"[{"HuntingZoneId":0,"TemplateId":81257,"TextId":1}]"#,
+            r#"[{"HuntingZoneId":0,"TemplateId":81257,"TextId":1,"CloseButton":"Close Emun's Letter."}]"#,
         ),
         (
             "quests.json",
@@ -51,7 +51,11 @@ async fn emun_document_opens_owned_letter_again_without_double_credit() {
     for _ in 0..2 {
         client.send(request(101)).await;
         let page = client.receive_next::<S_DIALOG>().await;
-        assert_eq!((page.Key1, page.Key2, page.TextId), (81257, 0, 1));
+        // The client takes the title from the item in `Key1`: no speaker, and the item type.
+        assert_eq!((page.GameId, page.Type, page.Key1), (0, 4, 81257));
+        assert_eq!((page.Key2, page.TextId), (0, 1));
+        let buttons: Vec<_> = page.Buttons.iter().map(|it| it.Text.as_str()).collect();
+        assert_eq!(buttons, ["Close Emun's Letter."]);
         client
             .send(C_DIALOG {
                 Id: page.Id,

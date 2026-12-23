@@ -22,7 +22,7 @@ pub use binary::pack;
 pub use coverage::coverage;
 pub use integrity::{audit, validate};
 
-const FORMAT_VERSION: u32 = 129;
+const FORMAT_VERSION: u32 = 130;
 const GENERATOR: &str = env!("TERA_CATALOG_GENERATOR");
 
 /// Fails unless `directory` holds a catalog in the current format.

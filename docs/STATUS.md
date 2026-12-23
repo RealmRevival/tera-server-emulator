@@ -211,7 +211,7 @@ Encrypted loopback verifies separate grants for Damaged Zo-Zo, Needle and Thread
 
 Catalog format 21 includes documents and skill-specific speed modifiers. Run `cargo test --locked -p tera-server stepstone_runtime_catalog -- --ignored` with a local GF catalog to check the letter, Lancer modifier, pose, speech, ally targets and boss triggers.
 
-Desktop checks pending for Sticky Grass markers and bag tint (#7, #20), turn-in popups (#18), Anya and Zo-Zo during departure (#21), Shadetree speech (#24), Emun and Valkyon allies (#25, #31), Shield Barrage speed and expiry (#26), Predator phase (#27), Emun's letter (#29), Bertell on departure (#30) and Deplen on approach (#32). For #33 verify the rescue sequence from a normal quest playthrough.
+Desktop checks pending for Sticky Grass markers and bag tint (#7, #20), turn-in popups (#18), Anya and Zo-Zo during departure (#21), Shadetree speech (#24), Emun and Valkyon allies (#25, #31), Shield Barrage speed and expiry (#26), Predator phase (#27), Emun's letter with its own closing label (#29), Bertell on departure (#30) and Deplen on approach (#32). For #33 verify the rescue sequence from a normal quest playthrough.
 
 For #28 set `TERA_XP_TRACE_PATH=data/xp.tsv` before server startup. Each run replaces the file. Compare committed awards at Predator and Walgrey by character, source, zone, template or quest, level, cumulative XP and remaining XP. The recorded route is 4,964 XP short of level 5 at Predator and 27,672 XP short of level 7 at Walgrey. No multiplier has been assumed.
 

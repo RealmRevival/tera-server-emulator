@@ -69,7 +69,7 @@ pub use passivities::{
 pub use polishing::{PolishingEffect, PolishingScroll, SkillPolishing};
 pub use reputations::{Reputation, ReputationGood};
 pub use services::{
-    FlightPath, FlightStage, FlightStep, TeleportCondition, TeleportDestination,
+    DocumentPage, FlightPath, FlightStage, FlightStep, TeleportCondition, TeleportDestination,
     VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_BROKER, VILLAGER_SERVICE_MERCHANT,
     VILLAGER_SERVICE_SKILL_TRAINER, VillageArrival,
 };
@@ -214,7 +214,7 @@ pub struct RuntimeCatalog {
     storefronts: Vec<Storefront>,
     gathering_nodes: HashMap<i32, Vec<GatheringNode>>,
     quest_actors: Vec<QuestActor>,
-    document_texts: HashMap<u32, u32>,
+    document_texts: HashMap<u32, DocumentPage>,
     villager_services: HashMap<QuestNpc, u16>,
     quests_by_npc: HashMap<QuestNpc, Vec<i32>>,
     /// Whom some quest task sends the player to.
