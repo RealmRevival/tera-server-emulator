@@ -73,7 +73,7 @@
       "section": "server",
       "category": "world",
       "label": "Bind address",
-      "description": "Address the game port listens on. Use 0.0.0.0 for LAN play; the default is 127.0.0.1.",
+      "description": "Address the game port listens on. The default, 127.0.0.1, lets only this computer in. 0.0.0.0 opens the server to every network this computer is in. Accounts have no passwords, so anybody who can reach it can play every character: only for a trusted network or a VPN.",
       "placeholder": "127.0.0.1"
     },
     {

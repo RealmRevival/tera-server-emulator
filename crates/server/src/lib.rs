@@ -14,7 +14,7 @@ pub use config::ServerConfig;
 pub use persistence::Database;
 pub use runtime::{RunningServer, spawn_server};
 
-use frontend::{http, packet_trace, session};
+use frontend::{admission, http, packet_trace, session};
 use game::{
     abnormality_rules, achievements, combat, damage, npcs, passive_conditions, progression,
     skill_effects, stat_sheet, stats, territory, vitals,

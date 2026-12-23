@@ -11,6 +11,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Merchants in Highwatch and Exodor take Vanguard and reputation points.
 - Merchants take tokens such as Black Core Nodules and Downy Fur.
 - The dressing room sells weapons and costumes for Vanguard points.
+- The server and the launcher warn when others can reach the server, and connections are limited.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

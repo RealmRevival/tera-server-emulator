@@ -67,7 +67,7 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 
 - [ ] On desktop, start with a database of v0.4.0-alpha: characters, gear, quests and mail should be there, and `tera.db.before-upgrade` beside it.
 - [ ] Verify the installer and portable upgrades on Windows with both default and custom catalogs.
-- [ ] Accounts have no password: whoever reaches the server can log in under any account name. Fine on one PC and a trusted LAN; needed before anything wider.
+- [ ] Accounts have no password: whoever reaches the server can log in under any account name and use GM commands. The log and the launcher warn when the server is open to other computers. Fine on one PC and a trusted LAN; needed before anything wider.
 - [ ] Check shop, gathering and conversation windows during same-zone travel in the GF client.
 - [ ] Verify ordinary and interrupted party travel on two GF desktops, including reconnect during departure.
 - [ ] Verify concurrent casts and travel during flight with two desktop clients.

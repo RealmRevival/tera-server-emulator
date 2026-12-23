@@ -24,3 +24,9 @@ pub use enchanting::*;
 pub use progression::*;
 pub use quest::*;
 pub use services::*;
+
+/// What whoever opens the game port to other computers has to know. The server log and the
+/// launcher show it.
+pub const OPEN_SERVER_WARNING: &str = "Accounts have no passwords: anybody who can reach this \
+    server can play every character and use GM commands. Open it only to a trusted network or a \
+    VPN, never to the internet.";
