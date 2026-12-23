@@ -26,7 +26,7 @@ pub(crate) async fn requested(
 ) -> io::Result<Vec<Vec<u8>>> {
     let items = tera_assets::quest_recovery_items(request.QuestId, request.TaskId)
         .iter()
-        .map(|&item| lost(&catalog, (request.QuestId, request.TaskId), item))
+        .filter_map(|&item| lost(&catalog, (request.QuestId, request.TaskId), item))
         .collect();
     match restore(db, catalog, visit, items).await? {
         (QuestRestore::BagFull, _) => system_message("SMT_INVEN_FULL", &[]),
@@ -34,20 +34,21 @@ pub(crate) async fn requested(
     }
 }
 
-/// An item (and the amount) that a task of a quest needs. Emulator rule: a new copy that players
-/// could pass on is bound, or they could mail it away and ask for the next one.
+/// An item (and the amount) that a task of a quest needs. Emulator rules: a new copy that players
+/// could pass on is bound, or they could mail it away and ask for the next one. Gear that draws
+/// options does not come back, or destroying it would be a free way to draw again.
 pub(crate) fn lost(
     catalog: &RuntimeCatalog,
     (quest, step): (i32, i32),
     (item, amount): (u32, i32),
-) -> QuestRecovery {
-    QuestRecovery {
+) -> Option<QuestRecovery> {
+    (!catalog.draws_options(item)).then(|| QuestRecovery {
         quest,
         step,
         item,
         amount,
         bound: catalog.items.is_tradable(item),
-    }
+    })
 }
 
 /// Adds the missing ones of `items` to the bag, all or none, and shows the bag if it changed.
@@ -76,4 +77,24 @@ pub(crate) async fn restore(
         frames.extend(inventory::changed_slot_frame(slots)?);
     }
     Ok((outcome, frames))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Quest 50547 lists weapon 88338, which draws options.
+    #[test]
+    fn gear_with_drawn_options_does_not_come_back() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp.path().join("item_metadata.json"),
+            r#"{"equipment":{},"categories":{},"cooldowns":{},"option_pools":{"88338":[1]}}"#,
+        )
+        .unwrap();
+        let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+        assert_eq!(tera_assets::quest_recovery_items(50547, 2), [(88338, 1)]);
+        assert!(lost(&catalog, (50547, 2), (88338, 1)).is_none());
+        assert!(lost(&catalog, (605, 4), (5062, 1)).is_some());
+    }
 }

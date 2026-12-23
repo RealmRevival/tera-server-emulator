@@ -111,7 +111,9 @@ pub async fn sync(
                 .iter()
                 .filter(move |item| !task.use_item_credits(item.item_id).is_empty())
                 .map(|item| (item.item_id, item.amount))
-                .map(|item| quests::recovery::lost(&catalog, (quest.quest_id, task.id), item))
+                .filter_map(|item| {
+                    quests::recovery::lost(&catalog, (quest.quest_id, task.id), item)
+                })
         })
         .collect();
     let (_, restored) =

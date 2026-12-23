@@ -8,30 +8,39 @@ use std::{
 
 use crate::{
     Document,
-    cache::{EnchantEffect, EnchantProfile, EquipmentSet, GearStat, SetEffect, StatRate},
+    cache::{
+        EnchantEffect, EnchantProfile, EquipmentSet, GearStat, PassivityPool, SetEffect, StatRate,
+    },
 };
 
 use super::{fields, sheets};
 
 pub(super) struct GearTables {
     pub(super) profiles: Vec<EnchantProfile>,
+    /// `Category`: the passivities one option or enchant effect is drawn from, with repeats.
+    pub(super) pools: Vec<PassivityPool>,
     pub(super) sets: Vec<EquipmentSet>,
 }
 
 impl GearTables {
     pub(super) fn read(doc: &Document) -> io::Result<Self> {
+        let (profiles, pools) = enchant_profiles(doc)?;
         Ok(Self {
-            profiles: enchant_profiles(doc)?,
+            profiles,
+            pools: pools
+                .into_iter()
+                .map(|(id, passivities)| PassivityPool { id, passivities })
+                .collect(),
             sets: equipment_sets(doc)?,
         })
     }
 
-    /// Every passivity the enchant effects and the sets grant.
+    /// Every passivity the options, enchant effects and sets can grant.
     pub(super) fn passivities(&self) -> impl Iterator<Item = i32> {
-        let enchant = self.profiles.iter().flat_map(|profile| &profile.effects);
         let sets = self.sets.iter().flat_map(|set| &set.effects);
-        enchant
-            .map(|effect| effect.passivity_id)
+        self.pools
+            .iter()
+            .flat_map(|pool| pool.passivities.iter().copied())
             .chain(sets.flat_map(|effect| effect.passivities.iter().copied()))
     }
 }
@@ -44,24 +53,34 @@ fn passivity_ids(text: &str) -> Vec<i32> {
         .collect()
 }
 
-/// The effects every copy of an item has: `steps` pairs an enchant level with a passivity
-/// category. A category of one passivity always grants it; from a larger one each item draws
-/// its own passivity when it is made, which needs state the item does not have, so those steps
-/// are left out.
-fn fixed_effects(steps: &[(u32, i32)], categories: &HashMap<i32, Vec<i32>>) -> Vec<EnchantEffect> {
+/// The enchant effects of an item: `steps` pairs an enchant level with a passivity category. A
+/// category of one passivity grants it to every copy; from a larger one each item draws its own
+/// when it is made.
+fn effects(steps: &[(u32, i32)], categories: &BTreeMap<i32, Vec<i32>>) -> Vec<EnchantEffect> {
     steps
         .iter()
         .filter_map(|&(step, category)| match categories.get(&category)?[..] {
-            [passivity_id] => Some(EnchantEffect { step, passivity_id }),
-            _ => None,
+            [] => None,
+            [passivity_id] => Some(EnchantEffect {
+                step,
+                passivity_id,
+                pool: 0,
+            }),
+            _ => Some(EnchantEffect {
+                step,
+                passivity_id: 0,
+                pool: category,
+            }),
         })
         .collect()
 }
 
-fn enchant_profiles(doc: &Document) -> io::Result<Vec<EnchantProfile>> {
+type Pools = BTreeMap<i32, Vec<i32>>;
+
+fn enchant_profiles(doc: &Document) -> io::Result<(Vec<EnchantProfile>, Pools)> {
     let mut profiles = BTreeMap::new();
     let mut steps = HashMap::new();
-    let mut categories = HashMap::new();
+    let mut categories = BTreeMap::new();
     for sheet in sheets(doc, "EquipmentEnchantData")? {
         for group in doc.children(sheet)? {
             for entry in doc.children(group)? {
@@ -102,10 +121,10 @@ fn enchant_profiles(doc: &Document) -> io::Result<Vec<EnchantProfile>> {
     }
     for (id, steps) in steps {
         if let Some(profile) = profiles.get_mut(&id) {
-            profile.effects = fixed_effects(&steps, &categories);
+            profile.effects = effects(&steps, &categories);
         }
     }
-    Ok(profiles.into_values().collect())
+    Ok((profiles.into_values().collect(), categories))
 }
 
 /// `BasicStat`: the rate of one kind, for the step `enchantStep` names or for every other step.
@@ -189,8 +208,8 @@ mod tests {
     }
 
     #[test]
-    fn only_categories_of_one_passivity_become_fixed_effects() {
-        let categories = HashMap::from([
+    fn categories_of_one_passivity_are_fixed_and_larger_ones_are_drawn() {
+        let categories = BTreeMap::from([
             (120316, passivity_ids("5,6, 7")),
             (120331, passivity_ids("1410178")),
             (120332, passivity_ids(" 1410179;")),
@@ -204,10 +223,19 @@ mod tests {
             (9, 9),
             (10, 404),
         ];
-        let effect = |step, passivity_id| EnchantEffect { step, passivity_id };
+        let effect = |step, passivity_id, pool| EnchantEffect {
+            step,
+            passivity_id,
+            pool,
+        };
         assert_eq!(
-            fixed_effects(&steps, &categories),
-            [effect(7, 1410178), effect(8, 1410179)]
+            effects(&steps, &categories),
+            [
+                effect(0, 0, 120316),
+                effect(0, 0, 120316),
+                effect(7, 1410178, 0),
+                effect(8, 1410179, 0)
+            ]
         );
     }
 }

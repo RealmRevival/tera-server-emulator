@@ -95,6 +95,33 @@ impl Store {
     }
 }
 
+/// Draws the options of the new single item `id` of kind `item` and stores them
+/// ([`Store::roll_options`]). Called once for each item, where its row comes to be.
+///
+/// For now every item is drawn at once. Quest, shop and crafted gear is meant to stay unidentified
+/// until the player picks its options (contract 52), and nobody can wear it until then; that
+/// window does not exist yet.
+pub(crate) fn roll(tx: &Connection, id: i64, item: u32) -> Result<()> {
+    let sets: Option<String> = tx
+        .prepare_cached("SELECT roll_options(?1)")?
+        .query_row([item], |row| row.get(0))?;
+    for (set, lines) in sets.iter().flat_map(|sets| sets.split(';')).enumerate() {
+        let lines = lines.split(',').filter_map(|line| line.parse::<i32>().ok());
+        for (line, passivity) in lines.enumerate() {
+            insert_line(tx, id, set, line, passivity)?;
+        }
+    }
+    Ok(())
+}
+
+fn insert_line(tx: &Connection, id: i64, set: usize, line: usize, passivity: i32) -> Result<()> {
+    tx.prepare_cached(
+        "INSERT INTO item_options(instance,set_index,line,passivity) VALUES (?1,?2,?3,?4)",
+    )?
+    .execute(params![id, set as u32, line as u32, passivity])?;
+    Ok(())
+}
+
 fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<()> {
     for table in ["item_crystals", "item_options", "item_traits"] {
         tx.execute(&format!("DELETE FROM {table} WHERE instance=?1"), [id])?;
@@ -107,10 +134,7 @@ fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<()> {
     }
     for (set, lines) in state.options.iter().chain([&state.merged]).enumerate() {
         for (line, passivity) in lines.iter().enumerate() {
-            tx.execute(
-                "INSERT INTO item_options(instance,set_index,line,passivity) VALUES (?1,?2,?3,?4)",
-                params![id, set as u32, line as u32, passivity],
-            )?;
+            insert_line(tx, id, set, line, *passivity)?;
         }
     }
     let traits = state.traits;
@@ -341,6 +365,29 @@ mod tests {
             let item = db.item(1, id).unwrap().unwrap();
             assert!(!db.convert_stack(1, &item, 1, 30, 1, 0).unwrap());
             assert_eq!(db.item(1, id).unwrap().unwrap().state, state);
+        }
+    }
+
+    #[test]
+    fn materials_are_taken_plain_first_and_enchanted_last() {
+        let (mut db, drawn) = store(&rolled());
+        let plain = db.items(1, Container::Inventory).unwrap()[1].db_id;
+        // The enchanted copy lies in front of both.
+        db.connection
+            .execute_batch(
+                "UPDATE inventory_items SET slot=slot+5;
+                 INSERT INTO inventory_items(character_id,item_id,container,slot,amount,enchant)
+                 VALUES (1,10,0,0,1,3);",
+            )
+            .unwrap();
+        let enchanted = db.items(1, Container::Inventory).unwrap()[0].db_id;
+        let mut left = vec![enchanted, drawn, plain];
+        while left.pop().is_some() {
+            let tx = db.connection.transaction().unwrap();
+            assert!(crate::inventory::changes::remove_items(&tx, 1, SWORD, 1).unwrap());
+            tx.commit().unwrap();
+            let bag = db.items(1, Container::Inventory).unwrap();
+            assert_eq!(Vec::from_iter(bag.iter().map(|item| item.db_id)), left);
         }
     }
 

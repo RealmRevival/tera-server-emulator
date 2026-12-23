@@ -186,6 +186,12 @@ impl RuntimeCatalog {
             .into_iter()
             .map(|profile| (profile.id, profile))
             .collect(),
+            passivity_pools: read_json::<Vec<PassivityPool>>(
+                &directory.join("passivity_pools.json"),
+            )?
+            .into_iter()
+            .map(|pool| (pool.id, pool.passivities))
+            .collect(),
             equipment_sets: read_json::<Vec<EquipmentSet>>(&directory.join("equipment_sets.json"))?
                 .into_iter()
                 .map(|set| (set.id, set.effects))

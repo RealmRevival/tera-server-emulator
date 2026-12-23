@@ -5,7 +5,7 @@
 use super::{
     Container,
     expansion::slots,
-    state::{NO_CRYSTALS, STATEFUL, plain},
+    state::{NO_CRYSTALS, STATEFUL, plain, roll},
 };
 use rusqlite::{Connection, OptionalExtension, Result, Savepoint, Transaction, params};
 use std::{collections::HashSet, ops::Deref};
@@ -98,6 +98,9 @@ pub(crate) fn add_copies(
              VALUES (?1,?2,0,?3,?4,?5)",
             params![owner, item, slot, added, bound],
         )?;
+        if added == 1 {
+            roll(tx, tx.last_insert_rowid(), item)?;
+        }
         left -= added;
     }
     Ok(true)
@@ -231,7 +234,7 @@ pub(crate) fn remove_from(
         let mut query = tx.prepare_cached(&format!(
             "SELECT db_id,amount FROM inventory_items
              WHERE character_id=?1 AND container=?3 AND item_id=?2 AND {NO_CRYSTALS}
-             ORDER BY enchant>0 OR {STATEFUL},slot,db_id"
+             ORDER BY enchant>0,{STATEFUL},slot,db_id"
         ))?;
         query
             .query_map(params![owner, item, container as u32], |row| {

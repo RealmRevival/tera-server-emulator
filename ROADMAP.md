@@ -43,7 +43,7 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 ### 5. Largest missing systems
 
 - [ ] The trade broker: no request is handled.
-- [ ] Crystals, item options and masterwork: the state per item exists, but nothing fills, sends or grants it.
+- [ ] Masterwork gear: the state per item exists, but nothing fills, sends or grants it.
 - [ ] Item lifetimes, which also hold back 166 token shop offers.
 - [ ] Battlegrounds and dungeon matching (over 70 quest tasks need battleground wins), then raids.
 - [ ] Mounts and companions beyond summoning, fishing, and the rest of guilds.
@@ -181,8 +181,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] Edge explosions of Scythe and Aerial Scythe, and 3.5% power per level above the learn level.
 - [ ] Runeburst: strikes per runemark (`delayed` targetings) of the Valkyrie, and the element stacks of the Sorcerer.
 - [x] Critical rates of whole skills, for monsters and in duels, and critical power against monsters (36).
-- [ ] Item options, randomly drawn enchant effects and masterwork gear: the state per item exists, but nothing fills, sends or grants it. `WornItem` (stat inputs) and `ItemDetails` (item packets) are the places to add them. Mail refuses items with such state.
+- [ ] Item options run headless; confirm the tooltip on desktop. Missing: rerolling (contract 108), choosing them and unidentified gear (52), the second set (86, 87), merging (96), masterwork, the lines of the 234 items of `RandomEquipmentTemplate`, and passivity types 10 to 12, 14 to 16, 169, 213, 220, 226 and 232.
 - [ ] Binding of gear runs headless; confirm the question and the bar on desktop. Missing: unbinding (contract 75), and companion gear, for which the client asks for the same contract before `C_EQUIP_SERVANT_ITEM`.
+- [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 106 and 169, and crystal fusion (contract 70).
 - [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 51, 52 (regeneration), 105, 106, 201, 208, 224 and 225, and 102 with condition 18 (critical hits taken), and crystal fusion (contract 70).
 - [ ] The passivities of crystals, item options, randomly drawn enchant effects and masterwork gear, once items carry them. Crystals also need the rule that only the first passivity of a kind works.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.

@@ -16,6 +16,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 pub(crate) use self::binding::{Consent, bind, may_bind};
 use self::{crystals::Gear, details::ItemDetails};
 use crate::{
+    online::game_id,
     persistence::{Database, with_database},
     social::system_message,
     world::Visit,
@@ -124,6 +125,9 @@ impl Inventory<'_> {
                 .into_iter()
                 .map(|item| InventoryItemEntry {
                     Crystals: ItemDetails(&item).crystals(),
+                    PassivitySets: ItemDetails(&item).option_sets(&self.catalog),
+                    PassivitySet: ItemDetails(&item).active_set(),
+                    ExtraPassivitySets: ItemDetails(&item).extra_sets(),
                     BoundToItem: ItemDetails(&item).bound_to(),
                     Id: item.template as i32,
                     DbId: item.db_id as u64,
@@ -228,22 +232,34 @@ impl Inventory<'_> {
         })
     }
 
-    fn tooltip(&self, request: C_SHOW_ITEM_TOOLTIP_EX) -> io::Result<Option<Vec<u8>>> {
-        let Some(item) = self
+    /// Describes an own item, or one that `offered` names: its owner and the offered amount.
+    fn tooltip(
+        &self,
+        request: C_SHOW_ITEM_TOOLTIP_EX,
+        offered: Option<(i32, u32)>,
+    ) -> io::Result<Option<Vec<u8>>> {
+        let owner = offered.map_or(self.owner, |(owner, _)| owner);
+        let Some(mut item) = self
             .db
-            .item(self.owner, request.DbId as i64)
+            .item(owner, request.DbId as i64)
             .map_err(io::Error::other)?
         else {
             return Ok(None);
         };
+        if let Some((_, amount)) = offered {
+            item.amount = amount;
+        }
         S_SHOW_ITEM_TOOLTIP {
             Crystals: ItemDetails(&item).crystals(),
+            PassivitySets: ItemDetails(&item).option_sets(&self.catalog),
+            PassivitySet: ItemDetails(&item).active_set(),
+            ExtraPassivitySets: ItemDetails(&item).extra_sets(),
             BoundToItem: ItemDetails(&item).bound_to(),
             Type: request.Type as i32,
             DbId: request.DbId,
             DbId2: request.DbId,
             Id: item.template,
-            OwnerId: self.game_id,
+            OwnerId: game_id(owner),
             Slot: item.position.slot,
             Container: if item.position.container == Container::Pocket {
                 0
@@ -583,10 +599,6 @@ impl Inventory<'_> {
                     view.encode()?,
                 ]
             }
-            opcode::C_SHOW_ITEM_TOOLTIP_EX => self
-                .tooltip(C_SHOW_ITEM_TOOLTIP_EX::decode(packet)?)?
-                .into_iter()
-                .collect(),
             opcode::C_REQUEST_USER_ITEMLEVEL_INFO => {
                 vec![self.item_level_frame(self.item_level(&self.equipment()?))?]
             }
@@ -778,6 +790,24 @@ async fn with_inventory<T: Send + 'static>(
     .await
 }
 
+/// Describes an item of the player, or one the other side offers in an open trade.
+pub(crate) async fn tooltip(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+    request: C_SHOW_ITEM_TOOLTIP_EX,
+) -> io::Result<Option<Vec<u8>>> {
+    let player = visit.character().Id;
+    let offered = visit
+        .online()
+        .lock()
+        .offered_to(player, request.DbId as i64);
+    with_inventory(db, catalog, visit, move |inventory| {
+        inventory.tooltip(request, offered)
+    })
+    .await
+}
+
 pub async fn dispatch(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -785,6 +815,13 @@ pub async fn dispatch(
     code: u16,
     packet: Vec<u8>,
 ) -> io::Result<Update> {
+    if code == opcode::C_SHOW_ITEM_TOOLTIP_EX {
+        let request = C_SHOW_ITEM_TOOLTIP_EX::decode(&packet)?;
+        return Ok(Update {
+            frames: Vec::from_iter(tooltip(db, catalog, visit, request).await?),
+            ..Default::default()
+        });
+    }
     with_inventory(db, catalog, visit, move |inventory| {
         inventory.dispatch(code, &packet)
     })

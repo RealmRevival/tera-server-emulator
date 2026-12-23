@@ -12,7 +12,7 @@ use crate::{
         changes::{
             WriteScope, add_copies, change_balance, free_slots, max_stack, plain_copies, take_plain,
         },
-        state::{STATEFUL, plain},
+        state::{STATEFUL, plain, roll},
     },
 };
 use rusqlite::{
@@ -742,7 +742,11 @@ impl<'a> Filling<'a> {
                     stack
                 ],
             )?;
-            self.record(self.tx.last_insert_rowid())?;
+            let instance = self.tx.last_insert_rowid();
+            if stack == 1 {
+                roll(self.tx, instance, item)?;
+            }
+            self.record(instance)?;
             left -= stack;
         }
         Ok(true)

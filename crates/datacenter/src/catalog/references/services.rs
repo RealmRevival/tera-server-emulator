@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
-use crate::cache::{EnchantProfile, EquipmentSet};
+use crate::cache::{EnchantProfile, EquipmentSet, PassivityPool};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 18, manifest.service_tables.len())?;
+    count("service tables", 19, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("skill_polishing", "skill_polishing.json", "Id"),
         ("inventory_expansion", "inventory_expansion.json", "Id"),
@@ -93,6 +93,18 @@ pub(super) fn check(
             (passivities.name, id(passivity), &passivity_ids),
         );
     };
+    let pools = service(
+        directory,
+        manifest,
+        "passivity_pools",
+        "passivity_pools.json",
+    )?;
+    let pool_ids = pools.ids("Id")?;
+    for row in pools.json::<PassivityPool>()? {
+        for &passivity in &row.passivities {
+            granted(pools.name, id(row.id), "Passivities", passivity);
+        }
+    }
     let profiles = service(
         directory,
         manifest,
@@ -103,7 +115,14 @@ pub(super) fn check(
     for row in profiles.json::<EnchantProfile>()? {
         profiles.unique(&mut keys, id(row.id))?;
         for effect in row.effects {
-            granted(profiles.name, id(row.id), "Effects", effect.passivity_id);
+            if effect.pool == 0 {
+                granted(profiles.name, id(row.id), "Effects", effect.passivity_id);
+            } else if !pool_ids.contains(&id(effect.pool)) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "an enchant effect names a pool that does not exist",
+                ));
+            }
         }
     }
     let items: crate::ItemCatalog = read_json(directory, crate::items::ITEM_METADATA_FILE)?;

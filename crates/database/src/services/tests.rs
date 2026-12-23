@@ -762,7 +762,7 @@ fn tokens_and_goods_change_hands_together_or_not_at_all() {
 }
 
 #[test]
-fn every_way_to_receive_an_item_binds_those_bound_on_pickup() {
+fn every_way_to_receive_an_item_binds_and_draws_once() {
     const BOUND: u32 = 40;
     const FREE: u32 = 41;
     let mut db = store();
@@ -779,6 +779,13 @@ fn every_way_to_receive_an_item_binds_those_bound_on_pickup() {
     };
     let letters = [BOUND, FREE].map(|item| db.create_parcel(1, &parcel(item)).unwrap().unwrap());
     db.bind_on_pickup(|item| item == BOUND).unwrap();
+    // Each new free item draws the next number.
+    let next = std::sync::atomic::AtomicI32::new(1);
+    db.roll_options(move |item| {
+        let draw = || vec![next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)];
+        Ok((item == FREE).then(|| [draw(), draw()]))
+    })
+    .unwrap();
     let mut bags = 0;
     let mut received = |db: &mut Store, way: &str| {
         bags += 1;
@@ -789,6 +796,16 @@ fn every_way_to_receive_an_item_binds_those_bound_on_pickup() {
         };
         assert_eq!(of(BOUND), vec![true; bags], "{way}");
         assert_eq!(of(FREE), vec![false; bags], "{way}");
+        // The letters were written before anything was drawn.
+        let mut drawn: Vec<i32> = bag
+            .iter()
+            .filter(|item| item.template == FREE && !item.state.options[0].is_empty())
+            .flat_map(|item| item.state.options.concat())
+            .collect();
+        drawn.sort_unstable();
+        let unmade = usize::from(bags >= 6);
+        let expected: Vec<i32> = (1..).take((bags - unmade) * 2).collect();
+        assert_eq!(drawn, expected, "{way}");
     };
     db.exchange(1, &[(10, 5), (BOUND, 1), (FREE, 1)], 0)
         .unwrap()
@@ -825,4 +842,82 @@ fn every_way_to_receive_an_item_binds_those_bound_on_pickup() {
     };
     assert!(db.accept_quest_with_items(1, start, &given).unwrap());
     received(&mut db, "a quest item");
+}
+
+#[test]
+fn an_item_keeps_what_it_drew_wherever_it_goes() {
+    const SWORD: u32 = 41;
+    let mut db = store();
+    db.limit_stacks(|item| if item == 10 { 10 } else { 1 })
+        .unwrap();
+    let next = std::sync::atomic::AtomicI32::new(1);
+    db.roll_options(move |item| {
+        let draw = || vec![next.fetch_add(1, std::sync::atomic::Ordering::Relaxed), 7];
+        Ok((item == SWORD).then(|| [draw(), draw()]))
+    })
+    .unwrap();
+    // A system mail draws when it is written, not when it is opened.
+    let parcel = crate::NewParcel {
+        sender: "Mail",
+        title: "",
+        body: "",
+        money: 0,
+        item_id: SWORD,
+        item_amount: 1,
+    };
+    let letter = db.create_parcel(1, &parcel).unwrap().unwrap();
+    db.grant_loot(1, SWORD, 1, 0).unwrap().unwrap();
+    assert!(matches!(
+        db.claim_parcel(1, letter).unwrap(),
+        crate::TakeParcel::Taken { .. }
+    ));
+    let bag = db.items(1, Container::Inventory).unwrap();
+    let options: Vec<_> = bag.iter().map(|item| item.state.options.clone()).collect();
+    assert_eq!(
+        options,
+        [[vec![3, 7], vec![4, 7]], [vec![1, 7], vec![2, 7]]]
+    );
+    // Traded, stored, taken out and worn.
+    let sword = &bag[0];
+    let offer = crate::TradeOffer {
+        owner: 1,
+        money: 0,
+        items: vec![crate::TradeItem {
+            db_id: sword.db_id,
+            template: SWORD,
+            amount: 1,
+            condition: sword.condition(),
+            state: sword.state.clone(),
+            stackable: false,
+        }],
+    };
+    let nothing = crate::TradeOffer {
+        owner: 2,
+        money: 0,
+        items: Vec::new(),
+    };
+    let done = db.settle_trade(&[offer, nothing]).unwrap();
+    assert_eq!(done, crate::TradeOutcome::Done);
+    for (from, to) in [
+        (Container::Inventory, Container::Vault),
+        (Container::Vault, Container::Inventory),
+        (Container::Inventory, Container::Equipment),
+    ] {
+        let item = db.items(2, from).unwrap().remove(0);
+        let movement = MoveItem {
+            from: item.position,
+            to,
+            destination: Some(1),
+            swap: true,
+            expected_id: None,
+        };
+        assert!(db.move_item(2, movement).unwrap().is_some());
+    }
+    let worn = db.items(2, Container::Equipment).unwrap().remove(0);
+    assert_eq!(worn.state.options, options[0]);
+    // An item that cannot be drawn is not made at all.
+    db.roll_options(|_| Err(std::io::Error::other("no randomness")))
+        .unwrap();
+    assert!(db.grant_loot(1, SWORD, 1, 0).is_err());
+    assert_eq!(db.items(1, Container::Inventory).unwrap().len(), 1);
 }

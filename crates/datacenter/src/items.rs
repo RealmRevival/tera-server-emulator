@@ -315,6 +315,10 @@ pub struct ItemCatalog {
     /// (`ItemData@boundType="Equip"`).
     #[serde(default)]
     pub(crate) bound_when_worn: BTreeSet<u32>,
+    /// The pool of each option an item draws when it is made, in their order
+    /// (`ItemData@linkPassivityCategoryId`).
+    #[serde(default, serialize_with = "serialize_ordered")]
+    pub(crate) option_pools: HashMap<u32, Vec<i32>>,
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) crystals: HashMap<u32, Crystal>,
     /// Sockets of gear that has any (`EquipmentData@countOfSlot`).
@@ -507,6 +511,7 @@ impl ItemCatalog {
             slots: HashMap::new(),
             unique: BTreeSet::new(),
             bound_when_worn: BTreeSet::new(),
+            option_pools: HashMap::new(),
             crystals: HashMap::new(),
             sockets: HashMap::new(),
             battlefields: BTreeSet::new(),
@@ -598,6 +603,11 @@ impl ItemCatalog {
     /// The repair row of `template`.
     pub fn repair_row(&self, template: u32) -> Option<i32> {
         self.repair_rows.get(&template).copied()
+    }
+
+    /// The pools of the options of `template`.
+    pub(crate) fn option_pools(&self, template: u32) -> &[i32] {
+        self.option_pools.get(&template).map_or(&[], Vec::as_slice)
     }
 
     pub(crate) fn enchant_profile(&self, template: u32) -> Option<i32> {

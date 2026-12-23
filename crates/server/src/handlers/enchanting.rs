@@ -241,7 +241,7 @@ pub(super) fn item_link(item: &Item, enchant: u32) -> String {
 }
 
 /// Level of an item at `enchant`, as the item windows show it.
-pub(super) fn item_level(catalog: &RuntimeCatalog, template: u32, enchant: u32) -> f32 {
+pub(crate) fn item_level(catalog: &RuntimeCatalog, template: u32, enchant: u32) -> f32 {
     tera_assets::equipment_item_level(template, enchant as i32)
         .unwrap_or_else(|| catalog.items.item_level(template).unwrap_or(0) as f32)
 }

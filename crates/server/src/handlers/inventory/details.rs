@@ -3,7 +3,10 @@
 //! and the paperdoll take their lists from here, so what is new on items is added in one place.
 
 use tera_database::{Item, SOCKETS};
-use tera_protocol::packets::ItemCrystalEntry;
+use tera_datacenter::RuntimeCatalog;
+use tera_protocol::packets::{ItemCrystalEntry, ItemPassivityEntry, ItemPassivitySetEntry};
+
+use crate::enchanting::item_level;
 
 pub(crate) struct ItemDetails<'a>(pub &'a Item);
 
@@ -22,6 +25,42 @@ impl ItemDetails<'_> {
             }
         }
         sockets
+    }
+
+    /// Both option sets of an item that drew some: the options, then the enchant effects, also
+    /// those above its enchant level. The client works out by itself which of them work.
+    pub fn option_sets(&self, catalog: &RuntimeCatalog) -> Vec<ItemPassivitySetEntry> {
+        let item = self.0;
+        if item.state.options.iter().all(Vec::is_empty) {
+            return Vec::new();
+        }
+        let level = |enchant| item_level(catalog, item.template, enchant);
+        let most = catalog.items.enchant_row(item.template);
+        let most = most.map_or(item.enchant, |(_, limit)| limit.max(item.enchant));
+        let (now, least, most) = (level(item.enchant), level(0), level(most));
+        let entry = |(index, lines): (u32, &Vec<i32>)| ItemPassivitySetEntry {
+            Passivities: catalog
+                .option_lines(item.template, lines)
+                .filter(|&(_, id)| id > 0)
+                .map(|(_, id)| ItemPassivityEntry { Id: id as u32 })
+                .collect(),
+            Index: index,
+            ItemLevel: now,
+            MinItemLevel: least,
+            MaxItemLevel: most,
+            ..Default::default()
+        };
+        (0..).zip(&item.state.options).map(entry).collect()
+    }
+
+    /// Index of the option set that works.
+    pub fn active_set(&self) -> i32 {
+        self.0.state.traits.active_set as i32
+    }
+
+    /// Option sets opened beside the first.
+    pub fn extra_sets(&self) -> i32 {
+        self.0.state.traits.extra_sets as i32
     }
 
     /// Template of the gear a crystal is bound to.

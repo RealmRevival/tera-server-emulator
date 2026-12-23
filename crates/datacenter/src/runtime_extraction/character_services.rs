@@ -34,6 +34,7 @@ pub(crate) fn write(
         &crafting_recipes(doc)?,
     )?;
     write_table(directory, counts, "enchant_profiles", &gear.profiles)?;
+    write_table(directory, counts, "passivity_pools", &gear.pools)?;
     write_table(directory, counts, "equipment_sets", &gear.sets)?;
     write_table(
         directory,

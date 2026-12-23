@@ -143,6 +143,11 @@ fn read_items(
             });
         }
         if kind.starts_with("EQUIP_") {
+            // Enchant scrolls carry the attribute too.
+            let pools = passivity_list(&row, "linkPassivityCategoryId");
+            if !pools.is_empty() {
+                items.option_pools.entry(id).or_insert(pools);
+            }
             let template = templates.get(&row.number("linkEquipmentId"));
             if let Some(sockets) = template.map(|gear| gear.sockets).filter(|&n| n > 0) {
                 items.sockets.entry(id).or_insert(sockets);

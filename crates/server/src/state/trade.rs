@@ -175,6 +175,19 @@ impl Online {
             .any(|item| stack.overlaps(StackRef::new(item.db_id, item.template)))
     }
 
+    /// The owner of item `db_id` and the offered amount, when the other side of the trade
+    /// `player` has open offers it.
+    pub(crate) fn offered_to(&self, player: i32, db_id: i64) -> Option<(i32, u32)> {
+        let (trade, own) = self
+            .trades
+            .open
+            .values()
+            .find_map(|trade| Some((trade, trade.side(player)?)))?;
+        let other = &trade.sides[1 - own];
+        let item = other.items.iter().find(|item| item.db_id == db_id)?;
+        Some((other.player, item.amount))
+    }
+
     /// Whether `requester` may invite `target` now.
     pub(crate) fn trade_refusal(&self, requester: i32, target: i32) -> Option<Refusal> {
         if requester == target {

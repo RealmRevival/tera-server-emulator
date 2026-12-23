@@ -21,6 +21,9 @@ pub struct WornItem {
     pub enchant: u32,
     /// Templates of the crystals in its sockets, in their order.
     pub crystals: Vec<u32>,
+    /// What it drew when it was made, of the set that works; empty for items that draw nothing
+    /// and for those made before options existed.
+    pub options: Vec<i32>,
 }
 
 /// Enchant data an item links to (`EquipmentEnchantData`).
@@ -73,12 +76,30 @@ impl EnchantProfile {
     }
 }
 
-/// A passivity an item has from enchant level `step` on, the same for every copy of the item.
+/// A passivity an item has from enchant level `step` on.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct EnchantEffect {
     pub(crate) step: u32,
+    /// The same for every copy of the item, or 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) passivity_id: i32,
+    /// The pool each copy draws its own from, or 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) pool: i32,
+}
+
+/// What an option or an enchant effect is drawn from (`EquipmentEnchantData` `Category`). A
+/// passivity that is listed several times is that much likelier.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub(crate) struct PassivityPool {
+    pub(crate) id: i32,
+    pub(crate) passivities: Vec<i32>,
+}
+
+fn is_zero(value: &i32) -> bool {
+    *value == 0
 }
 
 /// An equipment set (`EquipmentSetData`): what wearing enough of its items grants.
@@ -97,6 +118,85 @@ pub(crate) struct SetEffect {
 }
 
 impl RuntimeCatalog {
+    fn enchant_effects(&self, template: u32) -> &[EnchantEffect] {
+        self.items
+            .enchant_profile(template)
+            .and_then(|id| self.enchant_profiles.get(&id))
+            .map_or(&[], |profile| &profile.effects)
+    }
+
+    /// Draws both option sets of a new item `template`: its options, then its enchant effects,
+    /// with the fixed ones in their places. `draw` returns an index below its argument. `None`
+    /// for items that draw nothing.
+    ///
+    /// A pool that lists a passivity several times draws it that much more often. Within the
+    /// options, and within the enchant effects, no passivity comes twice.
+    pub fn roll_options(
+        &self,
+        template: u32,
+        mut draw: impl FnMut(usize) -> usize,
+    ) -> Option<[Vec<i32>; 2]> {
+        if !self.draws_options(template) {
+            return None;
+        }
+        let options = self.items.option_pools(template);
+        let effects = self.enchant_effects(template);
+        let mut pick = |pool: i32, taken: &[i32]| {
+            let pool = self.passivity_pools.get(&pool);
+            let left: Vec<i32> = pool
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|id| !taken.contains(id))
+                .collect();
+            // Zero keeps the places of the lines after it.
+            left.get(draw(left.len().max(1))).copied().unwrap_or(0)
+        };
+        let mut set = || {
+            let mut lines = Vec::with_capacity(options.len() + effects.len());
+            for &pool in options {
+                lines.push(pick(pool, &lines));
+            }
+            for effect in effects {
+                lines.push(if effect.pool == 0 {
+                    effect.passivity_id
+                } else {
+                    pick(effect.pool, &lines[options.len()..])
+                });
+            }
+            lines
+        };
+        Some([set(), set()])
+    }
+
+    /// Whether item `template` draws options or enchant effects when it is made.
+    pub fn draws_options(&self, template: u32) -> bool {
+        let drawn = |effect: &EnchantEffect| effect.pool != 0;
+        !self.items.option_pools(template).is_empty()
+            || self.enchant_effects(template).iter().any(drawn)
+    }
+
+    /// The options and enchant effects of an item that drew `lines`, each with the enchant level
+    /// it works from; 0 in a drawn place without a line.
+    ///
+    /// An emulator choice: an item that evolved keeps the lines its new form draws too, and has
+    /// the fixed effects of the new form instead of those of the old one.
+    pub fn option_lines<'a>(
+        &'a self,
+        template: u32,
+        lines: &'a [i32],
+    ) -> impl Iterator<Item = (u32, i32)> + 'a {
+        let options = self.items.option_pools(template).iter().map(|_| (0, 0));
+        let effects = self.enchant_effects(template).iter();
+        options
+            .chain(effects.map(|effect| (effect.step, effect.passivity_id)))
+            .enumerate()
+            .map(|(place, (step, fixed))| match fixed {
+                0 => (step, lines.get(place).copied().unwrap_or(0)),
+                fixed => (step, fixed),
+            })
+    }
+
     /// What item `template` is worth at an enchant level. Impact and balance keep their
     /// fraction; the other values are truncated.
     pub fn item_stats(&self, template: u32, enchant: u32) -> EquipmentCombatStats {
@@ -151,8 +251,8 @@ impl RuntimeCatalog {
         })
     }
 
-    /// Passivities of worn `gear`: for each item those of its crystals, its own and its enchant
-    /// effects up to its level, then the sets. Every worn item of a set is a piece, so two equal
+    /// Passivities of worn `gear`: for each item those of its crystals, its own, its options and
+    /// its enchant effects up to its level, then the sets. Every worn item of a set is a piece, so two equal
     /// rings are two pieces.
     pub fn gear_passivities(&self, gear: &[WornItem]) -> Vec<i32> {
         let mut passivities = Vec::new();
@@ -166,13 +266,9 @@ impl RuntimeCatalog {
             passivities.extend(crystals.flat_map(|crystal| &crystal.passivities));
             passivities.extend(self.items.passivities(template));
             passivities.extend(
-                self.items
-                    .enchant_profile(template)
-                    .and_then(|id| self.enchant_profiles.get(&id))
-                    .into_iter()
-                    .flat_map(|profile| &profile.effects)
-                    .filter(|effect| effect.step <= worn.enchant)
-                    .map(|effect| effect.passivity_id),
+                self.option_lines(template, &worn.options)
+                    .filter(|&(step, id)| step <= worn.enchant && id > 0)
+                    .map(|(_, id)| id),
             );
             if let Some(set) = self.items.equipment_set(template) {
                 *pieces.entry(set).or_default() += 1;
@@ -433,8 +529,8 @@ mod tests {
         let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
         let sword = |crystals: &[u32]| WornItem {
             template: 10,
-            enchant: 0,
             crystals: crystals.to_vec(),
+            ..Default::default()
         };
         // An unknown crystal grants nothing.
         let all = catalog.gear_passivities(&[sword(&[30, 31, 30, 31, 99]), sword(&[31])]);
@@ -445,5 +541,133 @@ mod tests {
         // What a skill grants comes before the gear.
         let once = catalog.first_of_each_kind([43].into_iter().chain(all));
         assert_eq!(once, [43, 40, 42, 40, 42, 1, 42, 1]);
+    }
+
+    /// Sword 10 draws two options, the second and third from one pool of two, and has effects at
+    /// +3 (drawn) and +6 (fixed). Its next form 11 has one option and one effect. Belt 12 has a
+    /// fixed effect only.
+    fn drawing() -> RuntimeCatalog {
+        let temp = tempfile::tempdir().unwrap();
+        for (file, text) in [
+            (
+                "item_metadata.json",
+                r#"{"equipment":{},"categories":{},"cooldowns":{},
+                    "option_pools":{"10":[100,200,200],"11":[100]},
+                    "enchant_profiles":{"10":1,"11":2,"12":3}}"#,
+            ),
+            (
+                "enchant_profiles.json",
+                r#"[{"Id":1,"Effects":[{"Step":3,"Pool":200},{"Step":6,"PassivityId":9}]},
+                    {"Id":2,"Effects":[{"Step":0,"Pool":100}]},
+                    {"Id":3,"Effects":[{"Step":0,"PassivityId":9}]}]"#,
+            ),
+            (
+                "passivity_pools.json",
+                r#"[{"Id":100,"Passivities":[1,1,1,1,1,1,2,2,2,3]},{"Id":200,"Passivities":[4,5]}]"#,
+            ),
+        ] {
+            std::fs::write(temp.path().join(file), text).unwrap();
+        }
+        RuntimeCatalog::from_cache(temp.path()).unwrap()
+    }
+
+    #[test]
+    fn options_are_drawn_by_weight_and_never_twice_in_a_block() {
+        let catalog = drawing();
+        // Every index of the first pool once: 1 has six of ten, 2 three and 3 one.
+        let mut first = Vec::new();
+        for index in 0..10 {
+            let mut draws = [index, 0, 0, 1].into_iter().cycle();
+            let sets = catalog.roll_options(10, |choices| draws.next().unwrap() % choices);
+            let [one, two] = sets.unwrap();
+            assert_eq!(one, two, "the same draws");
+            // The third line finds one passivity left, and the effect draws from both again.
+            assert_eq!(one[1..], [4, 5, 5, 9]);
+            first.push(one[0]);
+        }
+        assert_eq!(first, [1, 1, 1, 1, 1, 1, 2, 2, 2, 3]);
+        // The two sets are drawn on their own, with four draws each.
+        let mut draws = 0..;
+        let sets = catalog.roll_options(10, |choices| {
+            if draws.next().unwrap() < 4 {
+                0
+            } else {
+                choices - 1
+            }
+        });
+        assert_eq!(sets.unwrap(), [[1, 4, 5, 4, 9], [3, 5, 4, 5, 9]]);
+        for item in [12, 13] {
+            let drawn = catalog.roll_options(item, |_| panic!("nothing to draw"));
+            assert!(drawn.is_none());
+        }
+    }
+
+    #[test]
+    fn drawn_effects_work_from_their_enchant_level() {
+        let catalog = drawing();
+        let granted = |template, enchant, options: &[i32]| {
+            catalog.gear_passivities(&[WornItem {
+                template,
+                enchant,
+                options: options.to_vec(),
+                ..Default::default()
+            }])
+        };
+        let lines = [1, 4, 5, 5, 9];
+        assert_eq!(granted(10, 2, &lines), [1, 4, 5]);
+        assert_eq!(granted(10, 3, &lines), [1, 4, 5, 5]);
+        assert_eq!(granted(10, 6, &lines), lines);
+        // Made before options existed: the fixed effect only.
+        assert_eq!(granted(10, 6, &[]), [9]);
+        assert_eq!(granted(12, 0, &[]), [9]);
+        // The next form has a place for two of the lines.
+        assert_eq!(granted(11, 9, &lines), [1, 4]);
+        let shown: Vec<_> = catalog.option_lines(10, &lines).collect();
+        assert_eq!(shown, [(0, 1), (0, 4), (0, 5), (3, 5), (6, 9)]);
+    }
+
+    /// Weapon 88372 becomes 88639: both draw an option and an effect at +0, then 88372 has fixed
+    /// effects at +7, +8 and +9 and 88639 one at +3.
+    #[test]
+    fn an_evolved_item_has_the_fixed_effects_of_its_new_form() {
+        let temp = tempfile::tempdir().unwrap();
+        for (file, text) in [
+            (
+                "item_metadata.json",
+                r#"{"equipment":{},"categories":{},"cooldowns":{},
+                    "option_pools":{"88372":[100],"88639":[100]},
+                    "enchant_profiles":{"88372":20323,"88639":20340}}"#,
+            ),
+            (
+                "enchant_profiles.json",
+                r#"[{"Id":20323,"Effects":[{"Step":0,"Pool":200},{"Step":7,"PassivityId":1410172},
+                        {"Step":8,"PassivityId":1410173},{"Step":9,"PassivityId":1410174}]},
+                    {"Id":20340,"Effects":[{"Step":0,"Pool":200},{"Step":3,"PassivityId":1410181}]}]"#,
+            ),
+            (
+                "passivity_pools.json",
+                r#"[{"Id":100,"Passivities":[1,2]},{"Id":200,"Passivities":[4,5]}]"#,
+            ),
+        ] {
+            std::fs::write(temp.path().join(file), text).unwrap();
+        }
+        let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+        let [lines, _] = catalog.roll_options(88372, |choices| choices - 1).unwrap();
+        assert_eq!(lines, [2, 5, 1410172, 1410173, 1410174]);
+        let granted = |template, enchant, lines: &[i32]| {
+            catalog.gear_passivities(&[WornItem {
+                template,
+                enchant,
+                options: lines.to_vec(),
+                ..Default::default()
+            }])
+        };
+        assert_eq!(granted(88372, 7, &lines), [2, 5, 1410172]);
+        assert_eq!(granted(88639, 2, &lines), [2, 5]);
+        assert_eq!(granted(88639, 3, &lines), [2, 5, 1410181]);
+        assert_eq!(granted(88639, 9, &lines), [2, 5, 1410181]);
+        // Also when the old form had fewer lines, or none.
+        assert_eq!(granted(88639, 3, &lines[..2]), [2, 5, 1410181]);
+        assert_eq!(granted(88639, 3, &[]), [1410181]);
     }
 }

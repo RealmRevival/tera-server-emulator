@@ -43,6 +43,12 @@ fn worn_item(item: &Item) -> WornItem {
         template: item.template,
         enchant: item.enchant,
         crystals: item.state.crystals.iter().map(|one| one.item).collect(),
+        options: item
+            .state
+            .options
+            .get(item.state.traits.active_set as usize)
+            .cloned()
+            .unwrap_or_default(),
     }
 }
 

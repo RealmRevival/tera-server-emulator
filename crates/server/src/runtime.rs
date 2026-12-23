@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use crate::damage::{Roll, SplitMix};
 use crate::{
     NPC_TICK_MS, ServerConfig, fallbacks, handlers, http, npcs, online, party,
     session::{ServerContext, serve},
@@ -57,6 +58,21 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
         .db
         .lock()
         .bind_on_pickup(move |item| binding.items.binds_on_pickup(item))
+        .map_err(io::Error::other)?;
+    let catalog = config.catalog.clone();
+    config
+        .db
+        .lock()
+        .roll_options(move |item| {
+            // A seed of the operating system for every item, so no earlier one tells anything
+            // about the next.
+            let seed = getrandom::u64().map_err(|error| io::Error::other(error.to_string()))?;
+            let mut rng = SplitMix(seed);
+            Ok(catalog.roll_options(item, |choices| {
+                let last = i32::try_from(choices).unwrap_or(i32::MAX) - 1;
+                rng.between(0, last) as usize
+            }))
+        })
         .map_err(io::Error::other)?;
 
     let [listener, status_listener] = emu_runtime::bind_all([

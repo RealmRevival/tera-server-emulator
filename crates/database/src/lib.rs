@@ -93,6 +93,7 @@ impl Store {
         };
         store.limit_stacks(|_| u32::MAX)?;
         store.bind_on_pickup(|_| false)?;
+        store.roll_options(|_| Ok(None))?;
         Ok(store)
     }
 
@@ -116,6 +117,29 @@ impl Store {
             1,
             FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DIRECTONLY,
             move |context| Ok(binds(context.get(0)?)),
+        )
+    }
+
+    /// Sets what draws the two option sets of a new item. Everything that makes an item asks once
+    /// for it, in the transaction that makes it; a new store draws nothing. An SQL function like
+    /// [`Self::limit_stacks`], which answers with both sets as text.
+    pub fn roll_options(
+        &self,
+        roll: impl Fn(u32) -> std::io::Result<Option<[Vec<i32>; 2]>> + Send + 'static,
+    ) -> Result<()> {
+        let list = |lines: &[i32]| {
+            let lines: Vec<_> = lines.iter().map(i32::to_string).collect();
+            lines.join(",")
+        };
+        self.connection.create_scalar_function(
+            "roll_options",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DIRECTONLY,
+            move |context| {
+                let sets = roll(context.get(0)?)
+                    .map_err(|error| rusqlite::Error::UserFunctionError(error.into()))?;
+                Ok(sets.map(|[first, second]| format!("{};{}", list(&first), list(&second))))
+            },
         )
     }
 

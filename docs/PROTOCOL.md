@@ -1,5 +1,14 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Option sets of an item (2026-12-22)
+
+Read from the client's reader of an item entry; no desktop run has confirmed it. The item list, the tooltip and the paperdoll share it.
+
+- Number and offset of the sets are at 8 and 10 of an item entry. A set has 28 bytes: its own offset and that of the next, number and offset of its lines (4, 6), index (8), index of the masterwork bonus (12), and the item level now, at +0 and at the highest enchant (16, 20, 24). A line has 8 bytes with the passivity at 4.
+- The client skips lines of 0, so the order counts only among those sent: the options, then the enchant effects, also those above the enchant level. The meaning of the three levels is inferred.
+- The working set is at 62 of the item entry, the number of opened extra sets at 66. Both sets are always sent.
+- **Unknown:** the entry of `EquipmentStats` has 76 bytes in the client, not the 8 of the schema. The emulator sends none.
+
 ## Crystals and binding (contract 32) (2026-12-22)
 
 Read from the client's own packet writers and readers; no desktop run has confirmed it. There is no crystal packet: the answer to every change is the item list and the stats.

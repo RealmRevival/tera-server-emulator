@@ -6,16 +6,12 @@
 use std::io;
 
 use tera_database::{Container, Item};
+use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    dungeons,
-    inventory::details::ItemDetails,
-    online::WorkEvent,
-    persistence::{Database, with_database},
-    session::ServerContext,
-    social::system_message,
-    world::Visit,
+    dungeons, inventory::details::ItemDetails, online::WorkEvent, persistence::with_database,
+    session::ServerContext, social::system_message, world::Visit,
 };
 
 /// Bytes of the send counter and checksum some client packets carry after the header.
@@ -80,16 +76,20 @@ fn without_counter(code: u16, packet: &[u8]) -> Vec<u8> {
 
 /// Sends what `visit`'s player wears and their stats to the player `viewer`.
 pub async fn show(ctx: &ServerContext, visit: &Visit, viewer: i32, zoom: bool) -> io::Result<()> {
-    let info = describe(ctx.db.clone(), visit, zoom).await?.encode()?;
+    let info = describe(ctx, visit, zoom).await?.encode()?;
     if let Some(player) = ctx.players.lock().players.values().find(|p| p.id == viewer) {
         let _ = player.mailbox.try_send(info);
     }
     Ok(())
 }
 
-fn entry(item: &Item, owner: i32) -> PaperdollItem {
-    let [first, second, third, fourth, fifth] = ItemDetails(item).sockets();
+fn entry(item: &Item, owner: i32, catalog: &RuntimeCatalog) -> PaperdollItem {
+    let details = ItemDetails(item);
+    let [first, second, third, fourth, fifth] = details.sockets();
     PaperdollItem {
+        PassivitySets: details.option_sets(catalog),
+        PassivitySet: details.active_set(),
+        ExtraPassivitySets: details.extra_sets(),
         Id: item.template as i32,
         DbId: item.db_id as u64,
         OwnerId: owner as u64,
@@ -108,7 +108,12 @@ fn entry(item: &Item, owner: i32) -> PaperdollItem {
     }
 }
 
-async fn describe(db: Database, visit: &Visit, zoom: bool) -> io::Result<S_USER_PAPERDOLL_INFO> {
+async fn describe(
+    ctx: &ServerContext,
+    visit: &Visit,
+    zoom: bool,
+) -> io::Result<S_USER_PAPERDOLL_INFO> {
+    let (db, catalog) = (ctx.db.clone(), &ctx.catalog);
     let character = visit.character();
     let owner = character.Id;
     let dungeons = dungeons::entries_left(db.clone(), visit).await?;
@@ -138,7 +143,10 @@ async fn describe(db: Database, visit: &Visit, zoom: bool) -> io::Result<S_USER_
     let level = character.Level.clamp(1, tera_assets::max_level());
     let level_xp = visit.level_exp();
     Ok(S_USER_PAPERDOLL_INFO {
-        Items: equipment.iter().map(|item| entry(item, owner)).collect(),
+        Items: equipment
+            .iter()
+            .map(|item| entry(item, owner, catalog))
+            .collect(),
         Dungeons: dungeons
             .into_iter()
             .map(|row| PaperdollDungeon {

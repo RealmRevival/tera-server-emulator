@@ -39,7 +39,7 @@ impl Market {
             temp.path().join("item_metadata.json"),
             format!(
                 r#"{{"equipment":{{}},"categories":{{"{SWORD}":"dual"}},"cooldowns":{{}},
-                    "untradable":[{KEEPSAKE}]}}"#
+                    "untradable":[{KEEPSAKE}],"option_pools":{{"{SWORD}":[1]}}}}"#
             ),
         )
         .unwrap();
@@ -273,6 +273,70 @@ async fn a_trade_swaps_items_and_money_once_both_confirm() {
 
     // Both are free again.
     market.invite().await;
+    market.close().await;
+}
+
+#[tokio::test]
+async fn an_offered_item_shows_its_options_to_the_other_side_only_while_offered() {
+    let mut market = Market::open("").await;
+    let sword = {
+        let mut store = market.db.lock();
+        let bag = store.items(1, Container::Inventory).unwrap();
+        for (item, line) in [(&bag[2], 41), (&bag[3], 42)] {
+            let mut state = item.state.clone();
+            state.options = [vec![line], vec![line + 10]];
+            assert!(store.set_item_state(1, item.db_id, &state).unwrap());
+        }
+        bag[3].db_id as u64
+    };
+    let herbs = market.db.lock().items(2, Container::Inventory).unwrap()[1].db_id as u64;
+    let show = |item| C_SHOW_ITEM_TOOLTIP_EX {
+        Type: 20,
+        DbId: item,
+        ..Default::default()
+    };
+    // Boris asks for the sword of Alice, then for his own herbs: only those are described.
+    let id = market.begin().await;
+    for item in [sword, sword - 1, herbs] {
+        market.boris.send(show(item)).await;
+    }
+    let shown = market.boris.receive_next::<S_SHOW_ITEM_TOOLTIP>().await;
+    assert_eq!((shown.DbId, shown.OwnerId), (herbs, player_game_id(2)));
+
+    market.alice.send(add(id, 3, 1)).await;
+    market.boxes().await;
+    // The bound sword beside it is not offered.
+    for item in [sword - 1, sword] {
+        market.boris.send(show(item)).await;
+    }
+    let shown = market.boris.receive_next::<S_SHOW_ITEM_TOOLTIP>().await;
+    assert_eq!((shown.DbId, shown.OwnerId), (sword, player_game_id(1)));
+    assert_eq!((shown.Id, shown.Enchant, shown.Amount), (SWORD, 3, 1));
+    let lines: Vec<_> = shown.PassivitySets[0].Passivities.iter().collect();
+    assert_eq!((shown.PassivitySets.len(), lines.len()), (2, 1));
+    assert_eq!(lines[0].Id, 42);
+    // Of a stack only the offered part is told.
+    market.boris.send(add(id, 1, 1)).await;
+    market.boxes().await;
+    market.alice.send(show(herbs)).await;
+    let shown = market.alice.receive_next::<S_SHOW_ITEM_TOOLTIP>().await;
+    assert_eq!((shown.Amount, shown.AmountTotal), (1, 1));
+
+    // Nothing more once the trade is over.
+    market
+        .alice
+        .send(C_TRADE_BAG_CLOSE {
+            Requester: player_game_id(1),
+            Target: player_game_id(2),
+            Contract: id,
+        })
+        .await;
+    market.boris.receive_next::<S_CANCEL_CONTRACT>().await;
+    for item in [sword, herbs] {
+        market.boris.send(show(item)).await;
+    }
+    let shown = market.boris.receive_next::<S_SHOW_ITEM_TOOLTIP>().await;
+    assert_eq!((shown.DbId, shown.Amount), (herbs, 2));
     market.close().await;
 }
 
