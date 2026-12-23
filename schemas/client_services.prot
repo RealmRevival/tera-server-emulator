@@ -836,3 +836,24 @@ packet S_RESPONSE_CUSTOM_ABNORMALITY_INDICATOR_OPTION {
     bool Compressed = false;
     int32 Size = 0;
 }
+
+# The command /playtime.
+packet C_PLAY_TIME {
+}
+
+packet S_PLAY_TIME {
+    int32 Seconds;
+}
+
+# Looks for a character to write to. `Kind` was 1 in the only place that sends it.
+packet C_FINDNAME {
+    string Name;
+    int32 Kind;
+}
+
+# The client puts `Name` into the letter if `Kind` is 1. It does not read `Unk`.
+packet S_FINDNAME {
+    string Unk = "";
+    string Name;
+    int32 Kind;
+}

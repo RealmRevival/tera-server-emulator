@@ -196,3 +196,97 @@ async fn blocks_beat_requests_and_repeated_requests_stop() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn introductions_notes_and_the_time_played_are_kept() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    let clara = C_CREATE_USER {
+        Name: "Clara".into(),
+        ..Default::default()
+    };
+    assert!(db.lock().create("third", &clara).unwrap());
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("INSERT INTO character_play_time VALUES (1, 3600);")
+        .unwrap();
+    let (address, server) = host_test_world(db.clone(), Arc::default(), None, 3).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let limits = tera_database::FriendLimits {
+        entries: 10,
+        asks: 3,
+    };
+    db.lock().ask_friend(1, "Boris", "", &limits, 0).unwrap();
+    assert!(db.lock().accept_friend(2, "Alice").unwrap().is_some());
+    let introduce = |text: &str| C_CHANGE_MY_PROFILE { Text: text.into() };
+    alice.send(introduce(" Tank, evenings ")).await;
+    let own = alice.receive_next::<S_RESULT_CHANGE_MY_PROFILE>().await;
+    assert_eq!(own.Text, "Tank, evenings");
+    let news = boris.receive_next::<S_CHANGE_FRIEND_PROFILE>().await;
+    boris
+        .write(frame(opcode::C_UPDATE_FRIEND_INFO, &[]).unwrap())
+        .await;
+    let list = boris.receive_next::<S_FRIEND_LIST>().await;
+    assert_eq!(
+        (news.Text.as_str(), news.Id),
+        ("Tank, evenings", list.Friends[0].Id)
+    );
+    assert_eq!(list.Friends[0].TheirNote, "Tank, evenings");
+    assert_eq!(list.PersonalNote, "");
+
+    // A note about somebody blocked is kept; nobody writes into the list of somebody else.
+    boris
+        .send(C_BLOCK_USER {
+            Name: "Clara".into(),
+            ServerId: 2800,
+        })
+        .await;
+    let blocked = boris.receive_next::<S_USER_BLOCK_LIST>().await.BlockList;
+    for (client, memo) in [(&mut boris, "sells rocks"), (&mut alice, "is nice")] {
+        client
+            .send(C_EDIT_BLOCKED_USER_MEMO {
+                Memo: memo.into(),
+                Id: blocked[0].Id,
+                ServerId: 2800,
+            })
+            .await;
+        client.frames_so_far().await;
+    }
+    let kept = db.lock().blocked_users(2).unwrap();
+    assert_eq!(
+        (kept[0].name.as_str(), kept[0].memo.as_str()),
+        ("Clara", "sells rocks")
+    );
+
+    // The mail window finds names, whoever is offline too.
+    for (asked, found) in [("clara", Some("Clara")), ("Nobody", None)] {
+        alice
+            .send(C_FINDNAME {
+                Name: asked.into(),
+                Kind: 1,
+            })
+            .await;
+        if let Some(found) = found {
+            let answer = alice.receive_next::<S_FINDNAME>().await;
+            assert_eq!((answer.Name.as_str(), answer.Kind), (found, 1));
+        } else {
+            let missing = tera_protocol::sysmsg::format("SMT_CANNOT_SENDPARCEL_NO_RECEIVER", &[]);
+            let answer = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+            assert_eq!(answer.Message, missing);
+        }
+    }
+
+    alice.send(C_PLAY_TIME {}).await;
+    let played = alice.receive_next::<S_PLAY_TIME>().await.Seconds;
+    assert!((3_600..3_700).contains(&played), "{played}");
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    drop(alice);
+    let mut clara = TestClient::connect(address, "third", 3).await;
+    clara.send(C_PLAY_TIME {}).await;
+    assert!(clara.receive_next::<S_PLAY_TIME>().await.Seconds < 100);
+    drop((boris, clara));
+    server.await.unwrap();
+    assert!(db.lock().play_time(1).unwrap() > 3_600);
+}

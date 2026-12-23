@@ -21,6 +21,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Guild masters write a text for the guild finder and choose who can join. Players without a guild can register a message, and guilds invite them from the list.
 - The menu over a name opens for party members and names in the chat, also of players far away or offline.
 - Buttons for things this server does not have yet say that the service is unavailable instead of doing nothing.
+- The mail window finds names, friends read your introduction, notes on blocked players are kept, saved places can be renamed, and /playtime works.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

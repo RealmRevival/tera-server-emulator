@@ -135,6 +135,8 @@ pub struct Visit {
     pub(crate) name_questions: Allowance,
     /// When the player was last told that a service is unavailable.
     pub(crate) notices: crate::handlers::unavailable::Notices,
+    /// Since when the character plays.
+    since: tokio::time::Instant,
     /// What ends go by, and the only time to send to a client.
     pub(crate) clock: tera_database::Clock,
     /// The skills the character may start, once its skill list went out.
@@ -393,6 +395,7 @@ struct Farewell {
     resting: Vec<(i32, i64)>,
     /// Skills that cool down, the same way.
     cooldowns: Vec<(u32, i64)>,
+    seconds_played: i64,
 }
 
 impl Farewell {
@@ -421,6 +424,9 @@ impl Farewell {
     fn save(&self, db: &mut tera_database::Store) {
         if self.phase != VisitPhase::Selected {
             crate::gathering::on_logout(db, self.id);
+            if let Err(error) = db.add_play_time(self.id, self.seconds_played) {
+                tracing::error!("Failed to save the time played: {error}");
+            }
         }
         if self.gold > 0 {
             let gold = crate::npcs::GOLD_ITEM_ID;
@@ -545,7 +551,13 @@ impl Visit {
             drops,
             resting: self.combat.resting_passivities(),
             cooldowns: self.combat.running_cooldowns(),
+            seconds_played: self.seconds_played(),
         }
+    }
+
+    /// How long this visit has lasted.
+    pub(crate) fn seconds_played(&self) -> i64 {
+        i64::try_from(self.since.elapsed().as_secs()).unwrap_or(i64::MAX)
     }
 }
 
@@ -714,6 +726,7 @@ impl Visit {
                 tooltips: Allowance::new(60.0, 20.0),
                 name_questions: Allowance::new(10.0, 1.0),
                 notices: Default::default(),
+                since: tokio::time::Instant::now(),
                 clock: store.clock(),
                 startable: None,
                 quest: QuestSession {

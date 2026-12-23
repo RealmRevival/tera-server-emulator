@@ -7,6 +7,8 @@ use crate::Store;
 pub struct Contact {
     pub id: u32,
     pub name: String,
+    /// The note of who blocks them.
+    pub memo: String,
 }
 
 impl Store {
@@ -14,16 +16,29 @@ impl Store {
     pub fn blocked_users(&self, owner: i32) -> Result<Vec<Contact>> {
         self.connection
             .prepare_cached(
-                "SELECT id, blocked_name FROM character_blocked_users
+                "SELECT id, blocked_name, COALESCE(memo, '') FROM character_blocked_users
+                 LEFT JOIN character_blocked_user_memos ON block_id = id
                  WHERE character_id = ?1 ORDER BY id",
             )?
             .query_map([owner], |row| {
                 Ok(Contact {
                     id: row.get(0)?,
                     name: row.get(1)?,
+                    memo: row.get(2)?,
                 })
             })?
             .collect()
+    }
+
+    /// Changes the note of `owner` about the player of block `id`.
+    pub fn set_block_memo(&self, owner: i32, id: u32, memo: &str) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO character_blocked_user_memos(block_id, memo)
+             SELECT id, ?3 FROM character_blocked_users WHERE id = ?2 AND character_id = ?1
+             ON CONFLICT(block_id) DO UPDATE SET memo = excluded.memo",
+            params![owner, id, memo],
+        )?;
+        Ok(())
     }
 
     pub fn unblock_user(&self, owner: i32, id: u32) -> Result<bool> {
@@ -112,7 +127,45 @@ impl Store {
         )? != 0)
     }
 
-    /// The text a character shows its friends.
+    /// What friends read about a character.
+    pub fn introduction(&self, owner: i32) -> Result<String> {
+        let mut query = self
+            .connection
+            .prepare_cached("SELECT text FROM character_introductions WHERE character_id = ?1")?;
+        let text = query.query_row([owner], |row| row.get(0)).optional()?;
+        Ok(text.unwrap_or_default())
+    }
+
+    pub fn set_introduction(&self, owner: i32, text: &str) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO character_introductions(character_id, text) VALUES (?1, ?2)
+             ON CONFLICT(character_id) DO UPDATE SET text = excluded.text",
+            params![owner, text],
+        )?;
+        Ok(())
+    }
+
+    /// The seconds a character had spent in the world at its last logout.
+    pub fn play_time(&self, id: i32) -> Result<i64> {
+        let mut query = self
+            .connection
+            .prepare_cached("SELECT seconds FROM character_play_time WHERE character_id = ?1")?;
+        let seconds = query.query_row([id], |row| row.get(0)).optional()?;
+        Ok(seconds.unwrap_or(0))
+    }
+
+    /// Adds to the time in the world. A character deleted in the meantime gets none.
+    pub fn add_play_time(&self, id: i32, seconds: i64) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO character_play_time(character_id, seconds)
+             SELECT id, ?2 FROM characters WHERE id = ?1
+             ON CONFLICT(character_id) DO UPDATE SET seconds = seconds + excluded.seconds",
+            params![id, seconds],
+        )?;
+        Ok(())
+    }
+
+    /// The text in the window of a character.
     pub fn description(&self, owner: i32) -> Result<String> {
         Ok(self
             .connection

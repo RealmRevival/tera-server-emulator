@@ -288,6 +288,22 @@ packet S_MY_DESCRIPTION {
     string Text;
 }
 
+# The introduction in the friends window, which friends see; the description above belongs to the
+# window of the own character.
+packet C_CHANGE_MY_PROFILE {
+    string Text;
+}
+
+packet S_RESULT_CHANGE_MY_PROFILE {
+    string Text;
+}
+
+# A friend has a new introduction; the client looks the friend up in its list.
+packet S_CHANGE_FRIEND_PROFILE {
+    string Text;
+    uint32 Id;
+}
+
 packet C_ADD_FRIEND {
     string Name;
     string Message = "";
@@ -345,6 +361,13 @@ packet S_USER_BLOCK_LIST {
 
 packet C_BLOCK_USER {
     string Name = "";
+    uint32 ServerId;
+}
+
+# The client shows the new note by itself.
+packet C_EDIT_BLOCKED_USER_MEMO {
+    string Memo;
+    uint32 Id;
     uint32 ServerId;
 }
 

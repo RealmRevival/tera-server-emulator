@@ -468,6 +468,15 @@ impl Store {
         Ok(true)
     }
 
+    /// Renames the saved position at `index`.
+    pub fn rename_teleport_position(&self, owner: i32, index: i32, name: &str) -> Result<()> {
+        self.connection.execute(
+            "UPDATE character_teleport_positions SET name=?3 WHERE character_id=?1 AND slot=?2",
+            params![owner, index, name],
+        )?;
+        Ok(())
+    }
+
     /// Removes the saved position at `index` and closes the gap.
     pub fn delete_teleport_position(&mut self, owner: i32, index: i32) -> Result<bool> {
         let tx = self

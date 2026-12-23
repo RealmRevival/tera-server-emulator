@@ -36,6 +36,8 @@ pub struct Friend {
     /// Whether the owner sees who the friend is and whether they are online: not before the
     /// request is accepted, and not when the friend blocks the owner.
     pub shown: bool,
+    /// What the friend writes about themselves.
+    pub introduction: String,
 }
 
 /// The other side of a friendship.
@@ -88,7 +90,10 @@ impl Store {
                         NOT EXISTS(SELECT 1 FROM character_blocked_users b
                                    JOIN characters friend ON friend.id = b.character_id
                                    JOIN characters me ON me.name = b.blocked_name
-                                   WHERE friend.name = f.friend_name AND me.id = f.character_id)
+                                   WHERE friend.name = f.friend_name AND me.id = f.character_id),
+                        COALESCE((SELECT i.text FROM character_introductions i
+                                  JOIN characters c ON c.id = i.character_id
+                                  WHERE c.name = f.friend_name), '')
                  FROM character_friends f LEFT JOIN character_friend_details d ON d.friend_id = f.id
                  WHERE f.character_id = ?1 ORDER BY f.id",
             )?
@@ -100,6 +105,7 @@ impl Store {
                     kind,
                     memo: row.get(3)?,
                     shown: kind == FriendKind::Friends && row.get(4)?,
+                    introduction: row.get(5)?,
                 })
             })?
             .collect()

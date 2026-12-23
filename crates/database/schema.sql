@@ -397,6 +397,16 @@ CREATE TABLE IF NOT EXISTS character_descriptions (
     character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     text TEXT NOT NULL
 );
+-- What friends read about a character in the friends window.
+CREATE TABLE IF NOT EXISTS character_introductions (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    text TEXT NOT NULL
+);
+-- Seconds in the world, counted at each logout.
+CREATE TABLE IF NOT EXISTS character_play_time (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    seconds INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS character_blocked_users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     character_id INTEGER NOT NULL,
@@ -404,6 +414,10 @@ CREATE TABLE IF NOT EXISTS character_blocked_users (
     UNIQUE(character_id, blocked_name)
 );
 CREATE INDEX IF NOT EXISTS idx_blocked_char ON character_blocked_users(character_id);
+CREATE TABLE IF NOT EXISTS character_blocked_user_memos (
+    block_id INTEGER PRIMARY KEY REFERENCES character_blocked_users(id) ON DELETE CASCADE,
+    memo TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS character_quests (
     character_id INTEGER NOT NULL,

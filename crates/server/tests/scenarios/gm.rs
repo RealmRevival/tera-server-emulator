@@ -117,6 +117,17 @@ async fn saved_positions_teleport_players() {
     alice.receive_next::<S_LOAD_TELEPORT_TO_POS_LIST>().await;
     let list = alice.receive_next::<S_LOAD_TELEPORT_TO_POS_LIST>().await;
     assert_eq!(list.Locations.len(), 2);
+    for (index, name) in [(0, " Cottage "), (0, "  "), (7, "Nowhere")] {
+        alice
+            .send(C_RENAME_TELEPORT_TO_POS_LIST {
+                Name: name.into(),
+                Index: index,
+            })
+            .await;
+        let list = alice.receive_next::<S_LOAD_TELEPORT_TO_POS_LIST>().await;
+        let names = Vec::from_iter(list.Locations.iter().map(|place| place.Name.as_str()));
+        assert_eq!(names, ["Cottage", "Camp"]);
+    }
     alice.send(C_DELETE_TELEPORT_TO_POS_LIST { Index: 0 }).await;
     let list = alice.receive_next::<S_LOAD_TELEPORT_TO_POS_LIST>().await;
     assert_eq!(list.Locations.len(), 1);

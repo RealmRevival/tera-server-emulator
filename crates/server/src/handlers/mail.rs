@@ -128,6 +128,27 @@ pub async fn dispatch(
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
     let owner = visit.character().Id;
     match code {
+        opcode::C_FINDNAME => {
+            let request = C_FINDNAME::decode(packet)?;
+            if !visit.name_questions.allows(tokio::time::Instant::now()) {
+                return Ok(Some(Vec::new()));
+            }
+            let found = with_database(db, move |db| {
+                let id = db.character_named(request.Name.trim());
+                id.and_then(|id| id.map_or(Ok(None), |id| db.character_name(id)))
+                    .map_err(io::Error::other)
+            })
+            .await?;
+            let Some(name) = found else {
+                return system_message("SMT_CANNOT_SENDPARCEL_NO_RECEIVER", &[]).map(Some);
+            };
+            let answer = S_FINDNAME {
+                Name: name,
+                Kind: request.Kind,
+                ..Default::default()
+            };
+            Ok(Some(vec![answer.encode()?]))
+        }
         opcode::C_REQUEST_CONTRACT => {
             if C_REQUEST_CONTRACT::decode(packet)?.Type != CONTRACT {
                 return Ok(None);

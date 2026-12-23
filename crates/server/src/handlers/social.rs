@@ -65,6 +65,9 @@ fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>
             Id: row.id,
             ..Default::default()
         };
+        if row.shown {
+            entry.TheirNote = row.introduction;
+        }
         if row.shown
             && let Some(player) = find_player(players, &entry.Name)
         {
@@ -89,7 +92,7 @@ fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>
         .encode()?,
         S_FRIEND_LIST {
             Friends: friends,
-            PersonalNote: db.description(owner).map_err(io::Error::other)?,
+            PersonalNote: db.introduction(owner).map_err(io::Error::other)?,
         }
         .encode()?,
         S_UPDATE_FRIEND_INFO { Friends: states }.encode()?,
@@ -107,6 +110,35 @@ fn tell_friend(
         frames.extend(friend_list(db, players, peer.character)?);
         for frame in frames {
             let _ = online.mailbox.try_send(frame);
+        }
+    }
+    Ok(())
+}
+
+/// Tells the friends who are online what `owner` writes about themselves now.
+fn tell_introduction(
+    db: &Store,
+    players: &Players,
+    (owner, name): (i32, &str),
+    text: &str,
+) -> io::Result<()> {
+    for friend in db.friends(owner).map_err(io::Error::other)? {
+        if friend.kind != FriendKind::Friends {
+            continue;
+        }
+        let Some(online) = find_player(players, &friend.name) else {
+            continue;
+        };
+        let theirs = db.friends(online.id).map_err(io::Error::other)?;
+        let entry = theirs
+            .iter()
+            .find(|row| row.shown && row.name.eq_ignore_ascii_case(name));
+        if let Some(entry) = entry {
+            let news = S_CHANGE_FRIEND_PROFILE {
+                Text: text.into(),
+                Id: entry.id,
+            };
+            let _ = online.mailbox.try_send(news.encode()?);
         }
     }
     Ok(())
@@ -191,6 +223,7 @@ fn block_list(db: &Store, players: &Players, owner: i32) -> io::Result<Vec<u8>> 
             let mut entry = BlockedUserEntry {
                 Id: row.id,
                 Name: row.name,
+                MyNote: row.memo,
                 ..Default::default()
             };
             if let Some(player) = player {
@@ -299,6 +332,20 @@ pub async fn dispatch(
                 let text = shortened(&request.Text, DESCRIPTION);
                 db.set_description(owner, &text).map_err(io::Error::other)?;
                 replies.push(S_MY_DESCRIPTION { Text: text }.encode()?);
+            }
+            opcode::C_CHANGE_MY_PROFILE => {
+                let request = C_CHANGE_MY_PROFILE::decode(&packet)?;
+                let text = shortened(&request.Text, DESCRIPTION);
+                db.set_introduction(owner, &text)
+                    .map_err(io::Error::other)?;
+                tell_introduction(db, &players, (owner, &owner_name), &text)?;
+                replies.push(S_RESULT_CHANGE_MY_PROFILE { Text: text }.encode()?);
+            }
+            opcode::C_EDIT_BLOCKED_USER_MEMO => {
+                let request = C_EDIT_BLOCKED_USER_MEMO::decode(&packet)?;
+                let memo = shortened(&request.Memo, DESCRIPTION);
+                db.set_block_memo(owner, request.Id, &memo)
+                    .map_err(io::Error::other)?;
             }
             opcode::C_BLOCK_USER => {
                 let request = C_BLOCK_USER::decode(&packet)?;
