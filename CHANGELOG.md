@@ -10,6 +10,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The leader of a matched party can ask for more members while its dungeon is running.
 - Merchants in Highwatch and Exodor take Vanguard and reputation points.
 - Merchants take tokens such as Black Core Nodules and Downy Fur.
+- The dressing room sells weapons and costumes for Vanguard points.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.

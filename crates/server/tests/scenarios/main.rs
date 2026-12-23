@@ -34,6 +34,7 @@ mod combat;
 mod companions;
 mod crystals;
 mod dismantling;
+mod dressing_room;
 mod duels;
 mod enchanting;
 mod fallback_usage;

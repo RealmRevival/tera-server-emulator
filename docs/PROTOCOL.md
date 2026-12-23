@@ -118,8 +118,13 @@ Read from the client's own packet writers and handlers; no desktop run has confi
 | its goods (30 bytes) | item, price, grade it takes, and the 14 bytes for limits that token shops have |
 | `S_POINT_STORE_BASKET` (32 bytes and items) | whole stacks, player, contract, points, grade, cost |
 | `C_REQUEST_REPUTATION_STORE_TELEPORT` (12 bytes) | prefix only: the button of the request window |
+| `S_REQUEST_STYLE_SHOP_MARK_PRODUCTLIST` | products of the dressing room (contract 77), after `S_REQUEST_CONTRACT`; 36 bytes and a text each: text for the time before the sale, badge, item, begin of the sale (64-bit), price, a byte for "in preparation", discount in percent, sale type, an unknown byte |
+| `C_STYLE_SHOP_BUY_REPUTATION_ITEM` (16 bytes) | prefix, item |
+| `S_SUCCESS_STYLE_SHOP_BUY_REPUTATION_ITEM` | empty; the answer to a purchase. A refusal is only a system message |
 
-The rest is as in token shops: `S_ACCEPT_CONTRACT` ends the contract after a purchase, and the client asks for the next one with the menu in the data. The points left come with `S_UPDATE_NPCGUILD`.
+Sale type 0 is the web shop with price and discount, 2 is for points: then the client ignores the price in the packet and reads `ReputationItem` for reputation 609.
+
+The point shops of merchants work as token shops do: `S_ACCEPT_CONTRACT` ends the contract after a purchase, and the client asks for the next one with the menu in the data. The points left come with `S_UPDATE_NPCGUILD`.
 
 ## Skill polishing, contract types 97 and 98 (2026-12-22)
 

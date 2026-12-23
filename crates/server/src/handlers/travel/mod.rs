@@ -190,6 +190,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         expansion,
         parcel,
         ingame_store,
+        dressing_room,
         polishing,
         travel: _,
         pegasus_map: _,
@@ -213,6 +214,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         (dismantling::CONTRACT, dismantling.map(|open| open.id)),
         (expansion::CONTRACT, expansion),
         (mail::CONTRACT, parcel.map(|open| open.id)),
+        (crate::handlers::dressing_room::CONTRACT_TYPE, dressing_room),
         (ingame_store::CONTRACT_TYPE, ingame_store),
     ] {
         if let Some(id) = open {

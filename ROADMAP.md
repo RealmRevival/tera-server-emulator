@@ -54,8 +54,9 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 - [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
 - [x] Shops that take reputation points.
 - [x] Merchants that take tokens.
+- [x] Costumes for Vanguard points in the dressing room.
 - [ ] Mystery merchants: a stock that changes, and limits per account.
-- [ ] Reputation shops on desktop: both windows of Highwatch, a second purchase, the button of the request window. Elite points, which many requests pay.
+- [ ] Reputation shops on desktop: the dressing room, both windows of Highwatch, a second purchase, the button of the request window. Elite points, which many requests pay.
 - [ ] What nothing can use yet and shops hold back: boxes, cards, dyes, recipes (`services/point_shops.tsv`).
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
 - [x] Dungeons through the matching window: ready parties, matching by role, joining a running dungeon, their own copy, one entry per run and the way back.
