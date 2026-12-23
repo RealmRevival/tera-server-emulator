@@ -170,9 +170,9 @@ impl Online {
         let frame = guild_name(id, tag.as_ref())?;
         if let Some(player) = self.players.get_mut(&id) {
             let avatar = Arc::make_mut(&mut player.avatar);
-            (avatar.GuildName, avatar.GuildRank) = tag
+            (avatar.GuildName, avatar.GuildRank, avatar.GuildLogo) = tag
                 .as_ref()
-                .map(|tag| (tag.name.clone(), tag.rank.clone()))
+                .map(|tag| (tag.name.clone(), tag.rank.clone(), tag.emblem.clone()))
                 .unwrap_or_default();
         }
         if let Some(session) = self.guilds.sessions.get_mut(&id) {
@@ -227,12 +227,13 @@ impl Online {
 }
 
 fn guild_name(id: i32, tag: Option<&GuildTag>) -> io::Result<Vec<u8>> {
-    let (guild, rank) = tag
-        .map(|tag| (tag.name.clone(), tag.rank.clone()))
+    let (guild, rank, emblem) = tag
+        .map(|tag| (tag.name.clone(), tag.rank.clone(), tag.emblem.clone()))
         .unwrap_or_default();
     S_GUILD_NAME {
         Guild: guild,
         Rank: rank,
+        Emblem: emblem,
         GameId: game_id(id),
         ..Default::default()
     }

@@ -38,6 +38,17 @@ pub(super) async fn run(
                 frames,
             ))
         }
+        "remove_guildlogo" => {
+            let guild = args.text(0);
+            match crate::handlers::guild::remove_emblem(ctx, guild).await? {
+                Some(true) => Ok(Outcome::done(
+                    format!("{guild} has no emblem any more."),
+                    Vec::new(),
+                )),
+                Some(false) => Ok(Outcome::fail(format!("{guild} has no emblem."))),
+                None => Ok(Outcome::fail(format!("There is no guild called {guild}."))),
+            }
+        }
         "whereis" | "showpos" => {
             let (zone, [x, y, z]) = visit.location();
             Ok(Outcome::done(

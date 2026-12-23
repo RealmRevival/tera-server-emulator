@@ -4,6 +4,7 @@
 
 mod adverts;
 mod applications;
+mod emblems;
 
 pub use adverts::{Advert, Adverts, Wish};
 pub use applications::{Application, Applied};
@@ -58,6 +59,8 @@ pub struct GuildTag {
     pub name: String,
     pub rank_id: i32,
     pub rank: String,
+    /// The name of the guild's emblem, empty without one.
+    pub emblem: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,6 +150,8 @@ pub struct FoundGuild {
     pub id: i32,
     pub name: String,
     pub accounts: i32,
+    /// The name of the emblem, empty without one.
+    pub emblem: String,
     pub recruiting: Recruiting,
 }
 
@@ -168,6 +173,8 @@ pub struct Guild {
     pub funds: i64,
     pub announcement: String,
     pub founded: i64,
+    /// The name of the emblem, empty without one.
+    pub emblem: String,
     pub recruiting: Recruiting,
     pub ranks: Vec<GuildRank>,
     /// Members by character ID.
@@ -445,7 +452,8 @@ impl Store {
     }
 
     pub fn guild_tag(&self, character: i32) -> Result<Option<GuildTag>> {
-        self.connection
+        let tag = self
+            .connection
             .prepare_cached(
                 "SELECT g.id, g.name, r.id, r.name FROM guild_members m
                  JOIN guilds g ON g.id = m.guild_id
@@ -458,9 +466,17 @@ impl Store {
                     name: row.get(1)?,
                     rank_id: row.get(2)?,
                     rank: row.get(3)?,
+                    emblem: String::new(),
                 })
             })
-            .optional()
+            .optional()?;
+        match tag {
+            Some(tag) => Ok(Some(GuildTag {
+                emblem: emblems::emblem_name(&self.connection, tag.guild)?,
+                ..tag
+            })),
+            None => Ok(None),
+        }
     }
 
     /// Whether the rank of `character` may invite players.
@@ -528,6 +544,7 @@ impl Store {
                         id: row.get(0)?,
                         name: row.get(1)?,
                         accounts: 0,
+                        emblem: String::new(),
                         recruiting: recruiting_in(row, 3)?,
                     };
                     Ok((guild, row.get(2)?))
@@ -553,8 +570,11 @@ impl Store {
         let page = usize::try_from(page).unwrap_or(1).clamp(1, pages.max(1));
         let shown = found.into_iter().skip((page - 1) * per_page).take(per_page);
         let guilds = shown.map(|guild| {
-            let accounts = self.guild_accounts(guild.id)?;
-            Ok(FoundGuild { accounts, ..guild })
+            Ok(FoundGuild {
+                accounts: self.guild_accounts(guild.id)?,
+                emblem: emblems::emblem_name(&self.connection, guild.id)?,
+                ..guild
+            })
         });
         Ok(FoundGuilds {
             guilds: guilds.collect::<Result<_>>()?,
@@ -625,6 +645,7 @@ impl Store {
                     funds: row.get(5)?,
                     announcement: row.get(6)?,
                     founded: row.get(7)?,
+                    emblem: String::new(),
                     recruiting: Recruiting::default(),
                     ranks: Vec::new(),
                     members: Vec::new(),
@@ -635,6 +656,7 @@ impl Store {
             return Ok(None);
         };
         guild.recruiting = recruiting(&self.connection, id)?;
+        guild.emblem = emblems::emblem_name(&self.connection, id)?;
         guild.ranks = self
             .connection
             .prepare_cached(

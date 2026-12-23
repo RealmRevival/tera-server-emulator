@@ -174,6 +174,7 @@ async fn run(
         trace_work_travel,
         movement_checks,
         small_parties,
+        guild_emblems,
         timing_path,
         fallback_path,
         profile_path,
@@ -381,6 +382,7 @@ async fn run(
             trace_work_travel,
             movement_checks,
             small_parties,
+            guild_emblems,
             timing: timing.clone(),
             login_deadline,
         };

@@ -253,6 +253,7 @@ The GF server uses the world rules compiled from [assets/world](../assets/world/
 | `TERA_DB_PATH` | SQLite database, default `data/tera.db`. |
 | `TERA_IDENTIFY_GEAR` | `1` lets all gear draw its options at once and identifies stored gear at the start, for clients in which the option window does not work. |
 | `TERA_SMALL_PARTIES` | `1` lets parties that are not full, and lone players, enter the dungeons of the matching window at once and with any roles. In the launcher: "Small parties in dungeons". |
+| `TERA_NO_GUILD_EMBLEMS` | `1` stops guild masters from uploading emblems; those that are there stay. In the launcher: "No guild emblems". |
 | `TERA_SOLO_ZONES` | Comma-separated zone IDs that get a private world instance per visit. |
 | `TERA_WORLD_CONTENT_PATH` | JSON file with NPC phases, fallback placements, work effects, visual bindings and teleport destinations; replaces the tables and corrections. |
 | `TERA_GAMEPLAY_RULES_PATH` | JSON file with storefronts, gathering nodes, quest actors and other local rules (below). |

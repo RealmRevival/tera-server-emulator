@@ -545,6 +545,8 @@ impl Registry {
             C_REQUEST_SET_GUILD_WANTED_WRITING => C_REQUEST_SET_GUILD_WANTED_WRITING => Guild,
             C_REQUEST_GUILD_WANTED_WRITING_LIST => GuildAdvertListPacket => Guild,
             C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE => C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE => Guild,
+            C_UPDATE_GUILD_LOGO => C_UPDATE_GUILD_LOGO => Guild,
+            C_REQUEST_IMAGE_DATA => C_REQUEST_IMAGE_DATA => Guild,
             C_APPLY_GUILD => C_APPLY_GUILD => Guild,
             C_GUILD_APPLY_LIST => GuildApplyListPacket => Guild,
             C_GUILD_APPLY_LIST_PAGE => C_GUILD_APPLY_LIST_PAGE => Guild,

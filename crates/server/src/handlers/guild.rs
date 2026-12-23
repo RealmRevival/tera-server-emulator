@@ -6,6 +6,7 @@
 
 mod adverts;
 mod applications;
+mod emblem;
 mod frames;
 mod manage;
 mod search;
@@ -26,6 +27,7 @@ use crate::{
     social::system_message,
 };
 
+pub(crate) use emblem::remove_emblem;
 use frames::{CHANGED, unix_now};
 
 type Frames = Vec<Vec<u8>>;
@@ -363,6 +365,15 @@ pub async fn dispatch(
         opcode::C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE => {
             let page = C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE::decode(packet)?.Page;
             in_hall(ctx, move |hall| hall.adverts(player, page)).await
+        }
+        opcode::C_UPDATE_GUILD_LOGO => {
+            let picture = C_UPDATE_GUILD_LOGO::decode(packet)?.Data;
+            let uploads = ctx.guild_emblems;
+            in_hall(ctx, move |hall| hall.set_emblem(player, &picture, uploads)).await
+        }
+        opcode::C_REQUEST_IMAGE_DATA => {
+            let name = C_REQUEST_IMAGE_DATA::decode(packet)?.Name;
+            in_hall(ctx, move |hall| hall.picture(&name)).await
         }
         opcode::C_APPLY_GUILD => {
             let request = C_APPLY_GUILD::decode(packet)?;

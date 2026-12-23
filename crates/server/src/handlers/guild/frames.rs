@@ -47,6 +47,7 @@ pub(super) fn info(
         Accounts: accounts as i32,
         AccountLimit: tera_assets::guild_joining().accounts as i32,
         Introduction: guild.recruiting.introduction.clone(),
+        Emblem: guild.emblem.clone(),
         PlayStyle: guild.recruiting.play_style,
         MinLevel: guild.recruiting.min_level,
         MaxLevel: guild.recruiting.max_level,
@@ -243,6 +244,7 @@ mod tests {
             funds: 0,
             announcement: String::new(),
             founded: 5,
+            emblem: String::new(),
             recruiting: tera_database::Recruiting::default(),
             ranks: vec![GuildRank {
                 id: 1,

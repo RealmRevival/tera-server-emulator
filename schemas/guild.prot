@@ -258,6 +258,12 @@ packet S_REPLY_GUILD_WANTED_WRITING_LIST {
     int32 Pages;
 }
 
+# A picture the client asked for, in its own format.
+packet S_IMAGE_DATA {
+    string Name;
+    bytes Data;
+}
+
 packet S_REQUEST_INVITE_GUILD_TAG {
     int32 Invitations;
 }
@@ -355,6 +361,16 @@ packet C_REQUEST_SET_GUILD_WANTED_WRITING {
 
 packet C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE {
     int32 Page;
+}
+
+# The emblem as the client's picture format; empty to take it away.
+packet C_UPDATE_GUILD_LOGO {
+    bytes Data;
+}
+
+# Asks for a picture whose name another packet carried, such as `S_GUILD_NAME.Emblem`.
+packet C_REQUEST_IMAGE_DATA {
+    string Name;
 }
 
 packet C_APPLY_GUILD {

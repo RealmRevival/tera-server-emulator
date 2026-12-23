@@ -17,6 +17,10 @@ struct GuildWorld {
 
 impl GuildWorld {
     async fn host(connections: usize) -> Self {
+        Self::host_with(connections, true).await
+    }
+
+    async fn host_with(connections: usize, emblems: bool) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("test.db");
         let db = empty_inventory_fixture(&path);
@@ -42,7 +46,7 @@ impl GuildWorld {
             ),
         );
         let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
-        let world = Self::with(db, catalog, connections, temp).await;
+        let world = Self::with(db, catalog, connections, temp, emblems).await;
         world.sql(&format!("UPDATE characters SET level = 8, money = {PURSE}"));
         world
     }
@@ -52,8 +56,17 @@ impl GuildWorld {
         catalog: Arc<RuntimeCatalog>,
         connections: usize,
         temp: tempfile::TempDir,
+        emblems: bool,
     ) -> Self {
-        let (address, server) = host_test_world(db.clone(), catalog, None, connections).await;
+        let mut config = ServerConfig::new(db.clone(), catalog).unwrap();
+        config.name = "Test".into();
+        config.scenario_connections = Some(connections);
+        config.movement_checks = false;
+        config.guild_emblems = emblems;
+        let server = spawn_server(config).await.unwrap();
+        let address = server.game_addr;
+        let server =
+            tokio::spawn(async move { server.run_until(std::future::pending()).await.unwrap() });
         Self {
             address,
             server,
@@ -699,7 +712,7 @@ async fn a_guild_manager_opens_the_founding_window() {
          5\t63\t1058\t16290.0\t1253.0\t-4410.0\n",
     );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
-    let world = GuildWorld::with(db, catalog, 1, temp).await;
+    let world = GuildWorld::with(db, catalog, 1, temp, true).await;
     let mut alice = world.alice().await;
     let manager = alice.receive_next::<S_SPAWN_NPC>().await;
     alice
@@ -1321,4 +1334,134 @@ async fn founders_wait_for_no_other_guild() {
     boris.send(arbiter_reply("Alice", &question, true)).await;
     waiting(&mut clara, 0).await;
     world.end(vec![alice, boris, clara]).await;
+}
+
+/// An emblem of 64 by 64 pixels in one of 256 greys, as the client writes it.
+fn emblem(grey: u8) -> Vec<u8> {
+    let mut data = b"TERA".to_vec();
+    for number in [1u32, 64, 2, 64 * 64] {
+        data.extend(number.to_le_bytes());
+    }
+    data.resize(data.len() + 64 * 64, grey);
+    data
+}
+
+/// Reads until the character `id` is shown with an emblem of this name.
+async fn emblem_over(client: &mut TestClient, id: i32, name: &str) {
+    loop {
+        let shown = client.receive_next::<S_GUILD_NAME>().await;
+        if shown.GameId == player_game_id(id) && shown.Emblem == name {
+            return;
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_leader_gives_the_guild_an_emblem_that_others_fetch() {
+    let world = GuildWorld::host(4).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let mut clara = world.clara().await;
+    let upload = |picture: Vec<u8>| C_UPDATE_GUILD_LOGO { Data: picture };
+    let failed = "SMT_GUILDSETTING_FAIL_MSG";
+    // Another member, and what is no emblem.
+    boris.send(upload(emblem(7))).await;
+    read_message(&mut boris, failed, &[]).await;
+    for bad in [emblem(7)[..4_000].to_vec(), b"BM".repeat(2_000)] {
+        alice.send(upload(bad)).await;
+        read_message(&mut alice, "SMT_GUILD_SYMBOL_CANT_REG_IMAGE", &[]).await;
+    }
+    alice.send(upload(emblem(7))).await;
+    let mut names = Vec::new();
+    while names.is_empty() {
+        let info = boris.receive_next::<S_GUILD_INFO>().await;
+        names.extend(Some(info.Emblem).filter(|name| !name.is_empty()));
+    }
+    let name = names[0].clone();
+    assert!(name.starts_with("guildlogo_"), "{name}");
+    emblem_over(&mut clara, 1, &name).await;
+    read_message(&mut alice, "SMT_GUILDSETTING_SUCCESS_MSG", &[]).await;
+
+    // Clara is in no guild and asks for the picture; an unknown name gets no answer.
+    let ask = |name: &str| C_REQUEST_IMAGE_DATA { Name: name.into() };
+    clara.send(ask("guildlogo_1_99")).await;
+    clara.send(ask(&name)).await;
+    let picture = clara.receive_next::<S_IMAGE_DATA>().await;
+    assert_eq!((&picture.Name, picture.Data), (&name, emblem(7)));
+    clara
+        .send(C_REQUEST_GUILD_LIST {
+            Size: -1,
+            ..Default::default()
+        })
+        .await;
+    let list = clara.receive_next::<S_REPLY_GUILD_LIST>().await;
+    assert_eq!(list.Guilds[0].Emblem, name);
+    // Whoever comes later sees it at once.
+    drop(clara);
+    let mut clara = world.clara().await;
+    loop {
+        let seen = clara.receive_next::<S_SPAWN_USER>().await;
+        if seen.Name == "Alice" {
+            assert_eq!(seen.GuildLogo, name);
+            break;
+        }
+    }
+
+    // Not again at once. Taking it away works at any time, and nobody gets the old picture.
+    alice.send(upload(emblem(9))).await;
+    read_message(&mut alice, failed, &[]).await;
+    // The client's own request for it: an offset to nothing.
+    let remove = frame(opcode::C_UPDATE_GUILD_LOGO, &[8, 0, 0, 0]).unwrap();
+    alice.write(remove).await;
+    emblem_over(&mut clara, 1, "").await;
+    clara.send(ask(&name)).await;
+    clara.send(ask(&name)).await;
+    for frame in clara.frames_so_far().await {
+        assert_ne!(field_u16(&frame, 2).unwrap(), opcode::S_IMAGE_DATA);
+    }
+
+    // A GM takes the next one away.
+    world.sql("UPDATE guild_emblems SET uploaded = 0");
+    alice.send(upload(emblem(9))).await;
+    let next = format!("{}2", name.strip_suffix('1').unwrap());
+    emblem_over(&mut clara, 1, &next).await;
+    clara
+        .send(C_CHAT {
+            Message: "/@remove_guildlogo Wolves".into(),
+            ..Default::default()
+        })
+        .await;
+    emblem_over(&mut clara, 1, "").await;
+
+    // The end of the guild takes the emblem along.
+    world.sql("UPDATE guild_emblems SET uploaded = 0");
+    alice.send(upload(emblem(5))).await;
+    let last = format!("{}3", name.strip_suffix('1').unwrap());
+    emblem_over(&mut clara, 1, &last).await;
+    send_empty(&mut alice, opcode::C_DESTROY_GUILD).await;
+    emblem_over(&mut clara, 1, "").await;
+    clara.send(ask(&last)).await;
+    for frame in clara.frames_so_far().await {
+        assert_ne!(field_u16(&frame, 2).unwrap(), opcode::S_IMAGE_DATA);
+    }
+    world.end(vec![alice, boris, clara]).await;
+}
+
+#[tokio::test]
+async fn a_server_can_do_without_new_emblems() {
+    let world = GuildWorld::host_with(2, false).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    alice.send(C_UPDATE_GUILD_LOGO { Data: emblem(7) }).await;
+    read_message(&mut alice, "SMT_GUILDSETTING_FAIL_MSG", &[]).await;
+    // One from before is still sent, and the leader can take it away.
+    world.sql("INSERT INTO guild_emblems SELECT id, 3, x'01', 0 FROM guilds");
+    let own: i32 = rusqlite::Connection::open(world.temp.path().join("test.db"))
+        .unwrap()
+        .query_row("SELECT id FROM guilds", [], |row| row.get(0))
+        .unwrap();
+    let name = format!("guildlogo_{own}_3");
+    boris.send(C_REQUEST_IMAGE_DATA { Name: name }).await;
+    assert_eq!(boris.receive_next::<S_IMAGE_DATA>().await.Data, [1]);
+    alice.send(C_UPDATE_GUILD_LOGO::default()).await;
+    read_message(&mut alice, "SMT_GUILDSETTING_SUCCESS_MSG", &[]).await;
+    world.end(vec![alice, boris]).await;
 }

@@ -183,7 +183,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The looting window of a new party and after a change (does GF start with other values?), server rolls, and the rare-drop dice window (`S_ASK_BIDDING_RARE_ITEM`): roll, pass, timeout, waiting count and the winner's loot; `/roll` in party chat.
 - [ ] The ready check with two clients: question, answers beside the members, result and timeout.
 - [ ] Friend requests with two clients: the question window, accept, refuse, the note and a block.
-- [ ] Guilds: the founding window and its question to the party, both window tabs, the guild finder with its filters and pages, the text and conditions of the guild, an advert of a player and an invitation from the list, an application with its question and message, the list of applicants, an invitation, guild chat, and guild names over characters.
+- [ ] Guilds: the founding window and its question to the party, both window tabs, the guild finder with its filters and pages, the text and conditions of the guild, an advert of a player and an invitation from the list, an emblem (upload, over heads, in the lists, taken away), an application with its question and message, the list of applicants, an invitation, guild chat, and guild names over characters.
 - [ ] The death window names the region of the revive point, and reviving loads that place, in the open world and in dungeons.
 - [ ] Quest plants and work objects answer from everywhere the client offers the action (70 and 100 units), also on slopes, and the gathering bar matches the 2 s to 15 s of the node.
 - [ ] Votes with three clients: a kick asked by a member who does not lead, the leader ending the party, a no, 30 seconds of silence, and what each of them reads. Both windows close by themselves.
@@ -298,7 +298,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.
 - [ ] Raids (extending, places, the right to invite, merging) and party votes (kick, dismiss, looting rule, dungeon reset); the leader still decides alone.
 - [ ] Party gold bidding for rare drops and the longer life of bind-on-pickup drops; every other looting option runs.
-- [ ] The rest of guilds: perks, levels and funds, emblems, wars and the guild bank. Founding, members, ranks, the announcement, chat, the guild finder, recruiting and applications run.
+- [ ] The rest of guilds: perks, levels and funds, wars and the guild bank. Founding, members, ranks, the announcement, chat, the guild finder, recruiting, applications and emblems run.
 - [ ] Trade broker: price offers between two players who are online (`C_TRADE_BROKER_SUGGEST_DEAL`).
 - [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check of the whole window; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.
 - [ ] Matching window: the progress of a wait, the entrances of 3105, 3109 and 3209, dungeons that need a quest, and copies for parties that come through a portal; confirm the window on desktop.

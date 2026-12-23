@@ -42,6 +42,8 @@ pub(crate) struct ServerContext {
     pub(crate) movement_checks: bool,
     /// See [`crate::ServerConfig::small_parties`].
     pub(crate) small_parties: bool,
+    /// See [`crate::ServerConfig::guild_emblems`].
+    pub(crate) guild_emblems: bool,
     pub(crate) timing: Option<Arc<crate::timing::Trace>>,
     pub(crate) login_deadline: Duration,
 }

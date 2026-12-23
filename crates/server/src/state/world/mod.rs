@@ -795,15 +795,16 @@ impl Visit {
                     .unwrap(),
             )
         };
-        let (guild_name, guild_rank) = online
+        let (guild_name, guild_rank, guild_logo) = online
             .guilds
             .tag(character.Id)
-            .map(|tag| (tag.name.clone(), tag.rank.clone()))
+            .map(|tag| (tag.name.clone(), tag.rank.clone(), tag.emblem.clone()))
             .unwrap_or_default();
         let avatar = S_SPAWN_USER {
             Name: character.Name.clone(),
             GuildName: guild_name,
             GuildRank: guild_rank,
+            GuildLogo: guild_logo,
             Details: character.Details.clone(),
             Shape: character.Shape.clone(),
             PlayerId: character.Id as u32,
