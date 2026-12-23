@@ -743,3 +743,32 @@ async fn windows_chat_tabs_and_buff_settings_outlast_a_logout() {
     drop(alice);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn buttons_of_missing_systems_say_so() {
+    let (address, server) = start_test_world(None).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let unavailable = tera_protocol::sysmsg::format("SMT_CANNOT_USE_SERVICE", &[]);
+    let told = |frames: Vec<Vec<u8>>| {
+        let messages = frames
+            .iter()
+            .filter(|frame| field_u16(frame, 2).unwrap() == S_SYSTEM_MESSAGE::OPCODE)
+            .map(|frame| S_SYSTEM_MESSAGE::decode(frame).unwrap().Message);
+        messages.filter(|message| *message == unavailable).count()
+    };
+    // What the client sends by itself gets no message, and one click gets one.
+    alice.write(frame(opcode::C_CHECK_RTT, &[]).unwrap()).await;
+    assert_eq!(told(alice.frames_so_far().await), 0);
+    for request in [
+        opcode::C_REQUEST_PVE_RANKING,
+        opcode::C_REQUEST_USER_PVE_RANKING,
+        opcode::C_REQUEST_PVP_RANKING,
+    ] {
+        alice.write(frame(request, &[]).unwrap()).await;
+    }
+    assert_eq!(told(alice.frames_so_far().await), 1);
+    assert_eq!(told(boris.frames_so_far().await), 0);
+    drop((alice, boris));
+    server.await.unwrap();
+}

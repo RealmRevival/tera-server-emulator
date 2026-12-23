@@ -152,6 +152,7 @@ tables! {
     GUILD_JOINING => "services/guild_joining.tsv",
     GUILD_MANAGERS => "services/guild_managers.tsv",
     SKILL_TRAINERS => "services/skill_trainers.tsv",
+    UNAVAILABLE => "services/unavailable.tsv",
     TOKEN_SHOPS => "services/token_shops.tsv",
     TOKEN_MERCHANTS => "services/token_merchants.tsv",
     MERCHANT_TOKEN_SHOPS => "services/merchant_token_shops.tsv",

@@ -130,6 +130,8 @@ pub struct Visit {
     pub(crate) purse: crate::handlers::coins::Purse,
     /// How many questions about items and players the client may still ask now.
     pub(crate) questions: questions::Questions,
+    /// When the player was last told that a service is unavailable.
+    pub(crate) notices: crate::handlers::unavailable::Notices,
     /// What ends go by, and the only time to send to a client.
     pub(crate) clock: tera_database::Clock,
     /// The skills the character may start, once its skill list went out.
@@ -700,6 +702,7 @@ impl Visit {
                 requests: Default::default(),
                 purse: crate::handlers::coins::Purse::new(coins),
                 questions: Default::default(),
+                notices: Default::default(),
                 clock: store.clock(),
                 startable: None,
                 quest: QuestSession {

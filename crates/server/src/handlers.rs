@@ -51,6 +51,7 @@ pub(crate) mod teleports;
 pub(crate) mod trade;
 pub(crate) mod training;
 pub(crate) mod travel;
+pub(crate) mod unavailable;
 pub(crate) mod vanguard;
 pub(crate) mod work_objects;
 

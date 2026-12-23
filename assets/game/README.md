@@ -130,6 +130,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/doors.tsv` | Work objects that only teleport: place, direction, the quest that opens them (0 for everyone), destination and departure script |
 | `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest, or one of several |
 | `services/guild_joining.tsv` | The most accounts and characters in a guild, and the hours a character waits after leaving one |
+| `services/unavailable.tsv` | Requests that a click sends and nobody answers, because the system behind the button is missing, and why. The player is told that the service is unavailable. Whoever answers such a request deletes its row; a test insists on it. Requests that the client also sends by itself do not belong here |
 | `services/guild_managers.tsv` | World NPCs whose menu founds a guild |
 | `services/skill_trainers.tsv` | World NPCs who teach skills, with a title in the client data or without |
 | `services/travel_menus.tsv` | NPCs that offer a teleport list, a camp list or Pegasus flights, and which one. NPCs whose list is unknown are left out, and so is `72:1450`: the events of its dungeon (9028) wait for monsters that the client data lacks |

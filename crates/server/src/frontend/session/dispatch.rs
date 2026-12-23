@@ -618,13 +618,19 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             let reply = S_REPLY_REQUEST_CONTRACT { Type: request.Type };
             session.out.send_all(vec![reply.encode()?]).await?;
         }
+        let mut routed = false;
         for handler in handlers::Registry::routes(code) {
+            routed = true;
             let _route = emu_telemetry::span(handler.scope());
             if routes::run(handler, &mut session, &ctx, code, &mut packet).await?
                 == Outcome::Handled
             {
                 break;
             }
+        }
+        if !routed && let Some(active) = session.visit.as_mut().filter(|v| v.entered()) {
+            let frames = active.notices.answer(code, tokio::time::Instant::now())?;
+            session.out.send_all(frames).await?;
         }
         if let Some(active) = session.visit.as_mut() {
             // A new friend can complete a friend-count achievement.
