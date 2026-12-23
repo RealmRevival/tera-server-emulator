@@ -27,6 +27,14 @@
       "default": false
     },
     {
+      "key": "TERA_SMALL_PARTIES",
+      "section": "server",
+      "category": "world",
+      "label": "Small parties in dungeons",
+      "description": "Parties that are not full, and players on their own, may enter the dungeons of the instance matching window at once and with any roles. Without it a dungeon needs its full party, for example five players with a tank and a healer.",
+      "default": false
+    },
+    {
       "key": "TERA_NATIVE_ITEM_MIX_TEST",
       "section": "server",
       "category": "test",

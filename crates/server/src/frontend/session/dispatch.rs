@@ -245,7 +245,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     // So does every way into a fight.
                     let frames = crate::dungeons::settle(&ctx.db, &ctx.catalog, active).await?;
                     session.out.send_all(frames).await?;
-                    let frames = crate::dungeons::put_out(ctx.db.clone(), active).await?;
+                    let frames = crate::dungeons::settle_party_leave(ctx.db.clone(), active).await?;
                     session.out.send_all(frames).await?;
                     let abnormality_deadline = active.abnormality_deadline();
                     let revival_deadline = active.revival_deadline();

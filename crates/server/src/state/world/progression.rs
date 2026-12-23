@@ -33,6 +33,7 @@ impl Visit {
             player.max_mp = vitals.max_mp;
             std::sync::Arc::make_mut(&mut player.avatar).Level = progression.level;
         }
+        self.look_at_waiting_again()?;
         let level = progression.level.clamp(1, tera_assets::max_level());
         let mut frames = Vec::with_capacity(3);
         // Send `S_USER_LEVELUP` before `S_PLAYER_CHANGE_EXP`:

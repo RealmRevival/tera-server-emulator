@@ -257,7 +257,7 @@ async fn run(
                             let now = std::time::Instant::now();
                             let _ = parties.expire_invites(now);
                             let _ = parties.expire_checks(now);
-                            let _ = parties.end_empty_runs(now);
+                            let _ = parties.end_runs(now);
                             let online = sim_players.lock();
                             let inside = |copy| online.instances.values().any(|&(_, known)| known == copy);
                             ended_copies = parties.take_ended_copies(inside);

@@ -153,6 +153,40 @@ impl Visit {
         self.parties.lock().note_entry(id, self.state.zone);
     }
 
+    /// What keeps a dropout from being matched for a while.
+    pub(super) fn dropout_label(&self) -> Option<tera_database::SavedAbnormality> {
+        let id = tera_assets::constant("dropout_abnormality") as u32;
+        let remaining_ms = self.catalog.abnormality_duration(id)? as i64;
+        Some(tera_database::SavedAbnormality {
+            id,
+            remaining_ms,
+            stacks: 1,
+        })
+    }
+
+    /// Takes the character off the wait for dungeons that its level or gear no longer fits.
+    pub(super) fn look_at_waiting_again(&self) -> io::Result<()> {
+        let (level, item_level) = (self.character().Level, self.stat_inputs.item_level);
+        let dungeons = &self.catalog.dungeon_matching;
+        let may = |content: crate::party::Content| {
+            let dungeon = dungeons.dungeon(content.dungeon);
+            dungeon.is_some_and(|dungeon| dungeon.fits(level, item_level))
+        };
+        self.parties.lock().look_again(self.character().Id, may)
+    }
+
+    /// Labels the character a dropout if it has left a matched party too early.
+    pub(crate) fn label_dropout(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let id = self.character().Id;
+        if !self.parties.lock().take_dropout(id) {
+            return Ok(Vec::new());
+        }
+        match self.dropout_label() {
+            Some(label) => self.apply_abnormality(label.id, label.remaining_ms as u64),
+            None => Ok(Vec::new()),
+        }
+    }
+
     /// Tells the character's matched party that the dungeon it is in is cleared.
     pub(crate) fn cleared_run(&self) {
         let id = self.character().Id;

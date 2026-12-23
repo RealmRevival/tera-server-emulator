@@ -337,7 +337,7 @@ impl Visit {
         self.sync_max_vitals();
         self.sync_combat_stats();
         self.sync_regeneration();
-        Ok(())
+        self.look_at_waiting_again()
     }
 
     pub(super) fn sync_combat_stats(&self) {

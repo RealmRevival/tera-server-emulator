@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The instance matching window: its dungeons with who may not enter them
-//! (`S_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST`), requests to go to one (`C_MATCH_ADD`) and "Enter
-//! now" (`C_ENTER_DUNGEON`). A full party whose roles fit is on its way at once. The run of a
-//! party belongs to the party directory (`state/party/matched.rs`).
+//! (`S_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST`), requests to go to some (`C_MATCH_ADD`), their
+//! withdrawal (`C_MATCH_DEL`) and "Enter now" (`C_ENTER_DUNGEON`). A full party whose roles fit
+//! is on its way at once; lone players and smaller parties wait for others. Waiting and the run
+//! of a party belong to the party directory (`state/party/queue.rs`, `matched.rs`).
 
 use std::io;
 
@@ -27,6 +28,7 @@ pub async fn dispatch(ctx: &ServerContext, visit: &mut Visit, code: u16, packet:
     match code {
         opcode::C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => list(ctx, visit).await,
         opcode::C_MATCH_ADD => request(ctx, visit, C_MATCH_ADD::decode(packet)?).await,
+        opcode::C_MATCH_DEL => withdraw(ctx, visit, C_MATCH_DEL::decode(packet)?),
         opcode::C_ENTER_DUNGEON => enter(ctx, visit, C_ENTER_DUNGEON::decode(packet)?.Id).await,
         _ => Ok(Vec::new()),
     }
@@ -74,6 +76,13 @@ impl Candidate {
         } else {
             self.run_bar(dungeon.id).map(Bar::Run)
         }
+    }
+
+    /// Whether it left a matched party too early a short while ago.
+    fn is_dropout(&self) -> bool {
+        let label = tera_assets::constant("dropout_abnormality") as u32;
+        let until = self.player.abnormalities.get(&label);
+        until.is_some_and(|&until| until > tokio::time::Instant::now())
     }
 
     /// Whether its situation allows it to go anywhere: alive, on its own feet, in no duel and
@@ -185,6 +194,9 @@ async fn list(ctx: &ServerContext, visit: &Visit) -> Frames {
     let offered = || ctx.catalog.offered_dungeons().filter(fits);
     let candidates = candidates(ctx, visit, offered().map(|dungeon| dungeon.id)).await?;
     let mine = candidates.iter().find(|known| known.player.id == me.Id);
+    if mine.is_some_and(Candidate::is_dropout) {
+        return system_message("SMT_CANT_DUNGEONMATCHING_PENALTY_BUFF", &[]);
+    }
     let dungeons = offered()
         .map(|dungeon| {
             let barred: Vec<_> = candidates
@@ -252,9 +264,14 @@ async fn request(ctx: &ServerContext, visit: &Visit, request: C_MATCH_ADD) -> Fr
     if absent || ctx.parties.lock().is_away(me) {
         return refuse("SMT_CANT_DUNGEONMATCHING_CURRENT_SITUATION");
     }
-    if let Some(busy) = candidates.iter().find(|candidate| !candidate.is_free()) {
+    let unable = |candidate: &&Candidate| candidate.is_dropout() || !candidate.is_free();
+    if let Some(busy) = candidates.iter().find(unable) {
         return if busy.player.id == me {
-            refuse("SMT_CANT_DUNGEONMATCHING_CURRENT_SITUATION")
+            refuse(if busy.is_dropout() {
+                "SMT_CANT_DUNGEONMATCHING_PENALTY_BUFF"
+            } else {
+                "SMT_CANT_DUNGEONMATCHING_CURRENT_SITUATION"
+            })
         } else {
             let name = busy.player.name.as_str();
             system_message("SMT_DUNGEONMATCHING_CANT_REQUEST4", &[("UserName", name)])
@@ -263,26 +280,81 @@ async fn request(ctx: &ServerContext, visit: &Visit, request: C_MATCH_ADD) -> Fr
     let Some(roles) = roles(ctx, &candidates, &request.Members) else {
         return refuse("SMT_CANT_DUNGEONMATCHING_INVALID_ROLE");
     };
-    let mut refusal = refuse("SMT_CANT_ENTER_TO_RESTRICTED_DUNGEON")?;
-    for wanted in &request.Contents {
+    let wants_lead = request.Contents.iter().any(|content| content.WantsLead);
+    let mut wanted: Vec<Content> = Vec::new();
+    for content in request.Contents {
         let content = Content {
-            dungeon: wanted.Id,
-            free_roles: wanted.FreeRoles != 0,
+            dungeon: content.Id,
+            free_roles: content.FreeRoles != 0,
         };
-        match seats(ctx, &candidates, &roles, content)? {
-            Ok(seats) => {
-                let players = candidates.into_iter().map(|candidate| candidate.player);
-                let members = players.zip(roles).collect();
+        if !wanted.contains(&content) {
+            wanted.push(content);
+        }
+    }
+    let players = |candidates: Vec<Candidate>, roles| {
+        let players = candidates.into_iter().map(|candidate| candidate.player);
+        players.zip(roles).collect::<Vec<_>>()
+    };
+    let mut waits = Vec::new();
+    for content in wanted {
+        match judge(ctx, &candidates, &roles, content)? {
+            Verdict::Ready(seats) => {
+                let members = players(candidates, roles);
                 return if ctx.parties.lock().start_run(members, content, seats)? {
                     Ok(Vec::new())
                 } else {
                     refuse("SMT_CANT_DUNGEONMATCHING_CURRENT_SITUATION")
                 };
             }
-            Err(reason) => refusal = reason,
+            Verdict::Waits => waits.push(content),
+            Verdict::Refused(reason) => return Ok(reason),
         }
     }
-    Ok(refusal)
+    let mut parties = ctx.parties.lock();
+    if waits.is_empty()
+        || waits
+            .iter()
+            .any(|wish| parties.waits_for(me).contains(wish))
+    {
+        return refuse("SMT_DUNGEONMATCHING_ALREADYREQUEST");
+    }
+    let rules = &ctx.catalog.dungeon_matching;
+    let needed = |content: Content| {
+        let dungeon = rules.dungeon(content.dungeon)?;
+        rules.composition(dungeon, content.free_roles).copied()
+    };
+    if parties.enqueue(players(candidates, roles), waits, wants_lead, needed)? {
+        Ok(Vec::new())
+    } else {
+        refuse("SMT_CANT_DUNGEONMATCHING_CURRENT_SITUATION")
+    }
+}
+
+/// Takes dungeons off what the player, or the party it leads, waits for.
+fn withdraw(ctx: &ServerContext, visit: &Visit, request: C_MATCH_DEL) -> Frames {
+    let me = visit.character().Id;
+    let mut parties = ctx.parties.lock();
+    if parties
+        .members(me)
+        .first()
+        .is_some_and(|leader| leader.id != me)
+    {
+        return system_message("SMT_CANT_DUNGEONMATCHING_CANCEL_PARTY_MEMBER", &[]);
+    }
+    let contents = request
+        .Contents
+        .iter()
+        .filter(|content| content.Type == DUNGEON);
+    let contents: Vec<_> = contents
+        .map(|content| Content {
+            dungeon: content.Id,
+            free_roles: content.FreeRoles != 0,
+        })
+        .collect();
+    if parties.withdraw(me, &contents)? {
+        return Ok(Vec::new());
+    }
+    system_message("SMT_PARTYMATCHING_CANT_CANCEL", &[])
 }
 
 /// The role each candidate has chosen; `None` unless all have one their class can play.
@@ -304,15 +376,22 @@ fn roles(
         .collect()
 }
 
-/// The places of the dungeon `content` when the candidates can go there now, or what to tell
-/// them.
-fn seats(
+/// What becomes of the wish for a dungeon.
+enum Verdict {
+    /// They can go now; the dungeon has so many places.
+    Ready(u32),
+    /// They wait for others.
+    Waits,
+    Refused(Vec<Vec<u8>>),
+}
+
+fn judge(
     ctx: &ServerContext,
     candidates: &[Candidate],
     roles: &[MatchRole],
     content: Content,
-) -> io::Result<Result<u32, Vec<Vec<u8>>>> {
-    let refuse = |name| system_message(name, &[]).map(Err);
+) -> io::Result<Verdict> {
+    let refuse = |name| system_message(name, &[]).map(Verdict::Refused);
     let rules = &ctx.catalog.dungeon_matching;
     let offered = ctx.catalog.offered_dungeon(content.dungeon);
     let Some((dungeon, composition)) = offered.and_then(|dungeon| {
@@ -330,7 +409,7 @@ fn seats(
             let name = other.player.name.as_str();
             told = system_message("SMT_DUNGEONMATCHING_CANT_REQUEST4", &[("UserName", name)])?;
         }
-        return Ok(Err(told));
+        return Ok(Verdict::Refused(told));
     }
     let mut counts = RoleCounts::default();
     for &role in roles {
@@ -339,11 +418,11 @@ fn seats(
     if candidates.len() > composition.members as usize {
         let most = composition.members.to_string();
         let most = [("number", most.as_str())];
-        system_message("SMT_CAN_MATCH_UNDER_MAX_MEMBER_COUNT", &most).map(Err)
+        system_message("SMT_CAN_MATCH_UNDER_MAX_MEMBER_COUNT", &most).map(Verdict::Refused)
     } else if composition.completed_by(counts) || ctx.small_parties {
-        Ok(Ok(composition.members))
+        Ok(Verdict::Ready(composition.members))
     } else if composition.admits(counts) {
-        refuse("SMT_DUNGEONMATCHING_SERVERDOWN")
+        Ok(Verdict::Waits)
     } else {
         refuse("SMT_DUNGEONMATCHING_CANT_REQUEST3")
     }
