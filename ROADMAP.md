@@ -107,6 +107,7 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] 2026-12-18 leads: Emun's Encouragement (`98270001`) run speed (bonus 190 = class 60 + authored 130); camera jumps on the 170/110 peace/combat speed switch after short fights.
 - [ ] Quest NPCs come and go exactly when their task is done (1,073 rows of `npc/phases.tsv`): an NPC who moves on with a task is not gone while it lasts, and nobody stands in two places. On Stepstone Isle look at Anya and Emun in the woods of the arrival, Walgrey in the village and at the camp, and the camp after the World Tree.
 - [ ] The battle of Shadetree (59906): one Argon Predator and one of each ally, also after a new login in the middle of it.
+- [ ] Packs of monsters beyond Velika stand around their spot, none in a wall or in the air.
 
 ## Behavior to verify in the GF desktop client
 

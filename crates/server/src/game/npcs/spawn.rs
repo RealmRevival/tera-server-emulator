@@ -48,6 +48,29 @@ impl SpawnedNpc {
     }
 }
 
+/// Whether a quest may look for the NPC just where the map shows it: villagers, whoever a quest
+/// brings, takes away or sends the player to. Several of them on one point take turns there.
+fn keeps_its_place(catalog: &RuntimeCatalog, key: tera_datacenter::QuestNpc) -> bool {
+    catalog.is_quest_contact(key)
+        || catalog.combat.npc(key).is_some_and(|npc| {
+            npc.is_villager || npc.appear_quest_id != 0 || npc.hide_quest_id != 0
+        })
+}
+
+/// The place of the monster number `place` of those the client's map shows on one point: it
+/// names a pack by a single point. An emulator choice: they stand around it in a spiral, each
+/// where the ground leads from the point, so none ends up in a wall.
+fn beside(zone: i32, point: [f32; 3], place: u32) -> [f32; 3] {
+    const STEP: f32 = 90.0;
+    /// Turns each one away from all before it.
+    const GOLDEN_ANGLE: f32 = 2.399_963;
+    let (sin, cos) = (place as f32 * GOLDEN_ANGLE).sin_cos();
+    let far = STEP * (place as f32).sqrt();
+    let start = crate::game::terrain::settle(zone, point);
+    let aside = [point[0] + far * cos, point[1] + far * sin, start[2]];
+    crate::game::terrain::walk_reachable(zone, start, aside, false).end
+}
+
 impl NpcRegistry {
     pub fn ensure_space(&mut self, space: WorldSpace, catalog: &RuntimeCatalog) {
         if !self.initialized_spaces.insert(space) {
@@ -57,9 +80,27 @@ impl NpcRegistry {
             .encounter_stages(space.zone_id())
             .flat_map(|(_, spawns)| spawns.iter().map(|spawn| spawn.npc))
             .collect();
+        let open_world = tera_assets::dungeon_place(space.zone_id()).is_none();
+        let mut crowds = HashMap::<_, u32>::new();
         for spawn in catalog.combat.standing_spawns(space.zone_id()) {
-            if !encounter_npcs.contains(&spawn.npc) {
+            if encounter_npcs.contains(&spawn.npc) {
+                continue;
+            }
+            if !open_world || keeps_its_place(catalog, spawn.npc) {
                 self.insert_spawn(space, catalog, spawn, None);
+                continue;
+            }
+            let crowd = crowds.entry(spawn.xyz.map(f32::to_bits)).or_default();
+            let place = *crowd;
+            *crowd += 1;
+            if place == 0 {
+                self.insert_spawn(space, catalog, spawn, None);
+            } else {
+                let spawn = NpcSpawn {
+                    xyz: beside(space.zone_id(), spawn.xyz, place),
+                    ..spawn.clone()
+                };
+                self.insert_spawn(space, catalog, &spawn, None);
             }
         }
         self.open_events(space, catalog);

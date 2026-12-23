@@ -301,6 +301,8 @@ The battle of Shadetree twice (2026-12-23). The stages of 59906 kept by hand bro
 
 Ten people in two places (2026-12-23). GF lists places in `StrSheet_NpcLoc` and, kept by hand, in `StrSheet_NpcLocManual`. Ten people are in both with different places: Adela, Mukhem, Troius and Samael in Velika, Hailana, Gredianus, Yunari, Henan, Gaderong and Ramull elsewhere. The second list only adds whom the first one lacks. **Inferred:** which of the two places is right.
 
+Packs of monsters (2026-12-23). GF's map names a pack by one point, so 2 to 15 monsters stood inside each other in about 5,160 places of the open world, the first of them behind Velika. **An emulator choice:** the first keeps the point and the others stand around it in a spiral, about 90 units apart, each where the ground leads from the point. Villagers, whoever a quest brings, takes away or sends the player to, and everybody in dungeons keep their places; parties of events have offsets of their own.
+
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 
 ## Abnormality stats and immunities (2026-12-22)

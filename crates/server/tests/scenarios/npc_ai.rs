@@ -1529,3 +1529,46 @@ async fn a_skill_calls_a_monster_that_strikes_the_same_player() {
     drop(client);
     server.await.unwrap();
 }
+
+/// The client's map shows a pack as one point; its monsters stand around it, villagers stay.
+#[tokio::test]
+async fn monsters_of_a_pack_do_not_stand_in_each_other() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "header\n9\t92\t31\t1\t100\t1\t0\tPixie\n9\t93\t31\t1\t100\t1\t1\tElleon\n",
+    )
+    .unwrap();
+    let pixies = "5\t9\t92\t16300\t1253\t-4410\n".repeat(10);
+    let villagers = "5\t9\t93\t16300\t1253\t-4410\n".repeat(2);
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        format!("header\n{pixies}{villagers}"),
+    )
+    .unwrap();
+    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut pack = Vec::new();
+    let mut villagers = 0;
+    while pack.len() + villagers < 12 {
+        let npc = client.receive_next::<S_SPAWN_NPC>().await;
+        if npc.TemplateId == 93 {
+            assert_eq!((npc.X, npc.Y), (16_300.0, 1_253.0), "a villager moved");
+            villagers += 1;
+        } else {
+            pack.push((npc.X, npc.Y));
+        }
+    }
+    let far = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).hypot(a.1 - b.1);
+    assert!(pack.contains(&(16_300.0, 1_253.0)), "one keeps the point");
+    for (index, &one) in pack.iter().enumerate() {
+        assert!(far(one, (16_300.0, 1_253.0)) < 300.0);
+        for &other in &pack[..index] {
+            assert!(far(one, other) > 80.0, "{one:?} and {other:?}");
+        }
+    }
+    drop(client);
+    server.await.unwrap();
+}
