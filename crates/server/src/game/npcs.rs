@@ -276,6 +276,8 @@ pub struct SpawnedNpc {
     left_behind: Vec<u32>,
     /// Skills whose abnormality kills it, left out where no authored AI asks for them.
     suicides: Vec<u32>,
+    /// The skill a device repeats while players are near, and the time between two starts.
+    repeated_skill: Option<(u32, Duration)>,
     /// What its skills left to do for others this tick.
     aftermath: Vec<gifts::Aftermath>,
     /// Frames of abnormalities that ended in between, for the next that begins or the next tick.

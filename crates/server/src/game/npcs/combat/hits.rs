@@ -388,6 +388,7 @@ pub(super) fn resolve_attack_hit(
                                 || npc.stat_sheet(Instant::now(), catalog),
                             ),
                             strength: 1.0,
+                            from: Some(npc.template.key),
                         });
                     }
                     landing::Verdict::Fails(Some(landing::Reason::Resisted)) => {

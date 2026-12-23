@@ -233,6 +233,53 @@ pub fn quest_task_items(quest: i32) -> &'static [QuestTaskItems] {
         .map_or(&[], Vec::as_slice)
 }
 
+/// The quests a new character of `class` has behind it (`quest/finished_at_creation.tsv`).
+pub fn quests_finished_at_creation(class: i32) -> &'static [i32] {
+    static TABLE: OnceLock<HashMap<i32, Vec<i32>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table: HashMap<i32, Vec<_>> = HashMap::new();
+            for row in rows(crate::tables::FINISHED_AT_CREATION) {
+                table.entry(row.get(0)).or_default().push(row.get(1));
+            }
+            table
+        })
+        .get(&class)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// The quest and task that let `class` leave `zone`, where its story begins
+/// (`area/class_confinement.tsv`).
+pub fn class_confinement(class: i32, zone: i32) -> Option<(i32, i32)> {
+    static TABLE: OnceLock<HashMap<(i32, i32), (i32, i32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::CLASS_CONFINEMENT)
+                .map(|row| ((row.get(0), row.get(1)), (row.get(2), row.get(3))))
+                .collect()
+        })
+        .get(&(class, zone))
+        .copied()
+}
+
+/// Items (item, amount) `quest` hands out when it begins (`quest/starting_items.tsv`).
+pub fn quest_starting_items(quest: i32) -> &'static [(u32, i32)] {
+    static TABLE: OnceLock<HashMap<i32, Vec<(u32, i32)>>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut table: HashMap<i32, Vec<_>> = HashMap::new();
+            for row in rows(crate::tables::STARTING_ITEMS) {
+                table
+                    .entry(row.get(0))
+                    .or_default()
+                    .push((row.get(1), row.get(2)));
+            }
+            table
+        })
+        .get(&quest)
+        .map_or(&[], Vec::as_slice)
+}
+
 /// Scene actors whose base model supplies the pose, without ambient actions.
 pub fn fixed_pose(zone: u16, template: u32, shape: u32) -> bool {
     static RULES: OnceLock<Vec<(u16, u32, u32)>> = OnceLock::new();

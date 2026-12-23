@@ -118,6 +118,30 @@ pub async fn use_item(
     scrolls::read(db, &catalog, visit, item, db_id).await
 }
 
+/// Whether the story still keeps a character of `class` on the map `zone`, where it begins: nothing
+/// leads back there.
+pub(crate) fn is_confined(
+    store: &tera_database::Store,
+    (owner, class, zone): (i32, i32, i32),
+) -> tera_database::StoreResult<bool> {
+    let Some((quest, task)) = tera_assets::class_confinement(class, zone) else {
+        return Ok(false);
+    };
+    let rows = store.quest_journal(owner)?;
+    let past = |row: &tera_database::SavedQuest| row.completed || row.step == 0 || row.step > task;
+    Ok(!rows.iter().any(|row| row.id == quest && past(row)))
+}
+
+/// [`is_confined`] for the player of `visit`.
+pub(crate) async fn confined(db: Database, visit: &Visit) -> io::Result<bool> {
+    let me = visit.character();
+    let who = (me.Id, me.Class, visit.location().0);
+    crate::persistence::with_database(db, move |store| {
+        is_confined(store, who).map_err(io::Error::other)
+    })
+    .await
+}
+
 /// Whether the player is dead, casting or already flying, and so cannot leave.
 pub(crate) fn occupied(visit: &Visit) -> bool {
     visit.vitals().hp <= 0 || visit.flying() || visit.combat.active_skill_id().is_some()

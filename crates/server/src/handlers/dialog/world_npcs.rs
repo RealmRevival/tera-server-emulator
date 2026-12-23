@@ -73,7 +73,9 @@ pub fn sync_world_npcs_with(
         return Ok(frames);
     }
     for entry in &newly_visible {
-        if (entry.is_villager || catalog.quests_for_npc(entry.npc).next().is_some())
+        if (entry.is_villager
+            || catalog.quests_for_npc(entry.npc).next().is_some()
+            || catalog.is_quest_contact(entry.npc))
             && !visit
                 .dialogs
                 .actors
@@ -91,7 +93,7 @@ pub fn sync_world_npcs_with(
         }
     }
     let seen = newly_visible.iter().map(|entry| entry.game_id).collect();
-    let markers = compute_markers(catalog, &visit.dialogs.actors, rows);
+    let markers = compute_markers(catalog, &visit.dialogs.actors, rows, visit.applicant());
     let mut villagers = Vec::new();
     for mut entry in newly_visible {
         let marker = markers.get(&entry.npc).copied().unwrap_or(0);
@@ -171,13 +173,15 @@ pub async fn refresh_markers(
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
     let rows = quests::cached_journal(db, visit).await?;
-    visit.dialogs.reconcile_markers(&catalog, &rows)
+    let who = visit.applicant();
+    visit.dialogs.reconcile_markers(&catalog, &rows, who)
 }
 
 pub(super) fn compute_markers(
     catalog: &RuntimeCatalog,
     actors: &[DialogActor],
     rows: &[SavedQuest],
+    who: Applicant,
 ) -> HashMap<QuestNpc, i16> {
     let existing: HashMap<_, _> = rows.iter().map(|row| (row.id, row)).collect();
     let mut markers = HashMap::new();
@@ -235,7 +239,7 @@ pub(super) fn compute_markers(
     }
     for actor in actors {
         for quest in catalog.quests_for_npc(actor.npc) {
-            if can_offer(quest, &existing) {
+            if can_offer(quest, &existing, who) {
                 add(
                     actor.npc,
                     if quest.is_mission {

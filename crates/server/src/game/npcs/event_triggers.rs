@@ -252,6 +252,25 @@ impl NpcRegistry {
         found.then_some(false)
     }
 
+    /// Brings a killed NPC back where it fell, for tests that do not wait for its respawn.
+    #[cfg(test)]
+    pub(crate) fn stand_up(&mut self, id: u64) {
+        if let Some(npc) = self.npcs.get_mut(&id) {
+            npc.alive = true;
+            npc.hp = npc.template.max_hp;
+            npc.respawn_at = None;
+        }
+    }
+
+    /// Where a living NPC of `key` stands in `space`.
+    #[cfg(test)]
+    pub(crate) fn whereabouts(&self, space: WorldSpace, key: QuestNpc) -> Option<[f32; 3]> {
+        self.npcs
+            .values()
+            .find(|npc| npc.space == space && npc.alive && npc.template.key == key)
+            .map(|npc| npc.xyz)
+    }
+
     /// A player finished using a work object of `template_id` in `space` (`workObject`).
     pub fn work_object_used(&mut self, space: WorldSpace, template_id: u32) {
         self.queue_matching(space, |trigger| {

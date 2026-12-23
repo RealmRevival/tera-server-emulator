@@ -4,7 +4,6 @@
 
 use std::{io, sync::Arc};
 
-use tera_database::QuestStart;
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{packets::S_DELETE_QUEST, wire::Packet};
 
@@ -71,46 +70,15 @@ pub(crate) async fn skip_group(
             "Leave room in your inventory for the quest rewards.",
         )?);
     } else {
-        start_follow_ups(db.clone(), &catalog, owner, group).await?;
+        // What follows the group begins as after a normal turn-in.
+        let seeker = super::starts::Seeker::of(visit);
+        let rules = catalog.clone();
+        with_database(db.clone(), move |db| {
+            super::starts::begin(db, &rules, owner, &seeker)
+        })
+        .await?;
     }
     frames.extend(journal::initial(db.clone(), catalog.clone(), visit).await?);
     frames.extend(dialog::refresh_markers(db, catalog, visit).await?);
     Ok(frames)
-}
-
-/// Starts the quests that follow the group on their own, as a normal turn-in does.
-async fn start_follow_ups(
-    db: Database,
-    catalog: &RuntimeCatalog,
-    owner: i32,
-    group: &[i32],
-) -> io::Result<()> {
-    let candidates: Vec<(Vec<i32>, QuestStart)> = group
-        .iter()
-        .flat_map(|&id| catalog.chained_quests(id))
-        .filter_map(|quest| {
-            let task = quest.first_task()?;
-            Some((
-                quest.prerequisites().collect(),
-                QuestStart {
-                    id: quest.quest_id,
-                    step: task.id,
-                    target_count: task.target_count()?,
-                },
-            ))
-        })
-        .collect();
-    with_database(db, move |db| {
-        let rows = db.quest_journal(owner).map_err(io::Error::other)?;
-        for (prerequisites, start) in candidates {
-            let ready = prerequisites
-                .iter()
-                .all(|id| rows.iter().any(|row| row.id == *id && row.completed));
-            if ready && !rows.iter().any(|row| row.id == start.id) {
-                db.accept_quest(owner, start).map_err(io::Error::other)?;
-            }
-        }
-        Ok(())
-    })
-    .await
 }

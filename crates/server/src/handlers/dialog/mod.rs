@@ -21,7 +21,7 @@ use std::{collections::HashMap, io, sync::Arc};
 
 use tera_database::{QuestEffects, QuestStart, SavedQuest};
 use tera_datacenter::{
-    JournalQuest, QuestActorService, QuestNpc, QuestReward, RuntimeCatalog, TaskKind,
+    Applicant, JournalQuest, QuestActorService, QuestNpc, QuestReward, RuntimeCatalog, TaskKind,
 };
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
@@ -226,6 +226,7 @@ impl Dialogs {
         catalog: &RuntimeCatalog,
         zone: i32,
         rows: &[SavedQuest],
+        who: Applicant,
     ) -> io::Result<Vec<Vec<u8>>> {
         self.actors.clear();
         self.visible_markers.clear();
@@ -264,7 +265,7 @@ impl Dialogs {
             });
             pending.push((npc, packet));
         }
-        let markers = compute_markers(catalog, &self.actors, rows);
+        let markers = compute_markers(catalog, &self.actors, rows, who);
         let mut frames = Vec::new();
         let mut villagers = Vec::new();
         for (npc, mut packet) in pending {
@@ -304,8 +305,9 @@ impl Dialogs {
         &mut self,
         catalog: &RuntimeCatalog,
         rows: &[SavedQuest],
+        who: Applicant,
     ) -> io::Result<Vec<Vec<u8>>> {
-        let markers = compute_markers(catalog, &self.actors, rows);
+        let markers = compute_markers(catalog, &self.actors, rows, who);
         let mut frames = Vec::new();
         let mut any_changed = false;
         let mut world_villagers = Vec::new();
@@ -492,9 +494,23 @@ mod prerequisite_tests {
             terminal_task: None,
         };
         let second = tera_database::SavedQuest { id: 338, ..first };
-        assert!(!can_offer(&quest, &[(337, &first)].into()));
-        assert!(can_offer(&quest, &[(337, &first), (338, &second)].into()));
+        let who = Applicant {
+            level: 1,
+            class: 0,
+            race: 0,
+            item_level: 0.0,
+        };
+        assert!(!can_offer(&quest, &[(337, &first)].into(), who));
+        assert!(can_offer(
+            &quest,
+            &[(337, &first), (338, &second)].into(),
+            who
+        ));
         first.completed = false;
-        assert!(!can_offer(&quest, &[(337, &first), (338, &second)].into()));
+        assert!(!can_offer(
+            &quest,
+            &[(337, &first), (338, &second)].into(),
+            who
+        ));
     }
 }

@@ -372,10 +372,12 @@ impl Visit {
     pub(crate) async fn refresh_stat_inputs(&mut self) -> io::Result<()> {
         let owner = self.character().Id;
         let catalog = self.catalog.clone();
+        let before = self.stat_inputs.item_level;
         self.stat_inputs = with_database(self.db.clone(), move |store| {
             Inputs::load(store, &catalog, owner)
         })
         .await?;
+        self.quest.conditions_changed |= self.stat_inputs.item_level != before;
         self.sync_max_vitals();
         self.sync_combat_stats();
         self.sync_regeneration();

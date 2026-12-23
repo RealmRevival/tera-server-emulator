@@ -336,6 +336,10 @@ pub struct QuestSession {
     pub timed: Vec<crate::quests::timed::TimedTask>,
     /// Quests the player hid from the tracker.
     pub hidden_tracked: HashSet<i32>,
+    /// Quests the player abandoned since the login.
+    pub(crate) abandoned: HashSet<i32>,
+    /// The level or the gear changed, so other quests may be open now.
+    pub(crate) conditions_changed: bool,
     /// The last quest journal read, reused until the store's journal version changes.
     pub(crate) journal: crate::quests::JournalCache,
 }
@@ -658,6 +662,8 @@ impl Visit {
                     defence: None,
                     timed: Vec::new(),
                     hidden_tracked: hidden_tracked_quests,
+                    abandoned: HashSet::new(),
+                    conditions_changed: false,
                     journal: crate::quests::JournalCache::new(store.journal_version()),
                 },
                 teleport_offer: None,
@@ -888,8 +894,25 @@ impl Visit {
             .is_none_or(|&until| Instant::now() >= until)
     }
 
+    /// For tests that move their own clock.
+    #[cfg(test)]
+    pub(crate) fn forget_item_cooldowns(&mut self) {
+        self.item_cooldowns.clear();
+    }
+
     pub(crate) fn start_item_cooldown(&mut self, item: ItemCooldown, duration: Duration) {
         self.item_cooldowns.insert(item, Instant::now() + duration);
+    }
+
+    /// What the conditions of quests look at.
+    pub fn applicant(&self) -> tera_datacenter::Applicant {
+        let character = self.character();
+        tera_datacenter::Applicant {
+            level: character.Level,
+            class: character.Class,
+            race: character.Race,
+            item_level: self.stat_inputs.item_level,
+        }
     }
 
     /// Experience gained toward the next level.

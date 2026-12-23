@@ -249,6 +249,15 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     session.out.send_all(frames).await?;
                     let frames = crate::dungeons::settle_party_leave(ctx.db.clone(), active).await?;
                     session.out.send_all(frames).await?;
+                    // So does every new level and every change of gear.
+                    if active.entered() && active.quest.conditions_changed {
+                        let frames = crate::quests::starts::settle(ctx.db.clone(), ctx.catalog.clone(), active).await?;
+                        let changed = !frames.is_empty();
+                        session.out.send_all(frames).await?;
+                        if changed {
+                            after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
+                        }
+                    }
                     let abnormality_deadline = active.abnormality_deadline();
                     let revival_deadline = active.revival_deadline();
                     let flight_deadline = active.flight_deadline();
@@ -302,14 +311,21 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         _ => combat::update_stance(&ctx.npcs, active)?,
                                     }
                                 }
-                                online::WorkEvent::Abnormality { origin, radius, id, duration_ms, strength, links }
+                                online::WorkEvent::Abnormality { origin, radius, id, duration_ms, strength, links, from }
                                     if active.vitals().hp > 0
                                         && npcs::dist_sq_2d(active.published_place(), origin) <= radius * radius =>
                                 {
                                     // Its hit comes first here too.
                                     send_queued(&mut session.out, active).await?;
                                     let potency = world::Potency { strength, ..Default::default() };
-                                    active.receive_abnormality(id, duration_ms, potency, links)?
+                                    let frames = active.receive_abnormality(id, duration_ms, potency, links)?;
+                                    session.out.send_all(frames).await?;
+                                    let credited = crate::quests::abnormality_from(ctx.db.clone(), ctx.catalog.clone(), active, from, id).await?;
+                                    if !credited.is_empty() {
+                                        session.out.send_all(credited).await?;
+                                        after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
+                                    }
+                                    Vec::new()
                                 }
                                 online::WorkEvent::Support { space, id, duration_ms, links, potency }
                                     if active.vitals().hp > 0 && !active.flying() && active.world_space() == space =>

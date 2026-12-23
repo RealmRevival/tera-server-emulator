@@ -217,6 +217,8 @@ pub struct RuntimeCatalog {
     document_texts: HashMap<u32, u32>,
     villager_services: HashMap<QuestNpc, u16>,
     quests_by_npc: HashMap<QuestNpc, Vec<i32>>,
+    /// Whom some quest task sends the player to.
+    quest_contacts: HashSet<QuestNpc>,
     shop_items: Vec<ShopCatalogItem>,
     /// What the trade broker takes.
     pub broker: crate::Broker,

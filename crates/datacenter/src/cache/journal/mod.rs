@@ -10,6 +10,92 @@ impl JournalQuest {
             .filter(|&id| id > 0)
     }
 
+    /// Whether a character meets the conditions of the quest (`수행조건`), its prerequisites aside.
+    pub fn accepts(&self, who: Applicant) -> bool {
+        who.level >= self.min_level
+            && (self.max_level == 0 || who.level <= self.max_level)
+            && who.item_level >= self.min_item_level as f32
+            && (self.classes.is_empty() || self.classes.contains(&who.class))
+            && (self.races.is_empty() || self.races.contains(&who.race))
+    }
+
+    /// Whether the completed quests open this one: all prerequisites, or one of them where the
+    /// quest says so.
+    pub fn prerequisites_met(&self, completed: impl Fn(i32) -> bool) -> bool {
+        let mut required = self.prerequisites();
+        if self.any_prerequisite {
+            required.next().is_none_or(&completed) || required.any(completed)
+        } else {
+            required.all(completed)
+        }
+    }
+
+    /// Whether the quest starts on its own as soon as its conditions hold: `즉시수주` says so, and
+    /// so does a prerequisite without anybody who would hand it out. A quest nobody asked for has
+    /// to run in every task. Festivals start their own.
+    pub fn begins_by_itself(&self) -> bool {
+        let follows = self.prerequisites().next().is_some();
+        let mut tasks = self.tasks.iter();
+        self.start_area.is_none()
+            && !self.requires_explicit_start
+            && !self.festival
+            && self.has_supported_task()
+            && (follows && self.start_npc.is_none() || self.starts_itself)
+            && tasks.all(|task| task.kind() != TaskKind::Unsupported)
+    }
+
+    /// Whether some task uses, delivers or takes `item`.
+    pub fn needs_item(&self, item: u32) -> bool {
+        self.tasks.iter().any(|task| {
+            let mut taken = task.consumed_items.iter();
+            let mut goals = task.objectives.iter();
+            taken.any(|taken| taken.item_id == item) || goals.any(|goal| goal.item_id == item)
+        })
+    }
+
+    /// What the character must still have at `task` of what the quest gave it before: the items
+    /// the task takes or wants used, at most as many as the start and the earlier tasks gave.
+    pub fn items_due(&self, task: i32) -> Vec<QuestItemAmount> {
+        let Some(active) = self.task(task) else {
+            return Vec::new();
+        };
+        let uses = matches!(
+            active.kind(),
+            TaskKind::UseItem | TaskKind::ConditionUseItem
+        );
+        let mut wanted: Vec<(u32, i32)> = active
+            .consumed_items
+            .iter()
+            .map(|item| (item.item_id, item.amount))
+            .collect();
+        for goal in active
+            .objectives
+            .iter()
+            .filter(|goal| uses && goal.item_id != 0)
+        {
+            if !wanted.iter().any(|&(item, _)| item == goal.item_id) {
+                wanted.push((goal.item_id, goal.required_count));
+            }
+        }
+        let earlier = || self.tasks.iter().filter(|earlier| earlier.id < task);
+        let sum = |items: &[QuestItemAmount], id: u32| -> i32 {
+            let of = items.iter().filter(|item| item.item_id == id);
+            of.map(|item| item.amount).sum()
+        };
+        wanted
+            .into_iter()
+            .filter_map(|(item_id, amount)| {
+                let given = sum(&self.starting_items, item_id)
+                    + earlier()
+                        .map(|task| sum(&task.granted_items, item_id))
+                        .sum::<i32>();
+                let taken = earlier().map(|task| sum(&task.consumed_items, item_id));
+                let amount = amount.min(given - taken.sum::<i32>());
+                (amount > 0).then_some(QuestItemAmount { item_id, amount })
+            })
+            .collect()
+    }
+
     /// Turn-ins allowed when the quest repeats: `Some(0)` without limit, `None` when it does not.
     pub fn repeat_limit(&self) -> Option<u32> {
         let task = self.final_task()?;
@@ -485,8 +571,20 @@ impl JournalTask {
             .collect()
     }
 
-    /// Objectives an abnormality task completes when the player puts `abnormality_id` on a
-    /// monster of template `npc`.
+    /// The monsters and abnormalities an abnormality task waits for.
+    pub fn marks(&self) -> impl Iterator<Item = (QuestNpc, u32)> + '_ {
+        let waits = self.kind() == TaskKind::Abnormality;
+        self.objectives
+            .iter()
+            .filter(move |_| waits)
+            .flat_map(|goal| {
+                let mark = goal.abnormality_id;
+                goal.targets.iter().map(move |&npc| (npc, mark))
+            })
+    }
+
+    /// Objectives an abnormality task completes when a monster of template `npc` gives the player
+    /// `abnormality_id`.
     pub fn abnormality_credits(&self, npc: QuestNpc, abnormality_id: u32) -> Vec<(i32, i32)> {
         if self.kind() != TaskKind::Abnormality {
             return Vec::new();

@@ -68,6 +68,7 @@ pub(super) fn apply_outcome(
                     duration_ms,
                     links: Vec::new(),
                     strength: 1.0,
+                    from: None,
                 })
         });
     }

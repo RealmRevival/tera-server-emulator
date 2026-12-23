@@ -136,6 +136,11 @@ impl NpcRegistry {
                 abnormality_frames: Vec::new(),
                 left_behind: Vec::new(),
                 suicides,
+                repeated_skill: tera_assets::npc_repeated_skill(
+                    spawn.npc.hunting_zone_id,
+                    spawn.npc.template_id,
+                )
+                .map(|(skill, ms)| (skill, Duration::from_millis(u64::from(ms)))),
                 aftermath: Vec::new(),
                 abnormality_follow_ups: Vec::new(),
                 shield: Default::default(),
@@ -244,6 +249,14 @@ impl NpcRegistry {
         if matches!(space, WorldSpace::Solo(..)) {
             self.sync_encounters(space, catalog, known, already_visible, &mut result, now);
         }
+        // Whom an active task sends the player to is there, whatever their phase says.
+        let expected: HashSet<_> = known
+            .values()
+            .filter(|row| !row.completed && row.step > 0)
+            .filter_map(|row| catalog.quest(row.id)?.task(row.step))
+            .filter(|task| task.kind().is_contact())
+            .flat_map(|task| task.target_npcs())
+            .collect();
         for npc in self.npcs.within_mut(space) {
             if !npc.alive {
                 continue;
@@ -255,7 +268,7 @@ impl NpcRegistry {
                     Some(result.next_encounter_spawn.map_or(at, |old| old.min(at)));
                 continue;
             }
-            if !npc.visible_in_phase(known) {
+            if !npc.visible_in_phase(known) && !expected.contains(&npc.template.key) {
                 if already_visible.remove(&npc.game_id) {
                     // Quest phases are per viewer. A player leaving a phase must not
                     // interrupt an attack against someone still watching the shared NPC.

@@ -284,9 +284,13 @@ fn extracts_all_eligible_npc_attacks_in_order_without_repeating_ids() {
 }
 
 /// An element, its attributes (numbers and `true` as such, everything else as text) and its children.
-struct Node(&'static str, Vec<(&'static str, String)>, Vec<Node>);
+pub(in crate::runtime_extraction) struct Node(&'static str, Vec<(&'static str, String)>, Vec<Node>);
 
-fn node(name: &'static str, attributes: &str, children: Vec<Node>) -> Node {
+pub(in crate::runtime_extraction) fn node(
+    name: &'static str,
+    attributes: &str,
+    children: Vec<Node>,
+) -> Node {
     let attributes: &'static str = attributes.to_string().leak();
     let pairs = attributes.split_whitespace().map(|pair| {
         let (key, value) = pair.split_once('=').unwrap();
@@ -296,7 +300,7 @@ fn node(name: &'static str, attributes: &str, children: Vec<Node>) -> Node {
 }
 
 /// The document of a tree of elements.
-fn tree(root: Node) -> Document {
+pub(in crate::runtime_extraction) fn tree(root: Node) -> Document {
     fn add(texts: &mut Vec<String>, text: &str) -> usize {
         let known = texts.iter().position(|known| known == text);
         known.unwrap_or_else(|| {
@@ -324,7 +328,7 @@ fn tree(root: Node) -> Document {
                 _ => {
                     let index = add(&mut texts, &value);
                     let before = texts[..index].iter();
-                    let offset: usize = before.map(|text| text.len() + 1).sum();
+                    let offset: usize = before.map(|text| text.encode_utf16().count() + 1).sum();
                     (3, (offset as u32) << 16)
                 }
             };

@@ -336,6 +336,8 @@ pub enum WorkEvent {
         links: Vec<crate::stat_sheet::LinkedStat>,
         /// What passivities of who applied it make of its effects.
         strength: f64,
+        /// The NPC whose skill gives it.
+        from: Option<tera_datacenter::QuestNpc>,
     },
     /// A player's skill gives its ally an abnormality. The server found the ally in its area;
     /// `space` is where. The rest is as in [`Self::Abnormality`].

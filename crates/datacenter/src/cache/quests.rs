@@ -97,13 +97,59 @@ impl RuntimeCatalog {
             .filter_map(|&id| self.quest(id))
     }
 
-    pub fn chained_quests(&self, quest_id: i32) -> impl Iterator<Item = &JournalQuest> {
-        self.quests.values().filter(move |quest| {
-            quest.has_supported_task()
-                && quest.prerequisites().any(|id| id == quest_id)
-                && quest.start_npc.is_none()
-                && quest.start_area.is_none()
-                && !quest.requires_explicit_start
+    /// Whether some quest task sends the player to `npc`, villager or not.
+    pub fn is_quest_contact(&self, npc: QuestNpc) -> bool {
+        self.quest_contacts.contains(&npc)
+    }
+
+    /// The quests that begin by themselves for `who` on the map `zone`, missions first, then by
+    /// level. `state` tells of a quest whether the character completed it, or `None` for one it
+    /// never took.
+    ///
+    /// A quest whose giver stands in the open world waits there instead, and one that opens a map
+    /// begins on that map.
+    pub fn beginning_quests(
+        &self,
+        who: Applicant,
+        zone: i32,
+        state: impl Fn(i32) -> Option<bool>,
+    ) -> Vec<&JournalQuest> {
+        let opens_elsewhere = |id: i32| {
+            let mut opening = self.opening_quests.values().filter(|it| it.quest_id == id);
+            opening.next().is_some_and(|it| it.zone_id != zone)
+        };
+        let mut quests: Vec<_> = self
+            .quests
+            .values()
+            .filter(|quest| {
+                state(quest.quest_id).is_none()
+                    && quest.accepts(who)
+                    && quest.prerequisites_met(|id| state(id) == Some(true))
+                    && quest.begins_by_itself()
+                    && !quest.start_npc.is_some_and(|npc| self.stands_outside(npc))
+                    && !opens_elsewhere(quest.quest_id)
+                    && self.marks_can_come(quest)
+            })
+            .collect();
+        quests.sort_unstable_by_key(|quest| (!quest.is_mission, quest.min_level, quest.quest_id));
+        quests
+    }
+
+    /// Whether `npc` is placed on a map that is no dungeon.
+    fn stands_outside(&self, npc: QuestNpc) -> bool {
+        let placed = self.combat.all_spawns();
+        placed
+            .filter(|(zone, _)| tera_assets::dungeon_place(*zone).is_none())
+            .any(|(_, spawn)| spawn.npc == npc)
+    }
+
+    /// Whether the monsters of every abnormality task have a skill that gives the mark.
+    fn marks_can_come(&self, quest: &JournalQuest) -> bool {
+        let marks = quest.tasks().iter().flat_map(|task| task.marks());
+        marks.into_iter().all(|(npc, mark)| {
+            let skills = self.combat.npc_attack_skills(npc).iter();
+            let mut given = skills.flat_map(|skill| &skill.target_abnormalities);
+            given.any(|given| given.abnormality_id == mark)
         })
     }
 

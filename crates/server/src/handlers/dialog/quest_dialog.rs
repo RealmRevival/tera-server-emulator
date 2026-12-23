@@ -81,7 +81,8 @@ pub(super) async fn turn_in(
         .await?,
     );
     let snapshot = quests::cached_journal(db, visit).await?;
-    let (mut choices, mut buttons) = build_choices(&catalog, dialog.npc, &snapshot);
+    let (mut choices, mut buttons) =
+        build_choices(&catalog, dialog.npc, &snapshot, visit.applicant());
     push_source_entries(
         &catalog,
         dialog.npc,
@@ -182,7 +183,8 @@ pub(super) async fn open_story(
         ),
         // A manual branch task offers its options inside the conversation.
         None => {
-            let (offers, labels) = build_choices(&catalog, dialog.npc, &snapshot);
+            let (offers, labels) =
+                build_choices(&catalog, dialog.npc, &snapshot, visit.applicant());
             let mut choices = Vec::new();
             let mut buttons = Vec::new();
             for (choice, mut entry) in offers.into_iter().zip(labels) {

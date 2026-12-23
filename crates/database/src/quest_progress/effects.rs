@@ -10,8 +10,15 @@ pub(super) fn apply_quest_items(
     for change in changes {
         let applied = match change.mode {
             QuestItemMode::Exact => apply_delta(tx, owner, change.item, change.amount)?,
-            QuestItemMode::RestoreMissing => {
-                restore_missing(tx, owner, change.item, change.amount, false)?
+            QuestItemMode::RestoreMissing { bound } => {
+                restore_missing(tx, owner, change.item, change.amount, bound)?
+            }
+            QuestItemMode::Gift { quest } => {
+                let first = tx.execute(
+                    "INSERT OR IGNORE INTO quest_gifts (owner,quest_id,item_id) VALUES (?1,?2,?3)",
+                    params![owner, quest, change.item],
+                )? == 1;
+                !first || apply_delta(tx, owner, change.item, change.amount)?
             }
             QuestItemMode::DiscardOwned => {
                 discard_owned(tx, owner, change.item, change.amount.unsigned_abs())?

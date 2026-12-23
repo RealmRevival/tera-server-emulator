@@ -56,8 +56,11 @@ pub struct QuestItemChange {
 pub enum QuestItemMode {
     /// Adds or removes exactly `amount`; a missing item fails the transition.
     Exact,
-    /// Fills the deficit up to `amount`, counting stored and equipped copies.
-    RestoreMissing,
+    /// Fills the deficit up to `amount`, counting stored and equipped copies. `bound` binds the
+    /// new copies, so that they cannot be sent away and asked for again.
+    RestoreMissing { bound: bool },
+    /// Adds `amount` the first time this character gets the item from `quest`, and never again.
+    Gift { quest: i32 },
     /// Removes up to `amount` from the bag. An item the
     /// player no longer holds is skipped instead of failing the task.
     DiscardOwned,
@@ -169,6 +172,19 @@ impl Store {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !insert_quest(&tx, owner, start)? || !apply_quest_items(&tx, owner, items)? {
+            return Ok(false);
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Moves items without a step of a quest, all or none; `false` when one is missing or the bag
+    /// is full.
+    pub fn change_items(&mut self, owner: i32, changes: &[QuestItemChange]) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !apply_quest_items(&tx, owner, changes)? {
             return Ok(false);
         }
         tx.commit()?;

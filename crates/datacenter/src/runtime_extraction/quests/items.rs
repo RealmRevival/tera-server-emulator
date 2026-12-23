@@ -30,7 +30,7 @@ pub(super) fn delivery_task(body: Node<'_>) -> io::Result<(Kind, Vec<Objective>)
     }
     let objectives = read_objectives(items, |row| {
         let item_id = row.number_at("아이템Id")?;
-        let required_count = row.number_at("전달수량")?;
+        let required_count = row.amount("전달수량")?;
         Ok((item_id > 0 && required_count > 0).then_some(Objective {
             targets: vec![recipient],
             item_id: item_id as u32,
@@ -111,6 +111,30 @@ pub(super) fn tool_recipes(doc: &Document) -> io::Result<HashMap<u32, QuestItemR
     Ok(tools)
 }
 
+/// The recipes whose result a delivery asks for, with the tool that starts each.
+pub(super) fn delivery_crafts(
+    wanted: &[Objective],
+    tools: &HashMap<u32, QuestItemRecipe>,
+) -> Vec<TaskCraft> {
+    let mut crafts: Vec<_> = tools
+        .iter()
+        .filter(|(_, recipe)| {
+            wanted
+                .iter()
+                .any(|goal| goal.item_id == recipe.result.item_id)
+        })
+        .map(|(&tool, recipe)| TaskCraft {
+            tool,
+            materials: recipe.ingredients.clone(),
+            result: recipe.result,
+            duration_ms: recipe.duration_ms,
+            social: recipe.social,
+        })
+        .collect();
+    crafts.sort_unstable_by_key(|craft| craft.tool);
+    crafts
+}
+
 /// Item effects applied on quest task completion. A use-item task of a crafting tool spends the
 /// recipe's ingredients and yields its result. Every task applies the items it inserts and
 /// deletes on completion (`quest/task_items.tsv`).
@@ -130,10 +154,14 @@ pub(super) fn apply_item_effects(
             task.item_use_social = recipe.social;
         }
     }
+    // A list may name an item several times; what the task itself moves already is not repeated.
     let merge = |into: &mut Vec<QuestItemAmount>, items: &[(u32, i32)]| {
+        let own = into.len();
         for &(item_id, amount) in items {
-            if !into.iter().any(|entry| entry.item_id == item_id) {
-                into.push(QuestItemAmount { item_id, amount });
+            match into.iter().position(|entry| entry.item_id == item_id) {
+                Some(index) if index < own => {}
+                Some(index) => into[index].amount += amount,
+                None => into.push(QuestItemAmount { item_id, amount }),
             }
         }
     };

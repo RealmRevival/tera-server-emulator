@@ -4,7 +4,7 @@
 //! scroll is used up together with the teleport at its end, so a cast that is broken off costs
 //! nothing. The destination always comes from the item, never from the request.
 
-use std::{io, time::Duration};
+use std::{io, sync::Arc, time::Duration};
 
 use tera_database::{Container, Fare};
 use tera_datacenter::{RecallTarget, RuntimeCatalog};
@@ -56,6 +56,21 @@ fn destination(visit: &Visit, target: RecallTarget) -> Option<Destination> {
     }
 }
 
+/// Where `target` leads this player. Nowhere while the story still keeps the class on its first
+/// map and the place is on another one: nothing leads back there.
+async fn reachable(
+    db: Database,
+    visit: &Visit,
+    target: RecallTarget,
+) -> io::Result<Option<Destination>> {
+    let Some(place) = destination(visit, target) else {
+        return Ok(None);
+    };
+    let away = place.zone != visit.location().0;
+    let stays = away && super::confined(db, visit).await?;
+    Ok((!stays).then_some(place))
+}
+
 pub(crate) async fn holds(
     db: Database,
     visit: &Visit,
@@ -81,11 +96,14 @@ pub(super) async fn describe(
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
     let request = C_REQUEST_RET_VILLAGE_INFO::decode(packet)?;
-    if !holds(db, visit, request.ItemId, None).await? {
+    if !holds(db.clone(), visit, request.ItemId, None).await? {
         return system_message("SMT_NO_ITEM", &[]);
     }
     let recall = catalog.items.recall(request.ItemId);
-    let found = recall.and_then(|recall| destination(visit, recall.target));
+    let found = match recall {
+        Some(recall) => reachable(db, visit, recall.target).await?,
+        None => None,
+    };
     Ok(vec![
         S_REPLY_RET_VILLAGE_INFO {
             ItemId: request.ItemId,
@@ -123,13 +141,13 @@ pub(super) async fn read(
     if !ready(catalog, visit, item) {
         return Ok(Some(Vec::new()));
     }
-    if !holds(db, visit, item, db_id).await? {
+    if !holds(db.clone(), visit, item, db_id).await? {
         return system_message("SMT_NO_ITEM", &[]).map(Some);
     }
     if recall.peace_only && visit.combat.in_combat() {
         return system_message("SMT_BATTLE_CANT_USE_ITEM_THIS_STATUS", &[]).map(Some);
     }
-    if destination(visit, recall.target).is_none() {
+    if reachable(db, visit, recall.target).await?.is_none() {
         return system_message("SMT_TOWN_TELEPORT_CANT_USE", &[]).map(Some);
     }
     cast(catalog, visit, item, db_id, recall.target).map(Some)
@@ -167,15 +185,15 @@ fn cooldown_key(catalog: &RuntimeCatalog, item: u32) -> ItemCooldown {
         .map_or(ItemCooldown::Item(item), ItemCooldown::Group)
 }
 
-/// The end of the cast: takes the scroll and teleports its reader.
+/// The end of the cast: takes the scroll, counts its use for quest tasks and teleports its reader.
 pub(crate) async fn arrive(
     db: Database,
-    catalog: &RuntimeCatalog,
+    catalog: &Arc<RuntimeCatalog>,
     visit: &mut Visit,
     (item, db_id): (u32, Option<i64>),
     target: RecallTarget,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let Some(place) = destination(visit, target) else {
+    let Some(place) = reachable(db.clone(), visit, target).await? else {
         return system_message("SMT_TOWN_TELEPORT_CANT_USE", &[]);
     };
     let fare = if tera_assets::is_reusable_travel_item(item) {
@@ -184,13 +202,31 @@ pub(crate) async fn arrive(
         Fare::Item { item, db_id }
     };
     let heading = visit.heading();
-    let Some(travel) =
-        crate::teleports::travel_for(db, visit, (place.zone, place.xyz), heading, vec![fare])
-            .await?
+    let Some(travel) = crate::teleports::travel_for(
+        db.clone(),
+        visit,
+        (place.zone, place.xyz),
+        heading,
+        vec![fare],
+    )
+    .await?
     else {
         return system_message("SMT_NO_ITEM", &[]);
     };
     let mut frames = used(catalog, visit, item)?;
+    // The journal is sent again on arrival.
+    let (owner, class) = (visit.character().Id, visit.character().Class);
+    let rules = catalog.clone();
+    let progress = with_database(db.clone(), move |store| {
+        let scope = crate::quests::engine::Scope::default();
+        crate::quests::engine::credit(store, &rules, owner, class, scope, |_, task| {
+            task.condition_item_credits(item)
+        })
+    })
+    .await?;
+    if !progress.is_empty() {
+        frames.extend(progress.publish_awards(db, catalog.clone(), visit).await?);
+    }
     frames.extend(travel);
     Ok(frames)
 }

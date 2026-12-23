@@ -14,6 +14,38 @@ pub fn class_vitals(class: i32, level: i32) -> Option<(i64, i32)> {
     table.get(&(class, level)).copied()
 }
 
+/// Where and at which level a new character begins, for the classes that do not begin at level 1
+/// on Stepstone Isle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Creation {
+    pub level: i32,
+    pub zone: i32,
+    pub xyz: [f32; 3],
+    pub heading: i16,
+}
+
+/// The beginning of `class` (`progression/creation.tsv`).
+pub fn creation(class: i32) -> Option<Creation> {
+    static TABLE: OnceLock<HashMap<i32, Creation>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::CREATION)
+                .map(|row| {
+                    let degrees: f32 = row.get(6);
+                    let creation = Creation {
+                        level: row.get(1),
+                        zone: row.get(2),
+                        xyz: [row.get(3), row.get(4), row.get(5)],
+                        heading: (degrees * 65_536.0 / 360.0) as i32 as i16,
+                    };
+                    (row.get(0), creation)
+                })
+                .collect()
+        })
+        .get(&class)
+        .copied()
+}
+
 /// `StatByLevel.expNeeded` is cumulative.
 /// Index zero is the starting XP at level one.
 fn xp_thresholds() -> &'static [i64] {

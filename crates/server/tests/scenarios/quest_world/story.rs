@@ -1,0 +1,501 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! What carries a story on: quests open and begin by their conditions, items are used and made,
+//! devices leave their mark, and an active visit shows whom it sends the player to.
+
+use super::*;
+use tera_database::QuestStart;
+
+const GUIDE: &str = r#"{"QuestActors":[{"Name":"Guide","Template":{"HuntingZoneId":9,"TemplateId":93},
+    "Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},"Radius":350}]}"#;
+
+fn world(temp: &tempfile::TempDir, files: &[(&str, &str)]) -> Arc<RuntimeCatalog> {
+    for (file, data) in files {
+        std::fs::write(temp.path().join(file), data).unwrap();
+    }
+    let rules = temp.path().join("gameplay.json");
+    std::fs::write(&rules, GUIDE).unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules).unwrap();
+    Arc::new(catalog)
+}
+
+fn begin(db: &Database, quest: i32, step: i32, count: i32) {
+    let start = QuestStart {
+        id: quest,
+        step,
+        target_count: count,
+    };
+    assert!(db.lock().accept_quest(1, start).unwrap());
+}
+
+/// The titles in the menu of `actor`.
+async fn offers(client: &mut TestClient, actor: u64) -> Vec<String> {
+    client.send(C_NPC_CONTACT { GameId: actor }).await;
+    let menu = client.receive_next::<S_DIALOG>().await;
+    menu.Buttons.into_iter().map(|button| button.Text).collect()
+}
+
+fn active(db: &Database) -> Vec<i32> {
+    let rows = db.lock().quest_journal(1).unwrap();
+    rows.iter()
+        .filter(|row| !row.completed)
+        .map(|row| row.id)
+        .collect()
+}
+
+fn amount(db: &Database, item: u32) -> u32 {
+    let bag = db.lock().items(1, Container::Inventory).unwrap();
+    bag.iter()
+        .filter(|held| held.template == item)
+        .map(|held| held.amount)
+        .sum()
+}
+
+#[tokio::test]
+async fn a_new_level_opens_quests_and_begins_those_that_start_by_themselves() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let visit = r#""Tasks":[{"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":94}],"RequiredCount":1}]}]"#;
+    let given = r#""StartNpc":{"HuntingZoneId":9,"TemplateId":93},"IsMission":true"#;
+    let catalog = world(
+        &temp,
+        &[
+            (
+                "quests.json",
+                &format!(
+                    r#"[
+                {{"QuestId":1,"Title":"Later",{given},"MinLevel":2,{visit}}},
+                {{"QuestId":2,"Title":"Reapers",{given},"Classes":[8],{visit}}},
+                {{"QuestId":3,"Title":"Popori",{given},"Races":[4],{visit}}},
+                {{"QuestId":4,"Title":"Beginners",{given},"MaxLevel":1,{visit}}},
+                {{"QuestId":5,"Title":"One of two",{given},"RequiredQuestId":90,"RequiredQuestIds":[91],"AnyPrerequisite":true,{visit}}},
+                {{"QuestId":6,"Title":"Both",{given},"RequiredQuestId":90,"RequiredQuestIds":[91],{visit}}},
+                {{"QuestId":8,"Title":"Festival",{given},"Festival":true,{visit}}},
+                {{"QuestId":7,"Title":"Geared",{given},"MinItemLevel":100,{visit}}},
+                {{"QuestId":10,"IsMission":true,"StartsItself":true,"MinLevel":2,"StartingItems":[{{"ItemId":77,"Amount":2}}],{visit}}},
+                {{"QuestId":11,"IsMission":true,"StartsItself":true,"MinLevel":3,{visit}}},
+                {{"QuestId":12,"IsMission":true,"StartsItself":true,"MinLevel":2,"Festival":true,{visit}}},
+                {{"QuestId":13,"IsMission":true,"StartsItself":true,"MinLevel":2,"Tasks":[{{"Id":1,"Kind":0}}]}},
+                {{"QuestId":14,"IsMission":true,"StartsItself":true,"MinLevel":2,"RequiredQuestId":999999999,{visit}}},
+                {{"QuestId":20,"IsMission":false,"Tasks":[{{"Id":1,"NextId":2,"Kind":5,"Objectives":[{{"CollectionId":402,"RequiredCount":1}}]}},{{"Id":2,"Kind":1,"Objectives":[]}}]}},
+                {{"QuestId":91,"IsMission":false,{visit}}}]"#
+                ),
+            ),
+            (
+                "quest_collections.json",
+                r#"[{"TemplateId":402,"Locations":[{"ZoneId":5,"X":16270,"Y":1253,"Z":-4410}]}]"#,
+            ),
+        ],
+    );
+    begin(&db, 20, 1, 1);
+    begin(&db, 91, 1, 1);
+    db.lock()
+        .gm_complete_quest(1, 91, &Default::default())
+        .unwrap();
+    // One gathered plant short of level 2.
+    let mut state = db.lock().progression(1).unwrap().unwrap();
+    state.exp = 700;
+    db.lock().save_progression(1, state).unwrap();
+
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let plant = client.receive_next::<S_SPAWN_COLLECTION>().await.GameId;
+    let guide = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    assert_eq!(
+        offers(&mut client, guide).await,
+        ["Accept Beginners", "Accept One of two"]
+    );
+    let offered = "a festival has to run first";
+    assert!(
+        !offers(&mut client, guide)
+            .await
+            .contains(&"Accept Festival".into()),
+        "{offered}"
+    );
+    assert_eq!(active(&db), [20], "nothing begins at level 1");
+
+    client.send(C_COLLECTION_PICKSTART { GameId: plant }).await;
+    assert_eq!(client.receive_next::<S_USER_LEVELUP>().await.Level, 2);
+    let begun = loop {
+        let journal = client.receive_next::<S_QUEST_INFO>().await;
+        if let Some(quest) = journal.Quests.iter().find(|quest| quest.Id != 20) {
+            break quest.Id;
+        }
+    };
+    assert_eq!(begun, 10);
+    assert_eq!(
+        offers(&mut client, guide).await,
+        ["Accept Later", "Accept One of two"]
+    );
+    // Not at level 3, no festival runs, one task cannot be done, one was withdrawn.
+    assert_eq!(active(&db), [10, 20]);
+    assert_eq!(amount(&db, 77), 2, "it hands out its starting items");
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn reading_and_using_items_finishes_condition_tasks() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    begin(&db, 30, 1, 1);
+    db.lock()
+        .exchange(1, &[(900, 1), (901, 3)], 0)
+        .unwrap()
+        .unwrap();
+    let catalog = world(
+        &temp,
+        &[
+            (
+                "quests.json",
+                r#"[{"QuestId":30,"IsMission":true,"Tasks":[
+                {"Id":1,"NextId":2,"Kind":14,"Objectives":[{"ItemId":900,"RequiredCount":1}]},
+                {"Id":2,"NextId":3,"Kind":14,"Objectives":[{"ItemId":901,"RequiredCount":2}]},
+                {"Id":3,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]}]"#,
+            ),
+            (
+                "item_use.json",
+                r#"[{"TemplateId":900,"Category":"document","CombatItemType":"DOCUMENT"},
+                    {"TemplateId":901,"Category":"quest","CombatItemType":"DISPOSAL","LinkSkillId":9601003}]"#,
+            ),
+            (
+                "villager_dialogues.json",
+                r#"[{"HuntingZoneId":0,"TemplateId":900,"TextId":1}]"#,
+            ),
+        ],
+    );
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let using = |item| C_USE_ITEM {
+        OwnerId: player_game_id(1),
+        ItemId: item,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    };
+    let step = |db: &Database| {
+        let rows = db.lock().quest_journal(1).unwrap();
+        (rows[0].step, rows[0].progress)
+    };
+    // Its turn has not come yet.
+    client.send(using(901)).await;
+    client.frames_so_far().await;
+    assert_eq!((step(&db), amount(&db, 901)), ((1, 0), 3));
+
+    client.send(using(900)).await;
+    assert_eq!(client.receive_next::<S_DIALOG>().await.TextId, 1);
+    let journal = next_quest_snapshot(&mut client).await;
+    assert_eq!((journal.Quests[0].Id, journal.Quests[0].Step), (30, 2));
+    assert_eq!(amount(&db, 900), 1, "a letter stays");
+
+    client.send(using(901)).await;
+    client.receive_next::<S_ACTION_STAGE>().await;
+    client.receive_next::<S_UPDATE_QUEST>().await;
+    assert_eq!((step(&db), amount(&db, 901)), ((2, 1), 2));
+    client.send(using(901)).await;
+    assert_eq!(next_quest_snapshot(&mut client).await.Quests[0].Step, 3);
+    assert_eq!(amount(&db, 901), 1, "every use takes one");
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_delivery_can_ask_for_something_the_player_has_to_make() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    begin(&db, 40, 1, 1);
+    db.lock().exchange(1, &[(5077, 1)], 0).unwrap().unwrap();
+    let catalog = world(
+        &temp,
+        &[(
+            "quests.json",
+            r#"[{"QuestId":40,"IsMission":true,"Tasks":[
+            {"Id":1,"NextId":2,"Kind":7,"ConsumedItems":[{"ItemId":5075,"Amount":1}],
+             "Objectives":[{"ItemId":5075,"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}],
+             "Crafts":[{"Tool":5077,"Materials":[{"ItemId":5076,"Amount":1}],
+                        "Result":{"ItemId":5075,"Amount":1},"DurationMs":60,"Social":0}]},
+            {"Id":2,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]}]"#,
+        )],
+    );
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let make = C_USE_ITEM {
+        OwnerId: player_game_id(1),
+        ItemId: 5077,
+        ..Default::default()
+    };
+    // The ledger to decode is missing.
+    client.send(make.clone()).await;
+    client.frames_so_far().await;
+    assert_eq!((amount(&db, 5077), amount(&db, 5075)), (1, 0));
+
+    db.lock().exchange(1, &[(5076, 1)], 0).unwrap().unwrap();
+    client.send(make).await;
+    let bar = client.receive_next::<S_START_PRODUCE>().await;
+    assert_eq!(bar.DurationMs, 60);
+    let bag = client.receive_next::<S_ITEMLIST>().await;
+    assert_eq!(
+        bag.Items.iter().map(|item| item.Id).collect::<Vec<_>>(),
+        [5075],
+        "cipher and ledger are used up"
+    );
+    assert_eq!(db.lock().quest_journal(1).unwrap()[0].step, 1);
+    drop(client);
+    server.await.unwrap();
+}
+
+/// The quest NPCs of the two scenes below, as `npcs.tsv` and `spawns.tsv`.
+fn placed(row: &str, npc: (u16, u32)) -> [(&'static str, String); 2] {
+    [
+        (
+            "npcs.tsv",
+            format!(
+                "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\t\
+                 appear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\n{row}\n"
+            ),
+        ),
+        (
+            "spawns.tsv",
+            format!(
+                "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t{}\t{}\t16300.0\t1253.0\t-4410.0\n",
+                npc.0, npc.1
+            ),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn a_device_marks_the_player_and_finishes_the_task() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    begin(&db, 604, 3, 1);
+    let [npcs, spawns] = placed(
+        "420\t4000\t611410\t26\t13038\t1\t0\tDevice\t0\t0\t0\t0",
+        (420, 4000),
+    );
+    let catalog = world(
+        &temp,
+        &[
+            (npcs.0, &npcs.1),
+            (spawns.0, &spawns.1),
+            (
+                "quests.json",
+                r#"[{"QuestId":604,"IsMission":true,"Tasks":[
+                {"Id":3,"NextId":4,"Kind":19,"Objectives":[{"Targets":[{"HuntingZoneId":420,"TemplateId":4000}],"RequiredCount":1,"AbnormalityId":70455}]},
+                {"Id":4,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]}]"#,
+            ),
+            (
+                "abnormalities.json",
+                r#"[{"Id":70455,"DurationMs":1500},{"Id":70456,"DurationMs":1500}]"#,
+            ),
+            (
+                "npc_skills.json",
+                r#"[{"HuntingZoneId":420,"TemplateId":4000,"Skills":[{"SkillId":1301,"DurationMs":1033,
+                "HitDelayMs":250,"AttackRange":100.0,"TotalAtk":0.0,"MotionOnly":true,
+                "TargetAbnormalities":[{"DelayMs":10,"AbnormalityId":70455}],
+                "Impacts":[{"DelayMs":10,"Areas":[{"Radius":1500.0,"Angle":360.0}]}]}]}]"#,
+            ),
+        ],
+    );
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let mark = client.receive_next::<S_ABNORMALITY_BEGIN>().await;
+    assert_eq!((mark.Id, mark.Target), (70455, player_game_id(1)));
+    let journal = next_quest_snapshot(&mut client).await;
+    assert_eq!((journal.Quests[0].Id, journal.Quests[0].Step), (604, 4));
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_active_visit_shows_and_opens_whoever_it_names() {
+    // The NPC left with quest 50 and is no villager, only quest 51 still sends the player there.
+    for (quest, shown) in [(51, true), (52, false)] {
+        let temp = tempfile::tempdir().unwrap();
+        let db = empty_inventory_fixture(&temp.path().join("test.db"));
+        begin(&db, 50, 1, 1);
+        db.lock()
+            .gm_complete_quest(1, 50, &Default::default())
+            .unwrap();
+        begin(&db, quest, 1, 1);
+        let [npcs, spawns] = placed(
+            "191\t1601\t630100\t64\t1000\t1\t0\tWeapon\t0\t0\t50\t0",
+            (191, 1601),
+        );
+        let visit = |npc: &str| {
+            format!(
+                r#""IsMission":true,"Tasks":[{{"Id":1,"Kind":1,"Objectives":[{{"Targets":[{npc}],"RequiredCount":1}}]}}]"#
+            )
+        };
+        let (weapon, other) = (
+            visit(r#"{"HuntingZoneId":191,"TemplateId":1601}"#),
+            visit(r#"{"HuntingZoneId":9,"TemplateId":94}"#),
+        );
+        let quests = format!(
+            r#"[{{"QuestId":50,{other}}},{{"QuestId":51,{weapon}}},{{"QuestId":52,{other}}}]"#
+        );
+        let catalog = world(
+            &temp,
+            &[
+                (npcs.0, &npcs.1),
+                (spawns.0, &spawns.1),
+                ("quests.json", &quests),
+            ],
+        );
+        let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+        let mut client = TestClient::connect(address, "first", 1).await;
+        let frames = client.frames_so_far().await;
+        let weapon = frames
+            .iter()
+            .filter(|frame| field_u16(frame, 2).unwrap() == opcode::S_SPAWN_NPC)
+            .map(|frame| S_SPAWN_NPC::decode(frame).unwrap())
+            .find(|npc| npc.TemplateId == 1601);
+        assert_eq!(weapon.is_some(), shown, "quest {quest}");
+        if let Some(weapon) = weapon {
+            client
+                .send(C_NPC_CONTACT {
+                    GameId: weapon.GameId,
+                })
+                .await;
+            client.receive_next::<S_DIALOG>().await;
+            assert_eq!(db.lock().quest_journal(1).unwrap()[1].step, 0);
+        }
+        drop(client);
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_new_reaper_enters_its_own_story_with_the_movie() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":8701,"IsMission":true,"MinLevel":50,"Classes":[8],"StartsItself":true,"Tasks":[
+            {"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":87,"TemplateId":1004}],"RequiredCount":1}]}]},
+           {"QuestId":59901,"IsMission":true,"MinLevel":1,"StartsItself":true,"Tasks":[
+            {"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]}]"#,
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let store = Store::open(&temp.path().join("test.db")).unwrap();
+    let db: Database = Arc::new(Mutex::new(store));
+    let request = C_CREATE_USER {
+        Name: "Alice".into(),
+        Class: 8,
+        Race: 4,
+        Gender: 1,
+        ..Default::default()
+    };
+    assert!(db.lock().create("first", &request).unwrap());
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut alice = TestClient::select(address, "first", 1).await;
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    assert_eq!(alice.receive_next::<S_PLAY_MOVIE>().await.Movie, 2000);
+    let journal = alice.receive_next::<S_QUEST_INFO>().await;
+    let shown: Vec<_> = journal.Quests.iter().map(|quest| quest.Id).collect();
+    assert_eq!(shown, [8701], "the earlier story is behind it");
+    drop(alice);
+    server.await.unwrap();
+}
+
+/// Quests nobody asked for: which come, what they bring, and that an abandoned one keeps away.
+#[tokio::test]
+async fn an_abandoned_quest_stays_away_and_its_present_comes_only_once() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let visit = |more: &str| {
+        format!(
+            r#""Tasks":[{{"Id":1,"Kind":1,{more}"Objectives":[{{"Targets":[{{"HuntingZoneId":9,"TemplateId":94}}],"RequiredCount":1}}]}}]"#
+        )
+    };
+    let (plain, taking) = (
+        visit(""),
+        visit(r#""ConsumedItems":[{"ItemId":79,"Amount":1}],"#),
+    );
+    let by_itself = r#""IsMission":true,"StartsItself":true"#;
+    let catalog = world(
+        &temp,
+        &[
+            (
+                "quests.json",
+                &format!(
+                    r#"[
+                {{"QuestId":40,{by_itself},"StartNpc":{{"HuntingZoneId":9,"TemplateId":95}},{plain}}},
+                {{"QuestId":41,{by_itself},"StartNpc":{{"HuntingZoneId":9,"TemplateId":96}},{plain}}},
+                {{"QuestId":42,{by_itself},"Tasks":[{{"Id":1,"Kind":19,"Objectives":[{{"Targets":[{{"HuntingZoneId":9,"TemplateId":95}}],"AbnormalityId":7,"RequiredCount":1}}]}}]}},
+                {{"QuestId":43,{by_itself},"StartingItems":[{{"ItemId":78,"Amount":10}},{{"ItemId":79,"Amount":1}}],{taking}}},
+                {{"QuestId":44,{by_itself},"MinLevel":2,{plain}}}]"#
+                ),
+            ),
+            (
+                "npcs.tsv",
+                "zone\ttemplate\tshape\tlevel\thp\tscale\tvillager\tname\n\
+                 9\t95\t100\t1\t5000\t1.0\t1\tGiver\n9\t96\t100\t1\t5000\t1.0\t1\tNobody\n",
+            ),
+            (
+                "spawns.tsv",
+                "continent\tzone\ttemplate\tx\ty\tz\n5\t9\t95\t90000.0\t1253.0\t-4410.0\n",
+            ),
+        ],
+    );
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    // The giver of 40 waits, nobody stands there for 41, and no monster gives the mark of 42.
+    assert_eq!(active(&db), [41, 43]);
+    assert_eq!((amount(&db, 78), amount(&db, 79)), (10, 1));
+    let bag = db.lock().items(1, Container::Inventory).unwrap();
+    let bound = |item| {
+        bag.iter()
+            .any(|held| held.template == item && held.soulbound)
+    };
+    assert!(bound(79) && !bound(78), "what comes back is bound");
+
+    client
+        .send(C_CANCEL_QUEST {
+            Quests: vec![QuestCancelEntry { QuestId: 43 }],
+        })
+        .await;
+    assert_eq!(client.receive_next::<S_DELETE_QUEST>().await.Id, 43);
+    db.lock().exchange(1, &[(78, -10), (79, -1)], 0).unwrap();
+    gm::run(&mut client, "/@level 2").await;
+    client.frames_so_far().await;
+    assert_eq!(active(&db), [41, 44], "not back with the new level");
+    drop(client);
+
+    let client = TestClient::connect(address, "first", 1).await;
+    assert_eq!(active(&db), [41, 43, 44]);
+    assert_eq!((amount(&db, 78), amount(&db, 79)), (0, 1));
+    drop(client);
+    server.await.unwrap();
+}
+
+/// The hunt was over before its item was handed out: the delivery has it at the next login.
+#[tokio::test]
+async fn an_item_the_quest_gave_before_comes_back_for_the_task_that_takes_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    begin(&db, 50, 3, 1);
+    let catalog = world(
+        &temp,
+        &[(
+            "quests.json",
+            r#"[{"QuestId":50,"IsMission":true,"Tasks":[
+                {"Id":1,"NextId":2,"Kind":1,"GrantedItems":[{"ItemId":80,"Amount":3}],"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":94}],"RequiredCount":1}]},
+                {"Id":2,"NextId":3,"Kind":1,"ConsumedItems":[{"ItemId":80,"Amount":1}],"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":94}],"RequiredCount":1}]},
+                {"Id":3,"Kind":1,"ConsumedItems":[{"ItemId":80,"Amount":5},{"ItemId":81,"Amount":1}],"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":94}],"RequiredCount":1}]}]}]"#,
+        )],
+    );
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.frames_so_far().await;
+    // Not more than the quest gave, and nothing it never gave.
+    assert_eq!((amount(&db, 80), amount(&db, 81)), (2, 0));
+    drop(client);
+    server.await.unwrap();
+}

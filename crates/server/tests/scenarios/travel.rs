@@ -198,6 +198,43 @@ async fn a_scroll_names_its_town_and_is_used_up_only_by_the_teleport() {
 }
 
 #[tokio::test]
+async fn a_scroll_counts_for_the_task_that_asks_for_its_use() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = bag(&temp.path().join("test.db"));
+    let start = tera_database::QuestStart {
+        id: 2501,
+        step: 21,
+        target_count: 1,
+    };
+    assert!(db.lock().accept_quest(1, start).unwrap());
+    std::fs::write(
+        temp.path().join("quests.json"),
+        r#"[{"QuestId":2501,"IsMission":true,"Tasks":[
+            {"Id":21,"NextId":22,"Kind":14,"Objectives":[{"ItemId":143,"RequiredCount":1}]},
+            {"Id":22,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]}]"#,
+    )
+    .unwrap();
+    let (address, server) = host_test_world(db.clone(), scrolls(&temp), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    alice.send(use_item(SCROLL)).await;
+    alice.receive_next::<S_ACTION_STAGE>().await;
+    assert_eq!(
+        db.lock().quest_journal(1).unwrap()[0].step,
+        21,
+        "only reading it"
+    );
+    alice.receive_next::<S_LOAD_TOPO>().await;
+    assert_eq!(db.lock().quest_journal(1).unwrap()[0].step, 22);
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    let journal = alice.receive_next::<S_QUEST_INFO>().await;
+    assert_eq!(journal.Quests[0].Step, 22);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn a_safe_haven_scroll_leads_to_the_town_of_the_section_but_not_from_there() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
@@ -950,5 +987,46 @@ async fn a_flight_closes_every_window_and_ends_the_trade() {
         assert_eq!((ended.Type, ended.Id), (3, trade.Id));
     }
     drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_reaper_leaves_the_first_map_when_the_story_says_so() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = bag(&path);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("UPDATE characters SET class=8, level=50, zone_id=7087 WHERE id=1;")
+        .unwrap();
+    let start = tera_database::QuestStart {
+        id: 8708,
+        step: 3,
+        target_count: 1,
+    };
+    assert!(db.lock().accept_quest(1, start).unwrap());
+    let (address, server) = host_test_world(db.clone(), scrolls(&temp), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+
+    assert!(!ask(&mut alice, SCROLL, 1).await.Allowed);
+    alice.send(use_item(SCROLL)).await;
+    let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+    assert_eq!(refusal, message("SMT_TOWN_TELEPORT_CANT_USE"));
+    assert_eq!(amount(&db, SCROLL), Some(2));
+    // Nor does the matching window take it away.
+    alice.send(C_MATCH_ADD::default()).await;
+    let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+    let busy = message("SMT_CANT_DUNGEONMATCHING_CURRENT_SITUATION");
+    assert_eq!(refusal, busy);
+
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("UPDATE character_quests SET step=4 WHERE quest_id=8708;")
+        .unwrap();
+    assert!(ask(&mut alice, SCROLL, 1).await.Allowed);
+    alice.send(use_item(SCROLL)).await;
+    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, 7005);
+    assert_eq!(amount(&db, SCROLL), Some(1));
+    drop(alice);
     server.await.unwrap();
 }

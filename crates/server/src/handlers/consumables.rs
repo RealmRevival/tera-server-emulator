@@ -46,6 +46,11 @@ enum QuestItemResult {
     Unmatched,
     Rejected,
     Delivery,
+    /// The recipe made this item; the bag slots it changed.
+    Crafted {
+        item: tera_datacenter::QuestItemAmount,
+        slots: Vec<i32>,
+    },
     Applied(Box<Progress>),
     Prepare {
         duration: u32,
@@ -275,6 +280,7 @@ async fn use_configured_item(
         if visit.vitals().hp <= 0 {
             return Ok(Some(Vec::new()));
         }
+        let document_db = db.clone();
         let held = with_database(db, move |store| {
             Ok(store
                 .items(owner, Container::Inventory)
@@ -283,11 +289,12 @@ async fn use_configured_item(
                 .any(|entry| entry.template == item && id.is_none_or(|key| key == entry.db_id)))
         })
         .await?;
-        return if held {
-            visit.dialogs.read_document(game_id, item, text).map(Some)
-        } else {
-            Ok(Some(Vec::new()))
-        };
+        if !held {
+            return Ok(Some(Vec::new()));
+        }
+        let mut frames = visit.dialogs.read_document(game_id, item, text)?;
+        frames.extend(credit_use(document_db, catalog, visit, item).await?);
+        return Ok(Some(frames));
     }
     if let Some(skill_id) = catalog.items.skillbook_skill(item) {
         if visit.vitals().hp <= 0 {
@@ -340,7 +347,7 @@ async fn use_configured_item(
             .map(Some);
     }
     let Some(effect) = catalog.items.use_effect(item).cloned() else {
-        return Ok(None);
+        return use_for_task(db, catalog, visit, item, id).await;
     };
     let cooldown_key = catalog
         .items
@@ -396,13 +403,92 @@ async fn use_configured_item(
     visit
         .achievement_events
         .push(crate::achievements::Event::ItemUsed(item));
-    // Condition tasks count uses of this item after its normal effect.
-    frames.extend(
-        crate::quests::credit_objectives(db, catalog, visit, move |_, task| {
-            task.condition_item_credits(item)
-        })
-        .await?,
-    );
+    frames.extend(credit_use(db, catalog, visit, item).await?);
+    Ok(Some(frames))
+}
+
+/// Condition tasks count uses of `item` after its normal effect.
+async fn credit_use(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    item: u32,
+) -> io::Result<Vec<Vec<u8>>> {
+    crate::quests::credit_objectives(db, catalog, visit, move |_, task| {
+        task.condition_item_credits(item)
+    })
+    .await
+}
+
+/// Uses an item that does nothing but what a quest task waits for: its skill plays, and the use
+/// counts and takes one of the item (an emulator choice). `None` when no task waits.
+async fn use_for_task(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    item: u32,
+    id: Option<i64>,
+) -> io::Result<Option<Vec<Vec<u8>>>> {
+    let rows = crate::quests::cached_journal(db.clone(), visit).await?;
+    let waits = rows.iter().any(|row| {
+        !row.completed
+            && row.step > 0
+            && catalog
+                .quest(row.id)
+                .and_then(|quest| quest.task(row.step))
+                .is_some_and(|task| !task.condition_item_credits(item).is_empty())
+    });
+    if !waits {
+        return Ok(None);
+    }
+    if !super::travel::scrolls::ready(&catalog, visit, item) {
+        return Ok(Some(Vec::new()));
+    }
+    let (owner, class) = (visit.character().Id, visit.character().Class);
+    let rules = catalog.clone();
+    let (progress, slots) = with_database(db.clone(), move |store| {
+        let scope = Scope {
+            only: None,
+            item: Some((item, id)),
+        };
+        let before = inventory::bag_snapshot(store, owner)?;
+        let progress = engine::run(store, &rules, owner, class, scope, |_, task| {
+            let credits = task.condition_item_credits(item);
+            Ok((!credits.is_empty()).then(|| engine::Finish {
+                credits,
+                ..Default::default()
+            }))
+        })?;
+        if !progress.is_empty() {
+            let used = tera_database::QuestItemChange {
+                item,
+                amount: -1,
+                mode: tera_database::QuestItemMode::DiscardOwned,
+            };
+            store
+                .change_items(owner, &[used])
+                .map_err(io::Error::other)?;
+        }
+        let after = inventory::bag_snapshot(store, owner)?;
+        Ok((progress, inventory::changed_slots(&before, &after)))
+    })
+    .await?;
+    if progress.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let mut frames = Vec::new();
+    if let Some(skill) = catalog
+        .items
+        .link_skill(item)
+        .and_then(|skill| u32::try_from(skill).ok())
+        .filter(|&skill| skill > 0)
+    {
+        frames.extend(crate::combat::play_item_skill(visit, skill)?);
+    }
+    frames.extend(super::travel::scrolls::used(&catalog, visit, item)?);
+    frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
+    frames.extend(inventory::changed_slot_frame(slots)?);
+    frames.extend(engine::publish(db, catalog, visit, progress).await?);
     Ok(Some(frames))
 }
 
@@ -492,6 +578,66 @@ async fn try_use_quest_item(
                 if !progress.is_empty() {
                     return Ok(QuestItemResult::Applied(Box::new(progress)));
                 }
+            } else if let Some(craft) = task.crafts.iter().find(|craft| craft.tool == item_id) {
+                matched = true;
+                if !alive {
+                    continue;
+                }
+                let change = |item: u32, amount| tera_database::QuestItemChange {
+                    item,
+                    amount,
+                    mode: tera_database::QuestItemMode::Exact,
+                };
+                if craft.duration_ms > 0 && finishing.is_none() {
+                    if recipe_pending {
+                        return Ok(QuestItemResult::Rejected);
+                    }
+                    let bag = store
+                        .items(owner, Container::Inventory)
+                        .map_err(io::Error::other)?;
+                    let holds = |item: u32| {
+                        bag.iter()
+                            .filter(|held| held.template == item)
+                            .map(|held| i64::from(held.amount))
+                            .sum::<i64>()
+                    };
+                    let tool = bag.iter().find(|item| {
+                        item.template == item_id && item_instance.is_none_or(|id| id == item.db_id)
+                    });
+                    let Some(tool) = tool.filter(|_| {
+                        craft
+                            .materials
+                            .iter()
+                            .all(|material| holds(material.item_id) >= i64::from(material.amount))
+                    }) else {
+                        return Ok(QuestItemResult::Rejected);
+                    };
+                    return Ok(QuestItemResult::Prepare {
+                        duration: craft.duration_ms,
+                        motion: craft.social,
+                        task: (row.id, row.step),
+                        item_instance: tool.db_id,
+                    });
+                }
+                let before = inventory::bag_snapshot(store, owner)?;
+                let mut changes = vec![change(craft.tool, -1)];
+                changes.extend(
+                    craft
+                        .materials
+                        .iter()
+                        .map(|material| change(material.item_id, -material.amount)),
+                );
+                changes.push(change(craft.result.item_id, craft.result.amount));
+                if store
+                    .change_items(owner, &changes)
+                    .map_err(io::Error::other)?
+                {
+                    let after = inventory::bag_snapshot(store, owner)?;
+                    return Ok(QuestItemResult::Crafted {
+                        item: craft.result,
+                        slots: inventory::changed_slots(&before, &after),
+                    });
+                }
             } else if task.matches_deliver_item(item_id) {
                 deliver_hint = true;
             }
@@ -523,6 +669,17 @@ async fn try_use_quest_item(
                         .read_document(visit.game_id(), item_id, text)?,
                 );
             }
+            Ok(Some(frames))
+        }
+        QuestItemResult::Crafted { item, slots } => {
+            let mut frames = vec![crate::combat::loot::loot_item_popup(
+                &catalog,
+                &visit.character().Name,
+                item.item_id,
+                item.amount,
+            )?];
+            frames.extend(inventory::initial(db, catalog, visit).await?);
+            frames.extend(inventory::changed_slot_frame(slots)?);
             Ok(Some(frames))
         }
         QuestItemResult::Prepare {

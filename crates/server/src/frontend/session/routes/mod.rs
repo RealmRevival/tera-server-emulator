@@ -412,7 +412,8 @@ async fn world_visit(
         replies.extend(v.gathering.spawn_ready(tokio::time::Instant::now())?);
         let rows = quests::cached_journal(db.clone(), v).await?;
         replies.extend(gathering::sync_quest_collections(catalog, v, &rows)?);
-        replies.extend(v.dialogs.spawn_actors(catalog, v.location().0, &rows)?);
+        let (zone, who) = (v.location().0, v.applicant());
+        replies.extend(v.dialogs.spawn_actors(catalog, zone, &rows, who)?);
         replies.extend(dialog::sync_world_npcs_with(catalog, npcs, v, &rows)?);
         replies.extend(quests::escort::sync(catalog, v, &rows)?);
         replies.extend(quests::timed::sync(catalog, v, &rows)?);

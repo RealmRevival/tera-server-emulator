@@ -724,3 +724,40 @@ fn some_skills_grow_stronger_as_somebody_loses_hp() {
     assert_eq!(power_by_hp(10_104, 150_100, 0.05, 1.0), 1.36);
     assert_eq!(power_by_hp(10_101, 10_100, 0.05, 0.05), 1.0);
 }
+
+/// The client texts of 17216 and 18211 send the player to these NPCs for the way into the
+/// dungeons of the quests.
+#[test]
+fn quest_teleporters_know_their_dungeons() {
+    for (zone, template, destination) in [(84, 10_038, 5_030_011), (183, 1_100, 1_831_100)] {
+        let Some(TravelMenu::Teleport(list)) = travel_menu(zone, template) else {
+            panic!("{zone}:{template} leads nowhere");
+        };
+        let [entry] = teleport_list(list) else {
+            panic!("list {list} has one destination");
+        };
+        assert_eq!(entry.destination, destination);
+        assert!(entry.place.is_some());
+    }
+}
+
+#[test]
+fn devices_and_starting_items_are_read_from_their_tables() {
+    assert_eq!(npc_repeated_skill(420, 4000), Some((1301, 1000)));
+    assert_eq!(npc_repeated_skill(420, 1), None);
+    assert_eq!(quest_starting_items(1505), [(602_039, 1)]);
+    assert!(quest_starting_items(59_901).is_empty());
+}
+
+#[test]
+fn only_reapers_begin_elsewhere_and_stay_until_their_story_lets_them_go() {
+    let begin = creation(8).unwrap();
+    assert_eq!((begin.level, begin.zone), (50, 7087));
+    assert!((0..13).all(|class| class == 8 || creation(class).is_none()));
+    let behind = quests_finished_at_creation(8);
+    assert!(behind.contains(&59_901) && behind.contains(&5205));
+    assert!(quests_finished_at_creation(0).is_empty());
+    assert_eq!(class_confinement(8, 7087), Some((8708, 3)));
+    assert_eq!(class_confinement(0, 7087), None);
+    assert_eq!(class_confinement(8, 5), None);
+}

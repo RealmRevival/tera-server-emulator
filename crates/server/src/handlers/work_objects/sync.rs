@@ -98,6 +98,8 @@ pub async fn sync(
     // (kind == 3) and Movie triggers (kind == 9).
 
     let (zone, _) = visit.location();
+    // What the quest gave before and its active task takes: lost ones come back, also those a
+    // character never got because hunts did not hand them out before.
     let recover_items: Vec<_> = rows
         .iter()
         .filter(|row| !row.completed && row.step > 0)
@@ -106,14 +108,12 @@ pub async fn sync(
             Some((quest, quest.task(row.step)?))
         })
         .flat_map(|(quest, task)| {
-            quest
-                .starting_items
-                .iter()
-                .filter(move |item| !task.use_item_credits(item.item_id).is_empty())
-                .map(|item| (item.item_id, item.amount))
+            let due = quest.items_due(task.id).into_iter();
+            due.map(|item| (item.item_id, item.amount))
                 .filter_map(|item| {
                     quests::recovery::lost(&catalog, (quest.quest_id, task.id), item)
                 })
+                .collect::<Vec<_>>()
         })
         .collect();
     let (_, restored) =
