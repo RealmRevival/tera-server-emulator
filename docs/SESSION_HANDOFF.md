@@ -2,6 +2,7 @@
 
 ## Latest changes
 
+- **2026-12-23 release `v0.5.0-alpha` (catalog format 119)**: version, `CHANGELOG.md`, `ROADMAP.md` and `docs/STATUS.md`. It cannot open databases of `v0.4.0-alpha` and earlier (the mail tables changed); the release notes say so. When the server stops by itself, the launcher opens its log tab with the reason (`server::stop_reason`); not seen on desktop yet. The performance comparison workflow is gone; `benchmarks/` still runs by hand.
 - **2026-12-23 monsters answer a new target, and some rage by the clock (`npcs/reactions.rs`, `npcs/combat_ai.rs`, `newTarget` and `cuts` in `npc/combat_ai`; no new catalog format)**:
   - 616 AIs (193 of placed monsters) have works for a new target. They start at once, whatever their conditions and cooldowns say: one for a target its skill reaches, usually a blow to the side, another for one farther off. 507 of the far ones only walk up to it, which every monster does anyway. A monster that goes on with its attack leaves them out.
   - Works that take the place of any other: six bosses of 1022 strengthen themselves after five or ten minutes, whatever they are doing (`cuts` with `during`), Parku (19:7107) once at the start. Other cuts follow a work in the place of the linked ones: (998:3000) falls from its tree if it is stunned there.

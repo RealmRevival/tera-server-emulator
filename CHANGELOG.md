@@ -2,6 +2,57 @@
 
 All notable changes to the TERA emulator. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). Releases stay alpha (`0.x.y-alpha`) until the roadmap's playable milestone; alpha releases are published as full GitHub releases, not pre-releases.
 
+## [0.5.0-alpha] - 2026-12-23
+
+The fifth alpha for Gameforge EU `115.02` x64 makes the main story completable and adds the trade broker, guilds, mail, player trading, Vanguard requests, adventure coins, crystals, item options and skill polishing. Player healing, resurrection, debuffs and monster fights follow the game data much more closely. The launcher rebuilds the default game catalog (format 119) on first start after the update.
+
+**This version cannot open databases of 0.4.0-alpha and earlier, and characters are not carried over.** The server leaves the old file as it is and says so. Move `data/tera.db` away, together with `tera.db-wal` and `tera.db-shm`, and start the server again; it then makes a new database. The new features have automated tests, but most have not been checked in the desktop client yet.
+
+### Added
+- The main story can be played to its end, and lost quest items come back on request.
+- Trade broker: offer, search, buy, collect and withdraw items, with price history and expiry by mail.
+- Guilds: found, join, manage and leave them.
+- Mail with items, money and expiry, and direct trades of items and money between two players.
+- Vanguard requests from level 20 with daily limits, a weekly bonus and reputation points; 71 of 171 are handed out.
+- Adventure coins: dungeon runs cost them, and they grow back over time.
+- Crystals in gear, random item options that can be chosen or rerolled, enchant effects and equipment set bonuses.
+- Enchanting and repair with real chances and costs, and dismantling of items.
+- Skill polishing with levels, options and experience.
+- Items and skills that end after their time, and merging of the time of two items.
+- Healing skills for players, resurrection, cleansing of debuffs and party auras.
+- Runemarks of the Valkyrie, elements and Fusion of the Sorcerer, and power that follows HP.
+- Pegasus flights, village scrolls and teleports.
+- Pets and partners can be adopted, listed, summoned and dismissed.
+- Party loot rules, friend requests and the ready check.
+- Monsters fly projectiles, use buffs, shields, marks and room-wide attacks, and play whole attack chains.
+
+### Changed
+- Catalog format 119. Custom catalogs have to be rebuilt.
+- Monsters have their full HP and their own physical and magical stats, and level gaps and class ratios count in damage.
+- Debuffs roll whether they land, and change the stats and speed of monsters and players.
+- Only learned skills can be started, and skills charge all their MP and HP costs.
+- Gear that binds asks before it is put on, and only gear that fits can be worn.
+- Bosses keep their cooldowns when their target dies.
+- In a party, only members who struck a monster get quest credit for it.
+
+### Fixed
+- Selecting a character that an old session still held no longer waits for ever; the new login takes it over.
+- Fireball and other shots strike again, and Backstab strikes enemies without runemarks.
+- Learned passive skills work.
+- Blocks use the right arc, and blocked hits leak damage and cost stamina as the data says.
+- Reviving happens at the safe place of the section.
+- Merchant baskets show correct totals and give no free money.
+- Bank transfers by right click go to the right place.
+- Attached and offered items can no longer be used in other windows.
+- Patrols go on after a dialog, and arrows over quest targets are cleared before quest travel.
+- The launcher says why the server stopped by itself.
+
+### Known limitations
+- Databases of earlier versions cannot be converted.
+- Battlegrounds, dungeon matching, raids and fishing are missing.
+- 100 Vanguard requests wait for dungeons and tasks that the server lacks.
+- Accounts have no password: play on one PC or a trusted LAN only.
+
 ## [0.4.0-alpha] - 2026-12-22
 
 The fourth alpha for Gameforge EU `115.02` x64 adds world terrain, collision and path graphs extracted from client map packages, authored skill movement, hit areas, traps and landed-hit combat rules, player-vs-player duels, equipment evolution, parcel sending, player inspection, friend groups, expandable inventory slots, tutorial skipping and searchable GM ID pickers. The launcher rebuilds the default game catalog (format 58) on first start after the update.
@@ -141,6 +192,7 @@ First packaged alpha for the Gameforge EU `115.02` x64 client. It needs your own
 - Adventure coins do not regenerate; nothing spends them yet.
 - The launcher's News tab shows the Git history only in a source checkout.
 
+[0.5.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.5.0-alpha
 [0.4.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.4.0-alpha
 [0.3.1-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.3.1-alpha
 [0.3.0-alpha]: https://github.com/RealmRevival/tera-server-emulator/releases/tag/v0.3.0-alpha

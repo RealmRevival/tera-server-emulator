@@ -59,7 +59,7 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 
 ## Release and sessions
 
-- [ ] Before the next release: it cannot open databases of v0.4.0-alpha and earlier, because the mail tables changed. Say so in the release notes and check that the launcher shows the server's message instead of only a stopped server.
+- [ ] On desktop, start v0.5.0-alpha with a database of v0.4.0-alpha: the launcher should open its log tab and show the whole message of the server.
 - [ ] Verify the installer and portable upgrades on Windows with both default and custom catalogs.
 - [ ] Accounts have no password: whoever reaches the server can log in under any account name. Fine on one PC and a trusted LAN; needed before anything wider.
 - [ ] Check shop, gathering and conversation windows during same-zone travel in the GF client.
