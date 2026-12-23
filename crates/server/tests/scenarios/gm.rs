@@ -355,7 +355,13 @@ async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
         .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
         .await;
 
+    // The client's button gives none back; a GM does.
     alice.send(C_RESET_ALL_DUNGEON {}).await;
+    let nothing = tera_protocol::sysmsg::id("SMT_YOU_CANT_RESET_DUNGEON_NO_NOTHING").unwrap();
+    let told = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+    assert_eq!(told, format!("@{nothing}"));
+    assert_eq!(left(&mut alice).await, 0);
+    run(&mut alice, "/@reset_dungeon_enter_count").await;
     assert_eq!(left(&mut alice).await, 2);
     drop(alice);
     server.await.unwrap();
