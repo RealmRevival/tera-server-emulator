@@ -74,6 +74,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Dungeons go on when the helpers of a boss leave, instead of waiting for them for ever.
 - People of the story on Stepstone Isle stand only where the story has them: no more six Anyas in the village and the camp.
 - A level up fills HP and MP completely, including what your equipment adds.
+- The battle of Shadetree no longer brings your allies, the monsters and the Argon Predator twice.
 
 ## [0.5.1-alpha] - 2026-12-23
 

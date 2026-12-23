@@ -2760,3 +2760,135 @@ fn an_event_does_not_show_an_npc_before_its_task() {
         assert_eq!(visible.len(), seen, "task {step}");
     }
 }
+
+#[test]
+fn an_encounter_stage_only_stands_in_for_actors_that_are_missing() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+    write(
+        "quests.json",
+        r#"[{"QuestId":700,"IsMission":true,"Tasks":[{"Id":1,"Kind":1},{"Id":2,"Kind":1}]}]"#,
+    );
+    write("npcs.tsv", "header\n9\t501\t0\t1\t100\t1\t1\tAlly\n");
+    write(
+        "content.json",
+        r#"{"instanceQuests":[{"questId":700,"stages":[{"taskId":2,"encounterSpawns":[
+            {"npc":{"huntingZoneId":9,"templateId":501},"position":{"zoneId":5,"x":0,"y":0,"z":0}}
+        ]}]}]}"#,
+    );
+    let mut catalog = RuntimeCatalog::from_cache(root).unwrap();
+    catalog
+        .load_world_content(&root.join("content.json"))
+        .unwrap();
+    let quest = tera_database::SavedQuest {
+        id: 700,
+        step: 2,
+        progress: 0,
+        target_count: 1,
+        completed: false,
+        terminal_task: None,
+    };
+    let known = HashMap::from([(700, &quest)]);
+    let ally = QuestNpc {
+        hunting_zone_id: 9,
+        template_id: 501,
+    };
+    // One player has the ally that an event brought, the other logs in after the event.
+    for (character, brought) in [(1, true), (2, false)] {
+        let space = WorldSpace::Solo(5, character);
+        let mut registry = NpcRegistry::default();
+        registry.ensure_space(space, &catalog);
+        if brought {
+            let spawn = tera_datacenter::NpcSpawn {
+                zone_id: 5,
+                npc: ally,
+                xyz: [0.0; 3],
+                heading: 0,
+                passive: false,
+                patrol_points: Vec::new(),
+            };
+            registry
+                .insert_spawn(space, &catalog, &spawn, None)
+                .unwrap();
+        }
+        let mut visible = HashSet::new();
+        for _ in 0..2 {
+            registry.spawn_near(space, &catalog, [0.0; 3], &mut visible, &known);
+            assert_eq!(visible.len(), 1, "brought by an event: {brought}");
+        }
+    }
+}
+
+/// Goes through the missions of Stepstone Isle and looks at the whole map after each task.
+#[test]
+#[ignore = "requires a locally generated GF 115.02 catalog"]
+fn nobody_is_in_two_places_on_stepstone() {
+    let path = std::env::var_os("TERA_TEST_CATALOG")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
+        });
+    let mut catalog = RuntimeCatalog::load(&path).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let catalog = Arc::new(catalog);
+    let missions = [
+        59901, 59902, 59903, 59904, 59905, 59906, 59909, 59912, 59910, 59911,
+    ];
+    let row = |id, step, completed| tera_database::SavedQuest {
+        id,
+        step,
+        progress: 0,
+        target_count: 1,
+        completed,
+        terminal_task: None,
+    };
+    // People of the story, each of whom has several templates.
+    let people = [
+        "Anya",
+        "Emun",
+        "Dougal",
+        "Walgrey",
+        "Deplen",
+        "Lacedir",
+        "Chelah",
+        "Navarung",
+        "Paesyn",
+        "Argon Predator",
+    ];
+    for zone in [5, 9827, 9828, 9829] {
+        let space = WorldSpace::Solo(zone, 1);
+        let mut registry = NpcRegistry::default();
+        registry.attach_catalog(catalog.clone());
+        registry.ensure_space(space, &catalog);
+        for (index, &id) in missions.iter().enumerate() {
+            for task in catalog.quest(id).unwrap().tasks() {
+                let mut rows: Vec<_> = missions[..index].iter().map(|&q| row(q, 0, true)).collect();
+                rows.push(row(id, task.id, false));
+                let known: HashMap<_, _> = rows.iter().map(|row| (row.id, row)).collect();
+                registry.quest_progress(space, 1, &[(id, task.id)]);
+                for _ in 0..80 {
+                    registry.run_events(&mut Players::default().lock(), Instant::now());
+                }
+                let mut seen = HashMap::<&str, Vec<_>>::new();
+                for npc in registry.npcs.values().filter(|npc| npc.alive) {
+                    // GF places this Anya beside the sapling, and no rule for her is known.
+                    let key = npc.template.key;
+                    let unruled = (key.hunting_zone_id, key.template_id) == (827, 226);
+                    if !unruled && npc.visible_in_phase(&known) {
+                        let actor = (npc.template.key.template_id, npc.xyz);
+                        seen.entry(&npc.template.name).or_default().push(actor);
+                    }
+                }
+                for name in people {
+                    let found = seen.get(name).map_or(&[][..], Vec::as_slice);
+                    assert!(
+                        found.len() < 2,
+                        "zone {zone}, {id}/{}: {name} {found:?}",
+                        task.id
+                    );
+                }
+            }
+        }
+    }
+}

@@ -398,10 +398,22 @@ impl NpcRegistry {
         });
         for spawn in pending {
             let position = spawn.position;
+            // The events of the map bring the same actors to a player who has come this far in
+            // it. The stage stands in for them after a new login, when the events are over.
+            let at = [position.x, position.y, position.z];
+            let present = self.npcs.within(space).any(|npc| {
+                npc.alive
+                    && npc.encounter.is_none()
+                    && npc.template.key == spawn.npc
+                    && dist_sq_2d(npc.spawn_xyz, at) < 100.0 * 100.0
+            });
+            if present {
+                continue;
+            }
             let placement = NpcSpawn {
                 zone_id: position.zone_id,
                 npc: spawn.npc,
-                xyz: [position.x, position.y, position.z],
+                xyz: at,
                 heading: spawn.heading,
                 passive: false,
                 patrol_points: Vec::new(),

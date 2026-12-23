@@ -297,6 +297,8 @@ People of the story in two places (2026-12-23). A walk through the missions of S
 
 Level up (2026-12-23). It filled HP and MP only to the values of the class, so a bonus from gear or passives was missing from the bar: 2,007 of 2,371 in one walk. Both are filled to the maxima that the character has, and the client gets them with the new stats. Who is dead stays dead.
 
+The battle of Shadetree twice (2026-12-23). The stages of 59906 kept by hand brought allies, monsters and the Argon Predator for tasks 3 and 5, and so do the events of that map since they run. The stages of these two tasks are gone. That of task 4 stays, because after a new login the events are over; a stage only brings an actor that does not stand there already. A walk with the GF catalog meets one of each.
+
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 
 ## Abnormality stats and immunities (2026-12-22)

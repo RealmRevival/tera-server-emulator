@@ -1,6 +1,6 @@
 entrance.x	entrance.y	entrance.z	entrance.zoneId	questId	requiredQuestId	stages[]	startArea.fence[]	startArea.maxZ	startArea.minZ	startArea.territoryId	startArea.zoneId	startingItems[]
 				59912		3						1
-19551	8799	-3265	9828	59906	59905	6	5	-3051.394	-3522.639	82800128	9828	
+19551	8799	-3265	9828	59906	59905	4	5	-3051.394	-3522.639	82800128	9828	
 				202		1						
 				203		1						
 				302		1						
