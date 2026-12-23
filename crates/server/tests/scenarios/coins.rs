@@ -15,6 +15,9 @@ const MOST: i32 = 100;
 const SWORD: i32 = 30_000;
 /// 100 coins.
 const COIN: i32 = 160_865;
+/// Where the dungeons let out whoever cannot pay.
+const EXIT: i32 = 7001;
+const ARENA_EXIT: i32 = 7031;
 /// What clears the dungeon, and what [`REQUEST`] asks for: two monsters.
 const LAST: (u16, u32) = (487, 3006);
 const ASKED: (u16, u32) = (487, 101);
@@ -326,7 +329,7 @@ async fn a_run_costs_coins_when_its_fight_begins_and_every_clear_ends_one() {
     // With too few it is out, and the kill counts for nothing.
     let frames = swing_until(&mut alice, opcode::S_PLAYER_LACK_OF_ACTPOINT).await;
     assert_eq!(told(&frames), []);
-    assert_eq!(all::<S_LOAD_TOPO>(&frames)[0].Zone, 5);
+    assert_eq!(all::<S_LOAD_TOPO>(&frames)[0].Zone, EXIT);
     assert_eq!((clears(&world), world.entries()), (vec![(LOK, 2)], 2));
     assert_eq!(world.coins(), 20);
     drop(alice);
@@ -373,7 +376,7 @@ async fn a_relog_and_a_way_outside_cost_no_second_time() {
     world.sql.execute(sql, []).unwrap();
     let mut alice = world.alice().await;
     alice.receive_next::<S_PLAYER_LACK_OF_ACTPOINT>().await;
-    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, 5);
+    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, EXIT);
     drop(alice);
     world.server.await.unwrap();
 }
@@ -403,7 +406,7 @@ async fn who_has_too_few_coins_stays_outside_until_an_item_gives_more() {
     // By another way it is sent out again.
     go(&mut alice, LOK, DOOR).await;
     alice.receive_next::<S_PLAYER_LACK_OF_ACTPOINT>().await;
-    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, 5);
+    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, EXIT);
     arrive(&mut alice).await;
     alice.frames_so_far().await;
     assert_eq!((world.coins(), world.entries()), (PRICE - 1, 0));
@@ -532,7 +535,7 @@ async fn a_relog_after_the_clear_costs_nothing_and_throws_nobody_out() {
             .await;
     }
     let frames = swing_until(&mut alice, opcode::S_PLAYER_LACK_OF_ACTPOINT).await;
-    assert_eq!(all::<S_LOAD_TOPO>(&frames)[0].Zone, 5);
+    assert_eq!(all::<S_LOAD_TOPO>(&frames)[0].Zone, ARENA_EXIT);
     drop(alice);
     world.server.await.unwrap();
 }

@@ -160,7 +160,7 @@ impl NpcRegistry {
                     npc.state = NpcStatus::Peace;
                     if let Ok(frame) = npc.spawn_packet().encode() {
                         for player in online.players.values() {
-                            if npc.space.contains_player(player.id, player.zone)
+                            if npc.space.contains_player(player)
                                 && player.visible_npcs.contains(&npc.game_id)
                             {
                                 let _ = player.mailbox.try_send(frame.clone());
@@ -322,7 +322,7 @@ impl NpcRegistry {
                 .players
                 .get(&target_id)
                 .filter(|p| {
-                    npc.space.contains_player(p.id, p.zone)
+                    npc.space.contains_player(p)
                         && p.targetable()
                         && p.visible_npcs.contains(&npc.game_id)
                 })

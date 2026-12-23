@@ -136,9 +136,7 @@ impl NpcRegistry {
             .encode()
             {
                 for player in online.players.values_mut() {
-                    if npc.space.contains_player(player.id, player.zone)
-                        && player.visible_npcs.remove(&id)
-                    {
+                    if npc.space.contains_player(player) && player.visible_npcs.remove(&id) {
                         let _ = player.mailbox.try_send(frame.clone());
                     }
                 }

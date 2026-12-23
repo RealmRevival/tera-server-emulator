@@ -170,7 +170,7 @@ fn cli_extracts_checks_and_compares_synthetic_catalogs() {
     cli(&["catalog", "--input", path(&old), "--output", path(&catalog)]);
     let validated = cli(&["validate", "--catalog", path(&catalog)]);
     let validated: Value = serde_json::from_slice(&validated.stdout).unwrap();
-    assert_eq!(validated["checksums_verified"], 42);
+    assert_eq!(validated["checksums_verified"], 43);
     assert_eq!(validated["unresolved_references"], 0);
     let stats: Value =
         serde_json::from_slice(&fs::read(catalog.join("equipment_stats.json")).unwrap()).unwrap();
@@ -367,7 +367,7 @@ fn cli_exports_xml_and_loads_incremental_binary_catalogs() {
     assert!(
         String::from_utf8(reused.stdout)
             .unwrap()
-            .contains("Reused 40 verified binary tables")
+            .contains("Reused 41 verified binary tables")
     );
     cli(&[
         "audit",

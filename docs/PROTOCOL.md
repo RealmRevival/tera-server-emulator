@@ -1,5 +1,15 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Instance matching (2026-12-23)
+
+Read from the client's writers and handlers; no desktop run has confirmed it. Layouts are in `schemas/matching.prot`.
+
+- The window opens with `C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST` (4 bytes). An entry of `S_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST` has 52 bytes: arrays of queued roles, of the members who may not enter and of something unknown, the dungeon at 16, status at 21 (-1 open, 3 closed at this hour, 4 a member may not), seconds until it closes, adventure coins at 30, whether it is matched without roles at 35, and entries and entries left of the day and the week from 36 on. The bytes at 20, 29 and 34 are unknown. The byte at 10 of the packet shows the tab for solo dungeons.
+- `C_MATCH_ADD`: contents (21 bytes: dungeon, type 0, difficulty, whether the player wants to lead, free of roles) and members with their roles (0 tank, 1 damage, 2 healer). The byte at 12 asks for more members for a matched party.
+- A matched party is a roster with `InstanceMatching`. The client compares its members with `MemberLimit`: a full party is "matched", another one may recruit. `S_SYS_PARTY_INFO` gives the roles.
+- `S_FIN_INTER_PARTY_MATCH` asks "Enter now" or "Enter later" for five minutes. Only "Enter now" is sent (`C_ENTER_DUNGEON`, 9 bytes). Afterwards the client does not ask again until `S_ENTER_DUNGEON_POP_UP_REOPEN`. The question needs a matched party and does not show while its request is still queued.
+- **Unknown:** the number behind the array of `S_ADD_INTER_PARTY_MATCH_POOL`, which the client skips.
+
 ## Option sets of an item (2026-12-22)
 
 Read from the client's reader of an item entry; no desktop run has confirmed it. The item list, the tooltip and the paperdoll share it.

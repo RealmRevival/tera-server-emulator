@@ -31,8 +31,7 @@ pub(super) async fn run(
             Ok(Outcome::done(format!("Flag {flag} = {value}."), Vec::new()))
         }
         "leave_dungeon" => {
-            let (zone, xyz) = services::safe_village();
-            let frames = crate::teleports::travel(ctx.db.clone(), visit, zone, xyz, 0).await?;
+            let frames = crate::dungeons::leave(ctx.db.clone(), visit).await?;
             Ok(Outcome::done("Leaving the dungeon.", frames))
         }
         "reset_dungeon_enter_count" | "reset_dungeonhistory" => {

@@ -20,6 +20,7 @@ RealmRevival now hosts the project and shared libraries. Keep the old GitHub nam
 
 ## Party board and later systems (2026-12-18)
 
+- The instance matching window lists its dungeons and lets ready parties in (catalog format 120). It offers 18 of the 28 dungeons GF ships: those somebody can enter and clear. GF ships them with levels, item level and adventure coins, the party each needs (`MatchRole`) and the roles of the classes. Each member confirms on its own, has the dungeon with its party alone, pays its run once in coins and entries and returns to where it came from. Unit tests cover the compositions, the end of a run and the extraction; encrypted scenarios with up to three clients cover a ready party, one that ends while a member is loading or dead, the second look at the door, a stranger in the shared copy, a refusal, a logout during the question, a kick, too low a level, used up entries, a wrong role, the option for small parties, payment once each, also after a look into another dungeon, a member short of coins who is named, a cleared copy with a relog, and a dungeon without entries and price. Unverified on desktop.
 - Quest tasks with a time limit, rounds of visits to several NPCs, gathering several items and goal areas inside mission dungeons run (catalog format 95). In the real catalog every task of the main story from 17216 to 5002 has a kind and a placed NPC, and 152 of 269 missions can be finished with all they require. Headless only.
 - Mail follows the layouts of the GF client: both mailboxes with pages and filter (`S_LIST_PARCEL_EX`), opening, taking one, several or all, deleting, the unread counters, and drafts with up to five stacks, money and a fee (catalog format 94 for `ItemData@buyPrice`). Attached items keep their inventory row with enchant, wear, damage, crystals and options, and no other window or trade can use them meanwhile. Mails expire after 180 days unless items wait in them. Blocked players cannot send, and one account can have 20 undeleted mails in a mailbox. Cash on delivery and returning are not modelled. Headless only, with byte-exact tests.
 - Trade broker (contract 28, catalog format 113): characters offer items for a price, see their own offers and take them back, and search the offers by name, category, level, enchant, price and options, in pages of 9 with sorting. Registering costs 5%, buying 15%, ten offers may run. Sold goods and their money wait at the broker until each side collects them. Offers end after 7 days and go back by mail. Sales of 30 days can be searched, and the price window shows the lowest and the average price. Bargaining with a seller is missing. Headless only, with layouts read from the client.
@@ -321,14 +322,15 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Vanguard requests (2026-12-23)
 
-- Catalog format 117 carries `EventMatching`: 171 requests with their quests, levels, item level, places and pay, the limits of a day and the weekly bonus. **71 are handed out, and all of them can be finished**: 48 field hunts (27 with full, 21 with reduced pay), 21 in dungeons with an entrance (800001, 800002, 800004 to 800010, the same from 810001 on, 1102, 1103, 91102) and Celestial Arena (98301, 98302).
-- Held back, by the data: 48 whose monsters stand in dungeons no journey leads to, among them Echoes of Aranea (98311, 98312), which the data calls field hunts; 52 that need battlegrounds (36), festivals (8), Guardian Legion missions (4), fishing, gathering, or monsters that stand nowhere (2330, 92330). A new entrance opens the first kind by itself.
+- Catalog format 117 carries `EventMatching`: 171 requests with their quests, levels, item level, places and pay, the limits of a day and the weekly bonus. **86 are handed out, and all of them can be finished**: 48 field hunts (27 with full, 21 with reduced pay), 36 in dungeons, 15 of them only through the matching window (800003, 1101, 2101, 2127, 2147, 2157, 2171, 2180 and their reduced ones), and Celestial Arena (98301, 98302).
+- Held back, by the data: 33 whose monsters stand in dungeons no journey leads to, among them Echoes of Aranea (98311, 98312), which the data calls field hunts; 52 that need battlegrounds (36), festivals (8), Guardian Legion missions (4), fishing, gathering, or monsters that stand nowhere (2330, 92330). A new entrance opens the first kind by itself.
 - **Dungeon requests level fast, and that is what GF ships.** The server changes nothing about it. `repeat` brings them back after each report, their dungeons have no daily limit, a run costs 40 adventure coins, and each new level fills those. So coins hold nobody up before level 65. The reduced requests (from 810001 on) pay the same experience up to 810008.
 
   | Request | Levels | One report, in levels, at the lowest and highest | Reports for all its levels |
   | --- | --- | --- | ---: |
   | 800001 | 20 to 25 | 1.92 to 0.65 | 6 |
   | 800002 | 26 to 31 | 1.07 to 0.49 | 9 |
+  | 800003 | 32 to 36 | 0.82 to 0.40 | 9 |
   | 800004 | 35 to 42 | 0.95 to 0.30 | 16 |
   | 800005 | 41 to 47 | 0.71 to 0.22 | 20 |
   | 800006, 800007 | 48 to 53 | 0.42 to 0.25 | 19 |

@@ -1,0 +1,693 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The instance matching window: who may enter a dungeon, ready parties and the way back.
+use super::*;
+
+const TANK: i32 = 0;
+const DAMAGE: i32 = 1;
+const HEALER: i32 = 2;
+/// Two entries a day, paid at the door.
+const DAILY: i32 = 9031;
+const HIDEOUT: i32 = 9087;
+/// One tank, one healer and one for damage.
+const TRIO: i32 = 9088;
+/// Only for level 60 and higher.
+const TEMPLE: i32 = 9025;
+/// Without entries of a day and without a price; from level 60 on.
+const FREE: i32 = 9068;
+/// Adventure coins of a run, and the most a character holds.
+const PRICE: i32 = 40;
+const MOST: i32 = 100;
+/// Where Alice stands in the world.
+const OUTSIDE: (i32, [f32; 3]) = (5, [16_260.0, 1_253.0, -4_410.0]);
+/// Whose entrance is not known.
+const LABORATORY: i32 = 3105;
+
+/// Parties of two for [`DAILY`], of three of any role for [`HIDEOUT`].
+fn window(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
+    let dungeon = |id: i32, composition: i32, levels: [i32; 2]| {
+        format!(
+            r#"{{"Id":{id},"Composition":{composition},"MinLevel":{},"MaxLevel":{},"MinItemLevel":0.0,"Coins":40}}"#,
+            levels[0], levels[1]
+        )
+    };
+    let dungeons = [
+        dungeon(DAILY, 2, [1, 70]),
+        dungeon(HIDEOUT, 32, [1, 70]),
+        dungeon(TRIO, 3, [1, 70]),
+        dungeon(TEMPLE, 2, [60, 65]),
+        dungeon(FREE, 2, [60, 65]),
+        dungeon(LABORATORY, 2, [1, 70]),
+    ];
+    std::fs::write(
+        temp.path().join("dungeon_matching.json"),
+        format!(
+            r#"{{"Dungeons":[{}],
+                "Compositions":[
+                  {{"Id":2,"Members":2,"Least":[0,0,0],"Most":[2,2,2]}},
+                  {{"Id":3,"Members":3,"Least":[1,1,1],"Most":[1,1,1],"Free":32}},
+                  {{"Id":32,"Members":3,"Least":[0,0,0],"Most":[3,3,3]}}],
+                "ClassRoles":[
+                  {{"Class":0,"Role":"Damage"}},{{"Class":0,"Role":"Tank"}},
+                  {{"Class":6,"Role":"Healer"}}]}}"#,
+            dungeons.join(",")
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("adventure_coins.json"),
+        format!(
+            r#"{{"Levels":[{{"Level":1,"Most":{MOST},"Growth":0}}],
+                "Prices":{{"{DAILY}":{PRICE},"{TRIO}":{PRICE}}}}}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
+            "DamageMultiplier":1.0,"StageDurationsMs":[100]}]"#,
+    )
+    .unwrap();
+    // The window offers only dungeons with an NPC that clears them. That of the trio stands at
+    // the entrance and dies of anything, the others stand far away.
+    let bosses = [
+        (DAILY, 431, 5005),
+        (HIDEOUT, 487, 3006),
+        (TRIO, 488, 18),
+        (TEMPLE, 425, 8005),
+        (FREE, 468, 3000),
+    ];
+    let (mut npcs, mut spawns) = (String::from("header\n"), String::from("header\n"));
+    for (dungeon, zone, template) in bosses {
+        npcs += &format!(
+            "{zone}\t{template}\t31\t1\t1\t1\t0\tBoss{}\t[]\n",
+            "\t0".repeat(12)
+        );
+        let [x, y, z] = if dungeon == TRIO {
+            let [x, y, z] = tera_assets::dungeon_place(TRIO).unwrap().start.unwrap().0;
+            [x + 20.0, y, z]
+        } else {
+            [0.0; 3]
+        };
+        spawns += &format!("{dungeon}\t{zone}\t{template}\t{x}\t{y}\t{z}\n");
+    }
+    std::fs::write(temp.path().join("npcs.tsv"), npcs).unwrap();
+    std::fs::write(temp.path().join("spawns.tsv"), spawns).unwrap();
+    Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap())
+}
+
+struct Scene {
+    db: Database,
+    address: std::net::SocketAddr,
+    server: tokio::task::JoinHandle<()>,
+    _temp: tempfile::TempDir,
+}
+
+/// Alice and Boris are Warriors, Clara is a Priest and Doran a Warrior.
+async fn scene(connections: usize, small_parties: bool) -> Scene {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    for (account, name, class) in [("third", "Clara", 6), ("fourth", "Doran", 0)] {
+        let character = C_CREATE_USER {
+            Name: name.into(),
+            Class: class,
+            ..Default::default()
+        };
+        db.lock().create(account, &character).unwrap();
+    }
+    // Everybody has a sword.
+    let sql = rusqlite::Connection::open(temp.path().join("test.db")).unwrap();
+    sql.execute(
+        "INSERT INTO inventory_items (character_id,item_id,container,slot,amount)
+         SELECT id,30000,?1,1,1 FROM characters",
+        [tera_database::Container::Equipment as u32],
+    )
+    .unwrap();
+    let mut config = ServerConfig::new(db.clone(), window(&temp)).unwrap();
+    config.name = "Test".into();
+    config.scenario_connections = Some(connections);
+    config.movement_checks = false;
+    config.small_parties = small_parties;
+    let server = spawn_server(config).await.unwrap();
+    let address = server.game_addr;
+    let server =
+        tokio::spawn(async move { server.run_until(std::future::pending()).await.unwrap() });
+    Scene {
+        db,
+        address,
+        server,
+        _temp: temp,
+    }
+}
+
+impl Scene {
+    async fn alice(&self) -> TestClient {
+        TestClient::connect(self.address, "first", 1).await
+    }
+
+    async fn boris(&self) -> TestClient {
+        TestClient::connect(self.address, "second", 2).await
+    }
+
+    async fn clara(&self) -> TestClient {
+        TestClient::connect(self.address, "third", 3).await
+    }
+
+    /// Alice, who leads Boris.
+    async fn pair(&self) -> (TestClient, TestClient) {
+        let (mut alice, mut boris) = (self.alice().await, self.boris().await);
+        form_party(&mut alice, &mut boris, "Boris").await;
+        (alice, boris)
+    }
+
+    fn today(&self) -> i64 {
+        let now = std::time::SystemTime::now();
+        let elapsed = now.duration_since(std::time::UNIX_EPOCH).unwrap();
+        elapsed.as_secs() as i64 / 86_400
+    }
+
+    fn coins(&self, owner: i32) -> i32 {
+        self.db.lock().coins(owner).unwrap().amount
+    }
+
+    /// Uses up both entries of today into [`DAILY`].
+    fn use_up_entries(&self, owner: i32) {
+        for copy in [98, 99] {
+            let terms = tera_database::RunTerms {
+                continent: DAILY,
+                copy,
+                day: self.today(),
+                daily_limit: 2,
+                on_entry: true,
+                most_s: 60,
+                ..Default::default()
+            };
+            let mut store = self.db.lock();
+            store
+                .enter_run(owner, &terms, Some(false))
+                .unwrap()
+                .unwrap();
+        }
+    }
+
+    fn entries(&self, owner: i32, dungeon: i32) -> u32 {
+        let entries = self.db.lock().dungeon_entries(owner, self.today()).unwrap();
+        let known = entries.iter().find(|(continent, _)| *continent == dungeon);
+        known.map_or(0, |(_, entries)| *entries)
+    }
+}
+
+fn wish(dungeon: i32, members: &[(u32, i32)]) -> C_MATCH_ADD {
+    C_MATCH_ADD {
+        Contents: vec![MatchRequest {
+            Id: dungeon,
+            ..Default::default()
+        }],
+        Members: members
+            .iter()
+            .map(|&(player, role)| MatchRequestMember {
+                PlayerId: player,
+                Role: role,
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+/// The next system message called `name`, with what follows its number.
+async fn told(client: &mut TestClient, name: &str) -> String {
+    let start = format!("@{}", tera_protocol::sysmsg::id(name).unwrap());
+    loop {
+        let text = client.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        if text.split('\x0b').next() == Some(&start) {
+            return text[start.len()..].to_owned();
+        }
+    }
+}
+
+/// The question whether to enter now, after the roster and the roles of a matched party.
+async fn asked(client: &mut TestClient, dungeon: i32) -> (S_PARTY_MEMBER_LIST, Vec<(u32, i32)>) {
+    let roster = client.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    assert!(roster.InstanceMatching);
+    let roles = client.receive::<S_SYS_PARTY_INFO>().await.Members;
+    let question = client.receive_next::<S_FIN_INTER_PARTY_MATCH>().await;
+    assert_eq!((question.Id, question.Type), (dungeon, 0));
+    let roles = roles.iter().map(|member| (member.PlayerId, member.Role));
+    (roster, roles.collect())
+}
+
+async fn arrive(client: &mut TestClient) -> (i32, [f32; 3]) {
+    let map = client.receive_next::<S_LOAD_TOPO>().await;
+    client
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    while field_u16(&client.read().await, 2).unwrap() != opcode::S_SPAWN_ME {}
+    (map.Zone, [map.X, map.Y, map.Z])
+}
+
+/// "Enter now"; the character stands in the dungeon afterwards.
+async fn enter(client: &mut TestClient, dungeon: i32) {
+    client
+        .send(C_ENTER_DUNGEON {
+            Id: dungeon,
+            ..Default::default()
+        })
+        .await;
+    let (zone, xyz) = arrive(client).await;
+    assert_eq!(zone, dungeon);
+    let start = tera_assets::dungeon_place(dungeon).unwrap().start.unwrap();
+    assert_eq!(xyz, start.0);
+}
+
+async fn command(client: &mut TestClient, line: &str) {
+    client
+        .send(C_CHAT {
+            Message: line.into(),
+            Channel: 0,
+        })
+        .await;
+}
+
+fn spawned(frames: &[Vec<u8>]) -> Vec<String> {
+    frames
+        .iter()
+        .filter(|frame| field_u16(frame, 2).unwrap() == opcode::S_SPAWN_USER)
+        .map(|frame| S_SPAWN_USER::decode(frame).unwrap().Name)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_ready_party_has_the_dungeon_to_itself_and_returns_to_where_it_came_from() {
+    let scene = scene(3, false).await;
+    let (mut alice, mut boris) = scene.pair().await;
+    let mut clara = scene.clara().await;
+    move_to(&mut alice, 16_300.0).await;
+
+    alice.send(C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST {}).await;
+    let list = alice
+        .receive_next::<S_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST>()
+        .await;
+    let ids: Vec<_> = list.Dungeons.iter().map(|dungeon| dungeon.Id).collect();
+    // Neither the one for higher levels nor the one without a known entrance.
+    assert_eq!(ids, [DAILY, HIDEOUT, TRIO]);
+    let daily = &list.Dungeons[0];
+    assert_eq!((daily.Status, daily.Coins), (-1, 40));
+    assert_eq!((daily.EntriesDay, daily.EntriesLeftDay), (2, 2));
+
+    // Only the leader asks.
+    let wish = |dungeon| wish(dungeon, &[(1, TANK), (2, DAMAGE)]);
+    boris.send(wish(DAILY)).await;
+    told(&mut boris, "SMT_CANT_DUNGEONMATCHING_PARTY_MEMBER").await;
+    alice.send(wish(DAILY)).await;
+    for client in [&mut alice, &mut boris] {
+        let (roster, roles) = asked(client, DAILY).await;
+        assert_eq!((roster.MemberLimit, roster.Members.len()), (2, 2));
+        assert_eq!(roles, [(1, TANK), (2, DAMAGE)]);
+    }
+
+    // Each enters on its own, and nobody else is in their copy.
+    enter(&mut alice, DAILY).await;
+    assert_eq!(
+        alice.receive_next::<S_ENTER_DUNGEON>().await.Id,
+        DAILY as u32
+    );
+    command(&mut clara, &format!("/@teleport {DAILY} 68482 125779 776")).await;
+    arrive(&mut clara).await;
+    enter(&mut boris, DAILY).await;
+    assert_eq!(spawned(&boris.frames_so_far().await), ["Alice"]);
+    assert_eq!(spawned(&alice.frames_after(&mut boris).await), ["Boris"]);
+    assert!(spawned(&clara.frames_after(&mut boris).await).is_empty());
+    assert_eq!((scene.entries(1, DAILY), scene.entries(2, DAILY)), (1, 1));
+
+    // Back where Alice asked, and in again without a second entry.
+    command(&mut alice, "/@leave_dungeon").await;
+    assert_eq!(arrive(&mut alice).await, (5, [16_300.0, 1253.0, -4410.0]));
+    enter(&mut alice, DAILY).await;
+    alice.receive_next::<S_ENTER_DUNGEON>().await;
+    assert_eq!(scene.entries(1, DAILY), 1);
+
+    // Whom the leader kicks does not stay in the party's dungeon.
+    alice
+        .send(C_BAN_PARTY_MEMBER {
+            PlayerId: 2,
+            ..Default::default()
+        })
+        .await;
+    boris.receive_next::<S_LEAVE_PARTY>().await;
+    assert_eq!(arrive(&mut boris).await.0, 5);
+    boris
+        .send(C_ENTER_DUNGEON {
+            Id: DAILY,
+            ..Default::default()
+        })
+        .await;
+    told(&mut boris, "SMT_DUNGEONMATCHING_CANNOT_TELEPORT").await;
+    drop((alice, boris, clara));
+    scene.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_party_goes_on_without_the_member_who_refuses_or_logs_out() {
+    let scene = scene(3, false).await;
+    let (mut alice, mut boris) = scene.pair().await;
+    let wish = || wish(DAILY, &[(1, DAMAGE), (2, DAMAGE)]);
+    alice.send(wish()).await;
+    asked(&mut alice, DAILY).await;
+    asked(&mut boris, DAILY).await;
+
+    // Nobody is kicked from outside the dungeon.
+    alice
+        .send(C_BAN_PARTY_MEMBER {
+            PlayerId: 2,
+            ..Default::default()
+        })
+        .await;
+    told(&mut alice, "SMT_CAN_PARTY_BAN_ONLY_IN_DUNGEON").await;
+    // "Enter later" sends nothing; Boris goes away.
+    boris.send(C_LEAVE_PARTY {}).await;
+    boris.receive_next::<S_LEAVE_PARTY>().await;
+    let roster = alice.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    assert!(roster.InstanceMatching && roster.Members.len() == 1);
+    enter(&mut alice, DAILY).await;
+    alice.send(C_LEAVE_PARTY {}).await;
+    alice.receive_next::<S_LEAVE_PARTY>().await;
+    assert_eq!(arrive(&mut alice).await.0, 5);
+
+    // The same when he logs out during the question.
+    form_party(&mut alice, &mut boris, "Boris").await;
+    alice.send(wish()).await;
+    asked(&mut alice, DAILY).await;
+    asked(&mut boris, DAILY).await;
+    drop(boris);
+    let left = alice.receive_next::<S_LEAVE_PARTY_MEMBER>().await;
+    assert_eq!(left.Name, "Boris");
+    enter(&mut alice, DAILY).await;
+    assert_eq!(scene.entries(1, DAILY), 2);
+    assert_eq!(scene.entries(2, DAILY), 0);
+
+    // Whoever comes back into the world finds its party's dungeon gone.
+    let lobby = frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap();
+    alice.write(lobby).await;
+    while field_u16(&alice.read().await, 2).unwrap() != opcode::S_RETURN_TO_LOBBY {}
+    drop(alice);
+    let mut alice = TestClient::select(scene.address, "first", 1).await;
+    assert_eq!(alice.entry.Zone, 5);
+    alice.enter().await;
+    drop(alice);
+    scene.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn the_window_names_who_may_not_enter() {
+    let scene = scene(2, false).await;
+    let (mut alice, mut boris) = scene.pair().await;
+    command(&mut alice, "/@level 60").await;
+    alice.frames_so_far().await;
+    let wish = |dungeon| wish(dungeon, &[(1, TANK), (2, DAMAGE)]);
+
+    // Boris is far too low for the temple; the leader learns who it is.
+    alice.send(C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST {}).await;
+    let list = alice
+        .receive_next::<S_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST>()
+        .await;
+    let temple = list.Dungeons.iter().find(|row| row.Id == TEMPLE).unwrap();
+    let barred: Vec<_> = temple.Barred.iter().map(|one| one.Name.as_str()).collect();
+    assert_eq!((temple.Status, barred), (4, vec!["Boris"]));
+    alice.send(wish(TEMPLE)).await;
+    let reason = told(&mut alice, "SMT_DUNGEONMATCHING_CANT_REQUEST4").await;
+    assert_eq!(reason, "\x0bUserName\x0bBoris");
+
+    // A role the class cannot play, three places for two, a dungeon nobody knows the way to.
+    let healer = C_MATCH_ADD {
+        Members: vec![
+            MatchRequestMember {
+                PlayerId: 1,
+                Role: TANK,
+            },
+            MatchRequestMember {
+                PlayerId: 2,
+                Role: HEALER,
+            },
+        ],
+        ..wish(DAILY)
+    };
+    alice.send(healer).await;
+    told(&mut alice, "SMT_CANT_DUNGEONMATCHING_INVALID_ROLE").await;
+    alice.send(wish(LABORATORY)).await;
+    told(&mut alice, "SMT_CANT_ENTER_TO_RESTRICTED_DUNGEON").await;
+
+    // The entries of today are used up.
+    scene.use_up_entries(1);
+    alice.send(wish(DAILY)).await;
+    told(&mut alice, "SMT_CANT_ENTER_DUNGEON_COUNT_LIMIT").await;
+    let quiet = boris.frames_after(&mut alice).await;
+    let codes = quiet.iter().map(|frame| field_u16(frame, 2).unwrap());
+    assert!(
+        !codes
+            .into_iter()
+            .any(|code| code == opcode::S_FIN_INTER_PARTY_MATCH)
+    );
+    drop((alice, boris));
+    scene.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_option_lets_small_parties_and_lone_players_in() {
+    let scene = scene(1, true).await;
+    let mut alice = scene.alice().await;
+    alice.send(wish(TRIO, &[(1, DAMAGE)])).await;
+    let (roster, roles) = asked(&mut alice, TRIO).await;
+    assert_eq!((roster.MemberLimit, roster.Members.len()), (3, 1));
+    assert_eq!(roles, [(1, DAMAGE)]);
+    enter(&mut alice, TRIO).await;
+    drop(alice);
+    scene.server.await.unwrap();
+}
+
+/// Alice, who leads Boris, and Boris 100 units further; both are asked for the dungeon.
+async fn asked_pair(scene: &Scene) -> (TestClient, TestClient) {
+    let (mut alice, mut boris) = scene.pair().await;
+    move_to(&mut boris, 16_300.0).await;
+    alice.send(wish(DAILY, &[(1, TANK), (2, DAMAGE)])).await;
+    asked(&mut alice, DAILY).await;
+    asked(&mut boris, DAILY).await;
+    (alice, boris)
+}
+
+#[tokio::test]
+async fn whose_party_ends_while_loading_is_back_without_an_entry() {
+    let scene = scene(2, false).await;
+    let (mut alice, mut boris) = asked_pair(&scene).await;
+    enter(&mut alice, DAILY).await;
+    boris
+        .send(C_ENTER_DUNGEON {
+            Id: DAILY,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, DAILY);
+    alice.send(C_DISMISS_PARTY {}).await;
+    assert_eq!(arrive(&mut alice).await.0, 5);
+    boris.receive_next::<S_LEAVE_PARTY>().await;
+    let loaded = frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    boris.write(loaded).await;
+    assert_eq!(arrive(&mut boris).await, (5, [16_300.0, 1253.0, -4410.0]));
+    assert_eq!((scene.entries(1, DAILY), scene.entries(2, DAILY)), (1, 0));
+    drop((alice, boris));
+    scene.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn the_dead_leave_the_dungeon_of_their_party_once_they_are_alive() {
+    let scene = scene(2, false).await;
+    let (mut alice, mut boris) = asked_pair(&scene).await;
+    enter(&mut boris, DAILY).await;
+    command(&mut boris, "/@killme").await;
+    boris.receive_next::<S_SHOW_DEAD_UI>().await;
+    alice.send(C_DISMISS_PARTY {}).await;
+    boris.receive_next::<S_LEAVE_PARTY>().await;
+    let frames = boris.frames_after(&mut alice).await;
+    let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+    assert!(!codes.into_iter().any(|code| code == opcode::S_LOAD_TOPO));
+    command(&mut boris, "/@resurrection").await;
+    assert_eq!(arrive(&mut boris).await, (5, [16_300.0, 1253.0, -4410.0]));
+    drop((alice, boris));
+    scene.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn the_door_looks_again_at_entries_and_levels() {
+    let scene = scene(1, true).await;
+    let mut alice = scene.alice().await;
+    let enter_now = |dungeon| C_ENTER_DUNGEON {
+        Id: dungeon,
+        ..Default::default()
+    };
+    alice.send(wish(DAILY, &[(1, DAMAGE)])).await;
+    asked(&mut alice, DAILY).await;
+    scene.use_up_entries(1);
+    // The second try is refused like the first.
+    for _ in 0..2 {
+        alice.send(enter_now(DAILY)).await;
+        told(&mut alice, "SMT_CANT_ENTER_DUNGEON_COUNT_LIMIT").await;
+        alice.receive_next::<S_ENTER_DUNGEON_POP_UP_REOPEN>().await;
+    }
+    assert_eq!(scene.entries(1, DAILY), 2);
+
+    alice.send(C_LEAVE_PARTY {}).await;
+    alice.receive_next::<S_LEAVE_PARTY>().await;
+    command(&mut alice, "/@level 60").await;
+    alice.frames_so_far().await;
+    alice.send(wish(TEMPLE, &[(1, DAMAGE)])).await;
+    asked(&mut alice, TEMPLE).await;
+    command(&mut alice, "/@level 66").await;
+    alice.frames_so_far().await;
+    alice.send(enter_now(TEMPLE)).await;
+    told(&mut alice, "SMT_ENTER_FAILED_REASON_LEVEL_UNDER").await;
+    // Nor does a portal lead into the party's copy.
+    command(&mut alice, &format!("/@teleport {TEMPLE} 0 0 0")).await;
+    assert_eq!(arrive(&mut alice).await.0, TEMPLE);
+    told(&mut alice, "SMT_CANT_ENTER_TO_RESTRICTED_DUNGEON").await;
+    assert_eq!(arrive(&mut alice).await.0, 7015);
+    // Who has been inside may have grown there.
+    command(&mut alice, "/@level 65").await;
+    alice.frames_so_far().await;
+    enter(&mut alice, TEMPLE).await;
+    command(&mut alice, "/@level 66").await;
+    command(&mut alice, "/@leave_dungeon").await;
+    assert_eq!(arrive(&mut alice).await.0, 7015);
+    enter(&mut alice, TEMPLE).await;
+    drop(alice);
+    scene.server.await.unwrap();
+}
+
+/// Leaves the dungeon by console; where the player stands then.
+async fn step_out(client: &mut TestClient) -> (i32, [f32; 3]) {
+    command(client, "/@leave_dungeon").await;
+    arrive(client).await
+}
+
+#[tokio::test]
+async fn a_matched_pair_pays_its_run_once_each_also_after_another_dungeon() {
+    let scene = scene(2, false).await;
+    let (mut alice, mut boris) = asked_pair(&scene).await;
+    assert_eq!((scene.coins(1), scene.coins(2)), (MOST, MOST));
+    enter(&mut alice, DAILY).await;
+    enter(&mut boris, DAILY).await;
+    for client in [&mut alice, &mut boris] {
+        let paid = client.receive_next::<S_PLAYER_CHANGE_ACTPOINT>().await;
+        assert_eq!((paid.Current, paid.Max), (MOST - PRICE, MOST));
+    }
+    // Alice looks into another dungeon in between.
+    step_out(&mut alice).await;
+    command(&mut alice, &format!("/@teleport {TRIO} 0 0 0")).await;
+    arrive(&mut alice).await;
+    command(&mut alice, "/@teleport 5 16260 1253 -4410").await;
+    arrive(&mut alice).await;
+    enter(&mut alice, DAILY).await;
+    alice.receive_next::<S_ENTER_DUNGEON>().await;
+    for owner in [1, 2] {
+        assert_eq!(scene.coins(owner), MOST - PRICE);
+        assert_eq!(scene.entries(owner, DAILY), 1);
+    }
+    drop((alice, boris));
+    scene.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn who_is_short_of_coins_is_named_before_anybody_is_asked() {
+    let scene = scene(2, false).await;
+    let (mut alice, mut boris) = scene.pair().await;
+    scene.db.lock().add_coins(2, PRICE - 1 - MOST).unwrap();
+    alice.send(C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST {}).await;
+    let list = alice
+        .receive_next::<S_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST>()
+        .await;
+    let barred = |dungeon| {
+        let row = list.Dungeons.iter().find(|row| row.Id == dungeon).unwrap();
+        let names = row.Barred.iter().map(|one| one.Name.clone());
+        (row.Status, names.collect::<Vec<_>>())
+    };
+    assert_eq!(barred(DAILY), (4, vec!["Boris".to_owned()]));
+    assert_eq!(barred(HIDEOUT), (-1, vec![]), "it costs nothing");
+    let request = wish(DAILY, &[(1, TANK), (2, DAMAGE)]);
+    alice.send(request.clone()).await;
+    let reason = told(&mut alice, "SMT_DUNGEONMATCHING_CANT_REQUEST4").await;
+    assert_eq!(reason, "\x0bUserName\x0bBoris");
+    // The leader hears of its own coins as at any other door.
+    scene.db.lock().add_coins(1, PRICE - 1 - MOST).unwrap();
+    alice.send(request).await;
+    alice.receive_next::<S_PLAYER_LACK_OF_ACTPOINT>().await;
+    let quiet = boris.frames_after(&mut alice).await;
+    let codes = quiet.iter().map(|frame| field_u16(frame, 2).unwrap());
+    assert!(
+        !codes
+            .into_iter()
+            .any(|code| code == opcode::S_FIN_INTER_PARTY_MATCH)
+    );
+
+    drop((alice, boris));
+    scene.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_cleared_copy_costs_nothing_more_and_a_relog_leads_outside() {
+    let scene = scene(2, true).await;
+    let mut alice = scene.alice().await;
+    alice.send(wish(TRIO, &[(1, DAMAGE)])).await;
+    asked(&mut alice, TRIO).await;
+    enter(&mut alice, TRIO).await;
+    assert_eq!(scene.coins(1), MOST, "a look inside costs nothing");
+    // The first strike begins the run and clears it.
+    let [x, y, z] = tera_assets::dungeon_place(TRIO).unwrap().start.unwrap().0;
+    let clears = || scene.db.lock().dungeon_clears(1).unwrap();
+    while clears().is_empty() {
+        alice
+            .send(C_START_SKILL {
+                SkillId: (1u64 << 28) | 10100,
+                X: x,
+                Y: y,
+                Z: z,
+                DestX: x + 20.0,
+                DestY: y,
+                DestZ: z,
+                ..Default::default()
+            })
+            .await;
+        alice.frames_so_far().await;
+    }
+    assert_eq!((clears(), scene.coins(1)), (vec![(TRIO, 1)], MOST - PRICE));
+
+    let lobby = frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap();
+    alice.write(lobby).await;
+    while field_u16(&alice.read().await, 2).unwrap() != opcode::S_RETURN_TO_LOBBY {}
+    drop(alice);
+    let mut alice = TestClient::select(scene.address, "first", 1).await;
+    let entry = &alice.entry;
+    assert_eq!((entry.Zone, [entry.X, entry.Y, entry.Z]), OUTSIDE);
+    alice.enter().await;
+    alice.frames_so_far().await;
+    assert_eq!((clears(), scene.coins(1)), (vec![(TRIO, 1)], MOST - PRICE));
+    // The next run is another one, in a new copy.
+    alice.send(wish(TRIO, &[(1, DAMAGE)])).await;
+    asked(&mut alice, TRIO).await;
+    drop(alice);
+    scene.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_dungeon_without_entries_and_price_is_announced_too() {
+    assert!(tera_assets::dungeon_rule(FREE).is_none());
+    let scene = scene(1, true).await;
+    let mut alice = scene.alice().await;
+    command(&mut alice, "/@level 60").await;
+    alice.frames_so_far().await;
+    alice.send(wish(FREE, &[(1, DAMAGE)])).await;
+    asked(&mut alice, FREE).await;
+    enter(&mut alice, FREE).await;
+    assert_eq!(
+        alice.receive_next::<S_ENTER_DUNGEON>().await.Id,
+        FREE as u32
+    );
+    drop(alice);
+    scene.server.await.unwrap();
+}

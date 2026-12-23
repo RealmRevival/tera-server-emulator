@@ -110,6 +110,10 @@ pub(super) async fn depart(
     let Some((xyz, heading)) = entry.place else {
         return system_chat("The way to this destination is not known yet.");
     };
+    // The way out of a matched party's dungeon leads back to where the player came from.
+    if visit.in_party_dungeon() && destination.continent != visit.location().0 {
+        return crate::dungeons::leave(db, visit).await;
+    }
     // Whoever cannot begin a run need not go there first.
     if let Some(refusal) =
         crate::dungeons::refusal(db.clone(), catalog, visit, destination.continent).await?

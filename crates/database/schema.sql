@@ -138,6 +138,15 @@ CREATE TABLE IF NOT EXISTS character_dungeon_clears (
     clears INTEGER NOT NULL,
     PRIMARY KEY (character_id, continent_id)
 );
+CREATE TABLE IF NOT EXISTS character_dungeon_returns (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    continent_id INTEGER NOT NULL,
+    zone_id INTEGER NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    z REAL NOT NULL,
+    heading INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS character_teleport_positions (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     slot INTEGER NOT NULL,

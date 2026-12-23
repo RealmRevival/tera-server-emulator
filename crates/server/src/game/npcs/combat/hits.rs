@@ -30,7 +30,7 @@ pub(super) fn resolve_attack_hit(
 
     // A skill that moves its caster has carried it somewhere else by now.
     for target in online.players.values_mut() {
-        if target.hp > 0 && space.contains_player(target.id, target.zone) {
+        if target.hp > 0 && space.contains_player(target) {
             target.follow_action(impact.at);
         }
     }
@@ -43,7 +43,7 @@ pub(super) fn resolve_attack_hit(
         .filter_map(|target| {
             let at = [target.x, target.y, target.z];
             let sees = target.visible_npcs.contains(&npc_gid);
-            let exposed = space.contains_player(target.id, target.zone)
+            let exposed = space.contains_player(target)
                 && target.targetable()
                 && (sees || npc.out_of_view(at))
                 && !target

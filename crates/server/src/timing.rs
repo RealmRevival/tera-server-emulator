@@ -56,6 +56,7 @@ impl Trace {
                 let (scope, zone) = match sample.space {
                     Some(WorldSpace::Shared(zone)) => ("shared", zone),
                     Some(WorldSpace::Solo(zone, _)) => ("solo", zone),
+                    Some(WorldSpace::Party(zone, _)) => ("party", zone),
                     None => ("global", 0),
                 };
                 writeln!(

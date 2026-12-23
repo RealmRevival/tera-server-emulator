@@ -115,7 +115,7 @@ impl NpcRegistry {
             }
             DungeonEventAction::UpdateQuest(step) => {
                 for player in online.players.values() {
-                    if space.contains_player(player.id, player.zone) {
+                    if space.contains_player(player) {
                         let _ = player.work_mailbox.try_send(WorkEvent::QuestTask {
                             quest: step.quest,
                             task: step.task,
@@ -153,9 +153,7 @@ impl NpcRegistry {
             DungeonEventAction::Shuttle(id) => self.call_shuttle(space, *id, now),
             DungeonEventAction::MovePlayers(step) => {
                 for player in online.players.values() {
-                    if space.contains_player(player.id, player.zone)
-                        && (!step.alive_only || player.hp > 0)
-                    {
+                    if space.contains_player(player) && (!step.alive_only || player.hp > 0) {
                         let _ = player.work_mailbox.try_send(WorkEvent::Teleport {
                             zone: step.zone,
                             xyz: [step.x, step.y, step.z],
@@ -216,7 +214,7 @@ impl NpcRegistry {
         }
         let duration_ms = catalog.abnormality_duration(id).unwrap_or(0);
         for player in online.players.values() {
-            if !space.contains_player(player.id, player.zone)
+            if !space.contains_player(player)
                 || !self
                     .events
                     .triggers
@@ -277,7 +275,7 @@ impl NpcRegistry {
         let duration_ms = catalog.abnormality_duration(abnormality.id).unwrap_or(0);
         let Some(target) = abnormality.npc else {
             for player in online.players.values() {
-                if !space.contains_player(player.id, player.zone) {
+                if !space.contains_player(player) {
                     continue;
                 }
                 if abnormality.remove {

@@ -23,17 +23,20 @@ pub(crate) fn write(
     let routes = pegasus_routes(doc)?;
     let achievements = achievements(doc)?;
     let hunting_zones = hunting_zones(doc)?;
+    let matching = super::dungeon_matching::dungeon_matching(doc)?;
     write_json(&directory.join("villager_dialogues.json"), &dialogues)?;
     write_json(&directory.join("villager_services.json"), &services)?;
     write_json(&directory.join("pegasus_routes.json"), &routes)?;
     write_json(&directory.join("achievements.json"), &achievements)?;
     write_json(&directory.join("hunting_zones.json"), &hunting_zones)?;
+    write_json(&directory.join("dungeon_matching.json"), &matching)?;
     counts.extend([
         ("villager_dialogues", dialogues.len()),
         ("villager_services", services.len()),
         ("pegasus_routes", routes.len()),
         ("achievements", achievements.len()),
         ("hunting_zones", hunting_zones.len()),
+        ("dungeon_matching", matching.dungeons.len()),
     ]);
     Ok(())
 }

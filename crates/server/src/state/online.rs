@@ -19,6 +19,8 @@ pub struct Player {
     pub id: i32,
     pub name: String,
     pub zone: i32,
+    /// The copy of a dungeon it is in, of those that belong to matched parties.
+    pub instance: Option<u64>,
     pub level: i32,
     pub x: f32,
     pub y: f32,
@@ -796,6 +798,9 @@ pub fn character_id(game_id: u64) -> Option<i32> {
 pub struct Online {
     pub players: BTreeMap<i32, Player>,
     pub solo_zones: BTreeSet<i32>,
+    /// Characters in the copy of a dungeon that belongs to their matched party: its continent
+    /// and number.
+    pub instances: HashMap<i32, (i32, u64)>,
     /// Password-protected chat rooms (`C_JOIN_PRIVATE_CHANNEL`).
     pub private_channels: crate::channels::PrivateChannels,
     pub duels: crate::duel::Requests,
@@ -805,7 +810,9 @@ pub struct Online {
 
 impl Online {
     pub fn same_space(&self, first: &Player, second: &Player) -> bool {
-        first.zone == second.zone && !self.solo_zones.contains(&first.zone)
+        first.zone == second.zone
+            && first.instance == second.instance
+            && (first.instance.is_some() || !self.solo_zones.contains(&first.zone))
     }
 }
 

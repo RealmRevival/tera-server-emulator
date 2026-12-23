@@ -20,6 +20,9 @@ pub struct ServerConfig {
     /// Run the movement speed check and position-gap logging
     /// (`TERA_MOVEMENT_CHECKS=0` turns them off).
     pub movement_checks: bool,
+    /// Let parties that are not full, and lone players, enter the dungeons of the matching
+    /// window at once and with any roles (`TERA_SMALL_PARTIES=1`). Off by default.
+    pub small_parties: bool,
     pub fallback_path: Option<PathBuf>,
     pub timing_path: Option<PathBuf>,
     pub(crate) profile_path: Option<PathBuf>,
@@ -44,6 +47,7 @@ impl ServerConfig {
             impact_deadlines: false,
             trace_work_travel: false,
             movement_checks: true,
+            small_parties: false,
             fallback_path: None,
             timing_path: None,
             profile_path: None,
@@ -88,6 +92,7 @@ impl ServerConfig {
             env::var("TERA_NPC_IMPACT_DEADLINES").is_ok_and(|value| value == "1");
         let trace_work_travel = env::var("TERA_TRACE_WORK_TRAVEL").is_ok_and(|value| value == "1");
         let movement_checks = env::var("TERA_MOVEMENT_CHECKS").map_or(true, |value| value != "0");
+        let small_parties = env::var("TERA_SMALL_PARTIES").is_ok_and(|value| value == "1");
         let profile_path = emu_telemetry::enable_from_env("TERA_PROFILE_PATH");
         if let Some(path) = packet_trace::enable_from_env("TERA_PACKET_TRACE_PATH")? {
             tracing::info!("Packet trace: {}", path.display());
@@ -140,6 +145,7 @@ impl ServerConfig {
             impact_deadlines,
             trace_work_travel,
             movement_checks,
+            small_parties,
             profile_path,
             timing_path,
             fallback_path: Some(fallback_path),

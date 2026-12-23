@@ -137,7 +137,7 @@ The export also includes villager dialogue keys and service classifications, ach
 
 ### Catalog validation
 
-`validate --catalog` checks the catalog and extraction format versions, requires all 38 data files, and checks their counts, selected record keys and relationships. The server requires the current catalog format (`FORMAT_VERSION` in `crates/datacenter/src/catalog.rs`). It retains branch choices and validates reachable endings on load and after world stage updates. Manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image.
+`validate --catalog` checks the catalog and extraction format versions, requires all 43 data files, and checks their counts, selected record keys and relationships. The server requires the current catalog format (`FORMAT_VERSION` in `crates/datacenter/src/catalog.rs`). It retains branch choices and validates reachable endings on load and after world stage updates. Manifests include sizes and SHA-256 digests for every data file and a SHA-256 digest for the unpacked source image.
 
 `audit --input --catalog` additionally checks the full extraction against the manifest and reports unresolved references by source table, record and field. The checked relationships cover NPC placements, quest prerequisites and objectives, work-object destinations, skill redirects and grants, item references, villager records, achievements, recipes and the passivities of crests, enchant effects and sets. Unresolved references remain visible for investigation, including references to targets outside the current projection. File corruption, missing files, incompatible formats and structural inconsistencies fail validation. Audits write JSON to standard output or to a new file selected by `--output`.
 
@@ -232,6 +232,7 @@ The GF server uses the world rules compiled from [assets/world](../assets/world/
 | `TERA_GAME_DATA_PATH` | Runtime catalog directory, default `data/game_data`. The launcher only generates its default catalog. Point the Runtime catalog option at an existing catalog in the current format to use a custom path. |
 | `TERA_DB_PATH` | SQLite database, default `data/tera.db`. |
 | `TERA_IDENTIFY_GEAR` | `1` lets all gear draw its options at once and identifies stored gear at the start, for clients in which the option window does not work. |
+| `TERA_SMALL_PARTIES` | `1` lets parties that are not full, and lone players, enter the dungeons of the matching window at once and with any roles. |
 | `TERA_SOLO_ZONES` | Comma-separated zone IDs that get a private world instance per visit. |
 | `TERA_WORLD_CONTENT_PATH` | JSON file with NPC phases, fallback placements, work effects, visual bindings and teleport destinations; replaces the tables and corrections. |
 | `TERA_GAMEPLAY_RULES_PATH` | JSON file with storefronts, gathering nodes, quest actors and other local rules (below). |

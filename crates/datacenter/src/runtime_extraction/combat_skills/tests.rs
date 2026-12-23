@@ -817,10 +817,14 @@ fn a_shot_strikes_as_far_as_it_flies_and_goes_through_its_targets() {
 }
 
 /// An element with its attributes, whole numbers or text, and its children.
-struct Tree(&'static str, Vec<(&'static str, &'static str)>, Vec<Tree>);
+pub(in crate::runtime_extraction) struct Tree(
+    pub &'static str,
+    pub Vec<(&'static str, &'static str)>,
+    pub Vec<Tree>,
+);
 
 /// A document of whole trees below a root without a name of its own.
-fn planted(trees: Vec<Tree>) -> Document {
+pub(in crate::runtime_extraction) fn planted(trees: Vec<Tree>) -> Document {
     fn place<'a>(names: &mut Vec<&'a str>, name: &'a str) -> u32 {
         let found = names.iter().position(|known| *known == name);
         found.unwrap_or_else(|| {

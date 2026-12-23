@@ -246,7 +246,7 @@ impl Visit {
             .into_iter()
             .filter(|&id| id != own_id && Some(id) != opponent)
             .filter_map(|id| online.players.get(&id))
-            .filter(|player| player.hp > 0 && space.contains_player(player.id, player.zone))
+            .filter(|player| player.hp > 0 && space.contains_player(player))
             .filter(|player| {
                 let at = player.place(now);
                 tera_datacenter::distance_squared(own, at) < radius * radius

@@ -47,6 +47,7 @@ mod journal;
 mod landing;
 mod lifetimes;
 mod mail;
+mod matching;
 mod merchant;
 mod monster_projectiles;
 mod monster_stats;

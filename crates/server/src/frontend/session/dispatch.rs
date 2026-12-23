@@ -39,6 +39,8 @@ pub(crate) struct ServerContext {
     pub(crate) fallback_usage: Arc<crate::fallbacks::Usage>,
     pub(crate) trace_work_travel: bool,
     pub(crate) movement_checks: bool,
+    /// See [`crate::ServerConfig::small_parties`].
+    pub(crate) small_parties: bool,
     pub(crate) timing: Option<Arc<crate::timing::Trace>>,
 }
 
@@ -242,6 +244,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     settle_death(&ctx, &mut session.out, active).await?;
                     // So does every way into a fight.
                     let frames = crate::dungeons::settle(&ctx.db, &ctx.catalog, active).await?;
+                    session.out.send_all(frames).await?;
+                    let frames = crate::dungeons::put_out(ctx.db.clone(), active).await?;
                     session.out.send_all(frames).await?;
                     let abnormality_deadline = active.abnormality_deadline();
                     let revival_deadline = active.revival_deadline();
@@ -631,6 +635,7 @@ fn note_mail(active: &mut world::Visit, message: &[u8]) {
     if field_u16(message, 2).ok() != Some(opcode::S_PARTY_MEMBER_LIST) {
         if field_u16(message, 2).ok() == Some(opcode::S_LEAVE_PARTY) {
             active.party_size = 0;
+            active.left_party = true;
         }
         return;
     }

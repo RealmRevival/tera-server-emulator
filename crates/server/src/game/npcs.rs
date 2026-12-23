@@ -112,11 +112,19 @@ pub type WorldNpcs = Arc<Mutex<NpcRegistry>>;
 pub enum WorldSpace {
     Shared(i32),
     Solo(i32, i32),
+    /// The copy of a dungeon that belongs to one matched party.
+    Party(i32, u64),
 }
 
 impl WorldSpace {
     pub fn for_player(online: &Online, zone: i32, char_id: i32) -> Self {
-        if online.solo_zones.contains(&zone) {
+        if let Some(&(_, copy)) = online
+            .instances
+            .get(&char_id)
+            .filter(|(dungeon, _)| *dungeon == zone)
+        {
+            Self::Party(zone, copy)
+        } else if online.solo_zones.contains(&zone) {
             Self::Solo(zone, char_id)
         } else {
             Self::Shared(zone)
@@ -125,15 +133,17 @@ impl WorldSpace {
 
     pub fn zone_id(self) -> i32 {
         match self {
-            Self::Shared(zone) | Self::Solo(zone, _) => zone,
+            Self::Shared(zone) | Self::Solo(zone, _) | Self::Party(zone, _) => zone,
         }
     }
 
-    pub(crate) fn contains_player(self, player_id: i32, player_zone: i32) -> bool {
-        match self {
-            Self::Shared(zone) => player_zone == zone,
-            Self::Solo(zone, owner) => player_zone == zone && player_id == owner,
-        }
+    pub(crate) fn contains_player(self, player: &Player) -> bool {
+        player.zone == self.zone_id()
+            && match self {
+                Self::Shared(_) => player.instance.is_none(),
+                Self::Solo(_, owner) => player.id == owner,
+                Self::Party(_, copy) => player.instance == Some(copy),
+            }
     }
 }
 
@@ -501,7 +511,7 @@ impl LootDrop {
 
     /// Whether `player` is close enough to receive a share of the drop.
     pub fn in_sharing_range(&self, player: &Player) -> bool {
-        self.space.contains_player(player.id, player.zone)
+        self.space.contains_player(player)
             && dist_sq_3d(self.xyz, [player.x, player.y, player.z])
                 <= (constant("loot_distribution_distance") as f32).powi(2)
     }
@@ -581,18 +591,22 @@ impl NpcRegistry {
         (self.next_rand() >> 40) as f32 / 16_777_216.0
     }
 
+    /// Drops everything in the spaces that are over.
+    fn forget_spaces(&mut self, gone: impl Fn(WorldSpace) -> bool) {
+        self.initialized_spaces.retain(|&space| !gone(space));
+        self.npcs.retain(|_, npc| !gone(npc.space));
+        self.drops.retain(|_, drop| !gone(drop.space));
+        self.events.forget_spaces(&gone);
+        self.geo.forget_spaces(&gone);
+    }
+
+    /// Ends the copy of a dungeon that belonged to a matched party.
+    pub fn forget_copy(&mut self, copy: u64) {
+        self.forget_spaces(|space| matches!(space, WorldSpace::Party(_, known) if known == copy));
+    }
+
     pub fn cleanup_solo(&mut self, char_id: i32) {
-        self.initialized_spaces
-            .retain(|space| !matches!(space, WorldSpace::Solo(_, owner) if *owner == char_id));
-        self.npcs
-            .retain(|_, npc| !matches!(npc.space, WorldSpace::Solo(_, owner) if owner == char_id));
-        self.drops.retain(
-            |_, drop| !matches!(drop.space, WorldSpace::Solo(_, owner) if owner == char_id),
-        );
-        self.events
-            .forget_spaces(|space| matches!(space, WorldSpace::Solo(_, owner) if owner == char_id));
-        self.geo
-            .forget_spaces(|space| matches!(space, WorldSpace::Solo(_, owner) if owner == char_id));
+        self.forget_spaces(|space| matches!(space, WorldSpace::Solo(_, owner) if owner == char_id));
         self.geo.forget_owner(char_id);
         self.events.triggers.forget_player(char_id);
     }
@@ -600,7 +614,7 @@ impl NpcRegistry {
 
 pub fn broadcast_space(online: &Online, space: WorldSpace, frame: &[u8]) {
     for player in online.players.values() {
-        if space.contains_player(player.id, player.zone) {
+        if space.contains_player(player) {
             let _ = player.mailbox.try_send(frame.to_vec());
         }
     }
@@ -615,7 +629,7 @@ pub fn broadcast_npc_viewers(
 ) {
     for player in online.players.values().filter(|player| {
         Some(player.id) != exclude_char
-            && space.contains_player(player.id, player.zone)
+            && space.contains_player(player)
             && player.visible_npcs.contains(&npc_id)
     }) {
         let _ = player.mailbox.try_send(frame.to_vec());
@@ -624,7 +638,7 @@ pub fn broadcast_npc_viewers(
 
 pub fn broadcast_space_except(online: &Online, space: WorldSpace, exclude_char: i32, frame: &[u8]) {
     for player in online.players.values() {
-        if player.id != exclude_char && space.contains_player(player.id, player.zone) {
+        if player.id != exclude_char && space.contains_player(player) {
             let _ = player.mailbox.try_send(frame.to_vec());
         }
     }

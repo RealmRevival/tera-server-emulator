@@ -158,6 +158,14 @@ impl Visit {
         self.state.zone = zone;
         self.state.xyz = xyz;
         self.state.heading = heading;
+        let id = self.character().Id;
+        let copy = self.parties.lock().moved(id, zone)?;
+        let mut online = self.online.lock();
+        match copy {
+            Some(copy) => online.instances.insert(id, (zone, copy)),
+            None => online.instances.remove(&id),
+        };
+        drop(online);
         frames.push(
             S_LOAD_TOPO {
                 Zone: zone,

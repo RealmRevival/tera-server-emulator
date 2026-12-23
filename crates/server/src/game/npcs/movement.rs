@@ -30,8 +30,7 @@ fn distance_per_tick(speed: i16) -> f32 {
 impl SpawnedNpc {
     fn has_viewer(&self, online: &Online) -> bool {
         online.players.values().any(|player| {
-            self.space.contains_player(player.id, player.zone)
-                && player.visible_npcs.contains(&self.game_id)
+            self.space.contains_player(player) && player.visible_npcs.contains(&self.game_id)
         })
     }
 

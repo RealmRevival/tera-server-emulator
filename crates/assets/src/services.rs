@@ -104,6 +104,44 @@ pub fn dungeon_clear(
         .copied()
 }
 
+/// Where a dungeon begins and where it lets players out (`services/dungeon_places.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DungeonPlace {
+    pub continent_id: i32,
+    /// Position and heading; `None` where they are not known.
+    pub start: Option<([f32; 3], i16)>,
+    /// Continent, position and heading outside.
+    pub exit: Option<(i32, [f32; 3], i16)>,
+}
+
+/// The places of the dungeon `continent_id`, if it is known.
+pub fn dungeon_place(continent_id: i32) -> Option<&'static DungeonPlace> {
+    static TABLE: OnceLock<HashMap<i32, DungeonPlace>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            rows(crate::tables::DUNGEON_PLACES)
+                .map(|row| {
+                    let known = |column| row.text(column) != "-";
+                    let heading = |column| {
+                        let degrees: f32 = if known(column) { row.get(column) } else { 0.0 };
+                        (degrees * 65_536.0 / 360.0) as i32 as i16
+                    };
+                    let continent_id = row.get(0);
+                    let place = DungeonPlace {
+                        continent_id,
+                        start: known(1).then(|| ([row.get(1), row.get(2), row.get(3)], heading(4))),
+                        exit: known(6).then(|| {
+                            let xyz = [row.get(6), row.get(7), row.get(8)];
+                            (row.get(5), xyz, heading(9))
+                        }),
+                    };
+                    (continent_id, place)
+                })
+                .collect()
+        })
+        .get(&continent_id)
+}
+
 /// A journey in an NPC's menu (`services/travel_menus.tsv`), with the list it opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TravelMenu {

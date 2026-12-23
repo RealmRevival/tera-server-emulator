@@ -349,7 +349,8 @@ async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
         "{}",
         refused.Message
     );
-    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, 5);
+    // In front of the dungeon.
+    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, 7031);
     alice
         .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
         .await;
@@ -374,7 +375,7 @@ async fn dungeons_turn_away_characters_below_their_level_or_item_level() {
             .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
             .await;
         let refused = client.receive_next::<S_CHAT>().await.Message;
-        assert_eq!(client.receive_next::<S_LOAD_TOPO>().await.Zone, 5);
+        assert_eq!(client.receive_next::<S_LOAD_TOPO>().await.Zone, 7031);
         client
             .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
             .await;

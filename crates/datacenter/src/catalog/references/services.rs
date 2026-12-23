@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 23, manifest.service_tables.len())?;
+    count("service tables", 24, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("inventory_expansion", "inventory_expansion.json", "Id"),
         ("flight_paths", "flight_paths.json", "Id"),
@@ -46,6 +46,29 @@ pub(super) fn check(
             findings,
             (companions.name, key, "Npc"),
             ("npcs.tsv", npc_key(template.npc), &index.npcs),
+        );
+    }
+    let matching = service(
+        directory,
+        manifest,
+        "dungeon_matching",
+        "dungeon_matching.json",
+    )?;
+    let known: crate::DungeonMatching = read_json(directory, matching.name)?;
+    matching.count(known.dungeons.len())?;
+    let compositions: Keys = known
+        .compositions
+        .iter()
+        .map(|known| id(known.id))
+        .collect();
+    let mut keys = Keys::new();
+    for dungeon in known.dungeons {
+        let key = id(dungeon.id);
+        matching.unique(&mut keys, key)?;
+        reference(
+            findings,
+            (matching.name, key, "Composition"),
+            (matching.name, id(dungeon.composition), &compositions),
         );
     }
     let changes = service(directory, manifest, "option_changes", "option_changes.json")?;

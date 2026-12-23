@@ -6,10 +6,12 @@
 
 mod board;
 mod loot;
+mod matched;
 mod ready;
 mod rolls;
 
 pub use loot::{DropOwners, Pickup};
+pub use matched::Content;
 
 use parking_lot::Mutex;
 
@@ -60,6 +62,11 @@ pub struct Directory {
     kicks: HashMap<u64, Vec<i32>>,
     /// The ready checks of each party that ever started one.
     checks: HashMap<u64, ready::ReadyCheck>,
+    /// The dungeon each matched party goes to.
+    runs: HashMap<u64, matched::Run>,
+    next_copy: u64,
+    /// Copies of dungeons whose runs have ended.
+    ended_copies: Vec<u64>,
 }
 
 pub type Parties = Arc<Mutex<Directory>>;
@@ -156,9 +163,11 @@ impl Directory {
 
     fn can_add(&self, leader: i32, recipient: i32) -> bool {
         self.group(recipient).is_none()
-            && self
-                .group(leader)
-                .is_none_or(|id| self.groups[&id][0].id == leader && self.groups[&id].len() < LIMIT)
+            && self.group(leader).is_none_or(|id| {
+                self.groups[&id][0].id == leader
+                    && self.groups[&id].len() < LIMIT
+                    && !self.runs.contains_key(&id)
+            })
     }
 
     pub(crate) fn invite(&mut self, sender: Player, recipient: Player) -> io::Result<Vec<Vec<u8>>> {
@@ -560,7 +569,10 @@ impl Directory {
         }
         publish_leave(&removed)?;
         self.leave_check(id, player)?;
-        if self.groups[&id].len() == 1 {
+        self.leave_run(id, player);
+        let left = self.groups[&id].len();
+        // The last member of a matched party may stay in the dungeon.
+        if left == 0 || (left == 1 && !self.runs.contains_key(&id)) {
             self.dissolve(id)
         } else {
             self.publish(id)
@@ -606,6 +618,7 @@ impl Directory {
         self.close_rolls(id);
         self.settle_check(id, None, false)?;
         self.checks.remove(&id);
+        self.end_run(id);
         for member in self.groups.remove(&id).unwrap_or_default() {
             self.heirs.insert(member.id, id);
             publish_leave(&member)?;
@@ -638,6 +651,7 @@ impl Directory {
         let Some(id) = self.group(player) else {
             return Ok(());
         };
+        let may_kick = self.may_kick(id, player);
         let members = &mut self.groups.get_mut(&id).unwrap();
         if members[0].id != player {
             return Ok(());
@@ -651,6 +665,13 @@ impl Directory {
             opcode::C_BAN_PARTY_MEMBER => {
                 let target = C_BAN_PARTY_MEMBER::decode(packet)?.PlayerId as i32;
                 if target == player || !members.iter().any(|member| member.id == target) {
+                    return Ok(());
+                }
+                if !may_kick {
+                    let refusal = system_message("SMT_CAN_PARTY_BAN_ONLY_IN_DUNGEON", &[])?;
+                    refusal.into_iter().for_each(|frame| {
+                        send(&members[0], frame);
+                    });
                     return Ok(());
                 }
                 if self.rolls.takes_part(id, target) {
@@ -742,10 +763,12 @@ impl Directory {
                 ..Default::default()
             })
             .collect();
+        let run = self.runs.get(&id);
         let roster = S_PARTY_MEMBER_LIST {
             Members: entries,
+            InstanceMatching: run.is_some(),
             PartyId: id,
-            MemberLimit: LIMIT as u32,
+            MemberLimit: run.map_or(LIMIT as u32, |run| run.seats),
             LeaderPlayerId: members[0].id as u32,
             LootMethod: rule.MethodLoot as u32,
             LootRarity: rule.RareGrade as u32,
@@ -757,8 +780,12 @@ impl Directory {
             ..Default::default()
         }
         .encode()?;
+        let roles = self.run_roles(id)?;
         for member in members {
             send(member, roster.clone());
+            if let Some(roles) = &roles {
+                send(member, roles.clone());
+            }
             for peer in members {
                 send(
                     member,
@@ -970,6 +997,7 @@ mod testing {
             displayed_followers: Default::default(),
             flying: false,
             reaction_gauge: Default::default(),
+            instance: None,
             action: None,
             block_toll: Default::default(),
             pending_despawns: Vec::new(),

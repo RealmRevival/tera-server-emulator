@@ -385,7 +385,7 @@ impl NpcRegistry {
         if caster.template.is_villager && !gift.party && gift.abnormalities.iter().all(helps) {
             found.extend(online.players.values().filter_map(|player| {
                 let xyz = [player.x, player.y, player.z];
-                (caster.space.contains_player(player.id, player.zone)
+                (caster.space.contains_player(player)
                     && player.hp > 0
                     && hit_area::touches(&area, facing, origin, combat::player_body(xyz))
                     && free(Receiver::Player(player.id)))

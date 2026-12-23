@@ -155,6 +155,8 @@ impl RuntimeCatalog {
             adventure_coins: read_json(&directory.join("adventure_coins.json"))?,
             open_requests: Default::default(),
             requested_kills: Default::default(),
+            offered_dungeons: Default::default(),
+            dungeon_matching: read_json(&directory.join("dungeon_matching.json"))?,
             guild_rules: guild_rules(&directory.join("guild_rules.json"))?,
             workshop: Default::default(),
             document_texts,

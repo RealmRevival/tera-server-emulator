@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Dungeon entry rules (`services/dungeons.tsv`): a character below the dungeon's level or item
-//! level, out of its daily entries or with too few adventure coins is sent back to the safe
-//! village; otherwise the client hears `S_ENTER_DUNGEON`.
+//! level, out of its daily entries or with too few adventure coins is sent out again;
+//! otherwise the client hears `S_ENTER_DUNGEON`. Whoever leaves goes back to where it entered
+//! through the matching window, otherwise to the dungeon's exit.
 //!
 //! A run is paid once: its price in coins and an entry of the day, together. In most dungeons
 //! that happens when the first fight begins, in some on entry
@@ -9,7 +10,8 @@
 //! outside ([`tera_database::Store::enter_run`]), and three hours at most. Killing a dungeon's
 //! `ClearCondition` NPC (`services/dungeon_clears.tsv`) clears it for every credited player.
 //! That NPC, and whatever a Vanguard request asks for, counts once in a run: whoever stays and
-//! kills it again pays for another run.
+//! kills it again pays for another run. A matched party has a copy of the dungeon, and each
+//! member one run in it, which goes on however often the member goes out and back in.
 //!
 //! The dungeon window lists the entries left (`S_DUNGEON_COOL_TIME_LIST`), which start over each
 //! UTC day, and the profile window the clears (`S_DUNGEON_CLEAR_COUNT_LIST`).
@@ -29,6 +31,9 @@ use crate::{
     social::{system_chat, system_message},
     world::Visit,
 };
+
+/// "You can't enter the dungeon at the moment."
+const LEVEL_REFUSED: &str = "SMT_CANT_ENTER_TO_RESTRICTED_DUNGEON";
 
 /// The day whose entries count, by the clock of the store: days since 1970, in UTC.
 pub(crate) fn today(clock: &Clock) -> i64 {
@@ -142,6 +147,37 @@ pub async fn on_arrival(
         })
         .await?;
     }
+    let matched = visit.matched_copy();
+    if matched.is_none() && visit.arrived_by_travel {
+        let back = with_database(db.clone(), move |store| {
+            let back = store.take_dungeon_return(owner, zone);
+            let back = back.map_err(io::Error::other)?;
+            // It has left the dungeon it knew a way back from.
+            let forgotten = store.forget_dungeon_return(owner);
+            forgotten.map_err(io::Error::other)?;
+            Ok(back)
+        })
+        .await?;
+        // Its party has let go of it while the client was loading.
+        if let Some((zone, xyz, heading)) = back {
+            return crate::teleports::travel(db, visit, zone, xyz, heading).await;
+        }
+    }
+    if let Some((copy, again)) = matched {
+        // "Enter now" has looked at this already, a portal has not.
+        let fits = catalog
+            .dungeon_matching
+            .dungeon(zone)
+            .is_none_or(|dungeon| dungeon.fits(visit.character().Level, visit.item_level()));
+        if !again && !fits {
+            return refuse(db, visit, system_message(LEVEL_REFUSED, &[])?).await;
+        }
+        let frames = enter(db, &catalog, visit, copy, Some(again)).await?;
+        if !visit.dungeon_run.refused {
+            visit.note_run_entry();
+        }
+        return Ok(frames);
+    }
     // A move within the dungeon is no arrival.
     let arrived = visit.arrived_by_travel && before != zone;
     if let Some(rule) = tera_assets::dungeon_rule(zone).filter(|_| arrived) {
@@ -170,8 +206,17 @@ pub(crate) async fn enter(
     again: Option<bool>,
 ) -> io::Result<Vec<Vec<u8>>> {
     let (zone, owner) = (visit.location().0, visit.character().Id);
+    let arrival = S_ENTER_DUNGEON {
+        Id: zone as u32,
+        ..Default::default()
+    };
     let Some(terms) = terms_for(catalog, visit, (zone, copy)) else {
-        return Ok(Vec::new());
+        // Nothing to pay and nothing to clear, but a matched party has come there all the same.
+        return if copy != 0 && visit.arrived_by_travel {
+            Ok(vec![arrival.encode()?])
+        } else {
+            Ok(Vec::new())
+        };
     };
     let entered = with_database(db.clone(), move |store| {
         store
@@ -191,13 +236,9 @@ pub(crate) async fn enter(
     };
     visit.dungeon_run.take(&step);
     let mut frames = Vec::new();
-    let announced = tera_assets::dungeon_rule(zone).is_some() || terms.coins > 0;
+    let announced = copy != 0 || tera_assets::dungeon_rule(zone).is_some() || terms.coins > 0;
     if visit.arrived_by_travel && announced {
-        let entered = S_ENTER_DUNGEON {
-            Id: zone as u32,
-            ..Default::default()
-        };
-        frames.push(entered.encode()?);
+        frames.push(arrival.encode()?);
     }
     if let Some(held) = step.paid {
         frames.extend(engaged(visit, &terms, held)?);
@@ -314,9 +355,43 @@ async fn refuse(
     mut frames: Vec<Vec<u8>>,
 ) -> io::Result<Vec<Vec<u8>>> {
     visit.dungeon_run.refused = true;
-    let (zone, xyz) = safe_village();
-    frames.extend(crate::teleports::travel(db, visit, zone, xyz, 0).await?);
+    frames.extend(leave(db, visit).await?);
     Ok(frames)
+}
+
+/// Takes the player out of the dungeon it is in: back to where it entered through the matching
+/// window, otherwise to the dungeon's exit, and to the safe village when that is not known.
+pub async fn leave(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let (owner, dungeon) = (visit.character().Id, visit.location().0);
+    let back = with_database(db.clone(), move |store| {
+        store
+            .take_dungeon_return(owner, dungeon)
+            .map_err(io::Error::other)
+    })
+    .await?;
+    let exit = || tera_assets::dungeon_place(dungeon).and_then(|place| place.exit);
+    let (zone, xyz, heading) = back.or_else(exit).unwrap_or_else(|| {
+        let (zone, xyz) = safe_village();
+        (zone, xyz, 0)
+    });
+    crate::teleports::travel(db, visit, zone, xyz, heading).await
+}
+
+/// Takes a player who has left its matched party out of the party's dungeon. The dead stay
+/// until they are alive again.
+pub async fn put_out(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    if !visit.entered() || !visit.left_party {
+        return Ok(Vec::new());
+    }
+    let inside = visit.in_party_dungeon();
+    if inside && visit.vitals().hp <= 0 {
+        return Ok(Vec::new());
+    }
+    visit.left_party = false;
+    if !inside {
+        return Ok(Vec::new());
+    }
+    leave(db, visit).await
 }
 
 /// The dungeon window: daily entries left for every dungeon with a limit.
@@ -363,6 +438,7 @@ pub async fn on_kill(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>
         return Ok(Vec::new());
     }
     visit.dungeon_run.cleared = true;
+    visit.cleared_run();
     let (owner, zone, copy) = (
         visit.character().Id,
         visit.dungeon_run.zone,
