@@ -916,7 +916,7 @@ pub(super) async fn resolve_skill_hits(
                     Y: outcome.xyz[1],
                     Z: outcome.xyz[2],
                     Heading: attack.heading,
-                    TemplateId: outcome.template.key.template_id,
+                    TemplateId: outcome.template.key.skill_lender().template_id,
                     SkillId: attack.skill_id,
                     Type: 23,
                     ActionId: attack.action_id,

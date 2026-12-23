@@ -248,16 +248,20 @@ async fn a_monster_strikes_with_the_skills_it_borrows() {
     write(
         "gameplay.json",
         r#"{"Npcs":[{"Npc":{"HuntingZoneId":2000,"TemplateId":1000},"Name":"Red Crabber",
-            "Level":5,"MaxHp":5000,"Behavior":{"Aggressive":true,"AggroRadius":600.0,
-            "AttackRange":600.0,"AttackDamage":0,"AttackCooldownMs":10000},
-            "Spawns":[{"ZoneId":5,"X":16660.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+            "Level":5,"MaxHp":1,"Behavior":{"Aggressive":true,"AggroRadius":600.0,
+            "AttackRange":600.0,"AttackDamage":0,"AttackCooldownMs":2500},
+            "Spawns":[{"ZoneId":5,"X":16330.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+    );
+    write(
+        "player_skills.json",
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":150,"AttackAngle":90}]"#,
     );
     let launch = r#""Launches":[{"SkillId":1102,"DelayMs":200,"Speed":500.0,"Range":900.0}]"#;
     write(
         "npc_skills.json",
         &format!(
             r#"[{{"HuntingZoneId":2000,"TemplateId":104,"Skills":[{{"SkillId":1101,
-                "DurationMs":700,"AttackRange":600.0,{launch}}}],"Projectiles":[{BOLT}]}}]"#
+                "DurationMs":2000,"AttackRange":600.0,{launch}}}],"Projectiles":[{BOLT}]}}]"#
         ),
     );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
@@ -272,13 +276,34 @@ async fn a_monster_strikes_with_the_skills_it_borrows() {
     assert_eq!((stage.TemplateId, stage.SkillId), (104, of_lender(1101)));
     let shot = client.receive_next::<S_SPAWN_PROJECTILE>().await;
     assert_eq!((shot.TemplateId, shot.SkillId), (104, of_lender(1102)));
-    let end = client.receive_next::<S_ACTION_END>().await;
-    assert_eq!((end.GameId, end.TemplateId), (stage.GameId, 104));
     let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
     assert_eq!(
         (hit.Source, hit.TemplateId, hit.Value),
         (stage.GameId, 104, 7)
     );
+    let end = client.receive_next::<S_ACTION_END>().await;
+    assert_eq!((end.GameId, end.TemplateId), (stage.GameId, 104));
+
+    // Alice kills it in the middle of its next cast.
+    let stage = client.receive_next::<S_ACTION_STAGE>().await;
+    assert_eq!((stage.GameId, stage.TemplateId), (end.GameId, 104));
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: AT[0],
+            Y: AT[1],
+            Z: AT[2],
+            ..Default::default()
+        })
+        .await;
+    let cut = loop {
+        let end = client.receive_next::<S_ACTION_END>().await;
+        if end.GameId == stage.GameId {
+            break end;
+        }
+    };
+    assert_eq!((cut.Type, cut.ActionId), (23, stage.ActionId));
+    assert_eq!((cut.TemplateId, cut.SkillId), (104, of_lender(1101)));
     drop(client);
     server.await.unwrap();
 }

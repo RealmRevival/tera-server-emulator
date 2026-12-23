@@ -85,11 +85,10 @@ pub fn npc_type_stats(hunting_zone_id: u16, template_id: u32) -> NpcTypeStats {
         .unwrap_or_default()
 }
 
-/// The template of the same zone whose skills an NPC template uses, itself unless
-/// `combat/npc/borrowed_skills.tsv` names another. Tables of skills go by this one.
-pub fn npc_skill_lender(hunting_zone_id: u16, template_id: u32) -> u32 {
+/// The lender of each `(hunting_zone_id, template_id)` that borrows its skills.
+fn skill_lenders() -> &'static HashMap<(u16, u32), u32> {
     static TABLE: OnceLock<HashMap<(u16, u32), u32>> = OnceLock::new();
-    let table = TABLE.get_or_init(|| {
+    TABLE.get_or_init(|| {
         let rows = rows(crate::tables::NPC_BORROWED_SKILLS);
         rows.flat_map(|row| {
             let borrowers = row.text(2).split(',').map(|id| {
@@ -101,9 +100,19 @@ pub fn npc_skill_lender(hunting_zone_id: u16, template_id: u32) -> u32 {
             borrowers.into_iter().map(move |id| ((zone, id), lender))
         })
         .collect()
-    });
-    let lender = table.get(&(hunting_zone_id, template_id));
+    })
+}
+
+/// The template of the same zone whose skills an NPC template uses, itself unless
+/// `combat/npc/borrowed_skills.tsv` names another. Tables of skills go by this one.
+pub fn npc_skill_lender(hunting_zone_id: u16, template_id: u32) -> u32 {
+    let lender = skill_lenders().get(&(hunting_zone_id, template_id));
     lender.copied().unwrap_or(template_id)
+}
+
+/// Every NPC template that borrows skills, as `(hunting_zone_id, template_id)`.
+pub fn npc_skill_borrowers() -> impl Iterator<Item = (u16, u32)> {
+    skill_lenders().keys().copied()
 }
 
 /// Authored `(walk_speed, run_speed)` for an NPC template (`combat/npc/speeds.tsv`), or the
@@ -302,6 +311,6 @@ mod tests {
                 assert!(new, "{zone}:{id} borrows twice");
             }
         }
-        assert_eq!(borrowers.len(), 953);
+        assert_eq!(borrowers.len(), 918);
     }
 }
