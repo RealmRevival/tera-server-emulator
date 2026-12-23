@@ -404,7 +404,7 @@ impl Store {
             .collect()
     }
 
-    /// Forgets every dungeon entry of a character (`C_RESET_ALL_DUNGEON`).
+    /// Forgets every dungeon entry of a character, for GM commands.
     pub fn reset_dungeon_entries(&self, owner: i32) -> Result<()> {
         self.connection.execute(
             "DELETE FROM character_dungeon_entries WHERE character_id=?1",

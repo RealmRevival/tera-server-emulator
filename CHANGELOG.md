@@ -12,6 +12,9 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.
 
+### Fixed
+- "Reset all instances" no longer gives back the dungeon entries of the day.
+
 ## [0.5.1-alpha] - 2026-12-23
 
 This version opens databases of all earlier releases, which 0.5.0-alpha refused. If you moved your old `data/tera.db` away for 0.5.0-alpha, stop the server, move the new `tera.db` with its `-wal` and `-shm` files somewhere else, and put the old files back before you start 0.5.1-alpha. Characters made in 0.5.0-alpha stay in their own file; the two cannot be merged. The upgrade has automated tests with the database of every release, but has not been checked in the desktop client yet. The catalog format stays 119.

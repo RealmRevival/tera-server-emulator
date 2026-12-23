@@ -160,12 +160,10 @@ pub async fn dispatch(
             let request = C_DUNGEON_CLEAR_COUNT_LIST::decode(packet)?;
             crate::dungeons::clear_counts(db, visit, &request.Name).await
         }
+        // "Reset all instances" ends the copies of dungeons somebody has, not the entries of the
+        // day. Nobody has any but matched parties, and theirs end by themselves.
         opcode::C_RESET_ALL_DUNGEON => {
-            with_database(db.clone(), move |store| {
-                store.reset_dungeon_entries(owner).map_err(io::Error::other)
-            })
-            .await?;
-            Ok(vec![crate::dungeons::cooldowns(db, visit).await?])
+            crate::social::system_message("SMT_YOU_CANT_RESET_DUNGEON_NO_NOTHING", &[])
         }
         opcode::C_ADD_TELEPORT_TO_POS_LIST
         | opcode::C_DELETE_TELEPORT_TO_POS_LIST
