@@ -396,6 +396,7 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
     registry.ensure_space(WorldSpace::Shared(5), &catalog);
     let npc = registry.npcs.values_mut().next().unwrap();
     npc.template.behavior.combat_ai = Some(NpcCombatAi {
+        ignores_new_target: false,
         attacks: vec![NpcAiAttack {
             id: 8,
             action: NpcAiAction::Flee(350.0),
@@ -404,7 +405,9 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
             distance_rate: 0.5,
             cooldown_ms: 10_000,
             conditions: vec![NpcAiCondition::CombatTimeBelow(15_000)],
-            next: None,
+            nexts: Vec::new(),
+            next_trigger: None,
+            ignores_new_target: false,
         }],
         flee: None,
         spawns: Vec::new(),
@@ -450,6 +453,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
     registry.ensure_space(WorldSpace::Shared(5), &catalog);
     let npc = registry.npcs.values_mut().next().unwrap();
     npc.template.behavior.combat_ai = Some(NpcCombatAi {
+        ignores_new_target: false,
         attacks: vec![
             NpcAiAttack {
                 id: 1,
@@ -469,7 +473,9 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
                     },
                     NpcAiCondition::TargetClassIn(vec![0, 1]),
                 ],
-                next: None,
+                nexts: Vec::new(),
+                next_trigger: None,
+                ignores_new_target: false,
             },
             NpcAiAttack {
                 id: 2,
@@ -479,7 +485,9 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
                 distance_rate: 1.0,
                 cooldown_ms: 0,
                 conditions: Vec::new(),
-                next: None,
+                nexts: Vec::new(),
+                next_trigger: None,
+                ignores_new_target: false,
             },
         ],
         flee: None,
@@ -677,6 +685,7 @@ fn a_party_death_can_start_anger_mode_and_anger_casts_the_change_skill_first() {
         serde_json::from_value(serde_json::json!({"SkillId": 1101, "DurationMs": 1000})).unwrap(),
     ];
     npc.template.behavior.combat_ai = Some(NpcCombatAi {
+        ignores_new_target: false,
         attacks: vec![NpcAiAttack {
             id: 1,
             action: NpcAiAction::Skill(1101),
@@ -685,7 +694,9 @@ fn a_party_death_can_start_anger_mode_and_anger_casts_the_change_skill_first() {
             distance_rate: 1.0,
             cooldown_ms: 0,
             conditions: Vec::new(),
-            next: None,
+            nexts: Vec::new(),
+            next_trigger: None,
+            ignores_new_target: false,
         }],
         ..Default::default()
     });
@@ -1808,7 +1819,9 @@ fn hp_patterns_and_pattern_list_changes_pick_the_work_weights() {
         distance_rate: 1.0,
         cooldown_ms: 0,
         conditions: Vec::new(),
-        next: None,
+        nexts: Vec::new(),
+        next_trigger: None,
+        ignores_new_target: false,
     };
     let phase = |list, default, min_health, max_health, work| NpcAiPhase {
         list,
@@ -1823,6 +1836,7 @@ fn hp_patterns_and_pattern_list_changes_pick_the_work_weights() {
         triggers: Vec::new(),
     };
     npc.template.behavior.combat_ai = Some(NpcCombatAi {
+        ignores_new_target: false,
         attacks: vec![work(1, 1101, 1.0), work(2, 1102, 0.0), work(3, 1103, 0.0)],
         phases: vec![
             phase(1, true, 0.0, 1.0, 1),
@@ -1858,6 +1872,7 @@ fn active_rotate_works_turn_the_npc_and_wait_for_the_turn() {
     let npc = registry.npcs.get_mut(&id).unwrap();
     npc.heading = 0;
     npc.template.behavior.combat_ai = Some(NpcCombatAi {
+        ignores_new_target: false,
         attacks: vec![NpcAiAttack {
             id: 28,
             action: NpcAiAction::Rotate(5),
@@ -1866,7 +1881,9 @@ fn active_rotate_works_turn_the_npc_and_wait_for_the_turn() {
             distance_rate: 1.0,
             cooldown_ms: 0,
             conditions: Vec::new(),
-            next: None,
+            nexts: Vec::new(),
+            next_trigger: None,
+            ignores_new_target: false,
         }],
         rotations: vec![NpcAiRotation {
             id: 5,

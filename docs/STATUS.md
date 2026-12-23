@@ -226,7 +226,15 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - Every abnormality keeps its authored duration; 595 had none, most stuns among them. Knockdowns, staggers, lost HP and hits that cost HP (Sleep) end abnormalities of players too.
 - The AI tries works and triggers in the order of the current pattern. Event territories that several difficulties share spawn only the NPCs of the dungeon's own hunting zones (`hunting_zones.json`, from `ContinentData`).
 - Skills of monsters take abnormalities off monsters and players (`combat/npc/skill_removals.tsv`), before they give any. Open: three skills of 950 that spare an abnormality while it has stacks, and two that take all debuffs off.
+- Projectiles of monsters give to their own side where they are (208 skills, catalog format 119), and a targeting with an ID reaches each creature once per cast.
 - Unit tests cover extraction, receivers by side, range, party and targeting, conditions, a shield that breaks and one that expires, a buff that raises damage, the end of a skill, the way home, dungeon events, the damage limit of players and the relay that ends the immunity of Fulminar. Encrypted scenarios cover a monster that shields itself twice, a knockdown that ends buffs of a player, hits that end Sleep of a player and a duelist, and a player who comes later and sees what a monster carries. Unverified on desktop.
+
+## Chains, cooldowns and new targets of monsters (2026-12-23)
+- The cooldowns and the last works of a monster's AI last until it leaves the fight. Works name every work that may follow, with its chance (`npc/combat_ai/attack_nexts.tsv`), and a trigger whose work comes after the chain. All tables were made anew: an NPC has the AI its placements name, or else that of its template.
+- A new target needs a lead of 50 hate and cuts attack and chain, unless the AI or the work forbids it (`S_ACTION_END` type 15, Inferred). Taunts cut too; walks to a fixed place go on.
+- A monster at a loss comes nearer, and a helper that leaves without dying frees those its death would free. Both are emulator choices.
+- Unit tests cover the roll, failed conditions, cooldowns, 30 links, linked triggers, the target of a chain, reactions, a new target, taunts, walks, the reach of a pattern, a monster at a loss, helpers that leave and the gifts of projectiles; an encrypted scenario covers the cut for both players. Simulations of 1,642 placed monsters found none that stops because of it. Unverified on desktop. Open points: ROADMAP.
+
 ## Projectiles of monsters and repeated strikes (2026-12-22)
 
 - Catalog format 112 holds the projectiles of monster skills (`Launches` on skills, `Projectiles` per template). They fly straight, follow their target, or lie on the ground, and strike on their own clock. `combat/npc/projectiles.tsv` has what GF does not ship about them; those it calls `unknown` are not launched.

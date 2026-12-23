@@ -410,8 +410,7 @@ impl SpawnedNpc {
         if let Some(dest) = self.combat_ai.moving {
             if self.step_to(online, dest) {
                 self.combat_ai.moving = None;
-                let roll = crate::damage::Roll::unit(&mut self.wander_rng);
-                self.combat_ai.finish_work(roll);
+                self.combat_ai.finish_work();
             }
             return;
         }
@@ -433,12 +432,16 @@ impl SpawnedNpc {
                 scheduler,
                 fallback_usage,
             );
-        let approach = attack_range.min(self.template.behavior.attack_range.max(60.0));
+        let approach = self.approach(held_position, dist, now) * STEP_INTO_REACH;
         if !held_position && dist > approach {
             self.chase(online, target_xyz, approach);
         }
     }
 }
+
+/// A monster that chases its target goes this share of its reach near, so that a player who runs
+/// is still in reach when the attack begins. An emulator choice.
+const STEP_INTO_REACH: f32 = 0.8;
 
 /// The work channel is replaced on each map load. A weak handle identifies
 /// the exact presence without keeping an old mailbox alive.

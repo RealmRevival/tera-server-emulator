@@ -219,6 +219,7 @@ impl NpcRegistry {
                     continue;
                 }
             }
+            npc.heed_new_target(&online, now);
             if npc.advance_reaction(&online, now) {
                 continue;
             }
@@ -332,7 +333,6 @@ impl NpcRegistry {
             let Some(target_xyz) = target_pos.filter(|_| within_leash) else {
                 npc.drop_attack();
                 npc.next_attack_at = None;
-                npc.combat_ai.reset();
                 if let Some(old) = online.players.get(&target_id)
                     && let Ok(frame) = (S_NPC_TARGET_USER {
                         Target: npc.game_id,
@@ -356,6 +356,7 @@ impl NpcRegistry {
                     }
                     continue;
                 }
+                npc.combat_ai.reset();
                 npc.leave_combat(&online);
                 resets.push((npc.space, npc.template.key));
                 continue;

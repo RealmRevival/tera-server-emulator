@@ -24,6 +24,10 @@ pub struct NpcCombatAi {
     /// The `ActiveRotate` sets its `activeRotate` works play.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rotations: Vec<NpcAiRotation>,
+    /// `Aggro@cancelLinkedBehaviorWhenAggroChange` is off: a new target never cuts what the NPC
+    /// is doing.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignores_new_target: bool,
 }
 
 /// An `ActiveRotate` template: a work picks one of its turns.
@@ -154,9 +158,26 @@ pub struct NpcAiAttack {
     pub distance_rate: f32,
     pub cooldown_ms: u32,
     pub conditions: Vec<NpcAiCondition>,
-    /// `nextAttackId` / `nextAttackProb`: the work that follows this one.
+    /// `nextAttackId` / `nextAttackProb`: the works of which one may follow, their chances
+    /// taken one after the other from a single roll. What they leave of 1 ends the chain.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nexts: Vec<NpcAiNext>,
+    /// `nextShorttermTargetId` / `nextShorttermTargetProb`: the trigger whose work comes after
+    /// the chain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next: Option<NpcAiNext>,
+    pub next_trigger: Option<NpcAiNextTrigger>,
+    /// `noCancelNextAttackByAggroChanged`: a new target does not cut it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignores_new_target: bool,
+}
+
+/// A link to an [`NpcAiTrigger`]. It counts only if the trigger is ready and its conditions hold
+/// when the work with the link ends.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiNextTrigger {
+    pub trigger: u32,
+    pub probability: f32,
 }
 
 impl NpcAiAttack {
@@ -648,6 +669,10 @@ impl NpcCombatAi {
             }
             None => own.map(|trigger| (trigger, trigger.probability)).collect(),
         }
+    }
+
+    pub fn trigger(&self, id: u32) -> Option<&NpcAiTrigger> {
+        self.triggers.iter().find(|trigger| trigger.id == id)
     }
 
     pub fn spawn(&self, id: u32) -> Option<&NpcAiSpawn> {

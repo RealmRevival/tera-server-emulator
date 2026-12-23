@@ -84,6 +84,7 @@ pub(super) fn npc_gifts(
                 delay_ms,
                 interval_ms: interval_ms as u32,
                 until_ms: until_ms as u32,
+                targeting_id: timing.integer("id", 0).max(0) as u32,
                 side,
                 party,
                 area: area_shape,

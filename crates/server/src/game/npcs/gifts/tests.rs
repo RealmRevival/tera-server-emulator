@@ -83,6 +83,7 @@ impl Pack {
                 gift,
                 condition: asks.map(|asks| &*Box::leak(Box::new(asks))),
                 removals: Box::leak(removals.into()),
+                reached: Default::default(),
             }),
             origin,
             heading: 0,
@@ -134,6 +135,7 @@ fn gift(abnormality_id: u32, side: OwnSide) -> NpcGift {
         delay_ms: 0,
         interval_ms: 0,
         until_ms: 0,
+        targeting_id: 0,
         side,
         party: false,
         area: SkillArea {
@@ -336,6 +338,35 @@ fn a_skill_takes_marks_off_before_it_gives_new_ones() {
 }
 
 #[test]
+fn a_targeting_with_an_id_reaches_each_once_per_cast() {
+    let repeated = |targeting_id| NpcGift {
+        interval_ms: 100,
+        until_ms: 300,
+        targeting_id,
+        ..gift(10, OwnSide::OtherAllies)
+    };
+    for (id, times) in [(0, 4), (1, 1)] {
+        let mut pack = Pack::new();
+        let now = Instant::now();
+        let due = DueGift::of((9, 1, 1), &[repeated(id)], now, |ms| ms);
+        assert_eq!(due.len(), 4);
+        let mut given = 0;
+        for due in due.into_iter().rev() {
+            let caster = pack.npc(1);
+            caster.aftermath.push(Aftermath::Gift {
+                origin: caster.xyz,
+                heading: 0,
+                due: Box::new(due),
+            });
+            pack.settle(now);
+            given += usize::from(!pack.holders(10).is_empty());
+            pack.npc(2).abnormalities.clear();
+        }
+        assert_eq!(given, times);
+    }
+}
+
+#[test]
 fn a_skill_can_take_a_single_stack() {
     let mut pack = Pack::new();
     pack.give(&[gift(10, OwnSide::Caster)]);
@@ -360,7 +391,13 @@ fn a_skill_knows_what_it_takes_off() {
         },
         ..gift(3, OwnSide::Caster)
     };
-    let due = DueGift::all((756, 1003, 3103), &marked, Instant::now(), |ms| ms);
+    let due = DueGift::all(
+        (756, 1003, 3103),
+        &marked,
+        Instant::now(),
+        |ms| ms,
+        &Default::default(),
+    );
     let removals: Vec<_> = due.flat_map(|due| due.removals).collect();
     let mark = Removal::Kind {
         kind: 45_615,

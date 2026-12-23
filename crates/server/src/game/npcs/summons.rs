@@ -119,10 +119,12 @@ impl NpcRegistry {
             })
             .map(|npc| npc.game_id)
             .collect();
+        let mut left = HashSet::new();
         for id in orphans {
             let Some(npc) = self.npcs.remove(&id) else {
                 continue;
             };
+            left.insert((npc.space, npc.template.key));
             if let Ok(frame) = (S_DESPAWN_NPC {
                 GameId: id,
                 X: npc.xyz[0],
@@ -140,6 +142,11 @@ impl NpcRegistry {
                         let _ = player.mailbox.try_send(frame.clone());
                     }
                 }
+            }
+        }
+        if let Some(catalog) = self.catalog.clone() {
+            for (space, key) in left {
+                self.release_from(online, &catalog, space, key, now);
             }
         }
         for space in changed {

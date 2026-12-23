@@ -349,6 +349,7 @@ impl NpcRegistry {
         };
         let hold_ms = if duration_ms > 0 { duration_ms } else { 150 };
         let stand_up_ms = air_info.stand_up_ms;
+        npc.combat_ai.cut_chain();
         npc.drop_attack();
         npc.reaction = None;
         if let Some(catalog) = self.catalog.as_deref() {

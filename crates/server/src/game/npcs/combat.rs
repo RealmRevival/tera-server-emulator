@@ -486,7 +486,6 @@ impl NpcRegistry {
             if hits.target_died {
                 // The killed player leaves the hate list; the next entry becomes the target.
                 npc.drop_aggro(attack.target_id);
-                npc.combat_ai.reset();
                 attack.impacts.clear();
             } else {
                 attack.put_back(impact);
@@ -662,7 +661,6 @@ impl SpawnedNpc {
             let finished = attack.impacts.is_empty() && now >= attack.ends_at;
             if target_died {
                 self.drop_aggro(attack.target_id);
-                self.combat_ai.reset();
             }
             let end_xyz = if finished {
                 // The move ends at the last walkable point,
@@ -674,8 +672,7 @@ impl SpawnedNpc {
                     true,
                 )
                 .end;
-                let roll = crate::damage::Roll::unit(&mut self.wander_rng);
-                self.combat_ai.finish_work(roll);
+                self.combat_ai.finish_work();
                 self.xyz
             } else {
                 npc_xyz

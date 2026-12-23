@@ -10,7 +10,7 @@ use std::{
 };
 
 use tera_datacenter::{
-    NpcAiAction, NpcAiCondition, NpcAiMove, NpcAiNext, PICK_FIRST, PICK_RANDOM, RuntimeCatalog,
+    NpcAiAction, NpcAiCondition, NpcAiMove, PICK_FIRST, PICK_RANDOM, RuntimeCatalog,
 };
 
 use crate::damage::Roll;
@@ -127,10 +127,28 @@ pub(super) struct CombatAiState {
     flee_checked: bool,
     work_ready: HashMap<u32, Instant>,
     trigger_ready: HashMap<u32, Instant>,
-    /// Work a trigger or the previous work selected; it runs next.
+    /// The work a trigger started; it runs next.
     queued: Option<Queued>,
-    /// Link to follow when the current attack or move ends.
-    after: Option<NpcAiNext>,
+    /// The work under way, if other works are linked to it.
+    linked: Option<u32>,
+    /// The work that has ended and whose links are to be followed.
+    ended: Option<u32>,
+    /// How many links led to the work under way.
+    links: u32,
+    /// Whom the chain is aimed at: a player, or an NPC.
+    chain_target: Option<(i32, Option<u64>)>,
+    /// Works of linked triggers, which run after the chain.
+    pended: VecDeque<Queued>,
+    /// The work under way goes on when another player becomes the target.
+    ignores_new_target: bool,
+    /// Another player than the one it fought has become the target.
+    pub(super) new_target: bool,
+    /// That player taunted it.
+    pub(super) taunted: bool,
+    /// The scripted move leads to a fixed place of the dungeon.
+    walks_to_place: bool,
+    /// Since when it has found nothing to do where it stands, and how near it comes for that.
+    pub(super) at_a_loss: Option<(Instant, f32)>,
     /// Destination of a scripted move (`activeMove`).
     pub(super) moving: Option<[f32; 3]>,
     /// Event group an AI work started, for the registry to run.
@@ -141,8 +159,6 @@ pub(super) struct CombatAiState {
     spawns_started: u32,
     /// The last ten works started (`IsPrevAttack`).
     recent: RecentWorks,
-    /// The player a target selector chose for the queued trigger work.
-    queued_target: Option<TargetView>,
     /// The player the chosen work aims at, when a selector picked someone other than the
     /// aggro target.
     pub(super) aimed: Option<TargetView>,
@@ -177,10 +193,14 @@ pub(super) struct CombatAiState {
 #[derive(Clone, Copy)]
 struct Queued {
     work: u32,
-    /// It runs only if its own conditions hold (a link that asks for it). A trigger has checked
-    /// conditions of its own.
-    checked: bool,
+    /// Whom the target selectors of the trigger chose.
+    target: Option<TargetView>,
 }
+
+/// How long an NPC stands without anything to do before it comes nearer.
+const AT_A_LOSS: Duration = Duration::from_secs(1);
+/// Most works a chain has.
+const LONGEST_CHAIN: u32 = 30;
 
 /// What the AI sees beyond its own NPC: the online players and the other NPCs.
 #[derive(Default, Clone, Copy)]
@@ -242,6 +262,22 @@ impl AiWorld<'_> {
             .of(char_id)
             .with_health(player.hp, player.max_hp),
         )
+    }
+
+    /// The player or NPC a chain is aimed at, if it still can be a target.
+    fn still_there(
+        &self,
+        space: WorldSpace,
+        origin: [f32; 3],
+        (player, npc): (i32, Option<u64>),
+    ) -> Option<TargetView> {
+        match npc {
+            Some(npc) => self.npc_view(origin, npc),
+            None => self
+                .players_in(space)
+                .any(|(id, _)| id == player)
+                .then(|| self.player_view(origin, player))?,
+        }
     }
 
     fn npc_view(&self, origin: [f32; 3], game_id: u64) -> Option<TargetView> {
@@ -333,6 +369,10 @@ impl RecentWorks {
         self.ids[self.last] = work;
     }
 
+    fn is_empty(&self) -> bool {
+        self.last == 0 && self.ids[0] == 0
+    }
+
     fn matches(&self, last_only: bool, work: u32) -> bool {
         if last_only {
             self.ids[self.last] == work
@@ -343,6 +383,8 @@ impl RecentWorks {
 }
 
 impl CombatAiState {
+    /// The fight is over: the NPC has nobody left to fight, or goes home. Another target, also
+    /// after the death of the last one, or another pattern leaves everything as it is.
     pub(super) fn reset(&mut self) {
         if self.started.is_some() || self.queued.is_some() || self.moving.is_some() {
             let pending_event = self.pending_event.take();
@@ -404,21 +446,33 @@ impl CombatAiState {
         }
     }
 
-    /// Whether a chained or triggered work waits to run regardless of range and cooldown.
+    /// Whether a chained or triggered work may run now regardless of range and cooldown.
     pub(super) fn has_queued(&self) -> bool {
-        self.queued.is_some()
+        self.queued.is_some() || self.ended.is_some() || !self.pended.is_empty()
     }
 
-    /// Follows the link of the work that just ended.
-    pub(super) fn finish_work(&mut self, roll: f64) {
-        if let Some(next) = self.after.take()
-            && roll < f64::from(next.probability)
-        {
-            self.queued = Some(Queued {
-                work: next.attack,
-                checked: next.checked,
-            });
-        }
+    /// The work under way is over: the next choice follows its links.
+    pub(super) fn finish_work(&mut self) {
+        self.ended = self.linked.take();
+    }
+
+    /// Whether another target leaves the work under way alone. Without authored works nothing
+    /// tells, so everything goes on.
+    pub(super) fn keeps_on(&self) -> bool {
+        self.ignores_new_target || self.recent.is_empty()
+    }
+
+    /// Whether the NPC is on its way to a fixed place. No new target stops it, although nothing
+    /// in the data says so: the scene that waits there would never play. An emulator choice.
+    pub(super) fn walks_to_a_place(&self) -> bool {
+        self.walks_to_place && self.moving.is_some()
+    }
+
+    /// Drops the rest of the chain and what waits behind it.
+    pub(super) fn cut_chain(&mut self) {
+        self.linked = None;
+        self.ended = None;
+        self.pended.clear();
     }
 }
 
@@ -443,32 +497,58 @@ impl SpawnedNpc {
         }
     }
 
+    /// How far the longest work of its pattern reaches.
     pub(super) fn combat_attack_range(&self) -> f32 {
+        let longest = self.reaches().into_iter().reduce(f32::max);
+        longest.unwrap_or_else(|| self.template.behavior.attack_range.max(60.0))
+    }
+
+    /// How near the NPC comes to a target at `distance`, given whether it has found something to
+    /// do there. If it has not for a while, it comes into the next shorter reach of its works.
+    pub(super) fn approach(&mut self, busy: bool, distance: f32, now: Instant) -> f32 {
+        let longest = self.combat_attack_range();
+        let usual = longest.min(self.template.behavior.attack_range.max(60.0));
+        if busy || distance > longest {
+            self.combat_ai.at_a_loss = None;
+            return usual;
+        }
+        let (since, near) = *self.combat_ai.at_a_loss.get_or_insert((now, usual));
+        if distance > near || now.saturating_duration_since(since) < AT_A_LOSS {
+            return near;
+        }
+        let shorter = self.reaches().into_iter().filter(|&reach| reach < near);
+        let near = shorter.reduce(f32::max).unwrap_or(near);
+        self.combat_ai.at_a_loss = Some((now, near));
+        near
+    }
+
+    /// How far each skill of its pattern reaches.
+    fn reaches(&self) -> Vec<f32> {
         let fallback = self.template.behavior.attack_range.max(60.0);
-        self.template
-            .behavior
-            .combat_ai
-            .as_ref()
-            .map_or(fallback, |profile| {
-                profile
-                    .attacks
-                    .iter()
-                    .filter(|work| work.probability > 0.0)
-                    .filter_map(|work| match work.action {
-                        NpcAiAction::Skill(id) => Some(scaled_range(
-                            skill_range(&self.attack_skills, id, fallback),
-                            work.distance_rate,
-                        )),
-                        NpcAiAction::Flee(_) => Some(fallback),
-                        NpcAiAction::Move(_)
-                        | NpcAiAction::Event(_)
-                        | NpcAiAction::Social(_)
-                        | NpcAiAction::Spawn(_)
-                        | NpcAiAction::Rotate(_) => None,
-                    })
-                    .reduce(f32::max)
-                    .unwrap_or(fallback)
+        let Some(profile) = self.template.behavior.combat_ai.as_ref() else {
+            return Vec::new();
+        };
+        // Works of other patterns, and skills the client does not have, must not keep it at a
+        // distance from which it can do nothing.
+        let phase = profile.phase_index(self.combat_ai.pattern_list, self.health_ratio());
+        let phase = phase.and_then(|index| profile.phases.get(index));
+        let known = |id| self.attack_skills.iter().any(|skill| skill.skill_id == id);
+        let works = profile.works_in(phase).into_iter();
+        works
+            .filter(|(_, weight)| weight.probability > 0.0)
+            .filter_map(|(work, weight)| match work.action {
+                NpcAiAction::Skill(id) => known(id).then(|| {
+                    let range = skill_range(&self.attack_skills, id, fallback);
+                    scaled_range(range, weight.distance_rate)
+                }),
+                NpcAiAction::Flee(_) => Some(fallback),
+                NpcAiAction::Move(_)
+                | NpcAiAction::Event(_)
+                | NpcAiAction::Social(_)
+                | NpcAiAction::Spawn(_)
+                | NpcAiAction::Rotate(_) => None,
             })
+            .collect()
     }
 
     pub(super) fn check_flee(&mut self) {
@@ -531,9 +611,16 @@ impl SpawnedNpc {
             self.combat_ai.last_skill_at = Some(now);
             return Chosen::Act(NpcAiAction::Skill(skill));
         }
-        if self.combat_ai.queued.is_none() {
+        if !self.combat_ai.has_queued() {
             self.fire_trigger(target, candidates, world, now);
         }
+        let ended = self.combat_ai.ended.take();
+        // A chain stays with its target while that one lives.
+        let aggro_target = target;
+        let target = ended
+            .and(self.combat_ai.chain_target)
+            .and_then(|chosen| world.still_there(self.space, self.xyz, chosen))
+            .unwrap_or(target);
         let enraged = self.is_enraged(now);
         let behavior = &self.template.behavior;
         let Some(profile) = behavior.combat_ai.as_ref() else {
@@ -546,7 +633,7 @@ impl SpawnedNpc {
         let fallback = behavior.attack_range.max(60.0);
         let roll = self.wander_rng.unit();
         let hostile = !self.template.is_villager && self.can_be_attacked();
-        let mut aimed = self.combat_ai.queued_target.take();
+        let mut aimed = None;
         let at = Situation {
             elapsed,
             health,
@@ -602,19 +689,61 @@ impl SpawnedNpc {
             category_asked: Cell::new(false),
             selected: Cell::new(None),
         };
-        let queued = self.combat_ai.queued.take();
-        let mut selected = queued.and_then(|queued| profile.attack(queued.work));
-        if let Some(work) = selected
-            && queued.is_some_and(|queued| queued.checked)
-        {
-            // Target selectors among the conditions aim the work, as for an ordinary choice.
-            aimed = holds(&work.conditions, &at);
-            if aimed.is_none() {
-                // The chain ends here, and the usual pause before the next choice counts again.
-                if self.next_attack_at.is_some_and(|at| now < at) {
-                    return Chosen::Pause;
+        let mut selected = None;
+        let mut chained = false;
+        let was_linked = ended
+            .filter(|_| self.combat_ai.links < LONGEST_CHAIN)
+            .and_then(|work| profile.attack(work));
+        if let Some(work) = was_linked {
+            if let Some(link) = work.next_trigger
+                && self.wander_rng.unit() < f64::from(link.probability)
+                && let Some(trigger) = profile.trigger(link.trigger)
+                && self
+                    .combat_ai
+                    .trigger_ready
+                    .get(&trigger.id)
+                    .is_none_or(|&ready| now >= ready)
+                && let Some(chosen) = holds(&trigger.conditions, &at)
+            {
+                self.combat_ai.trigger_ready.insert(
+                    trigger.id,
+                    now + Duration::from_millis(u64::from(trigger.cooldown_ms)),
+                );
+                self.combat_ai.pended.push_back(Queued {
+                    work: trigger.attack,
+                    target: Some(chosen),
+                });
+            }
+            let roll = self.wander_rng.unit();
+            let mut passed = 0.0;
+            for next in &work.nexts {
+                passed += f64::from(next.probability);
+                if roll < passed {
+                    // If the drawn work asks for its conditions and they fail, no other follows.
+                    // Target selectors among them aim it, as for an ordinary choice.
+                    aimed = if next.checked {
+                        profile
+                            .attack(next.attack)
+                            .and_then(|work| holds(&work.conditions, &at))
+                    } else {
+                        Some(target)
+                    };
+                    selected = profile.attack(next.attack).filter(|_| aimed.is_some());
+                    chained = selected.is_some();
+                    break;
                 }
-                selected = None;
+            }
+        }
+        if selected.is_none() {
+            let waiting = self.combat_ai.queued.take();
+            let waiting = waiting.or_else(|| self.combat_ai.pended.pop_front());
+            aimed = waiting.and_then(|waiting| waiting.target);
+            selected = waiting.and_then(|waiting| profile.attack(waiting.work));
+        }
+        if selected.is_none() && ended.is_some() {
+            // The chain ends here, and the usual pause before the next choice counts again.
+            if self.next_attack_at.is_some_and(|at| now < at) {
+                return Chosen::Pause;
             }
         }
         if selected.is_none() {
@@ -652,8 +781,11 @@ impl SpawnedNpc {
         }
         let selector_choice = at.selected.get();
         let category_asked = at.category_asked.get();
-        self.combat_ai.aimed =
-            aimed.filter(|chosen| (chosen.char_id, chosen.npc) != (target.char_id, target.npc));
+        let aim = aimed.unwrap_or(target);
+        self.combat_ai.chain_target = Some((aim.char_id, aim.npc));
+        self.combat_ai.aimed = aimed.filter(|chosen| {
+            (chosen.char_id, chosen.npc) != (aggro_target.char_id, aggro_target.npc)
+        });
         let Some(work) = selected else {
             return Chosen::Wait;
         };
@@ -664,35 +796,41 @@ impl SpawnedNpc {
         if category_asked {
             self.combat_ai.category_asked_at = Some(now);
         }
-        *self.combat_ai.work_counts.entry(work.id).or_default() += 1;
+        // A linked work neither heeds nor starts its cooldown, and does not count as started.
+        if chained {
+            self.combat_ai.links += 1;
+        } else {
+            self.combat_ai.links = 0;
+            *self.combat_ai.work_counts.entry(work.id).or_default() += 1;
+            self.combat_ai.work_ready.insert(
+                work.id,
+                now + Duration::from_millis(u64::from(work.cooldown_ms)),
+            );
+        }
         if matches!(action, NpcAiAction::Skill(_)) {
             self.combat_ai.last_skill_at = Some(now);
         }
         self.combat_ai.last_hit = false;
         self.combat_ai.recent.push(work.id);
-        self.combat_ai.work_ready.insert(
-            work.id,
-            now + Duration::from_millis(u64::from(work.cooldown_ms)),
-        );
-        self.combat_ai.after = work.next;
+        self.combat_ai.linked =
+            (!work.nexts.is_empty() || work.next_trigger.is_some()).then_some(work.id);
+        self.combat_ai.ignores_new_target = profile.ignores_new_target || work.ignores_new_target;
         match action {
             NpcAiAction::Move(point) => {
                 self.combat_ai.moving = Some(self.move_destination(point));
+                self.combat_ai.walks_to_place = !point.relative;
             }
             NpcAiAction::Event(group) => {
                 self.combat_ai.pending_event = Some(group);
-                let roll = self.wander_rng.unit();
-                self.combat_ai.finish_work(roll);
+                self.combat_ai.finish_work();
             }
             NpcAiAction::Social(_) | NpcAiAction::Rotate(_) => {
-                let roll = self.wander_rng.unit();
-                self.combat_ai.finish_work(roll);
+                self.combat_ai.finish_work();
             }
             NpcAiAction::Spawn(group) => {
                 self.combat_ai.pending_spawn = Some(group);
                 self.combat_ai.spawns_started += 1;
-                let roll = self.wander_rng.unit();
-                self.combat_ai.finish_work(roll);
+                self.combat_ai.finish_work();
             }
             NpcAiAction::Skill(_) | NpcAiAction::Flee(_) => {}
         }
@@ -809,9 +947,8 @@ impl SpawnedNpc {
         );
         self.combat_ai.queued = Some(Queued {
             work: trigger.attack,
-            checked: false,
+            target: aimed,
         });
-        self.combat_ai.queued_target = aimed;
         true
     }
 
@@ -1472,6 +1609,9 @@ fn stacks_reach(min_stacks: Option<u32>) -> bool {
 }
 
 #[cfg(test)]
+mod chain_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2065,11 +2205,11 @@ mod tests {
             npc.combat_ai.started = Some(now);
             npc.combat_ai.queued = Some(Queued {
                 work: 75,
-                checked: false,
+                target: None,
             });
             let wait = npc.choose_work_for(views[0], &views, world, now);
             assert!(matches!(wait, Chosen::Act(NpcAiAction::Skill(1310))));
-            npc.combat_ai.finish_work(0.0);
+            npc.combat_ai.finish_work();
             npc.next_attack_at = paused.then(|| now + Duration::from_secs(1));
             npc.choose_work_for(views[0], &views, world, now)
         };
@@ -2132,11 +2272,11 @@ mod tests {
             npc.combat_ai.started = Some(now);
             npc.combat_ai.queued = Some(Queued {
                 work: 220,
-                checked: false,
+                target: None,
             });
             let first = npc.choose_work_for(views[0], &views, world, now);
             assert!(matches!(first, Chosen::Act(NpcAiAction::Skill(1321))));
-            npc.combat_ai.finish_work(0.0);
+            npc.combat_ai.finish_work();
             npc.choose_work_for(views[0], &views, world, now)
         };
         let wipes = |chosen: Chosen| matches!(chosen, Chosen::Act(NpcAiAction::Skill(1322)));

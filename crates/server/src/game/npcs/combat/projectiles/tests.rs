@@ -331,3 +331,29 @@ fn a_fast_projectile_strikes_only_at_its_beats() {
         assert_eq!(lair.hp(1), left, "{x}");
     }
 }
+
+/// Gives abnormality 7 to its own side three times on its way.
+const BLESSING: &str = r#"],"Gifts":[{"DelayMs":100,"IntervalMs":200,"UntilMs":500,"TargetingId":1,
+    "Side":"Allies","Area":{"Radius":50.0,"Angle":360.0},
+    "Abnormalities":[{"AbnormalityId":7}]}]}"#;
+
+#[test]
+fn a_projectile_gives_where_it_is_as_long_as_its_npc_lives() {
+    let mut lair = Lair::new(r#""Speed":1000.0,"Range":400.0"#, BLESSING);
+    let _inbox = lair.player(1, [500.0, 0.0, 0.0]);
+    lair.launch();
+    let given = |lair: &mut Lair| -> Vec<f32> {
+        let npc = lair.registry.npcs.get_mut(&lair.drake).unwrap();
+        let due = std::mem::take(&mut npc.aftermath).into_iter();
+        due.map(|it| match it {
+            Aftermath::Gift { origin, .. } => origin[0].round(),
+            Aftermath::SkillEnded(_) => panic!("no skill ended"),
+        })
+        .collect()
+    };
+    lair.until(200);
+    assert_eq!(given(&mut lair), [100.0]);
+    lair.until(1_000);
+    assert_eq!(given(&mut lair), [300.0], "it was gone before the third");
+    assert!(lair.places().is_empty());
+}

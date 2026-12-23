@@ -1646,7 +1646,7 @@ abnormality_id	max_stacks	start_stacks	min_level	max_level	needs	flags	cancelled
 905949	10	1	1	127	0	-	-
 905950	3	1	1	127	0	-	-
 905953	1	1	1	127	0	no_refresh	-
-905956	1	1	1	127	0	no_refresh,held_back	-
+905956	1	1	1	127	0	no_refresh	-
 905957	99	1	1	127	0	-	-
 916001	10	1	1	127	0	maintain_time	-
 916003	1	1	1	127	0	maintain_time	-
@@ -2254,7 +2254,6 @@ abnormality_id	max_stacks	start_stacks	min_level	max_level	needs	flags	cancelled
 9203003	2	1	1	127	0	-	-
 9203006	5	1	1	127	0	-	-
 9203029	99	1	1	127	0	-	-
-9203031	1	1	1	127	0	held_back	-
 9203032	1	1	1	127	0	-	9
 9203033	1	1	1	127	0	real_time	-
 9203034	1	1	1	127	0	real_time	-
@@ -2758,7 +2757,6 @@ abnormality_id	max_stacks	start_stacks	min_level	max_level	needs	flags	cancelled
 30173003	2	1	1	127	0	-	-
 30173006	5	1	1	127	0	-	-
 30173029	99	1	1	127	0	-	-
-30173031	1	1	1	127	0	held_back	-
 30173032	1	1	1	127	0	-	9
 30173033	1	1	1	127	0	real_time	-
 30173034	1	1	1	127	0	real_time	-
@@ -3531,6 +3529,7 @@ abnormality_id	max_stacks	start_stacks	min_level	max_level	needs	flags	cancelled
 47700600	20	1	1	127	0	clear_stack	-
 47700700	20	1	1	127	0	clear_stack	-
 47700800	5	1	1	127	0	-	-
+47701000	1	1	1	127	0	held_back	-
 47701400	5	1	1	127	0	-	-
 47701700	3	1	1	127	0	-	-
 47702400	1	1	1	127	0	-	9

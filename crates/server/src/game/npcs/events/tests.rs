@@ -73,10 +73,10 @@ const SCENE: &str = r#"{
                     {"id": 101, "action": {"skill": 3101}, "probability": 1.0, "distanceRate": 1.0,
                         "cooldownMs": 0, "conditions": []},
                     {"id": 212, "action": {"event": 9}, "probability": 0.0, "distanceRate": 0.0,
-                        "cooldownMs": 0, "conditions": [], "next": {"attack": 213, "probability": 1.0}},
+                        "cooldownMs": 0, "conditions": [], "nexts": [{"attack": 213, "probability": 1.0}]},
                     {"id": 213, "action": {"move": {"x": 40.0, "y": 0.0, "z": 0.0}},
                         "probability": 0.0, "distanceRate": 0.0, "cooldownMs": 0, "conditions": [],
-                        "next": {"attack": 215, "probability": 1.0}},
+                        "nexts": [{"attack": 215, "probability": 1.0}]},
                     {"id": 215, "action": {"skill": 1204}, "probability": 0.0, "distanceRate": 0.0,
                         "cooldownMs": 0, "conditions": []}
                 ],
@@ -838,6 +838,7 @@ fn a_skill_starts_an_event_that_strengthens_its_caster() {
             delay_ms: 0,
             interval_ms: 0,
             until_ms: 0,
+            targeting_id: 0,
             side: tera_datacenter::OwnSide::Caster,
             party: false,
             area: Default::default(),
@@ -849,6 +850,7 @@ fn a_skill_starts_an_event_that_strengthens_its_caster() {
             gift,
             condition: None,
             removals: &[],
+            reached: Default::default(),
         });
         let npc = registry.npcs.get_mut(&boss).unwrap();
         npc.aftermath.push(Aftermath::Gift {
@@ -864,4 +866,57 @@ fn a_skill_starts_an_event_that_strengthens_its_caster() {
         let carried = registry.npcs[&boss].running(now).any(|id| id == IMMUNITY);
         assert_eq!(carried, held);
     }
+}
+
+/// As the spectre of Nightmare Desolarus, whose death ends his immunity.
+#[test]
+fn a_helper_that_leaves_alive_frees_those_its_death_would_free() {
+    let scene = r#"{"dungeonEvents": [
+            {"zoneId": 9088, "trigger": {"group": 1}, "repeat": true, "tasks": [
+                {"action": {"abnormality": {"id": 7000085,
+                    "npc": {"huntingZoneId": 88, "templateId": 5000}}}},
+                {"action": {"spawn": 8800109}}, {"action": {"spawn": 8800110}}]},
+            {"zoneId": 9088, "trigger": {"group": 2}, "repeat": true, "tasks": [
+                {"action": {"despawn": 8800109}}]},
+            {"zoneId": 9088, "trigger": {"group": 3}, "repeat": true, "tasks": [
+                {"action": {"despawn": 8800110}}]},
+            {"zoneId": 9088, "trigger": {"npcHp": {"npc": {"huntingZoneId": 88,
+                "templateId": 6000}, "percent": 0.0}}, "repeat": true, "tasks": [
+                {"action": {"abnormality": {"id": 7000085, "remove": true,
+                    "npc": {"huntingZoneId": 88, "templateId": 5000}}}},
+                {"action": {"killNpc": {"huntingZoneId": 88, "templateId": 5000}}}]}],
+        "eventTerritories": [
+            {"id": 8800109, "npcs": [{"npc": {"huntingZoneId": 88, "templateId": 6000},
+                "x": 120.0, "y": 0.0, "z": 0.0, "heading": 0}]},
+            {"id": 8800110, "npcs": [{"npc": {"huntingZoneId": 88, "templateId": 6000},
+                "x": 420.0, "y": 0.0, "z": 0.0, "heading": 0}]}]}"#;
+    let catalog = Arc::new(catalog_with(scene));
+    let space = WorldSpace::Solo(ZONE, 1);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let boss = find(&registry, BOSS).unwrap();
+    let players = Players::default();
+    let helpers = |registry: &NpcRegistry| {
+        let all = registry.npcs.values();
+        all.filter(|npc| npc.template.key == DEVICE).count()
+    };
+    let immune = |registry: &NpcRegistry| {
+        registry.npcs[&boss]
+            .running(Instant::now())
+            .any(|id| id == IMMUNITY)
+    };
+    registry.queue_group(space, 1);
+    tick_until(&mut registry, &players, |registry| helpers(registry) == 2);
+    assert!(immune(&registry));
+    registry.queue_group(space, 2);
+    tick_until(&mut registry, &players, |registry| helpers(registry) == 1);
+    assert!(immune(&registry), "one helper is left");
+    registry.queue_group(space, 3);
+    tick_until(&mut registry, &players, |registry| helpers(registry) == 0);
+    assert!(!immune(&registry));
+    assert!(
+        registry.npcs[&boss].alive,
+        "nothing else of its death happens"
+    );
 }

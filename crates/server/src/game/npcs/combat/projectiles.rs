@@ -7,6 +7,7 @@
 //! place of one for a target = the ground under that target when it is launched
 //! ```
 
+use super::super::gifts::{Aftermath, DueGift};
 use super::*;
 use crate::game::{hit_area::facing, npcs::WorldSpace, terrain};
 use std::{
@@ -117,7 +118,9 @@ impl Projectile {
     /// Its next strike or its end.
     fn next_at(&self) -> Instant {
         let strike = self.strike.impacts.last().map(|impact| impact.at);
-        strike.map_or(self.ends_at, |at| at.min(self.ends_at))
+        let gift = self.strike.gifts.last().map(|due| due.at);
+        let next = strike.into_iter().chain(gift).min();
+        next.map_or(self.ends_at, |at| at.min(self.ends_at))
     }
 
     /// Flies on until `at`, unless it does not see the end of that stretch: a wall stops it.
@@ -478,6 +481,18 @@ impl NpcRegistry {
         if !projectile.advance(at, |from, to| terrain::sees(zone, from, to)) {
             return over;
         }
+        // What it gives is told with the next tick, and only while its NPC lives.
+        while let Some(due) = projectile.strike.gifts.pop_if(|due| due.at <= at) {
+            if due.at <= projectile.ends_at
+                && let Some(npc) = self.npcs.get_mut(&projectile.owner)
+            {
+                npc.aftermath.push(Aftermath::Gift {
+                    origin: projectile.strike.start_xyz,
+                    heading: projectile.strike.heading,
+                    due: Box::new(due),
+                });
+            }
+        }
         let due = |it: &NpcImpact| it.at <= at && it.at <= projectile.ends_at;
         if !projectile.strike.impacts.last().is_some_and(due) {
             return if at >= projectile.ends_at {
@@ -648,8 +663,11 @@ impl Launched {
         let mut impacts = npc.impacts_of(skill, 0, &clock, &until);
         impacts.sort_by_key(|impact| impact.at);
         impacts.reverse();
-        let last = impacts.iter().map(NpcImpact::last_at).max();
         let key = npc.template.key;
+        let giver = (key.hunting_zone_id, key.template_id, skill.skill_id);
+        let gifts = DueGift::of(giver, &skill.gifts, self.at, |ms| ms);
+        let ends = impacts.iter().map(NpcImpact::last_at);
+        let last = ends.chain(gifts.first().map(|due| due.at)).max();
         let wire = (1u64 << 32)
             | (1u64 << 28)
             | ((u64::from(key.hunting_zone_id) & 0xFFF) << 16)
@@ -683,8 +701,7 @@ impl Launched {
             start_xyz: from,
             heading,
             motion: Vec::new(),
-            // Gifts of a projectile itself are not given yet.
-            gifts: Vec::new(),
+            gifts,
             later_stages: Vec::new(),
             target_npc: target.and_then(|target| target.1),
             aim: self.aim,

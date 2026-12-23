@@ -266,7 +266,7 @@ impl NpcRegistry {
         }
     }
 
-    fn event_abnormality(
+    pub(super) fn event_abnormality(
         &mut self,
         online: &Online,
         catalog: &RuntimeCatalog,

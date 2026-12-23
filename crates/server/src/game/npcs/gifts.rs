@@ -22,7 +22,12 @@ pub(super) struct DueGift {
     pub(super) condition: Option<&'static TargetCondition>,
     /// What it takes off them first.
     pub(super) removals: &'static [Removal],
+    /// Whom this cast has reached already.
+    pub(super) reached: Reached,
 }
+
+/// Whom a cast has reached, by the ID of the targeting.
+pub(super) type Reached = Arc<parking_lot::Mutex<HashSet<(u32, Receiver)>>>;
 
 /// What the skill of an NPC left to do for others, carried out after the NPC pass.
 pub(super) enum Aftermath {
@@ -40,29 +45,57 @@ pub(super) enum Aftermath {
 type SpaceIndex = HashMap<WorldSpace, Vec<u64>>;
 
 /// Who may get a gift.
-#[derive(Clone, Copy, PartialEq)]
-enum Receiver {
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) enum Receiver {
     Npc(u64),
     Player(i32),
 }
 
 impl DueGift {
-    /// Every time the skill (zone, template, skill) gives `gift`, at `pace` since `start`.
+    /// Every time the skill (zone, template, skill) gives `gift`, at `pace` since `start`. All
+    /// gifts of a cast share `reached`.
     pub(super) fn all<'a>(
         skill: (u16, u32, u32),
         gift: &'a NpcGift,
         start: Instant,
         pace: impl Fn(u64) -> u64 + 'a,
+        reached: &Reached,
     ) -> impl Iterator<Item = Self> + 'a {
         let place = gift.area.place;
         let condition = place.and_then(|place| tera_assets::npc_target_condition(skill, place));
+        let reached = reached.clone();
         let removals = place.map_or(&[][..], |at| tera_assets::npc_skill_removals(skill, at));
         times(gift).map(move |ms| Self {
             at: start + Duration::from_millis(pace(u64::from(ms))),
             gift: gift.clone(),
             condition,
             removals,
+            reached: reached.clone(),
         })
+    }
+
+    /// The part of its reach that counts once per cast.
+    fn once(&self, receiver: Receiver) -> Option<(u32, Receiver)> {
+        let id = self.gift.targeting_id;
+        (id > 0).then_some((id, receiver))
+    }
+
+    /// The `gifts` of a cast in time, the first one last; those of one moment stay in the order
+    /// of the skill.
+    pub(super) fn of(
+        skill: (u16, u32, u32),
+        gifts: &[NpcGift],
+        start: Instant,
+        pace: impl Fn(u64) -> u64 + Copy,
+    ) -> Vec<Self> {
+        let reached = Reached::default();
+        let mut due: Vec<_> = gifts
+            .iter()
+            .flat_map(|gift| Self::all(skill, gift, start, pace, &reached))
+            .collect();
+        due.sort_by_key(|due| due.at);
+        due.reverse();
+        due
     }
 
     /// The areas of one targeting choose whom they reach together.
@@ -155,9 +188,10 @@ impl NpcRegistry {
                     } => {
                         let moment = due.moment();
                         let mut areas = vec![*due];
-                        while let Some(Aftermath::Gift { due, .. }) = list.next_if(
-                            |next| matches!(next, Aftermath::Gift { due, .. } if due.moment() == moment),
-                        ) {
+                        while let Some(Aftermath::Gift { due, .. }) = list.next_if(|next| {
+                            matches!(next, Aftermath::Gift { due, origin: at, .. }
+                                if due.moment() == moment && *at == origin)
+                        }) {
                             areas.push(*due);
                         }
                         let place = (origin, heading);
@@ -206,6 +240,7 @@ impl NpcRegistry {
                 if !strikes {
                     continue;
                 }
+                due.reached.lock().extend(due.once(receiver));
                 for &(zone, group) in &due.gift.events {
                     if zone == space.zone_id() {
                         self.queue_group(space, group);
@@ -307,6 +342,9 @@ impl NpcRegistry {
         let gift = &due.gift;
         let free = |receiver: Receiver| {
             !taken.contains(&receiver)
+                && due
+                    .once(receiver)
+                    .is_none_or(|it| !due.reached.lock().contains(&it))
                 && due.condition.is_none_or(|asks| {
                     self.subject_of(online, receiver, now, catalog)
                         .is_some_and(|who| who.is_taken(asks))

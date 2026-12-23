@@ -1155,3 +1155,89 @@ async fn a_monster_shields_itself_with_its_skill() {
     drop(client);
     server.await.unwrap();
 }
+
+/// A long attack aimed at Alice ends when Boris hurts the monster far more.
+#[tokio::test]
+async fn a_new_target_cuts_the_attack_of_a_monster_for_everyone() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let rules_path = temp.path().join("gameplay.json");
+    std::fs::write(
+        &rules_path,
+        r#"{"Npcs":[{
+            "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
+            "Name": "Wolf", "Level": 5, "MaxHp": 5000000,
+            "Behavior": {"AttackRange": 250.0, "AttackDamage": 1, "AttackCooldownMs": 500},
+            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+        }]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("npc_skills.json"),
+        r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [
+            {"SkillId": 1106, "DurationMs": 10000, "AttackRange": 250.0, "MotionOnly": true}]}]"#,
+    )
+    .unwrap();
+    let skill = |id: u32, power: f32| {
+        format!(
+            r#"{{"TemplateId": 10101, "SkillId": {id}, "AttackRange": 300.0,
+                "AttackAngle": 360.0, "DamageMultiplier": {power}, "StageDurationsMs": [150]}}"#
+        )
+    };
+    std::fs::write(
+        temp.path().join("player_skills.json"),
+        format!("[{},{}]", skill(10100, 1.0), skill(10200, 500.0)),
+    )
+    .unwrap();
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    catalog
+        .apply_world_content(
+            r#"{"npcCombatAi": [{"npc": {"huntingZoneId": 9, "templateId": 502}, "flee": null,
+                "attacks": [{"id": 1, "action": {"skill": 1106}, "probability": 1.0,
+                    "distanceRate": 1.0, "cooldownMs": 0, "conditions": []}]}]}"#,
+        )
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let strike = |skill: u64| C_START_SKILL {
+        SkillId: (1u64 << 28) | skill,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16280.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    };
+    let wolf = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    alice.send(strike(10100)).await;
+    let attack = loop {
+        let stage = alice.receive_next::<S_ACTION_STAGE>().await;
+        if stage.GameId == wolf {
+            break stage;
+        }
+    };
+    assert_eq!(attack.SkillId & 0xFFFF, 1106);
+    boris.send(strike(10200)).await;
+    for client in [&mut alice, &mut boris] {
+        let end = loop {
+            let end = client.receive_next::<S_ACTION_END>().await;
+            if end.GameId == wolf {
+                break end;
+            }
+        };
+        assert_eq!((end.Type, end.ActionId), (15, attack.ActionId));
+        // It turns to Boris and starts over.
+        let next = loop {
+            let stage = client.receive_next::<S_ACTION_STAGE>().await;
+            if stage.GameId == wolf {
+                break stage;
+            }
+        };
+        assert_ne!(next.ActionId, attack.ActionId);
+    }
+    drop((alice, boris));
+    server.await.unwrap();
+}

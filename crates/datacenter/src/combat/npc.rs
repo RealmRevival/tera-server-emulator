@@ -527,6 +527,10 @@ pub struct NpcGift {
     pub interval_ms: u32,
     #[serde(default, skip_serializing_if = "is_zero_ms")]
     pub until_ms: u32,
+    /// `Targeting@id`: a positive one reaches a creature once per cast, however often it
+    /// comes. Zero for none.
+    #[serde(default, skip_serializing_if = "super::is_zero_u32")]
+    pub targeting_id: u32,
     pub side: OwnSide,
     /// Of its side only the party of the caster is meant (`party`, `partyExceptMe`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

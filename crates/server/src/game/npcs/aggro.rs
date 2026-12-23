@@ -193,8 +193,13 @@ impl SpawnedNpc {
                     .then_with(|| b_id.cmp(a_id))
             })
             .map(|(&id, _)| id);
-        if top.is_some() && top != current {
+        let hate = |id: Option<i32>| id.and_then(|id| self.threat.get(&id).copied());
+        let (own, highest) = (hate(current), hate(top).unwrap_or(0.0));
+        // Another player has to lead by a margin. One that is gone gives way at once.
+        let holds = own.is_some_and(|own| highest < own + constant("aggro_target_change_gap"));
+        if top.is_some() && top != current && !holds {
             self.note_aggro_change(top);
+            self.combat_ai.new_target |= own.is_some();
             self.aggro_target = top;
             if let Some(entry) = top.and_then(|id| self.threat.get_mut(&id)) {
                 *entry += constant("aggro_new_target_bonus");
@@ -369,6 +374,7 @@ impl SpawnedNpc {
             let top = self.threat.values().copied().fold(0.0, f64::max);
             let taunted =
                 top + constant("aggro_target_change_gap") + constant("aggro_first_by_view");
+            self.combat_ai.taunted |= self.aggro_target != Some(char_id);
             self.threat.insert(char_id, taunted);
             self.retarget_by_aggro();
             if !self.is_enraged(now) {

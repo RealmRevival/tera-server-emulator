@@ -174,8 +174,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] Resurrection by skills, scrolls and Vow of Rebirth; skills that take debuffs off; Divine Charge.
 - [ ] Items that raise their own holder (`C_REVIVE_NOW` type 3), skills that take buffs off enemies, and the MP of the stages of other charges.
 - [ ] Abnormalities monsters put on themselves (shields, moods): the AI asks for them, and the works that depend on them never come.
-- [ ] AI works with several possible next works (454 works of 222 monsters): the tables hold one next work only, so these chains end.
-- [ ] AI data for the bosses that have none (3047:1000, 3055:1000, Kelsaik, Lumikan): they rotate through their avoidable attacks.
+- [x] AI works with several possible next works, and triggers linked to a work.
+- [ ] AI data for the bosses that have none (3047:1000, 3055:1000, Kelsaik, Lumikan): they rotate through their avoidable attacks. GF names the steps and phases of their skills in `SkillData` (Gardan, Lumikan, Hellen, Desolarus), and three share the skills of a boss with AI data: 3047:1000 and 3055:1000 (IDs 2000 higher) those of 427:2005, 3107:1000 those of 759:1003.
 - [ ] Lethal monster skills with an unknown target condition (`unknown` in `combat/npc/hp_changes.tsv`), among them those of Lumikan, Gardan, Harnovog, Desolarus and Hellen; they need GF evidence.
 - [ ] Monster areas for everybody (`all`, `allExceptMe`) that strike the monster's own side without naming NPCs.
 - [ ] Projectiles of 12 placed monster skills whose behaviour is unknown (`unknown` in `combat/npc/projectiles.tsv`), the strikes of stages that play several times (GF does not ship which), and the size of projectile areas of enlarged monsters.
@@ -208,11 +208,13 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] Abnormalities on the attack, defence, critical stats, run and attack speed of monsters.
 - [x] Buffs monsters give themselves and their allies with their skills, and the knockdowns and damage that end abnormalities of players (conditions 2, 15, 21).
 - [ ] Changes of a monster's maximum HP (type 1; no boss of GF uses them), and dungeon events of monster skills that only spawn, kill or move something (57).
-- [ ] The AI of a monster forgets its cooldowns when its target dies.
+- [x] The AI of a monster keeps its cooldowns when its target dies.
+- [ ] Lift `held_back` from the immunity of Kartunan (47701000) once his helper has its territory (42700019).
+- [ ] Rest of the monster AI: the last work of a pattern when none can run, attacks on a change of target (858 AIs), works that take the place of others (22), works of several monsters together, moves toward a target, and the share of moves between attacks.
 - [ ] Event territories whose NPCs stand in parties: 951 are missing, so events spawn nothing there, many bosses among them. Some place their NPCs by a formation that is not known yet.
 - [ ] Such stats for the bosses only GF has (no source).
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).
-- [ ] After #96: the 22 of 40 abnormalities that scale with a stat of the caster and are not in yet (periodic damage, healing, shields, damage multipliers). After #94: attacks with several possible successors (454, the tables hold one).
+- [ ] After #96: the 22 of 40 abnormalities that scale with a stat of the caster and are not in yet (periodic damage, healing, shields, damage multipliers).
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
 - [ ] Passivity conditions 11 and 21 on the kind of reaction (stagger, knockdown), abnormalities of the target, value 7 of the knockdown triggers (208), and the triggers 106, 107 (hits taken) and 206 (resurrection). Passivities of cards and EP.
 - [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)

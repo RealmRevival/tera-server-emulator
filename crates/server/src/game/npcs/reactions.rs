@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     damage::Roll,
-    game::reactions::{self, CUT_BY_REACTION, Cause, Odds, Reaction, WEAR},
+    game::reactions::{self, CUT_BY_NEW_TARGET, CUT_BY_REACTION, Cause, Odds, Reaction, WEAR},
     online::Push,
     stat_sheet::Stat,
 };
@@ -184,8 +184,29 @@ impl SpawnedNpc {
                 .happens(roll)
     }
 
-    /// Breaks off the running attack where the NPC stands and tells how.
-    fn interrupt(&mut self, now: Instant) -> Option<Vec<u8>> {
+    /// Lets another target than before cut what the NPC is doing, unless it may go on.
+    pub(super) fn heed_new_target(&mut self, online: &Online, now: Instant) {
+        let taunted = std::mem::take(&mut self.combat_ai.taunted);
+        if !std::mem::take(&mut self.combat_ai.new_target) || self.in_reaction(now) {
+            return;
+        }
+        // A taunt also cuts works that go on for any other target.
+        let profile = self.template.behavior.combat_ai.as_ref();
+        let cut_by_taunt = taunted && profile.is_some_and(|profile| !profile.ignores_new_target);
+        if self.combat_ai.walks_to_a_place() || self.combat_ai.keeps_on() && !cut_by_taunt {
+            return;
+        }
+        if let Some(end) = self.interrupt(now, CUT_BY_NEW_TARGET) {
+            self.broadcast(online, &end);
+            self.next_attack_at = None;
+        }
+        self.combat_ai.moving = None;
+    }
+
+    /// Breaks off the running attack where the NPC stands, with the rest of its chain, and tells
+    /// how.
+    fn interrupt(&mut self, now: Instant, kind: u32) -> Option<Vec<u8>> {
+        self.combat_ai.cut_chain();
         let attack = self.drop_attack()?;
         self.xyz = crate::game::terrain::walk_reachable(
             self.space.zone_id(),
@@ -194,8 +215,6 @@ impl SpawnedNpc {
             true,
         )
         .end;
-        let roll = Roll::unit(&mut self.wander_rng);
-        self.combat_ai.finish_work(roll);
         S_ACTION_END {
             GameId: self.game_id,
             X: self.xyz[0],
@@ -204,7 +223,7 @@ impl SpawnedNpc {
             Heading: self.heading,
             TemplateId: self.template.key.template_id,
             SkillId: attack.skill_id,
-            Type: CUT_BY_REACTION,
+            Type: kind,
             ActionId: attack.action_id,
         }
         .encode()
@@ -306,7 +325,7 @@ impl NpcRegistry {
                 .then(|| reactions::basic_motion(push.area, roll))
         }?;
         let body = *catalog.combat.reaction(true, npc.template.body, motion)?;
-        let interruption = npc.interrupt(now);
+        let interruption = npc.interrupt(now, CUT_BY_REACTION);
         npc.moving_speed = None;
         npc.wear[usize::from(mini)].add(now);
         let at = npc.xyz;

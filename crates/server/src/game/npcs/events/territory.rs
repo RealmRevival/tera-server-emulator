@@ -96,10 +96,14 @@ impl NpcRegistry {
             })
             .map(|npc| npc.game_id)
             .collect();
+        let mut left = Vec::new();
         for id in removed {
             let Some(npc) = self.npcs.remove(&id) else {
                 continue;
             };
+            if npc.alive && !left.contains(&npc.template.key) {
+                left.push(npc.template.key);
+            }
             if let Ok(frame) = (S_DESPAWN_NPC {
                 GameId: id,
                 X: npc.xyz[0],
@@ -116,6 +120,43 @@ impl NpcRegistry {
                     {
                         let _ = player.mailbox.try_send(frame.clone());
                     }
+                }
+            }
+        }
+        for key in left {
+            self.release_from(online, catalog, space, key, Instant::now());
+        }
+    }
+
+    /// Lets those an event would free at the death of `helper` go when the last one has left
+    /// without dying: its fight was reset, or an event took it away. Otherwise nothing could end
+    /// their immunity any more. An emulator choice.
+    pub(in crate::game::npcs) fn release_from(
+        &mut self,
+        online: &Online,
+        catalog: &RuntimeCatalog,
+        space: WorldSpace,
+        helper: tera_datacenter::QuestNpc,
+        now: Instant,
+    ) {
+        let is_helper =
+            |npc: &SpawnedNpc| npc.space == space && npc.alive && npc.template.key == helper;
+        if self.npcs.values().any(is_helper) {
+            return;
+        }
+        for (_, event) in catalog.combat.dungeon_events().in_zone(space.zone_id()) {
+            let DungeonEventTrigger::NpcHp(trigger) = event.trigger else {
+                continue;
+            };
+            if trigger.npc.key() != helper || trigger.percent > 0.0 {
+                continue;
+            }
+            for task in &event.tasks {
+                if let DungeonEventAction::Abnormality(it) = &task.action
+                    && it.remove
+                    && it.npc.is_some()
+                {
+                    self.event_abnormality(online, catalog, space, it, now);
                 }
             }
         }

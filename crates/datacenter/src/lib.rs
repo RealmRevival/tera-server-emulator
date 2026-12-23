@@ -47,8 +47,9 @@ pub use combat::{
 };
 pub use combat_ai::{
     CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiMove, NpcAiNext,
-    NpcAiPhase, NpcAiRotation, NpcAiSpawn, NpcAiSpawnMember, NpcAiTrigger, NpcAiTriggerWeight,
-    NpcAiTurn, NpcAiWeight, NpcCombatAi, NpcFlee, NpcParty, PICK_FIRST, PICK_RANDOM, TurnKind,
+    NpcAiNextTrigger, NpcAiPhase, NpcAiRotation, NpcAiSpawn, NpcAiSpawnMember, NpcAiTrigger,
+    NpcAiTriggerWeight, NpcAiTurn, NpcAiWeight, NpcCombatAi, NpcFlee, NpcParty, PICK_FIRST,
+    PICK_RANDOM, TurnKind,
 };
 pub use dungeon_events::{
     DungeonEvent, DungeonEventAction, DungeonEventTask, DungeonEventTrigger, DungeonEvents,
