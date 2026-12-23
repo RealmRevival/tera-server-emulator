@@ -159,6 +159,13 @@ impl Player {
     }
 }
 
+/// Whether a perfect block at `at` strikes back at an attacker at `attacker`, for which a
+/// monster may allow some more units.
+pub fn strikes_back(at: [f32; 3], attacker: [f32; 3], more: f32) -> bool {
+    let range = tera_assets::constant("perfect_block_strike_range") as f32 + more;
+    crate::npcs::dist_sq_3d(at, attacker) <= range * range
+}
+
 /// How another player's block shelters an ally from the same attack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Shelter {
@@ -317,6 +324,8 @@ mod tests {
             max_stamina: 0,
             perfect: Default::default(),
             perfect_gift: 0,
+            lent_by: None,
+            monsters_only: false,
         }
     }
 

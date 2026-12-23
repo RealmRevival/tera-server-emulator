@@ -524,26 +524,52 @@ pub struct PerfectBlock {
     pub abnormality: u32,
 }
 
+/// How skills of a class block, besides what the catalog says.
+#[derive(Default)]
+struct Blocks {
+    perfect: HashMap<u32, PerfectBlock>,
+    /// The perfect block of all others.
+    usual: Option<PerfectBlock>,
+}
+
 /// The perfect block of `skill_id`, if it has one (`combat/skills/perfect_blocks.tsv`).
 pub fn perfect_block(template_id: u32, skill_id: u32) -> Option<PerfectBlock> {
-    static TABLE: OnceLock<HashMap<(i32, u32), PerfectBlock>> = OnceLock::new();
-    TABLE
-        .get_or_init(|| {
-            let mut table = HashMap::new();
-            for row in rows(crate::tables::SKILL_PERFECT_BLOCKS) {
-                let class: i32 = row.get(0);
-                let block = PerfectBlock {
-                    window_ms: row.get(1),
-                    abnormality: row.get(2),
-                };
-                for skill in ids::<u32>(&row, 3) {
-                    table.insert((class, skill), block);
-                }
+    static TABLE: OnceLock<HashMap<i32, Blocks>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table: HashMap<i32, Blocks> = HashMap::new();
+        for row in rows(crate::tables::SKILL_PERFECT_BLOCKS) {
+            let blocks = table.entry(row.get(0)).or_default();
+            let block = PerfectBlock {
+                window_ms: row.get(1),
+                abnormality: row.get(2),
+            };
+            if row.text(3) == "*" {
+                blocks.usual = Some(block);
+            } else {
+                let skills = ids::<u32>(&row, 3);
+                blocks.perfect.extend(skills.map(|skill| (skill, block)));
             }
-            table
-        })
-        .get(&(class_of(template_id), skill_id))
-        .copied()
+        }
+        table
+    });
+    let blocks = table.get(&class_of(template_id))?;
+    blocks.perfect.get(&skill_id).copied().or(blocks.usual)
+}
+
+/// Whether a block with `skill_id` stops monsters alone and no players
+/// (`combat/skills/blocks_monsters_only.tsv`).
+pub fn blocks_monsters_only(template_id: u32, skill_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::SKILL_BLOCKS_MONSTERS_ONLY)
+            .flat_map(|row| {
+                let class = row.get(0);
+                let skills: Vec<_> = ids::<u32>(&row, 1).collect();
+                skills.into_iter().map(move |skill| (class, skill))
+            })
+            .collect()
+    });
+    table.contains(&(class_of(template_id), skill_id))
 }
 
 /// The shares of its maximum HP and MP a dead player gets up with.

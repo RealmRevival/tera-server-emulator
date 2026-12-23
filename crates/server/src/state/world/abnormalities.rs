@@ -1068,6 +1068,7 @@ impl Visit {
             for Ended { id, .. } in &ended {
                 player.abnormalities.remove(id);
                 player.abnormality_damage.remove(id);
+                player.block.take_if(|stance| stance.lent_by == Some(*id));
                 let stats = catalog.abnormality_stats(*id);
                 if stats.shield > 0 {
                     player.shield = 0;
@@ -1173,6 +1174,17 @@ impl Visit {
             && !categories
                 .iter()
                 .any(|&category| self.skill_category_unlocked(category))
+    }
+
+    /// The running abnormality that lets skills with `categories` block, if there is one.
+    pub(crate) fn block_lender(&self, categories: &[i32]) -> Option<u32> {
+        let lends = |&id: &u32| {
+            let named = self.catalog.abnormality_categories(id);
+            self.catalog
+                .abnormality_has_effect(id, AbnormalityEffectType::BlocksWithSkills)
+                && (named.is_empty() || named.iter().any(|it| categories.contains(it)))
+        };
+        self.abnormalities.active.keys().copied().find(lends)
     }
 
     /// Whether a running abnormality has `effect`.

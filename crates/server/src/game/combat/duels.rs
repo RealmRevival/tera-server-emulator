@@ -272,6 +272,7 @@ pub(super) fn strike_opponent(
     }
     let blocks = target.block.as_ref().is_some_and(|stance| {
         (stance.wall.is_some() || !ignores_block)
+            && !stance.monsters_only
             && stance.covers(at, target.heading, guard_against, all_around)
     });
 
@@ -414,6 +415,9 @@ pub(super) fn strike_opponent(
         },
         hurt: damage > 0,
         block: None,
+        // Nobody strikes back at what strikes back.
+        attacker: (!blow.spec.strikes_back && block::strikes_back(at, visit.location().1, 0.0))
+            .then(|| visit.game_id()),
     };
     if blocks {
         let blocked = target.block_hit(block::Hit {

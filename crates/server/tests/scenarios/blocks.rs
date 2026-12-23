@@ -498,3 +498,217 @@ async fn a_shield_wall_stops_an_unblockable_attack_once() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+/// Counter and Ground Pounder of the Brawler, which block while they strike, and Punch, which
+/// does not.
+const COUNTER: u32 = 20_101;
+const POUNDER: u32 = 40_100;
+const PUNCH: u32 = 10_100;
+const BRAWLER: i32 = 10;
+/// Lets Punch block (Growing Fury).
+const FURY: u32 = 10_153_040;
+/// How many bites a scenario waits for one that comes at the right moment.
+const TRIES: usize = 10;
+/// `S_ACTION_END` type of an action that a stagger ends.
+const STAGGERED: u32 = 9;
+/// What a perfect block gives.
+const RAGE: u32 = 10_153_507;
+
+fn brawler_files() -> Vec<(&'static str, String)> {
+    let skill = |id: u32, rest: &str| {
+        format!(
+            r#"{{"TemplateId":10111,"SkillId":{id},"StageDurationsMs":[1200],"TotalAtk":100.0,"Categories":[9001],{rest}}}"#
+        )
+    };
+    let area = |power: f32, rest: &str| {
+        format!(
+            r#"{{"DelayMs":0,"Power":{power:.1},"TargetingId":-1,"Areas":[{{"Radius":100.0,"Angle":360.0,"Atk":1.0}}]{rest}}}"#
+        )
+    };
+    let back = area(40.0, r#","TargetingIndex":1,"SuperArmorReflect":true"#);
+    let grant = |id: u32, active: bool| {
+        format!(
+            r#"{{"SkillId":{id},"RequiredLevel":1,"Race":-1,"Gender":-1,"IsActive":{active},"AutoLearn":true}}"#
+        )
+    };
+    let skills = [
+        skill(
+            COUNTER,
+            &format!(r#""Defence":{{"Striking":true}},"Impacts":[{back}]"#),
+        ),
+        skill(
+            POUNDER,
+            r#""Defence":{"Striking":true},"IsNonDamaging":true"#,
+        ),
+        skill(PUNCH, &format!(r#""Impacts":[{}]"#, area(1.0, ""))),
+    ];
+    vec![
+        ("player_skills.json", format!("[{}]", skills.join(","))),
+        (
+            "class_skills.json",
+            format!(
+                r#"{{"10":[{},{},{},{}]}}"#,
+                grant(1, false),
+                grant(COUNTER, true),
+                grant(POUNDER, true),
+                grant(PUNCH, true)
+            ),
+        ),
+        (
+            "abnormalities.json",
+            format!(
+                r#"[{{"Id":{RAGE},"DurationMs":100,"IsBuff":true}},
+                    {{"Id":{FURY},"DurationMs":60000,"IsBuff":true,"BySkillCategory":[9001],
+                      "TooltipValues":[{{"EffectType":283,"Value":0.0}}]}}]"#
+            ),
+        ),
+    ]
+}
+
+async fn strike(client: &mut TestClient, skill: u32, heading: i16) {
+    let press = hold(skill);
+    client
+        .send(C_START_SKILL {
+            SkillId: press.SkillId,
+            Heading: heading,
+            X: press.X,
+            Y: press.Y,
+            Z: press.Z,
+            ..Default::default()
+        })
+        .await;
+}
+
+/// What happens to `player` during `skill`, which it starts shortly before a bite: whether the
+/// bite was blocked and if so perfectly, whether the player struck the wolf hard, and whether a
+/// perfect block brought something.
+async fn bitten_during(
+    client: &mut TestClient,
+    skill: u32,
+    player: u64,
+) -> (Option<bool>, bool, bool) {
+    let (mut blocked, mut struck, mut given) = (None, false, false);
+    // The skill has been asked for, and it has started.
+    let (mut asked, mut playing) = (false, false);
+    loop {
+        if !asked {
+            // The wolf bites every 1.5 seconds; a block is perfect for half a second.
+            while client.receive_next::<S_EACH_SKILL_RESULT>().await.Target != player {}
+            tokio::time::sleep(Duration::from_millis(1200)).await;
+            strike(client, skill, 0).await;
+            (asked, playing) = (true, false);
+        }
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            // What came before the skill does not count, such as the end of a stagger.
+            opcode::S_ACTION_STAGE if S_ACTION_STAGE::decode(&packet).unwrap().GameId == player => {
+                (blocked, struck, given) = (None, false, false);
+                playing = true;
+            }
+            opcode::S_DEFEND_SUCCESS => {
+                blocked = Some(S_DEFEND_SUCCESS::decode(&packet).unwrap().Perfect);
+            }
+            opcode::S_EACH_SKILL_RESULT => {
+                let hit = S_EACH_SKILL_RESULT::decode(&packet).unwrap();
+                struck |= hit.Source == player && hit.Value > 1;
+            }
+            opcode::S_ABNORMALITY_BEGIN => {
+                given |= S_ABNORMALITY_BEGIN::decode(&packet).unwrap().Id == RAGE;
+            }
+            // A bite that staggers comes in between.
+            opcode::S_CANNOT_START_SKILL => asked = false,
+            opcode::S_ACTION_END if playing => {
+                let end = S_ACTION_END::decode(&packet).unwrap();
+                if end.GameId != player {
+                    continue;
+                }
+                // A bite that comes through staggers, which ends the skill before the hit is
+                // told.
+                if end.Type == STAGGERED || blocked.is_some() {
+                    return (blocked, struck, given);
+                }
+                asked = false;
+            }
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_brawler_blocks_while_it_strikes_and_a_perfect_block_strikes_back() {
+    let temp = tempfile::tempdir().unwrap();
+    let (address, server) =
+        pack_with(&temp, BRAWLER, (30, ""), 1_000_000, 1, &brawler_files()).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let player = player_game_id(1);
+    // A bite may come a little too late or too early.
+    let mut perfect = false;
+    for _ in 0..TRIES {
+        let (blocked, struck, given) = bitten_during(&mut alice, COUNTER, player).await;
+        perfect = blocked == Some(true);
+        assert_eq!((struck, given), (perfect, perfect));
+        if perfect {
+            break;
+        }
+    }
+    assert!(perfect, "no bite came in the first half second");
+    // Punch blocks only under Growing Fury.
+    let (blocked, ..) = bitten_during(&mut alice, PUNCH, player).await;
+    assert_eq!(blocked, None);
+    alice
+        .send(C_CHAT {
+            Channel: 0,
+            Message: format!("/@abnormality {FURY} 60000"),
+        })
+        .await;
+    let mut blocked = None;
+    for _ in 0..TRIES {
+        blocked = bitten_during(&mut alice, PUNCH, player).await.0;
+        if blocked.is_some() {
+            break;
+        }
+    }
+    assert!(blocked.is_some());
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn counter_stops_no_player_and_ground_pounder_does() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut files = brawler_files();
+    files.push(("gameplay.json", r#"{"Npcs":[]}"#.into()));
+    let (address, server) = pack_with(&temp, BRAWLER, (30, ""), 1_000_000, 2, &files).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    super::duels::begin(&mut alice, &mut boris).await;
+    let target = player_game_id(1);
+    for (skill, blocks) in [(COUNTER, false), (POUNDER, true)] {
+        strike(&mut alice, skill, 0).await;
+        while boris.receive_next::<S_ACTION_STAGE>().await.GameId != target {}
+        strike(&mut boris, PUNCH, 0).await;
+        let blocked = loop {
+            let packet = alice.read().await;
+            match field_u16(&packet, 2).unwrap() {
+                opcode::S_DEFEND_SUCCESS => break true,
+                opcode::S_EACH_SKILL_RESULT => {
+                    let hit = S_EACH_SKILL_RESULT::decode(&packet).unwrap();
+                    if hit.Target == target {
+                        break false;
+                    }
+                }
+                _ => {}
+            }
+        };
+        assert_eq!(blocked, blocks, "{skill}");
+        for client in [&mut alice, &mut boris] {
+            let mut ends = 0;
+            while ends < 2 {
+                client.receive_next::<S_ACTION_END>().await;
+                ends += 1;
+            }
+        }
+    }
+    drop((alice, boris));
+    server.await.unwrap();
+}

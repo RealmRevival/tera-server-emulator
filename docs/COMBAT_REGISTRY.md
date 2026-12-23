@@ -14,7 +14,7 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 ## Abnormality effect types
 
-Implemented: **72** / 213 total authored types (84 catalogued in `AbnormalityEffectType`).
+Implemented: **72** / 213 total authored types (85 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -84,6 +84,7 @@ Implemented: **72** / 213 total authored types (84 catalogued in `AbnormalityEff
 | `262` | `StaminaOnEnd` | Missing |
 | `264` | `Companion` | Implemented |
 | `280` | `StaminaGain` | Implemented |
+| `283` | `BlocksWithSkills` | Missing |
 | `290` | `Cleanse` | Missing |
 | `316` | `StrikeFromBehind` | Missing |
 | `351` | `ThreeElements` | Implemented |

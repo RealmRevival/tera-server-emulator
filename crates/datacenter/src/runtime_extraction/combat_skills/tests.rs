@@ -500,6 +500,27 @@ fn npc_skills_give_to_their_caster_and_its_side() {
 }
 
 #[test]
+fn a_skill_blocks_when_it_is_held_up_and_when_it_has_super_armor() {
+    let skill = |property: &'static str, block: &'static str| {
+        let parts = vec![
+            node("Property", property, Vec::new()),
+            node("Defence", block, Vec::new()),
+        ];
+        tree(node("Skill", "id=1", parts))
+    };
+    let blocks = |doc: Document| {
+        let defence = player::defence(&doc, doc.root().unwrap()).unwrap();
+        defence.map(|it| (it.striking, it.all_direction))
+    };
+    let held = skill("defence=true", "superArmor=true allDirection=true");
+    assert_eq!(blocks(held), Some((false, true)));
+    let counter = skill("defence=false", "superArmor=true allDirection=false");
+    assert_eq!(blocks(counter), Some((true, false)));
+    let punch = skill("defence=false", "superArmor=false allDirection=false");
+    assert_eq!(blocks(punch), None);
+}
+
+#[test]
 fn a_weak_side_is_as_wide_as_the_picture_of_the_client() {
     let effect = |kind: &'static str| node("AbnormalityEffect", kind, Vec::new());
     let doc = tree(node(

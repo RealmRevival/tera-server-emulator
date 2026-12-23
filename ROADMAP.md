@@ -230,14 +230,15 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] NPC fights beyond allies against monsters: monsters that start fights with allies, party orders (`Cooperation`), and ally death and respawn rules (allies stop at 1 HP for now).
 - [ ] Places that do not fit the geometry (`geometry_report`): 127 monsters that cannot leave their spawn, revive point on 156, scroll point on 7011, arrivals on 13, 3, 7021, 2000 and 9507.
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
-- [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
+- [x] Blocks by skills that strike (`Defence@superArmor`), and perfect blocks that strike back.
+- [ ] What abnormalities do when their holder blocks (effects 181 to 184), and the animations of a broken guard and Shield Wall.
 - [ ] Debuffs that skills name for players alone (`AbnormalityOnPvp`).
 - [ ] Overcharge of charged skills, and the passive skills that strengthen it (14081, 16026).
 - [ ] A free line before every attack of a monster, not only of those that shoot: whether walls shelter from the others too.
 - [x] Weak points for the Archer (Find Weakness).
 - [ ] The last strike of Binding Scythes, for which the hits of the Reaper on a chained target are counted (abnormality effect 174).
 - [ ] Weak points in duels, and the Archer passives 16090 to 16093 (Weakness Exploited), which nobody can learn yet.
-- [ ] Blocks by the punches of the Brawler, with perfect blocks (Concentrate, Pugilism Mastery).
+- [x] Blocks by the punches of the Brawler, with perfect blocks (Concentrate, Pugilism Mastery).
 - [ ] Reclamation of the Valkyrie.
 - [ ] Item options run headless; confirm the tooltip on desktop. Unidentified gear and the window that chooses options run headless too; confirm on desktop that a right click opens it, or players need "Identify all gear" or `/@identify_items` to wear that gear. Missing: a source of the item later choices cost (94412, "[Event] Special Companion Pass", an event currency), taking back a draw of a reroll token (contract 108, the tokens work headless), the second set (86, 87), merging (96), masterwork, the lines of the 234 items of `RandomEquipmentTemplate`, and passivity types 10 to 12, 14 to 16, 169, 213, 220, 226 and 232.
 - [ ] Binding of gear runs headless; confirm the question and the bar on desktop. Missing: unbinding (contract 75), and companion gear, for which the client asks for the same contract before `C_EQUIP_SERVANT_ITEM`.

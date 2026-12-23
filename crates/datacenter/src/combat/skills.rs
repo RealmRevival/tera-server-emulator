@@ -945,6 +945,10 @@ pub struct TargetAbnormality {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct SkillDefence {
+    /// It blocks while it strikes or runs (`Defence@superArmor`), and is not held up like a
+    /// shield (`Property@defence`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub striking: bool,
     /// Authored `Defence@allDirection`: blocks attacks from every side, not only the front.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub all_direction: bool,

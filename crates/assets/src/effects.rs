@@ -136,6 +136,8 @@ pub enum AbnormalityEffectType {
     Companion = 264,
     /// Class resource the holder gets when it begins.
     StaminaGain = 280,
+    /// Its holder blocks with every skill of the categories it names.
+    BlocksWithSkills = 283,
     /// Takes debuffs up to a level off its holder.
     Cleanse = 290,
     /// Hits of the holder count as hits from behind: on everyone (`method` 0), monsters (1) or
@@ -243,6 +245,7 @@ impl AbnormalityEffectType {
         Self::StaminaOnEnd,
         Self::Companion,
         Self::StaminaGain,
+        Self::BlocksWithSkills,
         Self::Cleanse,
         Self::StrikeFromBehind,
         Self::ThreeElements,
@@ -331,6 +334,7 @@ impl AbnormalityEffectType {
             262 => Some(Self::StaminaOnEnd),
             264 => Some(Self::Companion),
             280 => Some(Self::StaminaGain),
+            283 => Some(Self::BlocksWithSkills),
             290 => Some(Self::Cleanse),
             316 => Some(Self::StrikeFromBehind),
             351 => Some(Self::ThreeElements),
@@ -425,6 +429,7 @@ impl AbnormalityEffectType {
             Self::StaminaOnEnd => "StaminaOnEnd",
             Self::Companion => "Companion",
             Self::StaminaGain => "StaminaGain",
+            Self::BlocksWithSkills => "BlocksWithSkills",
             Self::Cleanse => "Cleanse",
             Self::StrikeFromBehind => "StrikeFromBehind",
             Self::ThreeElements => "ThreeElements",

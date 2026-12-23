@@ -103,6 +103,19 @@ fn skill_lenders() -> &'static HashMap<(u16, u32), u32> {
     })
 }
 
+/// How much farther than others NPC `template` of hunting zone `zone` may stand from a perfect
+/// block that strikes back at it (`combat/npc/strike_back_allowance.tsv`).
+pub fn strike_back_allowance(zone: u16, template: u32) -> f32 {
+    static TABLE: OnceLock<HashMap<(u16, u32), f32>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::NPC_STRIKE_BACK_ALLOWANCE)
+            .map(|row| ((row.get(0), row.get(1)), row.get(2)))
+            .collect()
+    });
+    let allowance = table.get(&(zone, template));
+    allowance.copied().unwrap_or_default()
+}
+
 /// The template of the same zone whose skills an NPC template uses, itself unless
 /// `combat/npc/borrowed_skills.tsv` names another. Tables of skills go by this one.
 pub fn npc_skill_lender(hunting_zone_id: u16, template_id: u32) -> u32 {

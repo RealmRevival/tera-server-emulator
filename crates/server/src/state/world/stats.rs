@@ -531,6 +531,19 @@ impl Visit {
             .cooling(info.map_or(skill, |info| info.skill_id))
     }
 
+    /// What passivities make of the strikes that answer an attacker after a perfect block
+    /// (type 252, method 1).
+    pub(crate) fn strike_back_share(&self) -> f64 {
+        let ids = self.active_passivity_ids();
+        let shares: Vec<_> = self.catalog.passive_strike_back(&ids).collect();
+        if shares.is_empty() {
+            return 1.0;
+        }
+        let sheet = self.stat_sheet();
+        let more = |(id, share): (i32, f64)| share - 1.0 + drawn(id, &sheet).unwrap_or_default();
+        1.0 + shares.into_iter().map(more).sum::<f64>()
+    }
+
     /// Passivities of passive skills, equipped items and usable crests that scale damage under
     /// a condition.
     pub(crate) fn conditional_passives(&self) -> Vec<tera_datacenter::ConditionalPassive> {
