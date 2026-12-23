@@ -121,6 +121,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/levels.tsv` | Cumulative XP threshold to leave each level (`StatByLevel.expNeeded`) |
 | `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |
 | `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |
+| `gathering/nodes.tsv` | Nodes that everybody can gather: continent, kind, gift, how many stand at a time, seconds until one returns and how far that varies, and the places they share (x, y, z, heading). Places without a floor that players get to are left out |
+| `gathering/kinds.tsv` | Time and production points of a pick by kind, and the richer gift with its chance |
+| `gathering/gifts.tsv` | What a gift gives: every bag comes by its own chance and then gives one of its items |
 | `quest/collections.tsv` | How long quest collection nodes take to gather and to return, for those that differ from the default row `0` (6 s and 30 s) |
 | `quest/task_items.tsv` | Items each quest task inserts (`완료시삽입아이템`) and deletes (`완료시삭제아이템`) on completion. The extractor merges them into every supported task. |
 | `quest/finished_at_creation.tsv` | The missions a new character has behind it, for classes that begin later in the story: the client's story groups 1 to 15 for Reapers |

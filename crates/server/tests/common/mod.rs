@@ -12,6 +12,19 @@ use tokio::{
     net::TcpStream,
 };
 
+/// Whether a frame shows or takes away a plant or ore for everybody. They grow at random places
+/// and times; the nodes of quests have other IDs.
+fn is_shared_node(packet: &[u8]) -> bool {
+    let opcode = field_u16(packet, 2).unwrap();
+    let id = packet
+        .get(4..12)
+        .map(|id| u64::from_le_bytes(id.try_into().unwrap()));
+    matches!(
+        opcode,
+        opcode::S_SPAWN_COLLECTION | opcode::S_DESPAWN_COLLECTION
+    ) && id.is_some_and(|id| id >> 40 == 0xD1)
+}
+
 /// How long the client waits for the next frame. Only a server that stays silent runs into
 /// it, so it leaves room for busy machines.
 const RESPONSE_DEADLINE: Duration = Duration::from_secs(30);
@@ -83,6 +96,8 @@ pub struct HeadlessClient {
     pub stats: S_PLAYER_STAT_UPDATE,
     /// The mail counters sent at world entry.
     pub mail: S_PARCEL_READ_RECV_STATUS,
+    /// The production points at the login.
+    pub production: S_FATIGABILITY_POINT,
     /// Area section item rules, collected aside: the client keeps them as background state.
     pub item_rules: Vec<S_ENABLE_DISABLE_SELLABLE_ITEM_LIST>,
     /// What the character carried when it entered.
@@ -121,6 +136,7 @@ impl HeadlessClient {
             achievements: S_LOAD_ACHIEVEMENT_LIST::default(),
             stats: S_PLAYER_STAT_UPDATE::default(),
             mail: S_PARCEL_READ_RECV_STATUS::default(),
+            production: S_FATIGABILITY_POINT::default(),
             item_rules: Vec::new(),
             abnormalities: Vec::new(),
             fight: None,
@@ -230,6 +246,7 @@ impl HeadlessClient {
         client.expect(opcode::S_LOAD_CLIENT_USER_SETTING).await;
         client.expect(opcode::S_USER_BLOCK_LIST).await;
         client.mail = client.receive().await;
+        client.production = client.receive().await;
         // The first world entry of a connection announces the server in the system chat.
         client.expect(opcode::S_CHAT).await;
     }
@@ -408,7 +425,7 @@ impl HeadlessClient {
             timed.early = Some(packet.to_vec());
             return true;
         }
-        opcode == S_HIDE_HP::OPCODE || self.fight_lapsed(packet)
+        opcode == S_HIDE_HP::OPCODE || is_shared_node(packet) || self.fight_lapsed(packet)
     }
 
     /// The next frame, which must have this opcode. Frames that timers send may come in

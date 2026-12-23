@@ -46,6 +46,13 @@ packet S_COLLECTION_PICKEND {
     bool Critical = false;
 }
 
+# Points that gathering takes. The client shows kind 1 as production points.
+packet S_FATIGABILITY_POINT {
+    int32 Kind = 1;
+    int32 Most;
+    int32 Points;
+}
+
 packet C_DIALOG {
     stamp Stamp;
     uint32 Id;

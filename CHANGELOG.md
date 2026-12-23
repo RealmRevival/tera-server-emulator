@@ -20,6 +20,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Glyphs are learned by level and from items, within the glyph points of the level; the glyph tokens lead to glyphs that can be learned.
 - Hits push and pull: monsters, players and duelists slide as the skill says, up to walls and closed gates.
 - About 6,850 ordinary monsters stand in 71 dungeons, which were nearly empty between their bosses.
+- Plants, ores and essences grow all over the world and can be gathered by everybody, for experience and materials. Gathering takes production points, which grow back with time.
 
 ### Changed
 - Custom catalogs have to be rebuilt; the launcher rebuilds the default one.
