@@ -26,7 +26,8 @@ impl NpcRegistry {
         // dead static copy is dropped so its respawn cannot exceed the count later.
         let limit = TERRITORY_MATCH_DISTANCE * TERRITORY_MATCH_DISTANCE;
         let mut claimed = HashSet::new();
-        for row in &territory.npcs {
+        let own = catalog.combat.hunting_zones(space.zone_id());
+        for row in territory.npcs_of(own) {
             let copies: Vec<(u64, bool)> = self
                 .npcs
                 .values()

@@ -1689,3 +1689,70 @@ async fn no_learned_passive_changes_a_character_beyond_reason() {
     }
     assert!(checked > 80, "{checked}");
 }
+
+/// Hammered (10153140) stacks three times.
+#[tokio::test]
+async fn a_monster_takes_marks_off_a_player() {
+    use tera_assets::Removal;
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut visit) = entered_with(
+        &dir,
+        &Default::default(),
+        r#"[{"Id":1,"DurationMs":60000,"Kind":7,"Level":5},{"Id":2,"DurationMs":60000,"Kind":8},
+            {"Id":10153140,"DurationMs":60000,"Kind":9}]"#,
+    )
+    .await;
+    for id in [1, 2, 10_153_140, 10_153_140] {
+        visit.apply_abnormality(id, 60_000).unwrap();
+    }
+    let kind = |level| Removal::Kind { kind: 7, level };
+    assert!(visit.apply_removal(kind(4)).unwrap().is_empty());
+    let gone = visit.apply_removal(kind(5)).unwrap();
+    assert_eq!(S_ABNORMALITY_END::decode(&gone[0]).unwrap().Id, 1);
+    visit.apply_removal(Removal::Whole(2)).unwrap();
+    assert_eq!(carried(&visit), [10_153_140]);
+    let less = visit.apply_removal(Removal::Stack(10_153_140)).unwrap();
+    let left = S_ABNORMALITY_REFRESH::decode(&less[0]).unwrap();
+    assert_eq!((left.Id, left.Stacks), (10_153_140, 1));
+    visit.apply_removal(Removal::Stack(10_153_140)).unwrap();
+    assert!(carried(&visit).is_empty());
+}
+
+/// Abnormality 2105 ends after a loss of 49,800 HP, 501300 after 2% of the maximum.
+#[tokio::test]
+async fn damage_ends_a_root_of_a_player() {
+    let dir = tempfile::tempdir().unwrap();
+    let players = online::Players::default();
+    let (_, mut visit) = entered_with(
+        &dir,
+        &players,
+        r#"[{"Id":2105,"DurationMs":60000},{"Id":501300,"DurationMs":60000},
+            {"Id":2,"DurationMs":60000,
+             "Ticks":[{"Resource":"Hp","IntervalMs":2000,"Value":-1.0,"Percent":false}]}]"#,
+    )
+    .await;
+    for id in [2_105, 501_300] {
+        visit.apply_abnormality(id, 60_000).unwrap();
+    }
+    let max_hp = players.lock().players[&1].abnormality_damage[&501_300].max_hp;
+    let limit = (max_hp as f64 * 0.02).ceil() as i64;
+    players
+        .lock()
+        .players
+        .get_mut(&1)
+        .unwrap()
+        .suffer(limit - 1);
+    // A refresh does not start the count anew.
+    visit.apply_abnormality(501_300, 60_000).unwrap();
+    assert!(visit.wear_off().unwrap().is_empty());
+
+    // Periodic damage counts as well.
+    visit.apply_abnormality(2, 60_000).unwrap();
+    for due in visit.abnormalities.ticks.values_mut() {
+        *due = tokio::time::Instant::now();
+    }
+    visit.expire_abnormalities().unwrap();
+    let ended = visit.wear_off().unwrap();
+    assert_eq!(S_ABNORMALITY_END::decode(&ended[0]).unwrap().Id, 501_300);
+    assert_eq!(carried(&visit), [2, 2_105]);
+}

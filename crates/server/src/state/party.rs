@@ -941,6 +941,7 @@ mod testing {
         let (work_mailbox, work_inbox) = mpsc::channel(64);
         let (mailbox, inbox) = mpsc::channel(64);
         let player = Player {
+            abnormality_damage: Default::default(),
             id,
             name: format!("Member{id}"),
             zone: 5,

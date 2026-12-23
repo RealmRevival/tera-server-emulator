@@ -329,7 +329,7 @@ impl NpcRegistry {
             // player standing at the edge of its view radius in the same tick it engaged.
             let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
             let Some(target_xyz) = target_pos.filter(|_| within_leash) else {
-                npc.active_attack = None;
+                npc.drop_attack();
                 npc.next_attack_at = None;
                 npc.combat_ai.reset();
                 if let Some(old) = online.players.get(&target_id)
@@ -388,6 +388,7 @@ impl NpcRegistry {
         self.drop_abandoned_projectiles(&online);
         self.show_lying_projectiles(&online);
         self.apply_npc_hits(&online, now);
+        self.settle_aftermath(&online, &npc_index, now);
         for id in finished {
             self.kill_npc(&online, id, None, now);
         }

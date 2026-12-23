@@ -7,7 +7,7 @@ use crate::{
     skill_effects::{Contact, RunningEffect},
     stat_sheet::linked_stats,
 };
-use tera_assets::{CancelCondition, KNOCKDOWN, abnormality_rule};
+use tera_assets::{CancelCondition, abnormality_rule};
 
 /// Who puts an abnormality on an NPC, when, and by which catalog.
 #[derive(Clone, Copy)]
@@ -47,6 +47,7 @@ impl SpawnedNpc {
     }
 
     /// An abnormality of `kind` begins: the next one lands less easily. Refreshes do not count.
+    /// Kinds without a resistance, those of buffs among them, take no place in its memory.
     fn grow_resistance(&mut self, kind: i32, now: Instant) {
         if kind == 0 {
             return;
@@ -54,6 +55,9 @@ impl SpawnedNpc {
         let key = self.template.key;
         let (first, step) =
             tera_assets::repeat_resistance(key.hunting_zone_id, key.template_id, kind);
+        if (first, step) == (0.0, 0.0) {
+            return;
+        }
         let forget =
             tera_assets::npc_reaction_stats(key.hunting_zone_id, key.template_id).forget_ms;
         // The time is checked once a second.
@@ -243,6 +247,30 @@ impl SpawnedNpc {
         frames
     }
 
+    /// Ends the abnormalities a skill takes off, or one stack of them.
+    pub(in crate::game::npcs) fn take_off(
+        &mut self,
+        removal: tera_assets::Removal,
+        by: Applied<'_>,
+    ) -> Vec<Vec<u8>> {
+        let held = self.abnormalities.iter().copied();
+        let taken: Vec<_> = held
+            .filter(|&(id, _)| by.catalog.abnormality_removed(id, removal))
+            .collect();
+        let mut frames = Vec::new();
+        for (id, until) in taken {
+            let stacks = self.abnormality_stacks(id);
+            if matches!(removal, tera_assets::Removal::Stack(_)) && stacks > 1 {
+                self.abnormality_levels.insert(id, stacks - 1);
+                frames.extend(self.abnormality_refresh(id, until, by.now));
+            } else {
+                self.finish_abnormality(id, EndReason::Removed, by.catalog, &mut frames);
+            }
+        }
+        self.start_follow_ups(by, &mut frames);
+        frames
+    }
+
     fn start_abnormality(
         &mut self,
         id: u32,
@@ -262,6 +290,8 @@ impl SpawnedNpc {
         let replaces = match rules::admit(catalog, &running, id, holder) {
             Admission::Refused => return,
             Admission::Refresh => {
+                // What it carried home counts as new when it is given again.
+                self.left_behind.retain(|&left| left != id);
                 return self.refresh_abnormality(id, deadline, by, depth, frames);
             }
             Admission::Begin { replaces } => replaces,
@@ -413,6 +443,7 @@ impl SpawnedNpc {
         let shield = catalog.abnormality_stats(id).shield;
         if shield > 0 {
             self.shield.pool = shield;
+            self.shield.giver = id;
             self.shield.broken = false;
         }
     }
@@ -435,6 +466,30 @@ impl SpawnedNpc {
         }
         .encode()
         .ok()
+    }
+
+    /// What it carries, for a player who comes into sight.
+    pub(in crate::game::npcs) fn carried(
+        &self,
+        now: Instant,
+        catalog: &RuntimeCatalog,
+    ) -> Vec<S_ABNORMALITY_BEGIN> {
+        let running = self.abnormalities.iter().filter(|&&(_, until)| until > now);
+        running
+            .map(|&(id, until)| {
+                let left = until.duration_since(now).as_millis() as i64;
+                let endless = i64::from(i32::MAX);
+                let whole = catalog.abnormality_duration(id).unwrap_or(0) as i64;
+                S_ABNORMALITY_BEGIN {
+                    Target: self.game_id,
+                    Source: self.game_id,
+                    Id: id,
+                    Duration: if whole >= endless { endless } else { left },
+                    Stacks: self.abnormality_stacks(id) as i32,
+                    ..Default::default()
+                }
+            })
+            .collect()
     }
 
     /// Counts `damage` the NPC took and ends the abnormalities that last until a certain amount,
@@ -467,10 +522,52 @@ impl SpawnedNpc {
         });
     }
 
-    /// The NPC is thrown down, which ends some abnormalities, roots among them.
-    pub(in crate::game::npcs) fn thrown_down(&mut self, now: Instant, catalog: &RuntimeCatalog) {
+    /// A skill with `categories` cost the NPC `damage` HP: some abnormalities end with it, sleep
+    /// among them, before the skill adds its own.
+    pub(in crate::game::npcs) fn struck(
+        &mut self,
+        categories: &[i32],
+        damage: i64,
+        now: Instant,
+        catalog: &RuntimeCatalog,
+    ) {
+        if damage > 0 {
+            self.end_in_between(now, catalog, |npc, by, frames| {
+                npc.cancel_abnormalities(CancelCondition::Struck, categories, by, frames);
+            });
+            self.suffer(damage, now, catalog);
+        }
+    }
+
+    /// A reaction of this sort begins, which ends some abnormalities, a knockdown roots among
+    /// them. Fear ends with every one.
+    pub(in crate::game::npcs) fn reaction_began(
+        &mut self,
+        sort: i32,
+        now: Instant,
+        catalog: &RuntimeCatalog,
+    ) {
         self.end_in_between(now, catalog, |npc, by, frames| {
-            npc.cancel_abnormalities(CancelCondition::Reaction, &[KNOCKDOWN], by, frames);
+            npc.cancel_abnormalities(CancelCondition::Reaction, &[sort], by, frames);
+            let held = npc.abnormalities.iter().map(|&(id, _)| id);
+            let fears: Vec<u32> = held
+                .filter(|&id| crate::game::landing::frightens(catalog, id))
+                .collect();
+            for id in fears {
+                npc.finish_abnormality(id, EndReason::Cancelled, catalog, frames);
+            }
+        });
+    }
+
+    /// Ends the abnormalities that last until a skill with `categories` ends.
+    pub(in crate::game::npcs) fn skill_ended(
+        &mut self,
+        categories: &[i32],
+        now: Instant,
+        catalog: &RuntimeCatalog,
+    ) {
+        self.end_in_between(now, catalog, |npc, by, frames| {
+            npc.cancel_abnormalities(CancelCondition::SkillEnded, categories, by, frames);
         });
     }
 
@@ -542,7 +639,8 @@ impl SpawnedNpc {
             .retain(|&(tick_id, _), _| tick_id != id);
         self.stat_links.remove(id);
         self.abnormality_strength.remove(&id);
-        if catalog.abnormality_stats(id).shield > 0 {
+        // The end of an older shield leaves the pool of the newer one alone.
+        if self.shield.giver == id {
             self.shield.pool = 0;
         }
         for companion in catalog.abnormality_companions(id) {
@@ -602,12 +700,28 @@ impl SpawnedNpc {
             strength: 1.0,
         };
         let mut frames = Vec::new();
+        for id in std::mem::take(&mut self.left_behind) {
+            if !catalog.abnormality_stats(id).kept_on_death {
+                self.finish_abnormality(id, EndReason::Removed, catalog, &mut frames);
+            }
+        }
         // Out of combat the NPC forgets what it grew resistant to.
         if self.state != NpcStatus::Combat {
             self.repeats.clear();
         }
         let before = self.hp;
         let (hurt, lost) = self.run_abnormality_ticks(now, catalog);
+        // Before the end of a shield that this used up.
+        let absorbed = std::mem::take(&mut self.shield.absorbed);
+        if absorbed > 0 {
+            frames.extend(
+                S_ABNORMALITY_DAMAGE_ABSORB {
+                    Target: self.game_id,
+                    Damage: u32::try_from(absorbed).unwrap_or(u32::MAX),
+                }
+                .encode(),
+            );
+        }
         if self.hp > 0 {
             self.suffer(lost, now, catalog);
             frames.append(&mut self.abnormality_frames);
@@ -628,16 +742,6 @@ impl SpawnedNpc {
                 self.cancel_abnormalities(CancelCondition::ShieldEmpty, &[], by, &mut frames);
             }
             self.start_follow_ups(by, &mut frames);
-        }
-        let absorbed = std::mem::take(&mut self.shield.absorbed);
-        if absorbed > 0 {
-            frames.extend(
-                S_ABNORMALITY_DAMAGE_ABSORB {
-                    Target: self.game_id,
-                    Damage: u32::try_from(absorbed).unwrap_or(u32::MAX),
-                }
-                .encode(),
-            );
         }
         if self.hp != before && self.hp > 0 {
             frames.extend(

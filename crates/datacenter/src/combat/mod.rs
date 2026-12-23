@@ -77,11 +77,17 @@ pub struct CombatCatalog {
     reactions: HashMap<(bool, u32, u8), BodyReaction>,
     npcs: HashMap<QuestNpc, NpcTemplate>,
     spawns_by_zone: HashMap<i32, Vec<NpcSpawn>>,
+    hunting_zones: HashMap<i32, Vec<u16>>,
     dungeon_events: crate::DungeonEvents,
     dynamic_geo: crate::DynamicGeo,
 }
 
 impl CombatCatalog {
+    /// The hunting zones whose NPCs belong to continent `zone`.
+    pub fn hunting_zones(&self, zone: i32) -> &[u16] {
+        self.hunting_zones.get(&zone).map_or(&[], Vec::as_slice)
+    }
+
     /// The reaction a body, a player template or an NPC's `basicActionId`, plays for `motion`.
     pub fn reaction(&self, npc: bool, body: u32, motion: u8) -> Option<&BodyReaction> {
         self.reactions.get(&(npc, body, motion))
@@ -175,6 +181,7 @@ impl CombatCatalog {
             reactions,
             npcs,
             spawns_by_zone,
+            hunting_zones: read_json(&directory.join("hunting_zones.json"))?,
             dungeon_events: Default::default(),
             dynamic_geo: Default::default(),
         })

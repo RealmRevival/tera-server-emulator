@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
-use crate::{StringTable, Value};
+use crate::{
+    NpcGift, OwnSide, StringTable, Value, runtime_extraction::abnormalities::abnormalities,
+};
 
 fn element(name: u32, attrs: u32, count: u32, children: u32, child_count: u32) -> [u32; 6] {
     [
@@ -277,6 +279,197 @@ fn extracts_all_eligible_npc_attacks_in_order_without_repeating_ids() {
     assert_eq!(npc["fields"]["attack_range"]["fallback"], 9);
     assert_eq!(group.skills[8].duration_ms, 720);
     assert_eq!(group.skills[8].stage_anim_seqs[0][0].duration_ms, 720);
+}
+
+/// An element, its attributes (numbers and `true` as such, everything else as text) and its children.
+struct Node(&'static str, Vec<(&'static str, String)>, Vec<Node>);
+
+fn node(name: &'static str, attributes: &str, children: Vec<Node>) -> Node {
+    let attributes: &'static str = attributes.to_string().leak();
+    let pairs = attributes.split_whitespace().map(|pair| {
+        let (key, value) = pair.split_once('=').unwrap();
+        (key, value.to_string())
+    });
+    Node(name, pairs.collect(), children)
+}
+
+/// The document of a tree of elements.
+fn tree(root: Node) -> Document {
+    fn add(texts: &mut Vec<String>, text: &str) -> usize {
+        let known = texts.iter().position(|known| known == text);
+        known.unwrap_or_else(|| {
+            texts.push(text.to_string());
+            texts.len() - 1
+        })
+    }
+    let (mut names, mut texts) = (Vec::new(), Vec::new());
+    let (mut elements, mut attributes) = (vec![[0; 6]], Vec::new());
+    let mut open = vec![(0, root)];
+    while let Some((at, Node(name, pairs, children))) = open.pop() {
+        let first = elements.len();
+        elements[at] = element(
+            add(&mut names, name) as u32 + 1,
+            attributes.len() as u32,
+            pairs.len() as u32,
+            first as u32,
+            children.len() as u32,
+        );
+        for (key, value) in pairs {
+            let (kind, raw) = match (value.parse::<i32>(), value.parse::<f32>()) {
+                _ if value == "true" => (5, 1),
+                (Ok(number), _) => (1, number as u32),
+                (_, Ok(number)) => (2, number.to_bits()),
+                _ => {
+                    let index = add(&mut texts, &value);
+                    let before = texts[..index].iter();
+                    let offset: usize = before.map(|text| text.len() + 1).sum();
+                    (3, (offset as u32) << 16)
+                }
+            };
+            attributes.push([(add(&mut names, key) as u32 + 1) | kind << 16, raw, 0]);
+        }
+        elements.extend(children.iter().map(|_| [0; 6]));
+        open.extend((first..).zip(children));
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    document(elements, attributes, &names, &texts.join("\0"))
+}
+
+#[test]
+fn npc_skills_give_to_their_caster_and_its_side() {
+    let area = |attributes: &str, ids: &[u32]| {
+        let given = ids
+            .iter()
+            .map(|id| node("AbnormalityOnCommon", &format!("id={id}"), Vec::new()));
+        node(
+            "Area",
+            attributes,
+            vec![node("Effect", "", given.collect())],
+        )
+    };
+    let stages = node(
+        "Action",
+        "",
+        vec![node(
+            "StageList",
+            "",
+            vec![node(
+                "Stage",
+                "",
+                vec![node("AnimSeq", "duration=1000", Vec::new())],
+            )],
+        )],
+    );
+    let targetings = node(
+        "TargetingList",
+        "",
+        vec![
+            node(
+                "Targeting",
+                "time=200",
+                vec![node(
+                    "AreaList",
+                    "",
+                    vec![
+                        area("type=enemy maxRadius=300", &[1]),
+                        area("type=me maxRadius=0", &[2, 2]),
+                        area("type=me maxRadius=0", &[]),
+                        area("type=party maxRadius=500", &[3]),
+                        area("type=ally maxRadius=500 maxCount=4", &[4]),
+                        // Reaches nobody.
+                        area("type=allyExceptMe maxRadius=0", &[5]),
+                    ],
+                )],
+            ),
+            node(
+                "Targeting",
+                "time=2500",
+                vec![node(
+                    "AreaList",
+                    "",
+                    vec![area("type=allExceptMe maxRadius=900", &[6])],
+                )],
+            ),
+        ],
+    );
+    let doc = tree(node(
+        "DataCenter",
+        "",
+        vec![node(
+            "SkillData",
+            "huntingZoneId=782",
+            vec![node(
+                "Skill",
+                "templateId=1031 id=1348 type=normal",
+                vec![stages, targetings],
+            )],
+        )],
+    ));
+    let result = read(&doc).unwrap();
+    let skill = &result.npcs[0].skills[0];
+    // It lasts until its last gift.
+    assert_eq!(skill.duration_ms, 2_580);
+    // Each mention of an abnormality adds a stack. The last targeting ends with a gift, the
+    // first keeps the area without one that stands before another.
+    let given = |gift: &NpcGift| {
+        let ids: Vec<_> = gift
+            .abnormalities
+            .iter()
+            .map(|it| it.abnormality_id)
+            .collect();
+        (ids, gift.delay_ms, gift.side, gift.party, gift.area.place)
+    };
+    assert_eq!(
+        skill.gifts.iter().map(given).collect::<Vec<_>>(),
+        [
+            (vec![2, 2], 200, OwnSide::Caster, false, Some((0, 1))),
+            (vec![], 200, OwnSide::Caster, false, Some((0, 2))),
+            (vec![3], 200, OwnSide::Allies, true, Some((0, 3))),
+            (vec![4], 200, OwnSide::Allies, false, Some((0, 4))),
+            (vec![6], 2_500, OwnSide::OtherAllies, false, Some((1, 0))),
+        ]
+    );
+    let area = skill.gifts[3].area;
+    assert_eq!((area.radius, area.max_targets), (500.0, 4));
+}
+
+#[test]
+fn abnormalities_without_an_effect_keep_their_duration() {
+    let doc = tree(node(
+        "DataCenter",
+        "",
+        vec![node(
+            "Abnormality",
+            "",
+            vec![
+                // A stun, a mark without any effect, and one without a time limit.
+                node(
+                    "Abnormal",
+                    "id=1 time=3000",
+                    vec![node(
+                        "AbnormalityEffect",
+                        "type=211 method=0 value=0",
+                        Vec::new(),
+                    )],
+                ),
+                node("Abnormal", "id=2 time=5000 kind=7", Vec::new()),
+                node("Abnormal", "id=3 time=0 infinity=true", Vec::new()),
+            ],
+        )],
+    ));
+    let list = serde_json::to_value(abnormalities(&doc).unwrap()).unwrap();
+    let durations: Vec<_> = (0..3)
+        .map(|index| (&list[index]["Id"], &list[index]["DurationMs"]))
+        .map(|(id, ms)| (id.as_i64(), ms.as_i64()))
+        .collect();
+    assert_eq!(
+        durations,
+        [
+            (Some(1), Some(3_000)),
+            (Some(2), Some(5_000)),
+            (Some(3), Some(i64::from(i32::MAX)))
+        ]
+    );
 }
 
 #[test]

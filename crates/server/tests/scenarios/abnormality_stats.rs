@@ -272,7 +272,7 @@ async fn immunity_to_attacks_lets_them_pass() {
 }
 
 /// For the first character: a strong hit (10100) and a weak one (10200) that put Debilitate on
-/// their target, a weapon with 100,000 physical attack and armour with 100,000 physical
+/// their target for certain, a weapon with 100,000 physical attack and armour with 100,000 physical
 /// resistance. The debuff lasts `duration_ms`.
 pub fn strong_gear(temp: &tempfile::TempDir, duration_ms: u32) -> tera_server::Database {
     let path = temp.path().join("test.db");
@@ -340,7 +340,10 @@ async fn a_linked_debuff_lowers_a_monsters_resistance_by_a_share_of_the_casters(
     // 1,000 x 3 x 1.58 x 10 / 100 defence, times 1.2 for the class and 1.44 for its level.
     // 100,000 physical attack add as much again, less what the 90,000 resistance of this
     // template stops, then what 70,000 do.
-    for resistance in [90_000.0, 70_000.0] {
+    for (resistance, debuff) in [
+        (90_000.0, opcode::S_ABNORMALITY_BEGIN),
+        (70_000.0, opcode::S_ABNORMALITY_REFRESH),
+    ] {
         let share = 1.0 - resistance / (resistance + 100_000.0);
         client.send(cast(10100)).await;
         let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
@@ -350,8 +353,19 @@ async fn a_linked_debuff_lowers_a_monsters_resistance_by_a_share_of_the_casters(
             "{} for {expected}",
             hit.Value
         );
-        let begun = client.receive_next::<S_ACTION_END>().await;
-        assert_eq!(begun.GameId, player_game_id(1));
+        // The next hit comes after this one put its debuff on, or renewed it.
+        let mut waiting = [opcode::S_ACTION_END, debuff];
+        while waiting != [0, 0] {
+            let packet = client.read().await;
+            let came = field_u16(&packet, 2).unwrap();
+            let own = came != opcode::S_ACTION_END
+                || S_ACTION_END::decode(&packet).unwrap().GameId == player_game_id(1);
+            for wanted in &mut waiting {
+                if own && *wanted == came {
+                    *wanted = 0;
+                }
+            }
+        }
     }
     drop(client);
     server.await.unwrap();

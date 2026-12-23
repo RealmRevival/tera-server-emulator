@@ -37,6 +37,8 @@ pub struct Player {
     pub shield: i64,
     /// What the running mana barrier still absorbs once the shield is gone, for MP.
     pub barrier: tera_datacenter::Barrier,
+    /// HP lost since each running abnormality began that ends after a certain loss.
+    pub abnormality_damage: HashMap<u32, DamageCount>,
     pub mailbox: mpsc::Sender<Vec<u8>>,
     pub work_mailbox: mpsc::Sender<WorkEvent>,
     pub avatar: Arc<S_SPAWN_USER>,
@@ -133,6 +135,14 @@ impl Player {
             }),
         }
     }
+}
+
+/// How much damage an abnormality has seen its holder take.
+#[derive(Clone, Copy, Debug)]
+pub struct DamageCount {
+    pub taken: i64,
+    /// What a share of the holder's HP refers to: the maximum of its class, level and gear.
+    pub max_hp: i64,
 }
 
 /// The skill a player's action plays.
@@ -287,6 +297,10 @@ pub enum WorkEvent {
     ShieldBroken,
     /// The same for its mana barrier.
     BarrierBroken,
+    /// The player lost as much HP as some of its abnormalities last: end them.
+    WoreOff,
+    /// A skill of these categories cost the player HP: end what lasts until then.
+    Struck(Vec<i32>),
     /// Another actor's hit killed the player: end what does not survive death.
     Died,
     /// An NPC hit this player while no PvE damage was on record: re-check the combat stance.
@@ -333,6 +347,8 @@ pub enum WorkEvent {
         space: crate::npcs::WorldSpace,
         cleanse: &'static tera_assets::Cleanse,
     },
+    /// A monster's skill takes this off the player.
+    TakeOff(&'static tera_assets::Removal),
     /// A scripted event killed an NPC this player fought or saw: credit the kill as if the
     /// player had landed the final hit.
     NpcKilled {
@@ -454,6 +470,47 @@ impl Player {
             }
         }
         shielded + paid_for
+    }
+
+    /// A skill with `categories` cost the player `damage` HP: some abnormalities end with it,
+    /// sleep among them, before the skill adds its own.
+    pub fn struck(&mut self, categories: &[i32], damage: i64) {
+        if damage <= 0 {
+            return;
+        }
+        let ends = |&id: &u32| {
+            tera_assets::abnormality_rule(id)
+                .cancelled_by(tera_assets::CancelCondition::Struck, categories)
+        };
+        if self.hp > 0 && self.abnormalities.keys().any(ends) {
+            let event = WorkEvent::Struck(categories.to_vec());
+            let _ = self.work_mailbox.try_send(event);
+        }
+        self.suffer(damage);
+    }
+
+    /// Counts `damage` to its HP for the abnormalities that end after a certain loss; the
+    /// player's session ends them.
+    pub fn suffer(&mut self, damage: i64) {
+        if damage <= 0 || self.abnormality_damage.is_empty() {
+            return;
+        }
+        for count in self.abnormality_damage.values_mut() {
+            count.taken = count.taken.saturating_add(damage);
+        }
+        if self.worn_off().next().is_some() {
+            let _ = self.work_mailbox.try_send(WorkEvent::WoreOff);
+        }
+    }
+
+    /// The abnormalities whose limit of lost HP is reached.
+    pub fn worn_off(&self) -> impl Iterator<Item = u32> {
+        self.abnormality_damage
+            .iter()
+            .filter(|&(&id, count)| {
+                tera_assets::abnormality_rule(id).ended_by_damage(count.taken, count.max_hp)
+            })
+            .map(|(&id, _)| id)
     }
 
     pub fn game_id(&self) -> u64 {

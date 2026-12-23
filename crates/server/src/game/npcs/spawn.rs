@@ -83,6 +83,7 @@ impl NpcRegistry {
         let id = NEXT_WORLD_NPC_ID.fetch_add(1, Ordering::Relaxed);
         let max_hp = template.max_hp.max(1);
         let attack_skills = catalog.combat.npc_attack_skills(spawn.npc).to_vec();
+        let suicides = super::gifts::suicides(&attack_skills, max_hp, catalog);
         self.npcs.insert(
             id,
             SpawnedNpc {
@@ -126,6 +127,9 @@ impl NpcRegistry {
                 abnormality_levels: HashMap::new(),
                 abnormality_damage: HashMap::new(),
                 abnormality_frames: Vec::new(),
+                left_behind: Vec::new(),
+                suicides,
+                aftermath: Vec::new(),
                 abnormality_follow_ups: Vec::new(),
                 shield: Default::default(),
                 abnormality_ticks: HashMap::new(),
@@ -300,6 +304,7 @@ impl NpcRegistry {
                     xyz: npc.xyz,
                     is_villager: npc.template.is_villager,
                     packet: npc.spawn_packet(),
+                    abnormalities: npc.carried(Instant::now(), catalog),
                 });
             }
         }

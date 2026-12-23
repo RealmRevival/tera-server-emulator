@@ -442,6 +442,7 @@ impl Visit {
             return Ok(Vec::new());
         }
         vitals.hp = (vitals.hp - damage).max(0);
+        self.suffer(damage);
         let died = vitals.hp == 0;
         let mut frames = self.apply_vitals(vitals)?;
         if died {

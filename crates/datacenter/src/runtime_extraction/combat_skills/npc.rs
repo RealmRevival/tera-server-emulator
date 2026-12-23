@@ -172,6 +172,10 @@ fn attack(
     let duration = impacts
         .last()
         .map_or(duration, |impact| duration.max(impact.delay_ms + 80));
+    let gifts = gifts::npc_gifts(doc, skill, rate, key)?;
+    let duration = gifts
+        .iter()
+        .fold(duration, |last, gift| last.max(gift.delay_ms as i32 + 80));
     let (_, target_abnormalities) = skill_abnormalities(
         doc,
         skill,
@@ -213,5 +217,6 @@ fn attack(
         own_side,
         launches,
         projectiles: Vec::new(),
+        gifts,
     })
 }

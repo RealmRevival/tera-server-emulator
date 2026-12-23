@@ -10,6 +10,8 @@ mod passivities;
 mod projectiles;
 mod reactions;
 mod resources;
+mod skill_events;
+mod skill_removals;
 mod skills;
 mod target_conditions;
 
@@ -23,5 +25,7 @@ pub use passivities::*;
 pub use projectiles::*;
 pub use reactions::*;
 pub use resources::*;
+pub use skill_events::*;
+pub use skill_removals::*;
 pub use skills::*;
 pub use target_conditions::*;

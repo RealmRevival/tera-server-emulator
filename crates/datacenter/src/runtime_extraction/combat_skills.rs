@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 mod effects;
+mod gifts;
 mod impacts;
 mod npc;
 mod player;

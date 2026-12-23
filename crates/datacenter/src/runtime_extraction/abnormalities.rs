@@ -79,9 +79,6 @@ pub(super) struct Abnormality {
     /// What it gives to the party around its holder (type 226).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     auras: Vec<crate::Aura>,
-    /// A marker without effect of its own (type 241), still shown and held.
-    #[serde(skip)]
-    marker: bool,
 }
 
 /// Duration sent for an abnormality without a time limit.
@@ -95,8 +92,6 @@ fn linked(value: &str, own: i32) -> Option<u32> {
 
 pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
     let mut effects = BTreeMap::new();
-    let mut durations = BTreeMap::new();
-    let mut chained = HashSet::new();
     let mut unlimited = HashSet::new();
     let mut unknown_companions = Vec::new();
     for sheet in sheets(doc, "Abnormality")? {
@@ -142,9 +137,6 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     let attrs = fields(doc, Some(child))?;
                     let kind = attrs.integer("type", 0);
                     let value = attrs.float_or_text("value");
-                    if kind == Effect::Marker.id() {
-                        abnormality.marker = true;
-                    }
                     if kind == Effect::Restraint.id() {
                         abnormality.blocks_skills = true;
                     }
@@ -190,7 +182,7 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     if let Some(target) = linked(attrs.text("value"), id) {
                         let variation = variation(id, kind, f64::from(target));
                         let method = attrs.integer("method", 0);
-                        let known = match Effect::from_id(kind) {
+                        match Effect::from_id(kind) {
                             // Variation 2 waits for a signal no known event gives.
                             Some(Effect::ApplyAbnormality) if variation != Some(2.0) => {
                                 abnormality.follow_ups.push(crate::FollowUp {
@@ -202,7 +194,6 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                                     },
                                     always: method == 1,
                                 });
-                                true
                             }
                             Some(Effect::Companion) => {
                                 if variation.is_none() {
@@ -212,7 +203,6 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                                     abnormality_id: target,
                                     ends_with_owner: variation == Some(1.0),
                                 });
-                                true
                             }
                             // Method 2 is for friends who were recruited. The radius is not in
                             // the client data.
@@ -225,7 +215,6 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                                         own: matches!(method, 1 | 4),
                                     });
                                 }
-                                variation.is_some()
                             }
                             Some(Effect::StackTrigger) => {
                                 let threshold =
@@ -239,12 +228,8 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                                             method: method.clamp(0, 2) as u8,
                                         }
                                     }));
-                                threshold.is_some()
                             }
-                            _ => false,
-                        };
-                        if known {
-                            chained.insert(target);
+                            _ => {}
                         }
                     }
                     if value.is_finite() {
@@ -270,33 +255,9 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     }
                 }
             }
-            let has_runtime_effect = abnormality.is_buff
-                || [abnormality.attack_speed_bonus]
-                    .iter()
-                    .any(|&value| value != 0)
-                || !abnormality.stat_effects.is_empty()
-                || !abnormality.skill_effects.is_empty()
-                || abnormality.immunity != 0
-                || !abnormality.ticks.is_empty()
-                || !abnormality.follow_ups.is_empty()
-                || !abnormality.companions.is_empty()
-                || !abnormality.stack_triggers.is_empty()
-                || abnormality.hp_on_end.is_some()
-                || abnormality.cooldown_scale.is_some()
-                || abnormality.blocks_skills
-                || abnormality.block_scale.is_some()
-                || abnormality.rebirth.is_some()
-                || !abnormality.auras.is_empty()
-                || abnormality.marker
-                || abnormality.shield > 0
-                || abnormality.barrier.is_some();
-            durations.insert(id as u32, abnormality.duration_ms);
-            if has_runtime_effect || !abnormality.tooltip_values.is_empty() {
-                if !has_runtime_effect {
-                    abnormality.duration_ms = 0;
-                }
-                effects.insert(id, abnormality);
-            }
+            // One without an effect the server knows still runs its time: skills, areas and the
+            // AI of monsters ask for it, and the client shows it.
+            effects.insert(id, abnormality);
         }
     }
     // Whether a companion only the current client data has ends with its owner is unknown. It
@@ -309,19 +270,6 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
             for companion in &mut entry.companions {
                 companion.ends_with_owner |= companion.abnormality_id == target;
             }
-        }
-    }
-    // A chained abnormality keeps its duration even when nothing else about it runs.
-    for target in chained {
-        let Some(&duration_ms) = durations.get(&target) else {
-            continue;
-        };
-        let entry = effects.entry(target as i32).or_insert_with(|| Abnormality {
-            id: target as i32,
-            ..Abnormality::default()
-        });
-        if entry.duration_ms == 0 {
-            entry.duration_ms = duration_ms;
         }
     }
     Ok(effects.into_values().collect())

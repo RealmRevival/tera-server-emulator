@@ -382,6 +382,22 @@ pub struct EventTerritory {
 }
 
 impl EventTerritory {
+    /// The NPCs it has in a dungeon with these `hunting_zones`. Dungeons of several difficulties
+    /// share a territory, each with NPCs of its own. If none belongs there, they are those of
+    /// the first one listed.
+    pub fn npcs_of(&self, hunting_zones: &[u16]) -> impl Iterator<Item = &EventTerritoryNpc> {
+        let own = move |row: &EventTerritoryNpc| hunting_zones.contains(&row.npc.hunting_zone_id);
+        let known = self.npcs.iter().any(own);
+        let first = self.npcs.first().map(|row| row.npc.hunting_zone_id);
+        self.npcs.iter().filter(move |row| {
+            if known {
+                own(row)
+            } else {
+                Some(row.npc.hunting_zone_id) == first
+            }
+        })
+    }
+
     /// Whether `xyz` lies inside the fence and its vertical bounds.
     pub fn contains(&self, xyz: [f32; 3]) -> bool {
         self.fence.len() >= 3
@@ -523,4 +539,29 @@ fn is_false(value: &bool) -> bool {
 
 fn is_zero(value: &u32) -> bool {
     *value == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shared_territory_has_the_npcs_of_the_difficulty() {
+        let row = |hunting_zone_id| {
+            format!(
+                r#"{{"npc":{{"huntingZoneId":{hunting_zone_id},"templateId":109}},
+                     "x":0.0,"y":0.0,"z":0.0,"heading":0}}"#
+            )
+        };
+        let rows = [454, 754, 3011].map(row).join(",");
+        let territory: EventTerritory =
+            serde_json::from_str(&format!(r#"{{"id":1,"npcs":[{rows}]}}"#)).unwrap();
+        let of = |zones: &[u16]| -> Vec<u16> {
+            let npcs = territory.npcs_of(zones);
+            npcs.map(|row| row.npc.hunting_zone_id).collect()
+        };
+        assert_eq!(of(&[754, 9]), [754]);
+        assert_eq!(of(&[9]), [454], "never two at once");
+        assert_eq!(of(&[]), [454]);
+    }
 }

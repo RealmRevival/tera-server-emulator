@@ -132,6 +132,7 @@ fn player(
         visible_npcs: registry.npcs.keys().copied().collect(),
         shield: 0,
         barrier: Default::default(),
+        abnormality_damage: Default::default(),
         damage_guard: Default::default(),
         flying: false,
         reaction: None,
@@ -681,4 +682,186 @@ fn called_shuttles_rest_until_a_shuttle_step_and_run_back_on_the_next_call() {
         vec![(800.0, 0.0)],
         "the next call runs it back"
     );
+}
+
+#[test]
+fn events_put_abnormalities_on_players_and_take_them_off() {
+    let catalog = Arc::new(catalog_with(
+        r#"{"dungeonEvents": [
+            {"zoneId": 9088, "trigger": {"userCountInDungeon": 1}, "tasks": [
+                {"action": {"abnormality": {"id": 7000085}}},
+                {"action": {"abnormality": {"id": 7000085, "remove": true}}}]}]}"#,
+    ));
+    let space = WorldSpace::Shared(ZONE);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let (mailbox, _inbox) = mpsc::channel(256);
+    let (work, mut work_inbox) = mpsc::channel(64);
+    let players = Players::default();
+    let here = player(&registry, mailbox.clone(), work);
+    let (work, mut other_inbox) = mpsc::channel(64);
+    let mut elsewhere = player(&registry, mailbox, work);
+    (elsewhere.id, elsewhere.zone) = (2, ZONE + 1);
+    players.lock().players.extend([(1, here), (2, elsewhere)]);
+    for _ in 0..3 {
+        registry.tick(&players, &crate::fallbacks::Usage::default(), None);
+    }
+    let mut events = std::iter::from_fn(|| work_inbox.try_recv().ok()).filter(|event| {
+        matches!(
+            event,
+            WorkEvent::Abnormality { .. } | WorkEvent::EndAbnormality(_)
+        )
+    });
+    assert!(matches!(events.next(), Some(WorkEvent::Abnormality { id, .. }) if id == IMMUNITY));
+    assert!(matches!(
+        events.next(),
+        Some(WorkEvent::EndAbnormality(IMMUNITY))
+    ));
+    assert!(events.next().is_none());
+    assert!(other_inbox.try_recv().is_err());
+}
+
+/// Nightmare Fulminar (454:1002) turns immune while four runners relay. The last one (109)
+/// reaches the end and starts the event after which he drops the immunity himself.
+#[test]
+fn the_last_runner_ends_the_immunity_of_fulminar() {
+    const IMMUNE: u32 = 905_401;
+    let directory = tempfile::tempdir().unwrap();
+    let write = |name: &str, content: &str| {
+        std::fs::write(directory.path().join(name), content).unwrap();
+    };
+    let gives = |id: u32| {
+        format!(
+            r#"[{{"DelayMs":0,"Side":"Caster","Area":{{"Radius":60.0,"Angle":360.0}},
+                "Abnormalities":[{{"AbnormalityId":{id}}}]}}]"#
+        )
+    };
+    let runners: Vec<String> = (106..=109)
+        .map(|id| {
+            format!(
+                r#"{{"HuntingZoneId":454,"TemplateId":{id},"Skills":[
+                    {{"SkillId":3107,"DurationMs":1700,"AttackRange":100.0,"MotionOnly":true}}]}}"#
+            )
+        })
+        .collect();
+    write(
+        "npc_skills.json",
+        &format!(
+            r#"[{{"HuntingZoneId":454,"TemplateId":1002,"Skills":[
+                {{"SkillId":3109,"DurationMs":300,"AttackRange":100.0,"MotionOnly":true,
+                  "Gifts":{}}}]}},{}]"#,
+            gives(905_402),
+            runners.join(",")
+        ),
+    );
+    write(
+        "abnormalities.json",
+        r#"[{"Id":905401,"DurationMs":2147483647,"IsBuff":true,"Kind":45401,"Level":1,"Immunity":25},
+            {"Id":905402,"DurationMs":200,"IsBuff":true,"Kind":45401,"Level":99}]"#,
+    );
+    let rows: String = [106, 107, 108, 109, 1002]
+        .map(|id| format!("454\t{id}\t302510\t65\t2636237\t1\t0\tNpc\n"))
+        .concat();
+    write("npcs.tsv", &format!("header\n{rows}"));
+    write("hunting_zones.json", r#"{"9054":[454]}"#);
+    write(
+        "spawns.tsv",
+        "header\n9054\t454\t1002\t-84000\t164600\t3423\n",
+    );
+    let mut catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let catalog = Arc::new(catalog);
+    let space = WorldSpace::Shared(9054);
+    let usage = crate::fallbacks::Usage::default();
+    // At 90%, 60% and 30% of his HP.
+    for round in [10, 11, 12] {
+        let mut registry = NpcRegistry::default();
+        registry.attach_catalog(catalog.clone());
+        registry.ensure_space(space, &catalog);
+        let key = |template_id| QuestNpc {
+            hunting_zone_id: 454,
+            template_id,
+        };
+        let boss = find(&registry, key(1002)).unwrap();
+        let (mailbox, _inbox) = mpsc::channel(4096);
+        let (work, _work_inbox) = mpsc::channel(4096);
+        let players = Players::default();
+        let mut raider = player(&registry, mailbox, work);
+        (raider.zone, raider.damage_guard) = (9054, crate::online::DamageGuard::Immortal);
+        (raider.x, raider.y, raider.z) = (-84_050.0, 164_600.0, 3_423.0);
+        players.lock().players.insert(1, raider);
+        let now = Instant::now();
+        let by = super::Applied {
+            catalog: &catalog,
+            now,
+            source: boss,
+            caster: None,
+            strength: 1.0,
+        };
+        let npc = registry.npcs.get_mut(&boss).unwrap();
+        npc.apply_abnormality(IMMUNE, i32::MAX as u64, by);
+        npc.add_aggro(1, 100.0);
+        registry.queue_group(space, round);
+        let mut ran = false;
+        while registry.npcs[&boss]
+            .running(Instant::now())
+            .any(|id| id == IMMUNE)
+        {
+            assert!(now.elapsed() < Duration::from_secs(20), "{round}: {ran}");
+            ran |= find(&registry, key(109)).is_some();
+            // The session shows the player whom the event brings.
+            let all = registry.npcs.keys().copied().collect();
+            players.lock().players.get_mut(&1).unwrap().visible_npcs = all;
+            registry.tick(&players, &usage, None);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(ran, "the last runner took part in round {round}");
+    }
+}
+
+/// As Kalligar's 1304, which starts the event that shields her.
+#[test]
+fn a_skill_starts_an_event_that_strengthens_its_caster() {
+    use crate::npcs::gifts::{Aftermath, DueGift};
+    let catalog = Arc::new(scene_catalog());
+    let space = WorldSpace::Solo(ZONE, 1);
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(space, &catalog);
+    let boss = find(&registry, BOSS).unwrap();
+    let players = Players::default();
+    // The same group of another dungeon means nothing here.
+    for (zone, held) in [(ZONE + 1, false), (ZONE, true)] {
+        let now = Instant::now();
+        let gift = tera_datacenter::NpcGift {
+            delay_ms: 0,
+            interval_ms: 0,
+            until_ms: 0,
+            side: tera_datacenter::OwnSide::Caster,
+            party: false,
+            area: Default::default(),
+            abnormalities: Vec::new(),
+            events: vec![(zone, 9)],
+        };
+        let due = Box::new(DueGift {
+            at: now,
+            gift,
+            condition: None,
+            removals: &[],
+        });
+        let npc = registry.npcs.get_mut(&boss).unwrap();
+        npc.aftermath.push(Aftermath::Gift {
+            due,
+            origin: npc.xyz,
+            heading: 0,
+        });
+        let index = registry.snapshot(|_| true);
+        registry.settle_aftermath(&players.lock(), &index, now);
+        for _ in 0..2 {
+            registry.tick(&players, &crate::fallbacks::Usage::default(), None);
+        }
+        let carried = registry.npcs[&boss].running(now).any(|id| id == IMMUNITY);
+        assert_eq!(carried, held);
+    }
 }

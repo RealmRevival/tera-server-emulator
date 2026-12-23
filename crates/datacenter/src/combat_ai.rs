@@ -612,6 +612,44 @@ impl NpcCombatAi {
         self.attacks.iter().find(|attack| attack.id == id)
     }
 
+    /// The works tried in `phase` with their weights. The first one that can run and whose
+    /// chance comes up is taken, so the order counts: that of the pattern.
+    pub fn works_in(&self, phase: Option<&NpcAiPhase>) -> Vec<(&NpcAiAttack, NpcAiWeight)> {
+        match phase {
+            Some(phase) => {
+                let works = phase.works.iter();
+                works
+                    .filter_map(|&weight| Some((self.attack(weight.work)?, weight)))
+                    .collect()
+            }
+            None => {
+                let own = |work: &NpcAiAttack| NpcAiWeight {
+                    work: work.id,
+                    probability: work.probability,
+                    distance_rate: work.distance_rate,
+                };
+                self.attacks.iter().map(|work| (work, own(work))).collect()
+            }
+        }
+    }
+
+    /// The triggers tried in `phase` with their chances, in the order of the pattern.
+    pub fn triggers_in(&self, phase: Option<&NpcAiPhase>) -> Vec<(&NpcAiTrigger, f32)> {
+        let own = self.triggers.iter();
+        match phase {
+            Some(phase) => {
+                let triggers = phase.triggers.iter();
+                triggers
+                    .filter_map(|weight| {
+                        let trigger = own.clone().find(|own| own.id == weight.trigger)?;
+                        Some((trigger, weight.probability))
+                    })
+                    .collect()
+            }
+            None => own.map(|trigger| (trigger, trigger.probability)).collect(),
+        }
+    }
+
     pub fn spawn(&self, id: u32) -> Option<&NpcAiSpawn> {
         self.spawns.iter().find(|spawn| spawn.id == id)
     }
@@ -645,18 +683,5 @@ impl NpcCombatAi {
             })
             .or_else(|| in_list().find(|(_, phase)| phase.default))
             .map(|(index, _)| index)
-    }
-}
-
-impl NpcAiPhase {
-    pub fn work(&self, id: u32) -> Option<&NpcAiWeight> {
-        self.works.iter().find(|weight| weight.work == id)
-    }
-
-    pub fn trigger(&self, id: u32) -> Option<f32> {
-        self.triggers
-            .iter()
-            .find(|weight| weight.trigger == id)
-            .map(|weight| weight.probability)
     }
 }

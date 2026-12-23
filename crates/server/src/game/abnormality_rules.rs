@@ -54,7 +54,8 @@ pub(crate) fn admit(
     (level, in_combat): (i32, bool),
 ) -> Admission {
     let rule = abnormality_rule(id);
-    if !rule.levels.contains(&level)
+    if rule.held_back
+        || !rule.levels.contains(&level)
         || (rule.peace_only && in_combat)
         || rule.needs.is_some_and(|needed| !running.contains(&needed))
     {
@@ -245,6 +246,15 @@ mod tests {
         assert_eq!(ids(EndReason::Expired), [2, 4]);
         assert_eq!(ids(EndReason::Cancelled), [3, 4]);
         assert_eq!(ids(EndReason::Removed), [4]);
+    }
+
+    #[test]
+    fn what_is_held_back_never_begins() {
+        // The stun of Hellen's 1616 and her endless immunity.
+        for id in [32_092_004, 32_092_039] {
+            let admission = admit(&RuntimeCatalog::default(), &[], id, (70, true));
+            assert_eq!(admission, Admission::Refused);
+        }
     }
 
     #[test]

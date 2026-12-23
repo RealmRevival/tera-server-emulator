@@ -724,6 +724,7 @@ impl Visit {
                 visible_npcs: Default::default(),
                 shield: 0,
                 barrier: Default::default(),
+                abnormality_damage: Default::default(),
                 damage_guard: self.damage_guard,
                 flying: self.flight.is_some(),
                 reaction: None,

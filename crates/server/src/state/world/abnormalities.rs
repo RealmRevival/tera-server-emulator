@@ -131,6 +131,7 @@ impl Visit {
             .push(crate::achievements::Event::Abnormality(id));
         self.share_abnormality(id, deadline);
         self.fill_shield(id);
+        self.count_damage(id);
         self.note_mp_cost(id);
         self.note_promise(id);
         self.hold_auras(id);
@@ -302,6 +303,34 @@ impl Visit {
         Ok(())
     }
 
+    /// Takes off what a monster's skill ends, or one stack of it.
+    pub(crate) fn apply_removal(
+        &mut self,
+        removal: tera_assets::Removal,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        if let tera_assets::Removal::Stack(id) = removal
+            && let Some(frames) = self.lose_stack(id)?
+        {
+            return Ok(frames);
+        }
+        let catalog = self.catalog.clone();
+        self.end_abnormalities(|id| catalog.abnormality_removed(id, removal))
+    }
+
+    /// Takes one stack of abnormality `id` off, unless it is the last one.
+    fn lose_stack(&mut self, id: u32) -> io::Result<Option<Vec<Vec<u8>>>> {
+        let stacks = self.abnormality_stacks(id);
+        let Some(&until) = self.abnormalities.active.get(&id).filter(|_| stacks > 1) else {
+            return Ok(None);
+        };
+        self.abnormalities.levels.insert(id, stacks - 1);
+        let mut frames = vec![self.abnormality_refresh(id, until)?];
+        if self.abnormality_changes_stats(id) {
+            frames.extend(self.refresh_stats()?);
+        }
+        Ok(Some(frames))
+    }
+
     /// Takes off what `cleanse` covers.
     pub(crate) fn cleanse(&mut self, cleanse: &tera_assets::Cleanse) -> io::Result<Vec<Vec<u8>>> {
         let catalog = self.catalog.clone();
@@ -357,6 +386,26 @@ impl Visit {
             if let Some(barrier) = stats.barrier {
                 player.barrier = barrier;
             }
+        }
+    }
+
+    /// Starts to count the damage after which `id` ends, if it has such a limit.
+    fn count_damage(&self, id: u32) {
+        if !abnormality_rule(id).counts_damage() {
+            return;
+        }
+        let max_hp = self.class_stat_sheet().get(crate::stat_sheet::Stat::MaxHp) as i64;
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            let count = crate::online::DamageCount { taken: 0, max_hp };
+            player.abnormality_damage.insert(id, count);
+        }
+    }
+
+    /// Counts HP the character lost by itself, as [`crate::online::Player::suffer`] does for
+    /// hits.
+    pub(super) fn suffer(&self, damage: i64) {
+        if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            player.suffer(damage);
         }
     }
 
@@ -417,7 +466,7 @@ impl Visit {
         let before = (vitals.hp, vitals.mp);
         let mut frames = Vec::new();
         let mut stamina_delta = 0_i32;
-        let mut hurt = false;
+        let (mut hurt, mut lost) = (false, 0);
         for &(tick, stacks, potency) in ticks {
             let tick = tick.strengthened(potency.strength);
             match tick.resource {
@@ -447,7 +496,9 @@ impl Visit {
                         frames.extend(absorbed);
                         hurt |= damage > 0;
                         // An immunity spares the HP, not the shield.
-                        vitals.hp -= if unharmed { 0 } else { damage };
+                        let damage = if unharmed { 0 } else { damage };
+                        vitals.hp -= damage;
+                        lost += damage;
                         if vitals.hp <= 0 {
                             break;
                         }
@@ -472,6 +523,7 @@ impl Visit {
         if (vitals.hp, vitals.mp) != before {
             let died = vitals.hp <= 0;
             frames.extend(self.apply_vitals(vitals)?);
+            self.suffer(lost);
             if died {
                 frames.extend(self.show_death()?);
                 return Ok(frames);
@@ -586,17 +638,10 @@ impl Visit {
         let mut frames = Vec::new();
         let running = self.abnormalities.active.keys().copied();
         for id in rules::cancelled(running, condition, categories) {
-            let stacks = self.abnormality_stacks(id);
             let by_stack = abnormality_rule(id).clear_stack && !condition.is_forced();
-            if by_stack && stacks > 1 {
-                let Some(&until) = self.abnormalities.active.get(&id) else {
-                    continue;
-                };
-                self.abnormalities.levels.insert(id, stacks - 1);
-                frames.push(self.abnormality_refresh(id, until)?);
-                if self.abnormality_changes_stats(id) {
-                    frames.extend(self.refresh_stats()?);
-                }
+            let lost = if by_stack { self.lose_stack(id)? } else { None };
+            if let Some(refreshed) = lost {
+                frames.extend(refreshed);
             } else {
                 let reason = if by_stack || condition.is_forced() {
                     EndReason::Removed
@@ -707,6 +752,37 @@ impl Visit {
         }
     }
 
+    /// Ends what a reaction of this `sort` ends; fear ends with every one.
+    pub(crate) fn end_by_reaction(&mut self, sort: i32) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = self.cancel_abnormalities_by_skill(CancelCondition::Reaction, &[sort])?;
+        let running = self.abnormalities.active.keys().copied();
+        let mut fears: Vec<_> = running
+            .filter(|&id| crate::game::landing::frightens(&self.catalog, id))
+            .map(|id| (id, EndReason::Cancelled))
+            .collect();
+        fears.sort_unstable_by_key(|&(id, _)| id);
+        frames.extend(self.finish_abnormalities(&fears)?);
+        self.start_follow_ups(&mut frames)?;
+        Ok(frames)
+    }
+
+    /// Ends the abnormalities whose limit of lost HP is reached, with all their stacks.
+    pub(crate) fn wear_off(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let mut ending: Vec<_> = self
+            .online
+            .lock()
+            .players
+            .get(&self.character().Id)
+            .into_iter()
+            .flat_map(|player| player.worn_off())
+            .map(|id| (id, EndReason::Cancelled))
+            .collect();
+        ending.sort_unstable_by_key(|&(id, _)| id);
+        let mut frames = self.finish_abnormalities(&ending)?;
+        self.start_follow_ups(&mut frames)?;
+        Ok(frames)
+    }
+
     /// Ends every abnormality that does not survive death.
     pub(crate) fn end_abnormalities_on_death(&mut self) -> io::Result<Vec<Vec<u8>>> {
         let catalog = self.catalog.clone();
@@ -724,6 +800,7 @@ impl Visit {
         let shown = frames.len();
         for (id, left_ms) in self.active_abnormalities() {
             self.fill_shield(id);
+            self.count_damage(id);
             let frame = self.abnormality_begin(id, left_ms, self.abnormality_stacks(id))?;
             self.broadcast_space_except(&frame);
             frames.push(frame);
@@ -906,6 +983,7 @@ impl Visit {
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             for Ended { id, .. } in &ended {
                 player.abnormalities.remove(id);
+                player.abnormality_damage.remove(id);
                 let stats = catalog.abnormality_stats(*id);
                 if stats.shield > 0 {
                     player.shield = 0;
@@ -973,6 +1051,7 @@ impl Visit {
         if vitals.hp != before_hp {
             let died = vitals.hp <= 0;
             frames.extend(self.apply_vitals(vitals)?);
+            self.suffer(before_hp - vitals.hp);
             if died {
                 frames.extend(self.show_death()?);
             }

@@ -108,7 +108,7 @@ impl NpcRegistry {
                 }) {
                     npc.ai_off = !turn.on;
                     if npc.ai_off {
-                        npc.active_attack = None;
+                        npc.drop_attack();
                         npc.next_attack_at = None;
                     }
                 }
@@ -276,11 +276,14 @@ impl NpcRegistry {
     ) {
         let duration_ms = catalog.abnormality_duration(abnormality.id).unwrap_or(0);
         let Some(target) = abnormality.npc else {
-            if abnormality.remove || duration_ms == 0 {
-                return;
-            }
             for player in online.players.values() {
-                if space.contains_player(player.id, player.zone) {
+                if !space.contains_player(player.id, player.zone) {
+                    continue;
+                }
+                if abnormality.remove {
+                    let event = WorkEvent::EndAbnormality(abnormality.id);
+                    let _ = player.work_mailbox.try_send(event);
+                } else if duration_ms > 0 {
                     let _ = player.work_mailbox.try_send(WorkEvent::Abnormality {
                         origin: [player.x, player.y, player.z],
                         radius: WHOLE_SPACE,

@@ -57,6 +57,8 @@ tables! {
     NPC_REACTION_STATS => "combat/npc/reaction_stats.tsv",
     NPC_REPEAT_RESISTANCE => "combat/npc/repeat_resistance.tsv",
     NPC_REPEAT_RESISTANCE_STEPS => "combat/npc/repeat_resistance_steps.tsv",
+    NPC_SKILL_EVENTS => "combat/npc/skill_events.tsv",
+    NPC_SKILL_REMOVALS => "combat/npc/skill_removals.tsv",
     NPC_SPEEDS => "combat/npc/speeds.tsv",
     NPC_TARGET_CONDITIONS => "combat/npc/target_conditions.tsv",
     NPC_TYPE_STATS => "combat/npc/type_stats.tsv",

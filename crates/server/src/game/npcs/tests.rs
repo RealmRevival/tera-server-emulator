@@ -766,6 +766,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             visible_npcs: registry.npcs.keys().copied().collect(),
             shield: 0,
             barrier: Default::default(),
+            abnormality_damage: Default::default(),
             damage_guard: Default::default(),
             flying: false,
             reaction: None,
@@ -820,6 +821,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             skill_id: 1101,
             action_id: if cancelled { 2 } else { 1 },
             speed: 1.0,
+            gifts: Vec::new(),
             attacker: crate::damage::Attacker::npc(0, 0, 1, 0.0, false),
             type_factors: Default::default(),
             impacts,
@@ -1334,6 +1336,64 @@ fn a_knockdown_ends_roots_and_a_stagger_does_not() {
             S_ABNORMALITY_BEGIN::OPCODE
         ]
     );
+}
+
+/// Sleep, a curse that only skills of category 7150 lift, a shield, and a fear.
+const CONTROLS: &str = r#"[
+    {"Id":500800,"DurationMs":60000},{"Id":429014,"DurationMs":60000},
+    {"Id":2,"DurationMs":60000,"Shield":50},
+    {"Id":3,"DurationMs":60000,"TooltipValues":[{"EffectType":232,"Value":0.0}]}]"#;
+
+#[test]
+fn a_hit_that_costs_hp_wakes_a_monster() {
+    let mut monster = Afflicted::new(9, 502, CONTROLS);
+    let (space, id) = (WorldSpace::Shared(5), monster.id);
+    let hit = |monster: &mut Afflicted, categories: &[i32]| {
+        let source = AggroSource {
+            char_id: 1,
+            xyz: [f32::NAN; 3],
+            skill_categories: categories,
+            scale: 1.0,
+            effect: None,
+        };
+        monster
+            .registry
+            .apply_attack_damage(space, id, &source, 30)
+            .unwrap();
+    };
+    for abnormality in [500_800, 429_014, 3] {
+        monster.put(abnormality);
+    }
+    hit(&mut monster, &[11]);
+    assert_eq!(monster.held(), [429_014, 3]);
+    assert_eq!(monster.unsent(), [500_800]);
+    hit(&mut monster, &[11, 7_150]);
+    assert_eq!(monster.held(), [3]);
+
+    // The shield takes the first hit whole, and the second in part.
+    monster.put(500_800);
+    monster.put(2);
+    hit(&mut monster, &[]);
+    assert!(monster.held().contains(&500_800));
+    hit(&mut monster, &[]);
+    assert!(!monster.held().contains(&500_800));
+}
+
+#[test]
+fn every_reaction_ends_fear() {
+    let mut monster = Afflicted::new(9, 502, CONTROLS);
+    let catalog = monster.catalog.clone();
+    for sort in [
+        tera_assets::STAGGER,
+        tera_assets::KNOCKDOWN,
+        tera_assets::AIRBORNE,
+    ] {
+        monster.put(3);
+        monster.put(429_014);
+        let now = Instant::now();
+        monster.npc().reaction_began(sort, now, &catalog);
+        assert_eq!(monster.held(), [429_014]);
+    }
 }
 
 #[test]
@@ -1977,6 +2037,7 @@ fn room_wide_wolf(space: WorldSpace) -> NpcRegistry {
     let npc = registry.npcs.values_mut().next().unwrap();
     npc.template.is_villager = false;
     npc.active_attack = Some(ActiveNpcAttack {
+        gifts: Vec::new(),
         zone: 5,
         target_npc: None,
         categories: Vec::new(),
@@ -2105,6 +2166,58 @@ fn fixed_wolf(damage: i64, change: tera_datacenter::AreaHpChange) -> NpcRegistry
     impact.damage = damage;
     impact.areas[0].hp_change = Some(change);
     registry
+}
+
+#[test]
+fn a_monster_takes_marks_off_players_before_its_new_ones() {
+    let mut registry = fixed_wolf(10, Default::default());
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("abnormalities.json"),
+        r#"[{"Id":477014,"DurationMs":5000}]"#,
+    )
+    .unwrap();
+    registry.catalog = Some(Arc::new(
+        RuntimeCatalog::from_cache(directory.path()).unwrap(),
+    ));
+    let wolf = registry.npcs.values_mut().next().unwrap();
+    wolf.template.key = tera_datacenter::QuestNpc {
+        hunting_zone_id: 1023,
+        template_id: 885_200,
+    };
+    let attack = wolf.active_attack.as_mut().unwrap();
+    attack.skill_id = 2204;
+    let impact = &mut attack.impacts[0];
+    impact.areas[0].place = Some((0, 0));
+    impact.abnormalities = vec![tera_datacenter::TargetAbnormality {
+        delay_ms: 0,
+        abnormality_id: 477_014,
+        landing: tera_datacenter::AbnormalityLanding {
+            forced: true,
+            ..Default::default()
+        },
+        second_hit: false,
+        place: None,
+    }];
+    let players = Players::default();
+    let mut player = tick_bench::player(1, 5, registry.npcs.keys().copied().collect());
+    let (work, mut events) = tokio::sync::mpsc::channel(16);
+    player.work_mailbox = work;
+    (player.x, player.y) = (100.0, 0.0);
+    players.lock().players.insert(1, player);
+    registry.dispatch_impacts(&players, None);
+    let told: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|event| match event {
+            crate::online::WorkEvent::TakeOff(removal) => Some(Err(*removal)),
+            crate::online::WorkEvent::Abnormality { id, .. } => Some(Ok(id)),
+            _ => None,
+        })
+        .collect();
+    let kind = tera_assets::Removal::Kind {
+        kind: 28_877,
+        level: 99,
+    };
+    assert_eq!(told, [Err(kind), Ok(477_014)]);
 }
 
 fn share(share: f64) -> tera_datacenter::AreaHpChange {

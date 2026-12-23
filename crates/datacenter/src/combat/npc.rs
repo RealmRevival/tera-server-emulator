@@ -444,6 +444,9 @@ pub struct NpcAttackSkill {
     pub launches: Vec<NpcLaunch>,
     #[serde(skip)]
     pub projectiles: Vec<Arc<NpcProjectile>>,
+    /// Areas that give abnormalities to the caster or its allies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gifts: Vec<NpcGift>,
 }
 
 /// A `ProjectileSkill` in a targeting of an NPC skill.
@@ -508,6 +511,46 @@ pub struct NpcProjectile {
     /// It ends with its first hit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub vanishes: bool,
+}
+
+/// An area of an NPC skill for its caster's own side, with the abnormalities it gives, itself or
+/// by a dungeon event. Of the
+/// areas of one targeting only the first that takes a creature counts, so one that gives nothing
+/// is kept where another follows.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct NpcGift {
+    #[serde(default)]
+    pub delay_ms: u32,
+    /// It comes again at this interval until `until_ms`; zero for once.
+    #[serde(default, skip_serializing_if = "is_zero_ms")]
+    pub interval_ms: u32,
+    #[serde(default, skip_serializing_if = "is_zero_ms")]
+    pub until_ms: u32,
+    pub side: OwnSide,
+    /// Of its side only the party of the caster is meant (`party`, `partyExceptMe`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub party: bool,
+    /// Knows its [`place`](super::SkillArea::place). The caster is reached wherever it lies.
+    pub area: super::SkillArea,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub abnormalities: Vec<GivenAbnormality>,
+    /// Groups of dungeon events it starts, as `(zone, group)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<(i32, u32)>,
+}
+
+/// An abnormality of an [`NpcGift`]. One named several times adds a stack each time.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct GivenAbnormality {
+    pub abnormality_id: u32,
+    #[serde(default)]
+    pub landing: super::AbnormalityLanding,
+}
+
+fn is_zero_ms(value: &u32) -> bool {
+    *value == 0
 }
 
 /// An area that heals or harms its caster's own side.

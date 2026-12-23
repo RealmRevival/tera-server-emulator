@@ -173,7 +173,7 @@ impl NpcRegistry {
         if killed {
             cancelled_attack = npc.die(now);
         } else if let Some(catalog) = self.catalog.as_deref() {
-            npc.suffer(applied_damage, now, catalog);
+            npc.struck(source.skill_categories, applied_damage, now, catalog);
         }
         if !killed && engages {
             // Periodic damage adds its damage both as aggro
@@ -380,8 +380,11 @@ impl NpcRegistry {
         };
         let hold_ms = if duration_ms > 0 { duration_ms } else { 150 };
         let stand_up_ms = air_info.stand_up_ms;
-        npc.active_attack = None;
+        npc.drop_attack();
         npc.reaction = None;
+        if let Some(catalog) = self.catalog.as_deref() {
+            npc.reaction_began(tera_assets::AIRBORNE, now, catalog);
+        }
         let dx = attacker_xyz[0] - npc.xyz[0];
         let dy = attacker_xyz[1] - npc.xyz[1];
         let angle = if dx * dx + dy * dy > 1.0 {

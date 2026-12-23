@@ -11,7 +11,10 @@ use std::sync::OnceLock;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum CancelCondition {
-    /// A reaction throws the holder about; the listed value is its sort ([`KNOCKDOWN`]).
+    /// A skill of the listed category strikes the holder and costs it HP.
+    Struck = 1,
+    /// The holder reacts to a hit; the listed value is the sort of the reaction ([`STAGGER`],
+    /// [`KNOCKDOWN`], [`AIRBORNE`]).
     Reaction = 2,
     /// The holder starts a skill of the listed category.
     SkillStarted = 3,
@@ -41,8 +44,10 @@ pub enum CancelCondition {
     LoggedIn = 32,
 }
 
-/// The sort of [`CancelCondition::Reaction`] that throws its victim down.
+/// Sorts of [`CancelCondition::Reaction`]. A stun is one too, but nothing asks for it alone.
+pub const STAGGER: i32 = 1;
 pub const KNOCKDOWN: i32 = 2;
+pub const AIRBORNE: i32 = 5;
 
 /// How an abnormality stacks, refreshes and ends (`combat/abnormality_rules.tsv`).
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +74,8 @@ pub struct AbnormalityRule {
     pub real_time: bool,
     /// It does not begin in combat.
     pub peace_only: bool,
+    /// It never begins: it does lasting harm, and what would end it is not modelled.
+    pub held_back: bool,
     /// Share of the maximum HP the holder loses before it ends (condition 15).
     ends_at_share: Option<f64>,
     /// HP the holder loses before it ends (condition 21).
@@ -98,6 +105,7 @@ impl Default for AbnormalityRule {
             infinity_stack: false,
             real_time: false,
             peace_only: false,
+            held_back: false,
             ends_at_share: None,
             ends_at_damage: None,
             cancelled_by: Vec::new(),
@@ -159,6 +167,7 @@ pub fn abnormality_rule(id: u32) -> &'static AbnormalityRule {
                         infinity_stack: has("infinity_stack"),
                         real_time: has("real_time"),
                         peace_only: has("peace_only"),
+                        held_back: has("held_back"),
                         ends_at_share: limit("15"),
                         ends_at_damage: limit("21"),
                         // Fractional values belong to conditions that are not modelled.

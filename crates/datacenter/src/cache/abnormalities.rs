@@ -388,6 +388,18 @@ impl RuntimeCatalog {
         })
     }
 
+    /// Whether `removal` takes `id` off, or a stack of it.
+    pub fn abnormality_removed(&self, id: u32, removal: tera_assets::Removal) -> bool {
+        use tera_assets::Removal;
+        match removal {
+            Removal::Kind { kind, level } => self
+                .abnormalities
+                .get(&id)
+                .is_some_and(|entry| entry.stats.kind == kind && entry.stats.level <= level),
+            Removal::Whole(removed) | Removal::Stack(removed) => id == removed,
+        }
+    }
+
     /// Whether `cleanse` takes `id` off.
     pub fn abnormality_cleansed(&self, id: u32, cleanse: &tera_assets::Cleanse) -> bool {
         self.abnormalities.get(&id).is_some_and(|entry| {

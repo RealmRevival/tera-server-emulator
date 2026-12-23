@@ -22,17 +22,39 @@ pub(crate) fn write(
     let services = villagers(doc, npcs)?;
     let routes = pegasus_routes(doc)?;
     let achievements = achievements(doc)?;
+    let hunting_zones = hunting_zones(doc)?;
     write_json(&directory.join("villager_dialogues.json"), &dialogues)?;
     write_json(&directory.join("villager_services.json"), &services)?;
     write_json(&directory.join("pegasus_routes.json"), &routes)?;
     write_json(&directory.join("achievements.json"), &achievements)?;
+    write_json(&directory.join("hunting_zones.json"), &hunting_zones)?;
     counts.extend([
         ("villager_dialogues", dialogues.len()),
         ("villager_services", services.len()),
         ("pegasus_routes", routes.len()),
         ("achievements", achievements.len()),
+        ("hunting_zones", hunting_zones.len()),
     ]);
     Ok(())
+}
+
+/// The hunting zones of each continent (`ContinentData`), whose NPCs belong there.
+fn hunting_zones(doc: &Document) -> io::Result<BTreeMap<i32, BTreeSet<u16>>> {
+    let mut zones = BTreeMap::<_, BTreeSet<_>>::new();
+    for sheet in sheets(doc, "ContinentData")? {
+        for continent in doc.children(sheet)? {
+            let id = fields(doc, Some(continent))?.integer("id", 0);
+            for child in doc.children(continent)? {
+                let hunting = fields(doc, Some(child))?.integer("id", 0);
+                if doc.name(child)? == "HuntingZone"
+                    && let Some(hunting) = u16::try_from(hunting).ok().filter(|&zone| zone > 0)
+                {
+                    zones.entry(id).or_default().insert(hunting);
+                }
+            }
+        }
+    }
+    Ok(zones)
 }
 
 #[derive(Serialize)]

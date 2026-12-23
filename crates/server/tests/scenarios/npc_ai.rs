@@ -1105,3 +1105,48 @@ async fn reviving_returns_the_player_to_the_point_of_the_section() {
     drop(client);
     server.await.unwrap();
 }
+
+/// A monster whose bite also shields itself: the client sees the shield, what it takes and that
+/// it breaks, and the next bite brings a new one.
+#[tokio::test]
+async fn a_monster_shields_itself_with_its_skill() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp.path().join("abnormalities.json"),
+        r#"[{"Id":2060,"DurationMs":60000,"IsBuff":true,"Shield":25}]"#,
+    )
+    .unwrap();
+    let (address, server) = wolf_world(
+        &temp,
+        r#"{"SkillId":1106,"DurationMs":1400,"AttackRange":250.0,
+            "Gifts":[{"DelayMs":300,"Side":"Caster","Area":{"Radius":0},"Abnormalities":[{"AbnormalityId":2060}]}]}"#,
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
+             "StageDurationsMs":[100],"Impacts":[{"DelayMs":0,"Power":10.0,
+             "Areas":[{"Radius":300.0,"Angle":360.0,"Atk":1.0}]}]}]"#,
+    )
+    .await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let wolf = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    for _ in 0..2 {
+        let shield = client.receive_next::<S_ABNORMALITY_BEGIN>().await;
+        assert_eq!(
+            (shield.Id, shield.Target, shield.Source),
+            (2060, wolf, wolf)
+        );
+        client
+            .send(C_START_SKILL {
+                SkillId: (1u64 << 28) | 10100,
+                X: 16260.0,
+                Y: 1253.0,
+                Z: -4410.0,
+                ..Default::default()
+            })
+            .await;
+        let absorbed = client.receive_next::<S_ABNORMALITY_DAMAGE_ABSORB>().await;
+        assert_eq!((absorbed.Target, absorbed.Damage), (wolf, 25));
+        let ended = client.receive_next::<S_ABNORMALITY_END>().await;
+        assert_eq!((ended.Id, ended.Target), (2060, wolf));
+    }
+    drop(client);
+    server.await.unwrap();
+}

@@ -58,6 +58,8 @@ pub struct ActiveNpcAttack {
     pub heading: i16,
     /// Stage boundaries and the world position reached at each, starting at `(start, start_xyz)`.
     pub motion: Vec<(Instant, [f32; 3])>,
+    /// What it gives to its caster and its side, latest first.
+    pub(super) gifts: Vec<super::gifts::DueGift>,
     /// Stages after the first, as `(stage index, start time, dest, animation)`, latest first.
     pub later_stages: Vec<(u32, Instant, [f32; 3], Vec<ActionStageAnimSeq>)>,
     /// The NPC this attack aims at, when it is not a player.
@@ -375,7 +377,7 @@ impl ActiveNpcAttack {
 }
 
 /// The hit cylinder of a player standing at `xyz`.
-fn player_body(xyz: [f32; 3]) -> Body {
+pub(super) fn player_body(xyz: [f32; 3]) -> Body {
     Body {
         center: xyz,
         radius: super::PLAYER_BODY.0,
@@ -537,14 +539,17 @@ impl SpawnedNpc {
         // NPC does not repeat the first catalog entry forever. Motion-only skills (roars, back
         // jumps) play only when an authored work asks for them, and so do those nobody can
         // avoid: without authored AI nothing tells when the players earned one. A helper
-        // that has nothing else still casts it.
+        // that has nothing else still casts it, and still blows itself up.
         let damaging = || {
             self.attack_skills.iter().filter(|skill| {
                 skill.deals_damage() && !ends_fight(skill, target_max_hp, self.max_hp)
             })
         };
-        let spared = damaging().any(|skill| !skill.is_inescapable());
-        let attacks = || damaging().filter(move |skill| !(spared && skill.is_inescapable()));
+        let last = |skill: &NpcAttackSkill| {
+            skill.is_inescapable() || self.suicides.contains(&skill.skill_id)
+        };
+        let spared = damaging().any(|skill| !last(skill));
+        let attacks = || damaging().filter(move |skill| !(spared && last(skill)));
         let in_range: Vec<&NpcAttackSkill> = attacks()
             .filter(|skill| {
                 skill.attack_range <= 0.0 || distance <= skill.attack_range.max(attack_range)
@@ -645,6 +650,15 @@ impl SpawnedNpc {
                 }
             }
 
+            while attack.gifts.last().is_some_and(|due| due.at <= now) {
+                let due = attack.gifts.pop().unwrap();
+                self.aftermath.push(super::gifts::Aftermath::Gift {
+                    origin: attack.position_at(due.at),
+                    heading: attack.heading,
+                    due: Box::new(due),
+                });
+            }
+
             let finished = attack.impacts.is_empty() && now >= attack.ends_at;
             if target_died {
                 self.drop_aggro(attack.target_id);
@@ -667,7 +681,10 @@ impl SpawnedNpc {
                 npc_xyz
             };
             let (skill_id, action_id) = (attack.skill_id, attack.action_id);
-            self.active_attack = if finished { None } else { Some(attack) };
+            self.active_attack = Some(attack);
+            if finished {
+                self.drop_attack();
+            }
             if finished
                 && let Ok(end) = (S_ACTION_END {
                     GameId: npc_gid,
@@ -745,6 +762,7 @@ mod tests {
     fn attack(areas: Vec<SkillArea>) -> (ActiveNpcAttack, NpcImpact) {
         let now = Instant::now();
         let attack = ActiveNpcAttack {
+            gifts: Vec::new(),
             zone: 5,
             target_id: 1,
             skill_id: 1308,

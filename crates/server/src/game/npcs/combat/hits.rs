@@ -289,6 +289,7 @@ pub(super) fn resolve_attack_hit(
         let damage = if unharmed { 0 } else { damage - absorbed };
         let damage = target.damage_guard.limit(damage, target.hp);
         target.hp = (target.hp - damage).max(0);
+        target.struck(&attack.categories, before_hp - target.hp);
         // The first hit since the stance ended wakes the session to start combat, after the
         // hit frames below.
         let first_pve_hit = target.pve_damaged_at.replace(Instant::now()).is_none();
@@ -353,6 +354,15 @@ pub(super) fn resolve_attack_hit(
             let from_these = |effect: &&tera_datacenter::TargetAbnormality| {
                 effect.place.is_none() || areas.iter().any(|area| area.place == effect.place)
             };
+            let skill = (
+                npc_hz_u16,
+                npc_template_id,
+                (attack.skill_id & 0xffff) as u32,
+            );
+            for place in areas.iter().filter_map(|area| area.place) {
+                let removals = tera_assets::npc_skill_removals(skill, place).iter();
+                afflictions.extend(removals.map(crate::online::WorkEvent::TakeOff));
+            }
             for effect in impact.abnormalities.iter().filter(from_these) {
                 let id = effect.abnormality_id;
                 let Some(duration_ms) = catalog.abnormality_duration(id) else {

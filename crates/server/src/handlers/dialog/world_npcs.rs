@@ -94,6 +94,9 @@ pub fn sync_world_npcs_with(
         entry.packet.QuestInfo = marker;
         let (x, y, z) = (entry.packet.X, entry.packet.Y, entry.packet.Z);
         frames.push(entry.packet.encode()?);
+        for abnormality in entry.abnormalities {
+            frames.push(abnormality.encode()?);
+        }
         if marker != 0 {
             visit.dialogs.visible_markers.insert(entry.game_id, marker);
             frames.push(

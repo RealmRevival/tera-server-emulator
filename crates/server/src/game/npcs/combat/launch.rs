@@ -208,6 +208,15 @@ impl SpawnedNpc {
             });
         }
         impacts.sort_by_key(|impact| impact.at);
+        let giver = (key.hunting_zone_id, key.template_id, skill.skill_id);
+        let mut gifts: Vec<_> = skill
+            .gifts
+            .iter()
+            .flat_map(|gift| super::super::gifts::DueGift::all(giver, gift, now, paced))
+            .collect();
+        // Taken from the end, those of one moment in the order of the skill.
+        gifts.sort_by_key(|due| due.at);
+        gifts.reverse();
         let hit_at = impacts.first().map(|impact| impact.at);
         let ends_at = (now + Duration::from_millis(duration_ms))
             .max(impacts.iter().map(NpcImpact::last_at).max().unwrap_or(now));
@@ -247,6 +256,7 @@ impl SpawnedNpc {
                 start_xyz: npc_xyz,
                 heading: npc_heading,
                 motion,
+                gifts,
                 later_stages: stages
                     .drain(1..)
                     .enumerate()

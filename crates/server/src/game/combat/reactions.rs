@@ -138,6 +138,12 @@ pub fn reacted(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         }
         frames.extend(visit.skill_ended(skill_template(active.skill_id))?);
     }
+    let sort = if reaction.knockdown {
+        tera_assets::KNOCKDOWN
+    } else {
+        tera_assets::STAGGER
+    };
+    frames.extend(visit.end_by_reaction(sort)?);
     frames.extend(visit.reaction_started(&reaction)?);
     Ok(frames)
 }

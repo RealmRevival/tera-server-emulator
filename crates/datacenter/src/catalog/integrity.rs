@@ -29,6 +29,7 @@ pub(super) const TABLE_FILES: &[&str] = &[
     "flight_paths.json",
     "gm_names.json",
     "guild_rules.json",
+    "hunting_zones.json",
     "inventory_expansion.json",
     "item_metadata.json",
     "item_use.json",
@@ -253,6 +254,7 @@ mod tests {
             "equipment_sets",
             "flight_paths",
             "guild_rules",
+            "hunting_zones",
             "inventory_expansion",
             "option_changes",
             "passivities",
@@ -268,7 +270,7 @@ mod tests {
         .collect();
         for &file in TABLE_FILES {
             let content = match file {
-                "class_skills.json" | "crest_max_points.json" => "{}\n",
+                "class_skills.json" | "crest_max_points.json" | "hunting_zones.json" => "{}\n",
                 "companions.json" => r#"{"Storage":10,"Templates":[]}"#,
                 "option_changes.json" => r#"{"MaterialsPerLine":1,"Materials":[],"Tokens":[]}"#,
                 "item_metadata.json" => r#"{"equipment":{},"categories":{},"cooldowns":{}}"#,

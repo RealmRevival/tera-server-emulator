@@ -8,6 +8,7 @@ use crate::{
     online::Push,
     stat_sheet::Stat,
 };
+use tera_assets::{KNOCKDOWN, STAGGER};
 use tera_datacenter::{NpcSize, SkillArea};
 
 /// How worn an NPC is by reactions of one sort.
@@ -185,7 +186,7 @@ impl SpawnedNpc {
 
     /// Breaks off the running attack where the NPC stands and tells how.
     fn interrupt(&mut self, now: Instant) -> Option<Vec<u8>> {
-        let attack = self.active_attack.take()?;
+        let attack = self.drop_attack()?;
         self.xyz = crate::game::terrain::walk_reachable(
             self.space.zone_id(),
             self.xyz,
@@ -328,9 +329,8 @@ impl NpcRegistry {
         );
         npc.heading = reaction.heading;
         npc.reaction = Some(reaction);
-        if !mini {
-            npc.thrown_down(now, &catalog);
-        }
+        let sort = if mini { STAGGER } else { KNOCKDOWN };
+        npc.reaction_began(sort, now, &catalog);
         npc.next_attack_at = npc.next_attack_at.max(Some(reaction.ends));
         // Where it lands is settled at once, as for a throw into the air.
         let (footprint, zone) = (Self::npc_displacement_body(npc), npc.space.zone_id());

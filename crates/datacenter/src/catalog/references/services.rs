@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 20, manifest.service_tables.len())?;
+    count("service tables", 21, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("inventory_expansion", "inventory_expansion.json", "Id"),
         ("flight_paths", "flight_paths.json", "Id"),
@@ -85,6 +85,9 @@ pub(super) fn check(
     )?;
     let costs: BTreeMap<u32, u32> = read_json(directory, crest_points.name)?;
     crest_points.count(costs.len())?;
+    let hunting_zones = service(directory, manifest, "hunting_zones", "hunting_zones.json")?;
+    let zones: BTreeMap<i32, Vec<u16>> = read_json(directory, hunting_zones.name)?;
+    hunting_zones.count(zones.len())?;
     let routes = service(directory, manifest, "pegasus_routes", "pegasus_routes.json")?;
     let mut route_keys = Keys::new();
     for row in routes.json::<Value>()? {

@@ -619,7 +619,8 @@ impl SpawnedNpc {
         }
         if selected.is_none() {
             aimed = None;
-            selected = profile.attacks.iter().find(|work| {
+            let works = profile.works_in(phase);
+            let drawn = works.iter().find(|(work, weight)| {
                 let action = work.action_for(enraged);
                 let range = match action {
                     NpcAiAction::Skill(id) => skill_range(&self.attack_skills, id, fallback),
@@ -630,17 +631,8 @@ impl SpawnedNpc {
                     | NpcAiAction::Spawn(_)
                     | NpcAiAction::Rotate(_) => f32::INFINITY,
                 };
-                // The current pattern's weights replace the default pattern's.
-                let (probability, distance_rate) = match phase {
-                    Some(phase) => phase
-                        .work(work.id)
-                        .map_or((0.0, work.distance_rate), |weight| {
-                            (weight.probability, weight.distance_rate)
-                        }),
-                    None => (work.probability, work.distance_rate),
-                };
-                probability > 0.0
-                    && distance <= scaled_range(range, distance_rate)
+                weight.probability > 0.0
+                    && distance <= scaled_range(range, weight.distance_rate)
                     && self
                         .combat_ai
                         .work_ready
@@ -654,8 +646,9 @@ impl SpawnedNpc {
                         aimed = Some(chosen);
                         true
                     })
-                    && self.wander_rng.unit() < f64::from(probability)
+                    && self.wander_rng.unit() < f64::from(weight.probability)
             });
+            selected = drawn.map(|&(work, _)| work);
         }
         let selector_choice = at.selected.get();
         let category_asked = at.category_asked.get();
@@ -783,7 +776,8 @@ impl SpawnedNpc {
             category_asked: Cell::new(false),
             selected: Cell::new(None),
         };
-        let trigger = profile.triggers.iter().find(|trigger| {
+        let triggers = profile.triggers_in(phase);
+        let drawn = triggers.iter().find(|(trigger, probability)| {
             self.combat_ai
                 .trigger_ready
                 .get(&trigger.id)
@@ -796,14 +790,11 @@ impl SpawnedNpc {
                     aimed = Some(chosen);
                     true
                 })
-                && self.wander_rng.unit()
-                    < f64::from(phase.map_or(trigger.probability, |phase| {
-                        phase.trigger(trigger.id).unwrap_or(0.0)
-                    }))
+                && self.wander_rng.unit() < f64::from(*probability)
         });
         let selector_choice = at.selected.get();
         let category_asked = at.category_asked.get();
-        let Some(trigger) = trigger else {
+        let Some(&(trigger, _)) = drawn else {
             return false;
         };
         if selector_choice.is_some() {

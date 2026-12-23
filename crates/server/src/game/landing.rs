@@ -41,6 +41,11 @@ pub fn holds(catalog: &RuntimeCatalog, id: u32) -> bool {
     has_effect(catalog, id, &[STUN, HEAVY_STUN, FEAR])
 }
 
+/// Whether abnormality `id` makes its holder run away.
+pub fn frightens(catalog: &RuntimeCatalog, id: u32) -> bool {
+    has_effect(catalog, id, &[FEAR])
+}
+
 /// What passivities of both sides change about a chance.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Shift {

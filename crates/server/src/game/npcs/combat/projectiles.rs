@@ -683,6 +683,8 @@ impl Launched {
             start_xyz: from,
             heading,
             motion: Vec::new(),
+            // Gifts of a projectile itself are not given yet.
+            gifts: Vec::new(),
             later_stages: Vec::new(),
             target_npc: target.and_then(|target| target.1),
             aim: self.aim,

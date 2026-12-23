@@ -13,9 +13,12 @@ fn begins(client_frame: &[u8]) -> Option<u32> {
         .then(|| S_ABNORMALITY_BEGIN::decode(client_frame).unwrap().Id)
 }
 
-/// What a Combo Attack with three debuffs does to a monster: those that began, and the notices.
-async fn struck(hunting_zone: u16, template: u32) -> (Vec<u32>, Vec<(u32, u16)>) {
-    let temp = tempfile::tempdir().unwrap();
+/// A world with a monster beside the players, and a Combo Attack that carries three debuffs.
+async fn beside_a_target(
+    temp: &tempfile::TempDir,
+    (hunting_zone, template): (u16, u32),
+    players: usize,
+) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let db = test_store(&temp.path().join("test.db"));
     let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
     write(
@@ -47,18 +50,26 @@ async fn struck(hunting_zone: u16, template: u32) -> (Vec<u32>, Vec<(u32, u16)>)
         &format!("header\n5\t{hunting_zone}\t{template}\t16300\t1253\t-4410\n"),
     );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    host_test_world(db, Arc::new(catalog), None, players).await
+}
+
+fn combo_attack() -> C_START_SKILL {
+    C_START_SKILL {
+        SkillId: (1u64 << 28) | 10100,
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        ..Default::default()
+    }
+}
+
+/// What the attack does to the monster: the debuffs that began, and the notices.
+async fn struck(hunting_zone: u16, template: u32) -> (Vec<u32>, Vec<(u32, u16)>) {
+    let temp = tempfile::tempdir().unwrap();
+    let (address, server) = beside_a_target(&temp, (hunting_zone, template), 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
     client.receive_next::<S_SPAWN_NPC>().await;
-    client
-        .send(C_START_SKILL {
-            SkillId: (1u64 << 28) | 10100,
-            X: 16260.0,
-            Y: 1253.0,
-            Z: -4410.0,
-            ..Default::default()
-        })
-        .await;
+    client.send(combo_attack()).await;
     let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
     client
         .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
@@ -87,6 +98,28 @@ async fn a_debuff_lands_or_is_resisted_and_the_attacker_is_told() {
     let (begun, failed) = struck(9, 92).await;
     assert_eq!(begun, [SURE, WEAKENING]);
     assert_eq!(failed, [(HOPELESS, 2)]);
+}
+
+#[tokio::test]
+async fn who_comes_later_sees_what_a_monster_carries() {
+    let temp = tempfile::tempdir().unwrap();
+    let (address, server) = beside_a_target(&temp, (9, 92), 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    alice.receive_next::<S_SPAWN_NPC>().await;
+    alice.send(combo_attack()).await;
+    while alice.receive_next::<S_ABNORMALITY_BEGIN>().await.Id != WEAKENING {}
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let monster = boris.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let mut carried = Vec::new();
+    for _ in 0..2 {
+        let begin = boris.receive_next::<S_ABNORMALITY_BEGIN>().await;
+        assert_eq!((begin.Target, begin.Stacks), (monster, 1));
+        assert!((1..10_000).contains(&begin.Duration), "{}", begin.Duration);
+        carried.push(begin.Id);
+    }
+    assert_eq!(carried, [SURE, WEAKENING]);
+    drop((alice, boris));
+    server.await.unwrap();
 }
 
 #[tokio::test]

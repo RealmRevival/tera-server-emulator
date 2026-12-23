@@ -64,7 +64,8 @@ async fn duelists() -> (
     .unwrap();
     std::fs::write(
         temp.path().join("abnormalities.json"),
-        r#"[{"Id":18806,"DurationMs":60000,"Kind":1},{"Id":18807,"DurationMs":60000,"Kind":2}]"#,
+        r#"[{"Id":18806,"DurationMs":60000,"Kind":1},{"Id":18807,"DurationMs":60000,"Kind":2},
+            {"Id":500800,"DurationMs":60000,"Kind":3}]"#,
     )
     .unwrap();
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
@@ -220,6 +221,38 @@ async fn a_duelist_is_thrown_down_and_cannot_strike_back_from_the_ground() {
                 );
                 break;
             }
+        }
+    }
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_blow_wakes_a_sleeping_duelist_but_a_reflection_does_not() {
+    let (mut alice, mut boris, server, _temp) = duelists().await;
+    put_on(&mut boris, 2).await;
+    begin(&mut alice, &mut boris).await;
+    for client in [&mut boris, &mut alice] {
+        client
+            .send(C_CHAT {
+                Channel: 0,
+                Message: "/@abnormality 500800 60000".into(),
+            })
+            .await;
+    }
+    alice.send(swing(JAB)).await;
+    let hit = alice.receive_next::<S_EACH_SKILL_RESULT>().await;
+    // Alice loses HP as well, and sleeps on.
+    let woken = alice.receive_next::<S_ABNORMALITY_END>().await;
+    assert_eq!((woken.Target, woken.Id), (hit.Target, 500_800));
+    alice.receive_next::<S_ACTION_END>().await;
+    alice.send(swing(JAB)).await;
+    loop {
+        let packet = alice.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_ABNORMALITY_END => panic!("the reflection woke her"),
+            opcode::S_ACTION_END => break,
+            _ => {}
         }
     }
     drop((alice, boris));

@@ -295,7 +295,7 @@ impl NpcRegistry {
         if target.hp > 0
             && let Some(catalog) = catalog.as_deref()
         {
-            target.suffer(applied, now, catalog);
+            target.struck(&hit.categories, applied, now, catalog);
         }
         if let Ok(frame) = (S_EACH_SKILL_RESULT {
             Source: hit.attacker,

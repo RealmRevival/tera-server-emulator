@@ -374,6 +374,7 @@ pub(super) fn strike_opponent(
     let beaten = damage >= before;
     target.hp = (before - damage).max(1);
     let applied = before - target.hp;
+    target.struck(categories, applied);
     // A blocked skill neither pushes nor leaves a debuff, as for monster attacks.
     let mut landed = Vec::new();
     let mut reaction = None;
@@ -620,6 +621,7 @@ fn recoil(
         return Ok(None);
     }
     player.hp = (before - damage).max(1);
+    player.suffer(before - player.hp);
     let frame = S_CREATURE_CHANGE_HP {
         CurHp: player.hp,
         MaxHp: player.max_hp,

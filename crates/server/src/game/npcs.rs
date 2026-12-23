@@ -33,6 +33,7 @@ mod event_triggers;
 mod events;
 mod fights;
 mod geo;
+mod gifts;
 mod gm;
 pub use gm::GmNpcAction;
 pub use player_summons::SummonRequest;
@@ -193,6 +194,8 @@ impl AirReactionState {
 struct NpcShield {
     /// Damage it still absorbs.
     pool: i64,
+    /// The abnormality that filled the pool last.
+    giver: u32,
     /// Absorbed damage the viewers have not been told about.
     absorbed: i64,
     /// It was used up; its abnormality ends with the next tick.
@@ -255,6 +258,12 @@ pub struct SpawnedNpc {
     shield: NpcShield,
     /// Damage taken since those abnormalities began that end after a certain amount.
     abnormality_damage: HashMap<u32, i64>,
+    /// What it carried when it went home, which leaves only what survives death.
+    left_behind: Vec<u32>,
+    /// Skills whose abnormality kills it, left out where no authored AI asks for them.
+    suicides: Vec<u32>,
+    /// What its skills left to do for others this tick.
+    aftermath: Vec<gifts::Aftermath>,
     /// Frames of abnormalities that ended in between, for the next that begins or the next tick.
     abnormality_frames: Vec<Vec<u8>>,
     /// Next periodic HP tick per `(abnormality_id, tick_index)`.
@@ -398,6 +407,8 @@ impl SpawnedNpc {
     pub(super) fn leave_combat(&mut self, online: &Online) {
         self.clear_aggro();
         self.end_anger();
+        let carried = self.abnormalities.iter().map(|&(id, _)| id);
+        self.left_behind = carried.collect();
         if dist_sq_3d(self.xyz, self.spawn_xyz) > 4.0 {
             self.returning = true;
             self.set_state(online, NpcStatus::Return, 0);
@@ -527,6 +538,8 @@ pub struct VisibleWorldNpc {
     pub xyz: [f32; 3],
     pub is_villager: bool,
     pub packet: S_SPAWN_NPC,
+    /// What it carries.
+    pub abnormalities: Vec<S_ABNORMALITY_BEGIN>,
 }
 
 /// A world NPC leaving a player's visibility set.

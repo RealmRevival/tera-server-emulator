@@ -104,7 +104,7 @@ impl NpcRegistry {
                 }
                 GmNpcAction::Pause => {
                     npc.ai_off = true;
-                    npc.active_attack = None;
+                    npc.drop_attack();
                     npc.next_attack_at = None;
                 }
                 GmNpcAction::Resume => npc.ai_off = false,

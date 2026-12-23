@@ -34,7 +34,7 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 
 - [ ] Player damage: the author of #96 estimates 1.4 to 2.7 million per second for a level 70 Warrior, where about 21 million is expected; the skills' own critical rates, the Edge bonus, party buffs and further debuffs are missing. Monsters already hit with their full stats, so high-level fights are one-sided until this is in.
 - [ ] Then the three drafts that wait for it, in this order: #96 (full boss HP, class debuffs), #94 (room-wide attacks) and #95 (debuffs on monster stats and speed).
-- [ ] Shields and other buffs that monsters give themselves; some boss mechanics depend on them.
+- [x] Shields and other buffs that monsters give themselves; some boss mechanics depend on them.
 
 ### 4. Close the economy loophole
 
@@ -196,8 +196,10 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The passivities of crystals, item options, randomly drawn enchant effects and masterwork gear, once items carry them. Crystals also need the rule that only the first passivity of a kind works.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
 - [x] Abnormalities on the attack, defence, critical stats, run and attack speed of monsters.
-- [ ] Buffs monsters give themselves with their skills, and changes of their maximum HP.
-- [ ] Knockdowns (condition 2) and damage taken (15, 21) end abnormalities of monsters only, not of players.
+- [x] Buffs monsters give themselves and their allies with their skills, and the knockdowns and damage that end abnormalities of players (conditions 2, 15, 21).
+- [ ] Changes of a monster's maximum HP (type 1; no boss of GF uses them), and dungeon events of monster skills that only spawn, kill or move something (57).
+- [ ] The AI of a monster forgets its cooldowns when its target dies.
+- [ ] Event territories whose NPCs stand in parties: 951 are missing, so events spawn nothing there, many bosses among them. Some place their NPCs by a formation that is not known yet.
 - [ ] Such stats for the bosses only GF has (no source).
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).
 - [ ] After #96: the 22 of 40 abnormalities that scale with a stat of the caster and are not in yet (periodic damage, healing, shields, damage multipliers). After #94: attacks with several possible successors (454, the tables hold one).

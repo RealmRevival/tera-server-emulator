@@ -57,7 +57,11 @@ async fn beside_a_wolf(
     );
     write(
         "abnormalities.json",
-        r#"[{"Id":900,"DurationMs":60000,"TooltipValues":[{"EffectType":211,"Value":0.0}]}]"#,
+        r#"[{"Id":900,"DurationMs":60000,"TooltipValues":[{"EffectType":211,"Value":0.0}]},
+            {"Id":21100,"DurationMs":60000,"IsBuff":true},
+            {"Id":301,"DurationMs":60000,"IsBuff":true},{"Id":7,"DurationMs":60000,"IsBuff":true},
+            {"Id":500800,"DurationMs":60000},
+            {"Id":8,"DurationMs":60000,"TooltipValues":[{"EffectType":232,"Value":0.0}]}]"#,
     );
     write(
         "player_skills.json",
@@ -457,6 +461,91 @@ async fn a_thrown_down_monster_breaks_off_its_attack_and_a_boss_does_not() {
             }
         }
         assert_eq!(broken_off, falls.then_some((attack.SkillId, 9)));
+        drop(client);
+        server.await.unwrap();
+    }
+}
+
+/// Abnormality 21100 ends with a knockdown (condition 2 with value 2), 301 with any reaction, 7
+/// with nothing.
+#[tokio::test]
+async fn a_knockdown_ends_the_buffs_that_ask_for_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let (mut client, server) = beside_a_wolf(&temp, CERTAIN, 700).await;
+    for id in [21_100, 301, 7] {
+        client
+            .send(C_CHAT {
+                Channel: 0,
+                Message: format!("/@abnormality {id} 60000"),
+            })
+            .await;
+        assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, id);
+    }
+    move_to(&mut client, START[0]).await;
+    let (hit, mut packets) = bitten(&mut client).await;
+    assert!(hit.ReactionEnable);
+    // Up to the end of the reaction.
+    loop {
+        let packet = client.read().await;
+        if field_u16(&packet, 2).unwrap() == opcode::S_ACTION_END
+            && S_ACTION_END::decode(&packet).unwrap().GameId == player_game_id(1)
+        {
+            break;
+        }
+        packets.push(packet);
+    }
+    let ends: Vec<_> = packets
+        .iter()
+        .filter(|packet| field_u16(packet, 2).unwrap() == opcode::S_ABNORMALITY_END)
+        .map(|packet| S_ABNORMALITY_END::decode(packet).unwrap().Id)
+        .collect();
+    assert_eq!(ends, [301, 21_100]);
+    drop(client);
+    server.await.unwrap();
+}
+
+/// Sleep (500800) ends with any hit that costs HP, before the debuff of that hit begins; fear
+/// (effect 232) with any reaction, though its own rule names none.
+#[tokio::test]
+async fn a_bite_wakes_a_sleeper_and_a_knockdown_ends_fear() {
+    for (reaction, over) in [("null", vec![500_800]), (CERTAIN, vec![500_800, 8])] {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut client, server) = beside_a_wolf(&temp, reaction, 700).await;
+        for id in [500_800, 8, 7] {
+            client
+                .send(C_CHAT {
+                    Channel: 0,
+                    Message: format!("/@abnormality {id} 60000"),
+                })
+                .await;
+            assert_eq!(client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, id);
+        }
+        move_to(&mut client, START[0]).await;
+        let (hit, mut packets) = bitten(&mut client).await;
+        assert_eq!(hit.ReactionEnable, reaction == CERTAIN);
+        // The stun of the bite comes last; a knockdown keeps it away.
+        loop {
+            let packet = client.read().await;
+            match field_u16(&packet, 2).unwrap() {
+                opcode::S_ABNORMALITY_BEGIN => {
+                    assert_eq!(S_ABNORMALITY_BEGIN::decode(&packet).unwrap().Id, 900);
+                    break;
+                }
+                opcode::S_ACTION_END if hit.ReactionEnable => {
+                    if S_ACTION_END::decode(&packet).unwrap().GameId == player_game_id(1) {
+                        break;
+                    }
+                }
+                _ => packets.push(packet),
+            }
+        }
+        let mut ends: Vec<_> = packets
+            .iter()
+            .filter(|packet| field_u16(packet, 2).unwrap() == opcode::S_ABNORMALITY_END)
+            .map(|packet| S_ABNORMALITY_END::decode(packet).unwrap().Id)
+            .collect();
+        ends.sort_unstable_by_key(|&id| std::cmp::Reverse(id));
+        assert_eq!(ends, over);
         drop(client);
         server.await.unwrap();
     }

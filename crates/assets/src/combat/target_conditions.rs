@@ -143,6 +143,13 @@ mod tests {
             (&[30_173_007][..], &[30_173_011][..])
         );
         assert_eq!(npc_target_condition((3017, 3000, 1309), (5, 0)), None);
+        // What this one gives its own side needs one mark and spares another.
+        let own = npc_target_condition((782, 1031, 1348), (1, 0)).unwrap();
+        assert_eq!(
+            (&own.kinds[..], &own.not_kinds[..]),
+            (&[48_168][..], &[48_167][..])
+        );
+        assert!(own.early);
         assert!(npc_skill_has_conditions((3017, 3000, 1309)));
         assert!(!npc_skill_has_conditions((3017, 3000, 1)));
         let hurt = conditions().areas.values().flat_map(|c| &c.targets);
