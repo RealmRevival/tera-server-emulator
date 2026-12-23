@@ -1433,7 +1433,9 @@ async fn an_allied_guard_fights_the_monster_beside_it() {
     assert_eq!((hit.Source, hit.Target), (guard, raider));
     assert!(hit.Value > 0);
     let hurt = client.receive_next::<S_CREATURE_CHANGE_HP>().await;
-    assert_eq!((hurt.Target, hurt.CurHp), (raider, 3_000 - hit.Value));
+    assert_eq!(hurt.Target, raider);
+    // It may have struck before the player came into the world.
+    assert!(hurt.CurHp <= 3_000 - hit.Value, "{}", hurt.CurHp);
     drop(client);
     server.await.unwrap();
 }
