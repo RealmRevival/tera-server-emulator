@@ -182,30 +182,48 @@ fn openers() -> impl Iterator<Item = (i32, i32, i32)> {
     (0..13 * 6 * 2).map(|n| (n % 13, n / 13 % 6, n / 78))
 }
 
-/// Combining outside of quests, with the average yield.
+/// Combining outside of quests, and at the steps of quests, with the average yield.
 fn combinations(catalog: &RuntimeCatalog) -> Vec<Exchange> {
-    let average = |&(item, amount): &(u32, u32), chance: f64| (item, f64::from(amount) * chance);
+    let average = |(item, amount): (u32, u32), chance: f64| (item, f64::from(amount) * chance);
+    let all = |takes: Vec<(u32, u32)>| takes.into_iter().map(|one| average(one, 1.0)).collect();
     let mixes = catalog.items.mixes.iter();
     let mixes = mixes.filter(|(start, _)| !catalog.is_used_by_quests(**start));
-    let recipe = |(&start, mix): (&u32, &crate::ItemMix)| {
-        let mut takes: Vec<_> = mix
-            .materials
-            .iter()
-            .map(|taken| average(taken, 1.0))
-            .collect();
-        if takes.iter().all(|taken| taken.0 != start) {
-            takes.push((start, 1.0));
-        }
-        let mut gives = vec![average(&mix.result, mix.chance)];
-        gives.extend(mix.failure.map(|left| average(&left, 1.0 - mix.chance)));
+    let outside = mixes.map(|(&start, mix)| {
+        let mut gives = vec![average(mix.result, mix.chance)];
+        gives.extend(mix.failure.map(|left| average(left, 1.0 - mix.chance)));
         Exchange {
             by: format!("combine with {start}"),
             price: 0.0,
-            takes,
+            takes: all(mix.takes(start)),
             gives,
         }
-    };
-    mixes.map(recipe).collect()
+    });
+    let tasks = catalog.quests.values().flat_map(|quest| {
+        let id = quest.quest_id;
+        quest.tasks.iter().map(move |task| (id, task))
+    });
+    let at_steps = tasks.flat_map(|(quest, task)| {
+        task.crafts.iter().map(move |craft| {
+            let materials = craft.materials.iter();
+            let materials = materials.map(|one| (one.item_id, one.amount as u32));
+            let mut takes: Vec<_> = materials.collect();
+            if catalog
+                .items
+                .mix(craft.tool)
+                .is_none_or(|mix| mix.uses_start)
+            {
+                takes.push((craft.tool, 1));
+            }
+            let result = (craft.result.item_id, craft.result.amount as u32);
+            Exchange {
+                by: format!("combine with {} at a step of {quest}", craft.tool),
+                price: 0.0,
+                takes: all(takes),
+                gives: vec![average(result, 1.0)],
+            }
+        })
+    });
+    outside.chain(at_steps).collect()
 }
 
 /// The work on `recipe` with an additive or without, criticals by their `chance`.
@@ -441,6 +459,21 @@ fn nothing_free_or_cheaper_turns_into_gold_in_the_client_catalog() {
             .count(),
         13
     );
+    // The texts of the client: "Combine 10", "Collect 5", "100 shards", "combine 15", "combine 6".
+    for (start, all) in [
+        (9369, 10),
+        (21302, 5),
+        (207596, 100),
+        (155011, 15),
+        (94101, 6),
+    ] {
+        assert_eq!(
+            catalog.items.mix(start).unwrap().takes(start),
+            [(start, all)]
+        );
+    }
+    // Recipes for dishes stay.
+    assert!(!catalog.items.mix(71405).unwrap().uses_start);
     // The recipe that a quest gives is for its step, the one that merchants sell is not.
     assert!(catalog.is_used_by_quests(80277) && !catalog.is_used_by_quests(71405));
     let kit: HashSet<u32> = (0..13)

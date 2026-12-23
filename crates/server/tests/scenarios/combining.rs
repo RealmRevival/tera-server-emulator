@@ -9,7 +9,7 @@ const CONTRACT: i32 = 33;
 const ARCANE: u32 = 700;
 const FEEDSTOCK: u32 = 701;
 const IMPROVED: u32 = 702;
-/// Nine of them make one [`ESSENCE`].
+/// Ten of them make one [`ESSENCE`]: the one that is used and nine more.
 const FRAGMENT: u32 = 703;
 const ESSENCE: u32 = 704;
 /// Never works, and leaves two of [`SCRAP`].
@@ -17,6 +17,12 @@ const BAD_LUCK: u32 = 705;
 const SCRAP: u32 = 706;
 /// A quest wants it used.
 const QUEST_STONE: u32 = 707;
+/// A box that also has a recipe.
+const CRATE: u32 = 708;
+/// Stays when it makes one [`SCRAP`] of a [`FEEDSTOCK`].
+const RECIPE: u32 = 709;
+/// The recipe of the client for popped cobseed, which works at one place only.
+const COBSEED_RECIPE: u32 = 71403;
 
 type Rows<'a> = &'a [(i64, u32, u32, u32)];
 
@@ -24,6 +30,7 @@ type Rows<'a> = &'a [(i64, u32, u32, u32)];
 async fn world(
     temp: &Path,
     rows: Rows<'_>,
+    connections: usize,
 ) -> (Database, std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let path = temp.join("test.db");
     let db = empty_inventory_fixture(&path);
@@ -54,6 +61,11 @@ async fn world(
             r#","failure":[706,2]"#,
         ),
         mix(QUEST_STONE, 1.0, "[[701,1]]", IMPROVED, ""),
+        mix(CRATE, 1.0, "[[701,1]]", IMPROVED, ""),
+        mix(RECIPE, 1.0, "[[701,1]]", SCRAP, r#","uses_start":false"#),
+        mix(COBSEED_RECIPE, 1.0, "[[701,1]]", SCRAP, ""),
+        // The material has a recipe of its own.
+        mix(FEEDSTOCK, 1.0, "[[706,50]]", IMPROVED, ""),
     ];
     file(
         "item_metadata.json",
@@ -64,12 +76,16 @@ async fn world(
         ),
     );
     file(
+        "boxes.json",
+        r#"[{"Id":708,"Kind":"Window","Fixed":[[[0,0,0],[[706,1]]]]}]"#,
+    );
+    file(
         "quests.json",
         r#"[{"QuestId":825201,"IsMission":false,"Title":"","Tasks":[{"Id":1,"Kind":6,
             "Objectives":[{"ItemId":707,"RequiredCount":1}]}]}]"#,
     );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp).unwrap());
-    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let (address, server) = host_test_world(db.clone(), catalog, None, connections).await;
     (db, address, server)
 }
 
@@ -109,7 +125,7 @@ async fn materials_turn_into_the_result_once_the_time_is_up() {
         (101, FEEDSTOCK, 1, 25),
         (102, FRAGMENT, 2, 10),
     ];
-    let (db, address, server) = world(temp.path(), &rows).await;
+    let (db, address, server) = world(temp.path(), &rows, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let before = bag(&db);
 
@@ -123,7 +139,7 @@ async fn materials_turn_into_the_result_once_the_time_is_up() {
     assert_eq!(bag(&db), before);
     let result = alice.receive_next::<S_MERGE_ITEM_EXECUTE_RESULT>().await;
     assert_eq!((result.ContractId, result.Success), (id, true));
-    assert!(started.elapsed() >= Duration::from_millis(1_900));
+    assert!(started.elapsed() >= Duration::from_millis(1_990));
     assert_eq!(alice.receive_next::<S_CANCEL_CONTRACT>().await.Id, id);
     let popup = alice.receive_next::<S_SYSTEM_MESSAGE_LOOT_ITEM>().await;
     assert_eq!((popup.Item, popup.Amount), (IMPROVED as _, 1));
@@ -134,7 +150,7 @@ async fn materials_turn_into_the_result_once_the_time_is_up() {
     alice.send(used(ARCANE)).await;
     told(&mut alice, "SMT_ITEM_MIX_NEED_METERIAL").await;
 
-    // Fragments need no other item. The player breaks off, and begins again.
+    // Ten fragments, the nine of the recipe and the one that is used, need no other item. The player breaks off, and begins again.
     let id = begin(&mut alice, used(FRAGMENT)).await;
     alice
         .send(C_CANCEL_CONTRACT {
@@ -151,21 +167,13 @@ async fn materials_turn_into_the_result_once_the_time_is_up() {
     tokio::time::sleep(Duration::from_millis(2_000)).await;
     alice.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
     told(&mut alice, "SMT_ITEM_MIX_SUCCESS").await;
-    let left = [
-        (ARCANE, 1),
-        (FEEDSTOCK, 5),
-        (IMPROVED, 1),
-        (FRAGMENT, 1),
-        (ESSENCE, 1),
-    ];
+    let left = [(ARCANE, 1), (FEEDSTOCK, 5), (IMPROVED, 1), (ESSENCE, 1)];
     let mut held = bag(&db);
     held.sort_unstable();
     assert_eq!(held, left);
 
-    // Who logs out meanwhile keeps everything.
     drop(alice);
     server.await.unwrap();
-    assert_eq!(bag(&db).len(), left.len());
 }
 
 #[tokio::test]
@@ -177,16 +185,59 @@ async fn nothing_is_lost_or_told_when_it_cannot_be_done() {
         (101, FEEDSTOCK, 1, 20),
         (102, QUEST_STONE, 2, 1),
         (103, ARCANE, 3, 1),
+        (104, CRATE, 4, 1),
+        (105, COBSEED_RECIPE, 5, 1),
     ];
     let slots = Store::open(Path::new(":memory:")).unwrap();
     let slots = slots.container_slots(1, Container::Inventory).unwrap();
-    rows.extend((4..slots).map(|slot| (100 + i64::from(slot), 299_001, slot, 1)));
-    let (db, address, server) = world(temp.path(), &rows).await;
+    rows.extend((6..slots).map(|slot| (100 + i64::from(slot), 299_001, slot, 1)));
+    let (db, address, server) = world(temp.path(), &rows, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let before = bag(&db);
 
     alice.send(used(QUEST_STONE)).await;
     told(&mut alice, "SMT_CANT_ITEMMIX_NOW_QUEST_TASK").await;
+
+    // At the wrong place, by either way.
+    alice.send(used(COBSEED_RECIPE)).await;
+    told(&mut alice, "SMT_CANT_USE_ITEM_MISS_AREA").await;
+    let onto = |slot| C_MERGE_ITEM {
+        FirstSlot: 1,
+        SecondSlot: slot,
+        ..Default::default()
+    };
+    alice.send(onto(5)).await;
+    told(&mut alice, "SMT_CANT_USE_ITEM_MISS_AREA").await;
+    // An item on one that does not take it starts nothing, in either order.
+    for (first, second) in [(3, 0), (0, 3)] {
+        alice
+            .send(C_MERGE_ITEM {
+                FirstSlot: first,
+                SecondSlot: second,
+                ..Default::default()
+            })
+            .await;
+    }
+    ping_past(&mut alice).await;
+    // The box opens as a box, and combines when a material is dropped on it.
+    alice.send(used(CRATE)).await;
+    let window = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    assert_ne!(window.Type, CONTRACT);
+    alice
+        .send(C_CANCEL_CONTRACT {
+            Type: window.Type,
+            Id: window.Id,
+        })
+        .await;
+    alice.receive_next::<S_CANCEL_CONTRACT>().await;
+    let id = begin(&mut alice, onto(4)).await;
+    alice
+        .send(C_CANCEL_CONTRACT {
+            Type: CONTRACT,
+            Id: id,
+        })
+        .await;
+    alice.receive_next::<S_CANCEL_CONTRACT>().await;
 
     // The material is dropped on the item. Combining it takes a mail with the material on.
     let dropped = C_MERGE_ITEM {
@@ -240,5 +291,140 @@ async fn nothing_is_lost_or_told_when_it_cannot_be_done() {
             .any(|held| [BAD_LUCK, IMPROVED].contains(&held.0))
     );
     drop(alice);
+    server.await.unwrap();
+}
+
+/// Asks for the end of recipe `id`, which must fail with `message`.
+async fn fails(client: &mut TestClient, id: i32, message: &str) {
+    client.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
+    let result = client.receive_next::<S_MERGE_ITEM_EXECUTE_RESULT>().await;
+    assert_eq!((result.ContractId, result.Success), (id, false));
+    told(client, message).await;
+}
+
+#[tokio::test]
+async fn a_recipe_stays_and_is_used_again() {
+    let temp = tempfile::tempdir().unwrap();
+    let rows = [(100, RECIPE, 0, 1), (101, FEEDSTOCK, 1, 2)];
+    let (db, address, server) = world(temp.path(), &rows, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    for left in [
+        vec![(RECIPE, 1), (FEEDSTOCK, 1), (SCRAP, 1)],
+        vec![(RECIPE, 1), (SCRAP, 2)],
+    ] {
+        let id = begin(&mut alice, used(RECIPE)).await;
+        alice.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
+        told(&mut alice, "SMT_ITEM_MIX_SUCCESS").await;
+        let mut held = bag(&db);
+        held.sort_unstable_by_key(|&(item, _)| (item != RECIPE, item));
+        assert_eq!(held, left);
+    }
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn whatever_happens_while_the_bar_runs_nothing_is_lost() {
+    let temp = tempfile::tempdir().unwrap();
+    let rows = [(100, ARCANE, 0, 1), (101, FEEDSTOCK, 1, 20)];
+    let (db, address, server) = world(temp.path(), &rows, 3).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let before = bag(&db);
+    let gm = |line: &str| C_CHAT {
+        Message: line.into(),
+        Channel: 0,
+    };
+
+    // A trade opens, with the material in it.
+    let id = begin(&mut alice, used(ARCANE)).await;
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Name: "Boris".into(),
+            Type: 3,
+            ..Default::default()
+        })
+        .await;
+    let trade = boris.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    boris.send(C_ACCEPT_CONTRACT { Type: 3, Id: trade }).await;
+    alice.receive_next::<S_TRADE_BOX>().await;
+    alice
+        .send(C_ADD_TRADE_BAG {
+            Requester: player_game_id(1),
+            Target: player_game_id(2),
+            Contract: trade,
+            Slot: 1,
+            Amount: 1,
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_TRADE_BOX>().await;
+    fails(&mut alice, id, "SMT_CANNOT_USE_ITEM_WHILE_CONTRACT").await;
+    alice.send(C_CANCEL_CONTRACT { Type: 3, Id: trade }).await;
+    alice.receive_next::<S_CANCEL_CONTRACT>().await;
+
+    // The player dies.
+    let id = begin(&mut alice, used(ARCANE)).await;
+    alice.send(gm("/@killme2")).await;
+    alice.receive_next::<S_SHOW_DEAD_UI>().await;
+    fails(&mut alice, id, "SMT_CANT_ITEMMIX_NOW_QUEST_TASK").await;
+    alice.send(gm("/@resurrection")).await;
+    alice.receive_next::<S_CREATURE_LIFE>().await;
+    assert_eq!(bag(&db), before);
+
+    // The start item goes to the bank and comes back.
+    let id = begin(&mut alice, used(ARCANE)).await;
+    alice
+        .send(C_REQUEST_CONTRACT {
+            Type: 26,
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_VIEW_WARE_EX>().await;
+    alice
+        .send(C_PUT_WARE_ITEM {
+            ItemId: ARCANE,
+            DbId: 100,
+            Amount: 1,
+            ToSlot: 0,
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_VIEW_WARE_EX>().await;
+    fails(&mut alice, id, "SMT_ITEM_MIX_NEED_METERIAL").await;
+    assert_eq!(bag(&db), [(FEEDSTOCK, 20)]);
+    alice
+        .send(C_GET_WARE_ITEM {
+            FromSlot: 0,
+            DbId: 100,
+            Amount: 1,
+            ..Default::default()
+        })
+        .await;
+    alice.receive_next::<S_VIEW_WARE_EX>().await;
+    assert_eq!(bag(&db), before);
+
+    // The player leaves for another map: the recipe ends there and then.
+    let id = begin(&mut alice, used(ARCANE)).await;
+    alice.send(gm("/@teleport 7031 22657 3464 5859")).await;
+    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, 7031);
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    alice.receive_next::<S_SPAWN_ME>().await;
+    alice.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
+    tokio::time::sleep(Duration::from_millis(2_100)).await;
+    ping_past(&mut alice).await;
+    assert_eq!(bag(&db), before);
+
+    // And logs out.
+    let id = begin(&mut alice, used(ARCANE)).await;
+    alice.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
+    ping_past(&mut alice).await;
+    drop(alice);
+    tokio::time::sleep(Duration::from_millis(2_300)).await;
+    let alice = TestClient::connect(address, "first", 1).await;
+    assert_eq!(bag(&db), before);
+    drop((alice, boris));
     server.await.unwrap();
 }

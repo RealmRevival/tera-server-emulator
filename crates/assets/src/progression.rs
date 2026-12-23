@@ -79,6 +79,20 @@ pub fn is_starting_item(item: u32) -> bool {
     (0..13).any(|class| starting_kit(class).iter().any(|own| own.item == item))
 }
 
+/// Whether combining uses up the start item `item` beside the materials, for those that differ
+/// from the rule of their kind (`progression/combining_starts.tsv`).
+pub fn combining_uses_start(item: u32) -> Option<bool> {
+    static TABLE: OnceLock<HashMap<u32, bool>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let rows = rows(crate::tables::COMBINING_STARTS);
+            rows.map(|row| (row.get(0), row.get::<u8>(1) != 0))
+                .collect()
+        })
+        .get(&item)
+        .copied()
+}
+
 /// `StatByLevel.expNeeded` is cumulative.
 /// Index zero is the starting XP at level one.
 fn xp_thresholds() -> &'static [i64] {

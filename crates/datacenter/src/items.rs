@@ -274,10 +274,36 @@ pub struct ItemMix {
     /// Chance of success from 0 to 1.
     pub chance: f64,
     pub materials: Vec<(u32, u32)>,
+    /// One of the start item goes beside the materials, also where it is a material itself.
+    /// GF does not ship this: its `combatItemType` decides, but for the items of
+    /// [`tera_assets::combining_uses_start`].
+    #[serde(default = "yes")]
+    pub uses_start: bool,
+    /// Motions after a success and after a failure.
+    #[serde(default)]
+    pub ends: [u32; 2],
     pub result: (u32, u32),
     /// What a failure leaves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<(u32, u32)>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl ItemMix {
+    /// All that combining with `start` takes, by kind.
+    pub fn takes(&self, start: u32) -> Vec<(u32, u32)> {
+        let mut takes = self.materials.clone();
+        if self.uses_start {
+            match takes.iter_mut().find(|(kind, _)| *kind == start) {
+                Some((_, amount)) => *amount += 1,
+                None => takes.push((start, 1)),
+            }
+        }
+        takes
+    }
 }
 
 #[derive(Default, Deserialize, Serialize)]

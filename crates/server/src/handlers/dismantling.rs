@@ -213,7 +213,7 @@ fn close(visit: &mut Visit, id: i32) -> io::Result<Vec<u8>> {
 }
 
 /// Shows a motion of the player to everyone around; returns the player's own frame.
-fn play(visit: &Visit, motion: u32) -> io::Result<Vec<u8>> {
+pub(super) fn play(visit: &Visit, motion: u32) -> io::Result<Vec<u8>> {
     let social = S_SOCIAL {
         Target: visit.game_id(),
         Animation: motion,

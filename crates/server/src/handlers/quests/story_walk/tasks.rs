@@ -181,31 +181,28 @@ impl Walker {
         .unwrap();
         let known = frames.is_some();
         self.read(frames.unwrap_or_default());
-        if let Some(due) = self
-            .visit
-            .contracts
-            .pending_recipe
-            .as_ref()
-            .map(|recipe| recipe.deadline())
+        // The client asks a little before the time is up, and a session ends the recipe then.
+        if self.visit.contracts.pending_recipe.is_some()
+            && let Some(id) = self.merge.take()
         {
-            let frames = if let Some(id) = self.merge.take() {
-                tokio::time::sleep(std::time::Duration::from_secs(4)).await;
-                consumables::dispatch(
-                    self.db.clone(),
-                    self.catalog.clone(),
-                    &mut self.visit,
-                    opcode::C_MERGE_ITEM_EXECUTE,
-                    &C_MERGE_ITEM_EXECUTE { ContractId: id }.encode().unwrap(),
-                )
-                .await
-                .unwrap()
-                .unwrap_or_default()
-            } else {
-                tokio::time::sleep_until(due).await;
-                consumables::finish_recipe(self.db.clone(), self.catalog.clone(), &mut self.visit)
-                    .await
-                    .unwrap()
-            };
+            tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+            let request = C_MERGE_ITEM_EXECUTE { ContractId: id }.encode().unwrap();
+            let frames = consumables::dispatch(
+                self.db.clone(),
+                self.catalog.clone(),
+                &mut self.visit,
+                opcode::C_MERGE_ITEM_EXECUTE,
+                &request,
+            );
+            let frames = frames.await.unwrap();
+            self.read(frames.unwrap_or_default());
+        }
+        let pending = self.visit.contracts.pending_recipe.as_ref();
+        if let Some(due) = pending.map(|recipe| recipe.deadline()) {
+            tokio::time::sleep_until(due).await;
+            let frames =
+                consumables::finish_recipe(self.db.clone(), self.catalog.clone(), &mut self.visit);
+            let frames = frames.await.unwrap();
             self.read(frames);
         }
         for _ in 0..30 {

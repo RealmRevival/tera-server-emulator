@@ -37,8 +37,6 @@ pub(crate) struct PendingRecipe {
 
 const MERGE_CONTRACT: i32 = 33;
 const MERGE_GRACE: Duration = Duration::from_secs(30);
-/// The bar of the client may end this much before the time here.
-const EARLY: Duration = Duration::from_secs(1);
 static NEXT_MERGE_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 
 impl PendingRecipe {
@@ -95,7 +93,7 @@ pub async fn dispatch(
             {
                 recipe.execute_requested = true;
                 // Whoever asks early gets it once the time is up.
-                if tokio::time::Instant::now() + EARLY < recipe.ready_at {
+                if tokio::time::Instant::now() < recipe.ready_at {
                     return Ok(Some(Vec::new()));
                 }
                 return finish_recipe(db, catalog, visit).await.map(Some);
@@ -163,18 +161,27 @@ async fn open_merge_contract(
     if places.iter().any(|&(pocket, _)| pocket != 0) {
         return system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[]).map(Some);
     }
-    let starts = |item: &&Item| {
+    // The one whose recipe takes the other starts it, above all the one it was dropped on.
+    let starts = |tool: &Item, other: &Item| {
         let items = &catalog.items;
-        items.mix_timing(item.template).is_some() || items.mix(item.template).is_some()
+        items.mix(tool.template).map_or_else(
+            || items.mix_timing(tool.template).is_some(),
+            |mix| {
+                mix.materials
+                    .iter()
+                    .any(|&(kind, _)| kind == other.template)
+            },
+        )
     };
-    let mut tools = [first, second].into_iter().filter(starts);
-    let tool = match (tools.next(), tools.next()) {
-        (Some(tool), None) => Some((tool.template, tool.db_id)),
-        _ => None,
-    };
-    let Some((id, instance)) = tool else {
+    let tool = [(second, first), (first, second)]
+        .into_iter()
+        .find_map(|(tool, other)| starts(tool, other).then_some(tool));
+    let Some((id, instance)) = tool.map(|tool| (tool.template, tool.db_id)) else {
         return Ok(Some(Vec::new()));
     };
+    if !crate::item_sections::allows(visit, id) {
+        return system_message("SMT_CANT_USE_ITEM_MISS_AREA", &[]).map(Some);
+    }
     let quest = try_use_quest_item(
         db.clone(),
         catalog.clone(),
@@ -286,9 +293,6 @@ async fn use_configured_item(
     {
         return Ok(Some(frames));
     }
-    if let Some(frames) = combining::begin(db.clone(), &catalog, visit, item, id).await? {
-        return Ok(Some(frames));
-    }
     if let Some(frames) =
         super::travel::use_item(db.clone(), catalog.clone(), visit, item, id).await?
     {
@@ -318,6 +322,10 @@ async fn use_configured_item(
         return currency_shop::use_token(db, &catalog, visit, item, id)
             .await
             .map(Some);
+    }
+    // A box or token with a recipe is opened by itself and combined by dropping a material on it.
+    if let Some(frames) = combining::begin(db.clone(), &catalog, visit, item, id).await? {
+        return Ok(Some(frames));
     }
     if let Some(page) = catalog.document_page(item) {
         if visit.vitals().hp <= 0 {
@@ -669,7 +677,10 @@ async fn try_use_quest_item(
                     });
                 }
                 let before = inventory::bag_snapshot(store, owner)?;
-                let mut changes = vec![change(craft.tool, -1)];
+                let mut changes = Vec::new();
+                if cat.items.mix(craft.tool).is_none_or(|mix| mix.uses_start) {
+                    changes.push(change(craft.tool, -1));
+                }
                 changes.extend(
                     craft
                         .materials
@@ -822,7 +833,11 @@ pub(crate) async fn finish_recipe(
         all.extend(frames);
         return Ok(all);
     }
-    let result = if ready {
+    let result = if ready && !crate::item_sections::allows(visit, item) {
+        let mut frames = finish_recipe_frames(visit, &recipe, false)?;
+        frames.extend(system_message("SMT_CANT_USE_ITEM_MISS_AREA", &[])?);
+        return Ok(frames);
+    } else if ready {
         try_use_quest_item(db, catalog, visit, item, Some(item_instance), task, false).await?
     } else {
         None

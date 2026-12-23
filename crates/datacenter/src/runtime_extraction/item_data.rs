@@ -28,39 +28,59 @@ struct EquipmentTemplate {
     sockets: u32,
 }
 
-/// The recipes of `ItemMixData` by their number. Without materials there is nothing to combine.
-fn item_mixes(doc: &Document) -> io::Result<HashMap<u32, ItemMix>> {
+/// Times, motions and recipes of `ItemMixData` by the number of the recipe. What a row does not
+/// say stands in the row `Common`. Without materials there is nothing to combine.
+fn item_mixes(doc: &Document) -> io::Result<(HashMap<u32, ItemMixTiming>, HashMap<u32, ItemMix>)> {
     let amount = |node: Node<'_>, item: &str, count: &str| -> io::Result<Option<(u32, u32)>> {
         let item = node.number::<u32>(item)?.filter(|&item| item > 0);
         Ok(item.zip(node.number::<u32>(count)?.filter(|&count| count > 0)))
     };
-    let mut mixes = HashMap::new();
+    let (mut timings, mut mixes) = (HashMap::new(), HashMap::new());
     for sheet in sheets(doc, "ItemMixData")? {
-        for recipe in Node::new(doc, sheet).children()? {
+        let sheet = Node::new(doc, sheet);
+        let common = sheet.child("Common")?;
+        let common = |key: &str| -> io::Result<u32> { Ok(common.number(key)?.unwrap_or_default()) };
+        let ends = [common("successSocial")?, common("failedSocial")?];
+        for recipe in sheet.children()? {
+            let Some(id) = recipe.number::<u32>("itemMixId")?.filter(|&id| id > 0) else {
+                continue;
+            };
+            let own = |key: &str| -> io::Result<u32> {
+                recipe.number(key)?.map_or_else(|| common(key), Ok)
+            };
+            let timing = ItemMixTiming {
+                duration_ms: own("progressTime")?.saturating_mul(1_000),
+                social: own("progressSocial")?,
+            };
+            timings.entry(id).or_insert(timing);
             let mut materials = Vec::new();
             for material in recipe.child("Materials")?.children()? {
                 materials.extend(amount(material, "itemId", "count")?);
             }
-            let id = recipe.number::<u32>("itemMixId")?.filter(|&id| id > 0);
             let result = recipe.child("Result")?;
             let made = amount(result, "successItemId", "successCount")?;
             let chance = recipe.number::<f64>("successRate")?.unwrap_or_default();
-            let (Some(id), Some(made), false) = (id, made, materials.is_empty() || chance <= 0.0)
-            else {
+            let Some(made) = made.filter(|_| !materials.is_empty() && chance > 0.0) else {
                 continue;
             };
-            let seconds = recipe.number::<u32>("progressTime")?.unwrap_or_default();
             mixes.entry(id).or_insert(ItemMix {
-                duration_ms: seconds.saturating_mul(1_000),
-                social: recipe.number("progressSocial")?.unwrap_or_default(),
+                duration_ms: timing.duration_ms,
+                social: timing.social,
                 chance: chance.min(1.0),
                 materials,
+                uses_start: true,
+                ends,
                 result: made,
                 failure: amount(result, "failedItemId", "failedCount")?,
             });
         }
     }
-    Ok(mixes)
+    Ok((timings, mixes))
+}
+
+/// Whether combining with an item of this `combatItemType` uses it up beside the materials.
+fn uses_start(kind: &str) -> bool {
+    !["ENCHANT_MATERIAL", "HEROPIECE"].contains(&kind)
 }
 
 fn read_items(
@@ -69,17 +89,7 @@ fn read_items(
     mut visit: impl FnMut(u32, &Attributes, Option<EquipmentStats>),
 ) -> io::Result<()> {
     let mut templates = HashMap::new();
-    let recipes = item_mixes(doc)?;
-    let mut mixes = HashMap::new();
-    rows(doc, "ItemMixData", |row| {
-        let id = row.number("itemMixId");
-        if id > 0 {
-            mixes.entry(id).or_insert(ItemMixTiming {
-                duration_ms: row.number("progressTime").saturating_mul(1_000),
-                social: row.number("progressSocial"),
-            });
-        }
-    })?;
+    let (mixes, recipes) = item_mixes(doc)?;
     rows(doc, "EquipmentData", |row| {
         let id = row.number("equipmentId");
         if id > 0 {
@@ -146,7 +156,12 @@ fn read_items(
             items.mix_timing.entry(id).or_insert(*timing);
         }
         if let Some(recipe) = recipes.get(&row.number("itemMixId")) {
-            items.mixes.entry(id).or_insert_with(|| recipe.clone());
+            let uses_start = tera_assets::combining_uses_start(id)
+                .unwrap_or_else(|| uses_start(row.text("combatItemType")));
+            items.mixes.entry(id).or_insert_with(|| ItemMix {
+                uses_start,
+                ..recipe.clone()
+            });
         }
         let category = row.text("category");
         if !category.is_empty() {
@@ -887,8 +902,13 @@ mod tests {
             "ItemMixData",
             "",
             vec![
+                node(
+                    "Common",
+                    "progressTime=5 progressSocial=37 successSocial=20 failedSocial=29",
+                    Vec::new(),
+                ),
                 recipe(
-                    "itemMixId=1 successRate=0.25 progressTime=5 progressSocial=37",
+                    "itemMixId=1 successRate=0.25",
                     "successItemId=11 successCount=1 failedItemId=12 failedCount=2",
                     vec![
                         material("itemId=13 count=1"),
@@ -896,7 +916,7 @@ mod tests {
                     ],
                 ),
                 recipe(
-                    "itemMixId=2 successRate=1",
+                    "itemMixId=2 successRate=1 progressTime=1",
                     "successItemId=11 successCount=1",
                     vec![],
                 ),
@@ -907,16 +927,23 @@ mod tests {
                 ),
             ],
         );
-        let mixes = item_mixes(&tree(node("__root__", "", vec![sheet]))).unwrap();
+        let (timings, mixes) = item_mixes(&tree(node("__root__", "", vec![sheet]))).unwrap();
+        assert_eq!((timings[&1].duration_ms, timings[&1].social), (5_000, 37));
+        assert_eq!((timings[&2].duration_ms, timings[&2].social), (1_000, 37));
         let known = ItemMix {
             duration_ms: 5_000,
             social: 37,
             chance: 0.25,
             materials: vec![(13, 1), (14, 20)],
+            uses_start: true,
+            ends: [20, 29],
             result: (11, 1),
             failure: Some((12, 2)),
         };
+        assert_eq!(known.takes(9), [(13, 1), (14, 20), (9, 1)]);
+        assert_eq!(known.takes(13), [(13, 2), (14, 20)]);
         assert_eq!(mixes, HashMap::from([(1, known)]));
+        assert!(uses_start("MIX_DISPOSAL") && !uses_start("ENCHANT_MATERIAL"));
     }
 
     #[test]

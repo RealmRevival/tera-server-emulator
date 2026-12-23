@@ -3,9 +3,10 @@
 use super::{
     boxes::{Goods, put},
     changes::{consume_inventory_item, remove_items},
+    state::NO_CRYSTALS,
 };
 use crate::Store;
-use rusqlite::{Result, TransactionBehavior};
+use rusqlite::{Result, TransactionBehavior, params};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Combined {
@@ -18,7 +19,7 @@ pub enum Combined {
 
 impl Store {
     /// Takes one of `tool`, as item and instance, if there is one, and the `materials` out of the
-    /// bag and puts `goods` into it. Each of `outcomes` has to fit: a refusal must not tell what
+    /// bag and puts `goods` into it. Enchanted gear and gear with crystals is no material. Each of `outcomes` has to fit: a refusal must not tell what
     /// was drawn, or players would try until they like it. Anything but [`Combined::Done`]
     /// changes nothing.
     pub fn combine(
@@ -38,7 +39,17 @@ impl Store {
             return Ok(Combined::Missing);
         }
         for &(item, amount) in materials {
-            if !remove_items(&tx, owner, item, amount)? {
+            let plain: u32 = tx.query_row(
+                &format!(
+                    "SELECT COALESCE(SUM(amount),0) FROM inventory_items
+                     WHERE character_id=?1 AND item_id=?2 AND container=0 AND enchant=0
+                       AND {NO_CRYSTALS}"
+                ),
+                params![owner, item],
+                |row| row.get(0),
+            )?;
+            // Enchanted copies would go last, so with enough others none does.
+            if plain < amount || !remove_items(&tx, owner, item, amount)? {
                 return Ok(Combined::Missing);
             }
         }
@@ -128,5 +139,21 @@ mod tests {
         // Fragments of one kind have no tool.
         assert_eq!(combine(None, 5, &[(SCRAP, 1)], &[]).0, Combined::Done);
         assert_eq!(combine(None, 5, &[(SCRAP, 1)], &[]).0, Combined::Missing);
+        // Enchanted gear is never taken.
+        db.grant_loot(1, RESULT, 1, 0).unwrap().unwrap();
+        db.connection
+            .execute(
+                "UPDATE inventory_items SET enchant=1
+                 WHERE db_id=(SELECT MAX(db_id) FROM inventory_items)",
+                [],
+            )
+            .unwrap();
+        let two = db.combine(1, None, &[(RESULT, 2)], &[(SCRAP, 1)], &[]);
+        assert_eq!(two.unwrap(), Combined::Missing);
+        let one = db.combine(1, None, &[(RESULT, 1)], &[(SCRAP, 1)], &[]);
+        assert_eq!(one.unwrap(), Combined::Done);
+        let left = db.items(1, Container::Inventory).unwrap();
+        let left: Vec<_> = left.iter().filter(|item| item.template == RESULT).collect();
+        assert_eq!((left.len(), left[0].enchant), (1, 1));
     }
 }

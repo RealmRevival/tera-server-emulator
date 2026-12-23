@@ -70,10 +70,35 @@ impl RuntimeCatalog {
 
     fn find_sale_limits(&self) -> SaleLimits {
         let quests = self.quests.values();
-        let refused = quests
+        let mut refused: HashSet<u32> = quests
             .flat_map(|quest| self.hands_out_anew(quest))
             .chain(self.shop_items.iter().map(|item| item.template_id))
             .collect();
+        // What combining makes of such items alone comes as often, at a step of a quest or
+        // outside. A start item that stays is needed only once.
+        let uses = |start: u32| self.items.mix(start).is_none_or(|mix| mix.uses_start);
+        let tasks = self.quests.values().flat_map(|quest| &quest.tasks);
+        let at_steps = tasks.flat_map(|task| &task.crafts).map(|craft| {
+            let takes = craft.materials.iter().map(|taken| taken.item_id);
+            let tool = uses(craft.tool).then_some(craft.tool);
+            (craft.result.item_id, takes.chain(tool).collect())
+        });
+        let outside = self.items.mixes.iter().map(|(&start, mix)| {
+            let takes = mix.takes(start).into_iter().map(|(kind, _)| kind);
+            (mix.result.0, takes.collect())
+        });
+        let made: Vec<(u32, Vec<u32>)> = at_steps.chain(outside).collect();
+        loop {
+            let before = refused.len();
+            for (result, takes) in &made {
+                if takes.iter().all(|kind| refused.contains(kind)) {
+                    refused.insert(*result);
+                }
+            }
+            if refused.len() == before {
+                break;
+            }
+        }
         let mut asks = HashMap::new();
         let goods = tera_assets::all_merchant_items().map(|good| (good.item_id, good.buy_price));
         let configured = self.storefronts.iter().flat_map(Storefront::offers);

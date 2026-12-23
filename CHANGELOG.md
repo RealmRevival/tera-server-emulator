@@ -44,6 +44,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - What new characters begin with is bound to them.
 - The fishing missions give their bait and fish filets once per character, and merchants buy both.
 - The monsters of a pack stand beside each other instead of inside each other.
+- Combining takes as many items as their text says, one more than before for many fragments, and recipes for dishes stay after use.
 
 ### Fixed
 - "Reset all instances" no longer gives back the dungeon entries of the day.

@@ -165,7 +165,7 @@ async fn verify_needle_and_thread(native_contract: bool) {
                     "Id": 7,
                     "NextId": 8,
                     "Kind": 6,
-                    "ItemUseDurationMs": 250,
+                    "ItemUseDurationMs": 1500,
                     "ItemUseSocial": 37,
                     "Objectives": [{"ItemId": 81252, "RequiredCount": 1}],
                     "ConsumedItems": [{"ItemId": 81251, "Amount": 1}, {"ItemId": 81255, "Amount": 1}],
@@ -220,6 +220,7 @@ async fn verify_needle_and_thread(native_contract: bool) {
     client.expect(opcode::S_RESPONSE_GAMESTAT_PONG).await;
 
     // Both C_MERGE_ITEM and C_USE_ITEM on a mix item open the native merge contract (type 33).
+    let began = tokio::time::Instant::now();
     if native_contract {
         client
             .send(C_MERGE_ITEM {
@@ -260,6 +261,8 @@ async fn verify_needle_and_thread(native_contract: bool) {
     client.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
     let result = client.receive::<S_MERGE_ITEM_EXECUTE_RESULT>().await;
     assert_eq!((result.ContractId, result.Success), (id, true));
+    // It was asked for early and comes at the end of the bar.
+    assert!(began.elapsed() >= Duration::from_millis(1_490));
     assert_eq!(client.receive::<S_CANCEL_CONTRACT>().await.Id, id);
     client.expect(opcode::S_SOCIAL_CANCEL).await;
     // The repaired doll is announced like any other quest item grant.

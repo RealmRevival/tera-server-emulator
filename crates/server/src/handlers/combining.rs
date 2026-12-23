@@ -5,12 +5,13 @@
 
 use std::{io, sync::Arc};
 
-use tera_database::{Combined, Container};
+use tera_database::{Combined, Container, Item};
 use tera_datacenter::{ItemMix, RuntimeCatalog};
 
 use super::{
     boxes::is_free,
     consumables::{Work, prepare},
+    dismantling::play,
 };
 use crate::{
     damage::{Roll, SplitMix},
@@ -19,12 +20,6 @@ use crate::{
     social::system_message,
     world::{StackRef, Visit},
 };
-
-/// What the recipe takes besides the start item, and whether that goes too: not where it is one
-/// of its own materials. That it goes otherwise is Inferred.
-fn takes(mix: &ItemMix, item: u32) -> bool {
-    mix.materials.iter().all(|&(material, _)| material != item)
-}
 
 /// Whether the character may combine now; otherwise what it is told.
 fn refusal(
@@ -36,6 +31,9 @@ fn refusal(
     // What a quest wants used would be missing at its step.
     if !is_free(visit) || catalog.is_used_by_quests(item) {
         return Some("SMT_CANT_ITEMMIX_NOW_QUEST_TASK");
+    }
+    if !crate::item_sections::allows(visit, item) {
+        return Some("SMT_CANT_USE_ITEM_MISS_AREA");
     }
     let (owner, players) = (visit.character().Id, visit.online().lock());
     let mut kinds = mix.materials.iter().map(|&(kind, _)| kind).chain([item]);
@@ -58,7 +56,8 @@ pub(crate) async fn begin(
     let Some(mix) = catalog.items.mix(item) else {
         return Ok(None);
     };
-    if visit.contracts.pending_recipe.is_some() || visit.vitals().hp <= 0 {
+    let busy = visit.contracts.pending_recipe.is_some() || visit.contracts.crafting.is_some();
+    if busy || visit.vitals().hp <= 0 {
         return Ok(Some(Vec::new()));
     }
     if let Some(message) = refusal(catalog, visit, item, mix) {
@@ -77,8 +76,10 @@ pub(crate) async fn begin(
     let Some(start) = start else {
         return Ok(Some(Vec::new()));
     };
-    let enough = mix.materials.iter().all(|&(kind, amount)| {
+    let enough = mix.takes(item).into_iter().all(|(kind, amount)| {
+        let plain = |held: &&Item| held.enchant == 0 && held.state.crystals.is_empty();
         let held = bag.iter().filter(|held| held.template == kind);
+        let held = held.filter(|held| kind == item || plain(held));
         held.map(|held| u64::from(held.amount)).sum::<u64>() >= u64::from(amount)
     });
     if !enough {
@@ -122,7 +123,7 @@ pub(super) async fn finish(
     if mix.chance < 1.0 {
         outcomes.push(failed);
     }
-    let tool = takes(mix, item).then_some((item, instance));
+    let tool = mix.uses_start.then_some((item, instance));
     let (materials, given) = (mix.materials.clone(), goods.clone());
     let combined = with_database(db.clone(), move |store| {
         store
@@ -148,6 +149,10 @@ pub(super) async fn finish(
                 "SMT_ITEM_MIX_FAILED"
             };
             frames.extend(system_message(message, &[])?);
+            let motion = mix.ends[usize::from(!succeeded)];
+            if motion != 0 {
+                frames.push(play(visit, motion)?);
+            }
             Ok((succeeded, frames))
         }
     }
