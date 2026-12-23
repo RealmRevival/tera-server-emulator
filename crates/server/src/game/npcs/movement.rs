@@ -67,7 +67,7 @@ impl SpawnedNpc {
     }
 
     /// Whether it never leaves its place: a thing, or a monster authored without a run speed.
-    fn is_rooted(&self) -> bool {
+    pub(super) fn is_rooted(&self) -> bool {
         self.template.run_speed <= 0 || self.is_thing()
     }
 
@@ -215,14 +215,16 @@ impl SpawnedNpc {
         if self.in_conversation(online, now) || self.presentation.fixed_pose {
             return;
         }
-        if self.is_thing() || self.template.walk_speed <= 0 {
-            return;
-        }
         if self.template.behavior.random_move.is_some() {
             self.wander(online, now);
-        } else {
+        } else if self.strolls() {
             self.patrol(online, now);
         }
+    }
+
+    /// Whether it walks about in peace. Without a walk speed it stays, with its motions.
+    fn strolls(&self) -> bool {
+        self.template.walk_speed > 0 && !self.is_thing()
     }
 
     fn maybe_balloon(&mut self, online: &Online, now: Instant) {
@@ -295,8 +297,12 @@ impl SpawnedNpc {
             return;
         }
         self.next_patrol_at = Some(now + interval);
+        let strolls = self.strolls();
         let rng = &mut self.wander_rng;
         if rng.unit() < f64::from(spec.move_probability) {
+            if !strolls {
+                return;
+            }
             let span = (spec.max_distance - spec.min_distance).max(0.0);
             let step = spec.min_distance + span * rng.unit() as f32;
             let angle = rng.unit() as f32 * std::f32::consts::TAU;
@@ -385,7 +391,10 @@ impl SpawnedNpc {
         target_xyz: [f32; 3],
         attack_range: f32,
     ) -> bool {
-        if self.is_rooted() || self.is_bound(online) {
+        if self.is_rooted() {
+            return self.waits_in_vain(target_xyz);
+        }
+        if self.is_bound(online) {
             return false;
         }
         let now = Instant::now();
@@ -463,6 +472,37 @@ impl SpawnedNpc {
             Step::Waiting => {}
         }
         false
+    }
+
+    /// Whether a monster that stands gives up its target. It cannot come nearer, so somebody out
+    /// of its reach alone is no reason: an archer may stand there. If nobody can walk between
+    /// them either, as with another storey, it gives up in the time others do.
+    fn waits_in_vain(&mut self, target_xyz: [f32; 3]) -> bool {
+        let now = Instant::now();
+        if self.is_thing() || self.path_retry_at.is_some_and(|at| now < at) {
+            return false;
+        }
+        self.path_retry_at = Some(now + PATH_RETRY);
+        let distance = dist_sq_3d(self.xyz, target_xyz).sqrt();
+        let zone = self.space.zone_id();
+        let apart = distance > self.longest_reach() && self.is_out_of_reach(distance, now) && {
+            let ground = terrain::ground_below(zone, target_xyz).unwrap_or(target_xyz[2]);
+            let goal = [target_xyz[0], target_xyz[1], ground];
+            match terrain::find_path(zone, self.xyz, goal) {
+                Search::Found(_) => false,
+                Search::NoWay => true,
+                Search::Later => {
+                    self.path_retry_at = None;
+                    return false;
+                }
+            }
+        };
+        self.path_failures = if apart { self.path_failures + 1 } else { 0 };
+        let gives_up = self.path_failures >= PATH_FAILURES_TO_RETURN;
+        if gives_up {
+            self.path_failures = 0;
+        }
+        gives_up
     }
 
     pub(super) fn flee(&mut self, online: &Online, target: [f32; 3], remaining: f32) -> f32 {
@@ -557,6 +597,72 @@ mod tests {
         npc.returning = true;
         npc.step_home(&online);
         assert!(!npc.returning && npc.xyz == [0.0; 3]);
+    }
+
+    #[test]
+    fn a_monster_without_a_run_speed_fights_on_instead_of_fleeing() {
+        for (run_speed, flees) in [(160, 1_000.0), (0, 0.0)] {
+            let (mut registry, _, id) = monster([0.0, 0.0, 0.0]);
+            let npc = registry.npcs.get_mut(&id).unwrap();
+            npc.template.run_speed = run_speed;
+            npc.template.behavior.combat_ai = Some(
+                serde_json::from_str(
+                    r#"{"attacks": [],
+                        "flee": {"healthRatio": 0.2, "probability": 1.0, "distance": 1000.0}}"#,
+                )
+                .unwrap(),
+            );
+            npc.hp = npc.max_hp / 10;
+            npc.check_flee();
+            assert_eq!(npc.combat_ai.flee_remaining, flees);
+        }
+    }
+
+    #[test]
+    fn a_monster_that_stands_gives_up_only_whom_nobody_can_reach_on_foot() {
+        // Far away on the same floor, in reach, and on a storey no way leads to.
+        for (target, gives_up) in [
+            ([-600.0, 0.0, 0.0], false),
+            ([-40.0, 0.0, 0.0], false),
+            ([-1_250.0, -1_250.0, 300.0], true),
+        ] {
+            let (mut registry, players, id) = monster([0.0, 0.0, 0.0]);
+            let npc = registry.npcs.get_mut(&id).unwrap();
+            npc.template.run_speed = 0;
+            let online = players.lock();
+            let mut gave_up = false;
+            for _ in 0..5 {
+                npc.path_retry_at = None;
+                gave_up |= npc.chase(&online, target, 60.0);
+            }
+            assert_eq!(gave_up, gives_up, "{target:?}");
+        }
+    }
+
+    #[test]
+    fn a_monster_without_a_walk_speed_plays_its_idle_motions_where_it_stands() {
+        let (mut registry, players, id) = monster([0.0, 0.0, 0.0]);
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        npc.template.walk_speed = 0;
+        let online = players.lock();
+        let now = Instant::now();
+        let motions = |walks: u8, plays: u8| {
+            format!(
+                r#"{{"checkIntervalMs":500,"moveProbability":{walks},"minDistance":50,
+                    "maxDistance":90,"radius":200,"socialProbability":{plays},"socials":[7]}}"#
+            )
+        };
+        let before = npc.wander_rng.0;
+        npc.template.behavior.random_move = serde_json::from_str(&motions(0, 1)).unwrap();
+        for second in 0..5 {
+            npc.idle(&online, now + Duration::from_secs(second));
+        }
+        assert_ne!(npc.wander_rng.0, before, "it never chose a motion");
+        npc.template.behavior.random_move = serde_json::from_str(&motions(1, 0)).unwrap();
+        for second in 5..10 {
+            npc.idle(&online, now + Duration::from_secs(second));
+        }
+        assert!(npc.wander_target.is_none() && npc.xyz == [0.0; 3]);
     }
 
     #[test]

@@ -420,6 +420,7 @@ pub(super) fn share_aggro(
             if npc.game_id == share.from
                 || !npc.alive
                 || npc.returning
+                || npc.is_thing()
                 || npc.template.is_villager
                 || debug_passive(npc.template.key)
             {

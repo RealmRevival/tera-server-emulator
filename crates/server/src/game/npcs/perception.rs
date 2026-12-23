@@ -66,6 +66,10 @@ impl SpawnedNpc {
     ) {
         // Alert & aggressive perception when idle.
         let _perception = emu_telemetry::scope!("npc.tick.npcs.perception");
+        // A door sees nobody.
+        if self.is_thing() {
+            return;
+        }
         if self.aggro_target.is_none()
             && !self.ai_off
             && !self.returning

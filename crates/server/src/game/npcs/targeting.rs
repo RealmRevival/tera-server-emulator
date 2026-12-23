@@ -14,11 +14,24 @@ pub struct NpcTargetInfo {
 /// Radius of a body the catalog has no hit cylinders of.
 const UNKNOWN_BODY: f32 = 30.0;
 
+impl SpawnedNpc {
+    /// Whether it is alive and fights. A thing counts as fighting for the events alone: it can
+    /// hold nobody in a fight.
+    pub(super) fn is_embattled(&self) -> bool {
+        self.alive && self.state == NpcStatus::Combat && !self.is_thing()
+    }
+}
+
 impl NpcRegistry {
     pub fn has_aggro_on(&self, char_id: i32) -> bool {
         self.npcs
             .awake()
-            .any(|npc| npc.alive && npc.aggro_target == Some(char_id))
+            .any(|npc| npc.alive && npc.aggro_target == Some(char_id) && !npc.is_thing())
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_embattled(&self, space: WorldSpace) -> bool {
+        self.npcs.within(space).any(SpawnedNpc::is_embattled)
     }
 
     /// Whether a living NPC has the player on its hate list.

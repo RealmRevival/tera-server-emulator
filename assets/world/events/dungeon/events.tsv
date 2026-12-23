@@ -5088,7 +5088,7 @@ chances	repeat	tasks[]	trigger	trigger.eliminate	trigger.eliminateAll	trigger.el
 	true	1												502																							9710
 	true	1												503																							9710
 	true	1												504																							9710
-	true	10																			710	6001															9710
+	true	12																			710	6001															9710
 	true	17																			710	1000															9710
 	true	20																710	1000	0.0																	9710
 	true	1																710	6002	98.0																	9710
@@ -5134,7 +5134,7 @@ chances	repeat	tasks[]	trigger	trigger.eliminate	trigger.eliminateAll	trigger.el
 	true	4												319																							9710
 	true	3																					710	6002	"combat"												9710
 	true	2																					710	2000	"combat"												9710
-	true	10																			710	6002															9710
+	true	12																			710	6002															9710
 	true	17																			710	2000															9710
 	true	18																710	2000	0.0																	9710
 	true	4																					710	3000	"combat"												9710

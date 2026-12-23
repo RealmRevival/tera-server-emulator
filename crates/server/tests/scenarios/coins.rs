@@ -464,6 +464,8 @@ async fn an_npc_leads_back_into_the_paid_copy_of_the_party() {
 
     go(&mut alice, 5, OUTSIDE).await;
     let guide = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    // Nobody is teleported out of a fight.
+    while alice.receive_next::<S_USER_STATUS>().await.Status != 0 {}
     ask(&mut alice, guide).await;
     assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, LOK);
     arrive(&mut alice).await;

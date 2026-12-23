@@ -39,7 +39,8 @@ pub(super) fn selected(menu: TravelMenu) -> io::Result<Vec<u8>> {
 }
 
 /// Turns the menu into the page of the teleport list `list`. `None` when nothing on it can be
-/// chosen: destinations of a festival show only while it runs, and none does.
+/// chosen: destinations of a festival show only while it runs, and none does, and those whose
+/// place nobody knows never do.
 pub(super) fn open_list(
     catalog: &RuntimeCatalog,
     visit: &mut Visit,
@@ -48,7 +49,8 @@ pub(super) fn open_list(
 ) -> io::Result<Option<Vec<u8>>> {
     let mut choices = Vec::new();
     let mut buttons = Vec::new();
-    for &entry in tera_assets::teleport_list(list) {
+    let known = tera_assets::teleport_list(list).iter();
+    for &entry in known.filter(|entry| entry.place.is_some()) {
         let Some(destination) = catalog
             .teleport_destination(entry.destination)
             .filter(|destination| destination.is_offered())
@@ -104,6 +106,9 @@ pub(super) async fn depart(
 ) -> io::Result<Vec<Vec<u8>>> {
     if visit.combat.active_skill_id().is_some() {
         return system_message("SMT_CANNOT_MAKE_CONTRACT", &[]);
+    }
+    if visit.combat.in_combat() {
+        return system_message("SMT_CANNOT_TELEPORT_DURING_BATTLE", &[]);
     }
     let Some(destination) = catalog.teleport_destination(entry.destination) else {
         return Ok(Vec::new());

@@ -63,7 +63,7 @@ impl SpawnedNpc {
         };
         let chosen_skill = match chosen {
             Chosen::Act(NpcAiAction::Flee(distance)) => {
-                self.combat_ai.flee_remaining = distance;
+                self.start_flight(distance);
                 return true;
             }
             Chosen::Act(NpcAiAction::Social(social_id)) => {

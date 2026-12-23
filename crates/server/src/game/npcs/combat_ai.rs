@@ -631,6 +631,19 @@ impl SpawnedNpc {
             .collect()
     }
 
+    /// How far the skill of its pattern reaches that reaches farthest.
+    pub(super) fn longest_reach(&self) -> f32 {
+        self.reaches().into_iter().fold(0.0, f32::max)
+    }
+
+    /// Starts to run away over `distance`. A monster that never leaves its place fights on, as it
+    /// would never get there.
+    pub(super) fn start_flight(&mut self, distance: f32) {
+        if !self.is_rooted() {
+            self.combat_ai.flee_remaining = distance;
+        }
+    }
+
     pub(super) fn check_flee(&mut self) {
         if self.combat_ai.flee_checked || self.combat_ai.flee_remaining > 0.0 {
             return;
@@ -645,7 +658,7 @@ impl SpawnedNpc {
         {
             self.combat_ai.flee_checked = true;
             if self.wander_rng.unit() < f64::from(flee.probability) {
-                self.combat_ai.flee_remaining = flee.distance;
+                self.start_flight(flee.distance);
             }
         }
     }

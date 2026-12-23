@@ -201,7 +201,7 @@ impl NpcRegistry {
                 continue;
             };
             let mut there = self.npcs.within(space).filter(|npc| npc.alive);
-            if there.clone().any(|npc| npc.state == NpcStatus::Combat) {
+            if there.clone().any(SpawnedNpc::is_embattled) {
                 cleared.fought_at = now;
             }
             let boss_left = there.any(|npc| {

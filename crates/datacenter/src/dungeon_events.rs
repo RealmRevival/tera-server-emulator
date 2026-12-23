@@ -696,6 +696,15 @@ impl DungeonEvents {
         self.placed.get(&zone).map_or(&[], Vec::as_slice)
     }
 
+    /// Everybody who stands in a dungeon from the start, with the dungeon.
+    pub fn standing_npcs(&self) -> impl Iterator<Item = (i32, QuestNpc)> {
+        self.placed.iter().flat_map(move |(&zone, territories)| {
+            let territories = territories.iter().filter_map(|&id| self.territory(id));
+            let rows = territories.flat_map(|territory| &territory.npcs);
+            rows.map(move |row| (zone, row.npc.key()))
+        })
+    }
+
     /// The territories of `zone` whose NPCs only its spawn steps bring.
     pub fn event_only_territories(&self, zone: i32) -> Vec<&EventTerritory> {
         let mut seen = std::collections::HashSet::new();

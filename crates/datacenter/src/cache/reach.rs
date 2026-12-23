@@ -39,8 +39,17 @@ impl RuntimeCatalog {
         ways.extend(self.villages().iter().map(|town| (None, town.continent)));
         let doors = tera_assets::doors().iter();
         ways.extend(doors.map(|door| (Some(door.zone), door.to_zone)));
-        for (continent, spawn) in self.combat.all_spawns() {
-            let npc = spawn.npc;
+        // The NPCs of the client's map, and those that stand in a dungeon from the start.
+        let events = self.combat.dungeon_events();
+        let standing = events.standing_npcs().filter(|&(continent, npc)| {
+            let own = self.combat.hunting_zones(continent);
+            own.contains(&npc.hunting_zone_id)
+        });
+        let mapped = self
+            .combat
+            .all_spawns()
+            .map(|(zone, spawn)| (zone, spawn.npc));
+        for (continent, npc) in mapped.chain(standing) {
             match tera_assets::travel_menu(npc.hunting_zone_id, npc.template_id) {
                 Some(TravelMenu::Teleport(list)) => {
                     let known = tera_assets::teleport_list(list).iter();
@@ -92,5 +101,26 @@ mod tests {
         let entrance = [(Some(7001), 9087)];
         let open = reached(&ways(&[&towns, &closed, &entrance]));
         assert!(open.contains(&9087) && open.contains(&9088));
+    }
+
+    #[test]
+    #[ignore = "requires a local GF catalog"]
+    fn a_teleporter_that_stands_in_a_dungeon_is_a_way() {
+        let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+        let path = path.unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data")
+        });
+        let mut catalog = RuntimeCatalog::load(&path).unwrap();
+        catalog.load_embedded_world_content().unwrap();
+        let ways = catalog.ways();
+        for way in [(Some(9714), 9713), (Some(9714), 7005), (Some(9087), 7001)] {
+            assert!(ways.contains(&way), "{way:?}");
+        }
+        let open = catalog.reachable_continents();
+        println!(
+            "9714 open: {}, 9713 open: {}",
+            open.contains(&9714),
+            open.contains(&9713)
+        );
     }
 }

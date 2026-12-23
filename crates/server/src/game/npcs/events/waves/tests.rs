@@ -774,6 +774,40 @@ fn a_thing_takes_hits_without_moving_and_its_end_counts() {
     }
 }
 
+/// It notices nobody, and hitting it keeps neither the player in a fight nor a cleared dungeon open.
+#[test]
+fn a_thing_holds_nobody_in_a_fight() {
+    for thing in [false, true] {
+        let mut scene = Scene::new(&[], &[territory(1, "", &[npc(6000, 120, "")])]);
+        scene.spawn(1);
+        let [id] = scene.living(1)[..] else {
+            panic!("one device");
+        };
+        let device = scene.registry.npcs.get_mut(&id).unwrap();
+        device.template.obstacle = thing;
+        device.template.behavior.aggressive = true;
+        device.template.behavior.aggro_radius = 500.0;
+        device.template.behavior.alert_radius = 500.0;
+        let heading = device.heading;
+        let usage = crate::fallbacks::Usage::default();
+        let online = &mut scene.players;
+        let player = online.lock().players.get(&1).unwrap().visible_npcs.len();
+        assert_eq!(player, 0);
+        online.lock().players.get_mut(&1).unwrap().visible_npcs = [id].into();
+        for _ in 0..3 {
+            scene.registry.tick(&scene.players, &usage, None);
+        }
+        let device = &scene.registry.npcs[&id];
+        assert_eq!(device.heading == heading, thing);
+        assert_eq!(device.state == NpcStatus::Peace, thing);
+        scene.registry.apply_damage(SPACE, id, 1, 10).unwrap();
+        // The fight itself goes on: events wait for it.
+        assert!(scene.registry.npcs[&id].state == NpcStatus::Combat);
+        assert_eq!(scene.registry.has_aggro_on(1), !thing);
+        assert_eq!(scene.registry.is_embattled(SPACE), !thing);
+    }
+}
+
 #[test]
 fn summons_belong_to_the_territory_unless_they_leave_with_their_summoner() {
     let mut scene = Scene::new(

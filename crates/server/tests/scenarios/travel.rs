@@ -465,11 +465,11 @@ async fn pick(client: &mut TestClient, actor: u64, label: &str) -> S_DIALOG {
 }
 
 #[tokio::test]
-async fn an_npc_teleports_for_a_fare_and_refuses_what_it_cannot() {
+async fn an_npc_teleports_for_a_fare_and_offers_what_it_can() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = bag(&path);
-    // 469:5000 offers two destinations; nothing tells where the second lies.
+    // 469:5000 has two destinations; nothing tells where the second lies.
     let catalog = villagers(
         &temp,
         &[(469, 5000)],
@@ -498,18 +498,8 @@ async fn an_npc_teleports_for_a_fare_and_refuses_what_it_cannot() {
         .collect();
     assert_eq!(
         buttons,
-        [("@rgn:1", 46_990_001, 1), ("@rgn:2", 46_990_002, 2)]
-    );
-
-    // The unknown place is refused with a line of chat.
-    alice.send(destination(&page, 1)).await;
-    alice.receive::<S_DIALOG_CLOSE>().await;
-    assert!(
-        alice
-            .receive::<S_CHAT>()
-            .await
-            .Message
-            .contains("not known")
+        [("@rgn:1", 46_990_001, 1)],
+        "nobody knows where the second lies"
     );
 
     // Neither the item nor enough money: nothing is taken, and the player stays.
@@ -540,6 +530,35 @@ async fn an_npc_teleports_for_a_fare_and_refuses_what_it_cannot() {
         (7001, [22_598.0, 10_206.0, 6_638.0])
     );
     assert_eq!(db.lock().money(1).unwrap(), 10_000);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_npc_teleports_nobody_out_of_a_fight() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = bag(&temp.path().join("test.db"));
+    let catalog = villagers(
+        &temp,
+        &[(469, 5000)],
+        r#"[{"Id":46990001,"Continent":7001,"Name":"@rgn:1","Dungeon":false,"Conditions":[]}]"#,
+    );
+    let (address, server) = host_test_world(db, catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    alice.send(strike()).await;
+    alice.receive_next::<S_ACTION_END>().await;
+    pick(&mut alice, actor, "Teleport").await;
+    let page = alice.receive_next::<S_DIALOG>().await;
+    let answer = C_DIALOG {
+        Id: page.Id,
+        Index: 1,
+        ..Default::default()
+    };
+    alice.send(answer).await;
+    alice.receive_next::<S_DIALOG_CLOSE>().await;
+    let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+    assert_eq!(refusal, message("SMT_CANNOT_TELEPORT_DURING_BATTLE"));
     drop(alice);
     server.await.unwrap();
 }
