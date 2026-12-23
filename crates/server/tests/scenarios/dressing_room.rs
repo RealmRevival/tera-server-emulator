@@ -14,6 +14,8 @@ const HIGH_RANK: u32 = 200_531;
 const HIDDEN: u32 = 200_532;
 /// Belongs to an event.
 const EVENT: u32 = 200_533;
+/// For Lancers only.
+const LANCER: u32 = 200_534;
 const PRICE: i32 = 1_200;
 
 fn fixture(directory: &Path, points: i32) -> (Database, Arc<RuntimeCatalog>) {
@@ -23,7 +25,8 @@ fn fixture(directory: &Path, points: i32) -> (Database, Arc<RuntimeCatalog>) {
     write(
         "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},
-            "max_stacks":{"200530":1},"lifetimes":{"200530":259200},"event_items":[200533]}"#,
+            "max_stacks":{"200530":1},"lifetimes":{"200530":259200},"event_items":[200533],
+            "wearers":{"200534":[2,0,0,1]}}"#,
     );
     write(
         "vanguard.json",
@@ -37,7 +40,8 @@ fn fixture(directory: &Path, points: i32) -> (Database, Arc<RuntimeCatalog>) {
             "200530":{"Price":1200,"Grade":6,"DressingRoom":true},
             "200531":{"Price":1200,"Grade":7,"DressingRoom":true},
             "200532":{"Price":100,"Grade":6},
-            "200533":{"Price":100,"Grade":6,"DressingRoom":true}}}]"#,
+            "200533":{"Price":100,"Grade":6,"DressingRoom":true},
+            "200534":{"Price":100,"Grade":6,"DressingRoom":true}}}]"#,
     );
     (db, Arc::new(RuntimeCatalog::from_cache(directory).unwrap()))
 }
@@ -81,7 +85,8 @@ async fn the_dressing_room_sells_costumes_for_vanguard_points() {
     let start = state(&db);
 
     // Nothing is for sale before it opens.
-    assert!(buy(&mut alice, ROBE).await.is_empty());
+    let refused = |frames: &[Vec<u8>]| says(frames, "SMT_STYLESHOP_BUY_ERROR");
+    assert!(refused(&buy(&mut alice, ROBE).await));
     alice
         .send(C_REQUEST_CONTRACT {
             Type: DRESSING_ROOM,
@@ -98,10 +103,10 @@ async fn the_dressing_room_sells_costumes_for_vanguard_points() {
         .find(|frame| field_u16(frame, 2).unwrap() == kind)
         .unwrap();
     let head = [4, 6].map(|offset| field_u16(list, offset).unwrap());
-    assert_eq!(head, [2, 8]);
+    assert_eq!(head, [3, 8]);
     let next = field_u16(list, 10).unwrap() as usize;
     // 36 bytes and the end of an empty text.
-    assert_eq!((next, list.len()), (8 + 38, 8 + 2 * 38));
+    assert_eq!((next, list.len()), (8 + 38, 8 + 3 * 38));
     assert_eq!(
         (at(list, 8 + 10), at(list, next + 10)),
         (ROBE as i32, HIGH_RANK as i32)
@@ -109,8 +114,10 @@ async fn the_dressing_room_sells_costumes_for_vanguard_points() {
     assert_eq!((at(list, 8 + 31), list[8 + 26]), (2, 0));
 
     for item in [HIDDEN, EVENT, 98_309, 0, u32::MAX] {
-        assert!(buy(&mut alice, item).await.is_empty(), "{item}");
+        assert!(refused(&buy(&mut alice, item).await), "{item}");
     }
+    let frames = buy(&mut alice, LANCER).await;
+    assert!(says(&frames, "SMT_BATTLE_USE_ITEM_DISABLE_CLASS"));
     assert!(says(
         &buy(&mut alice, HIGH_RANK).await,
         "SMT_CANNOT_BUY_REPUTATION_ITEM"
@@ -154,7 +161,7 @@ async fn the_dressing_room_sells_costumes_for_vanguard_points() {
         .await;
     let ended = alice.receive_next::<S_CANCEL_CONTRACT>().await;
     assert_eq!((ended.Type, ended.Id), (DRESSING_ROOM, contract.Id));
-    assert!(buy(&mut alice, ROBE).await.is_empty());
+    assert!(refused(&buy(&mut alice, ROBE).await));
     assert_eq!(state(&db).0, 5_000);
 
     drop(alice);

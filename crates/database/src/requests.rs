@@ -77,6 +77,8 @@ pub struct ReputationPay {
 pub struct ReputationPaid {
     pub reputation: i32,
     pub gained: i32,
+    /// Those above the maximum, which nobody gets.
+    pub lost: i32,
     pub points: i32,
 }
 
@@ -426,6 +428,7 @@ fn add_reputation(tx: &Transaction<'_>, owner: i32, pay: ReputationPay) -> Resul
     Ok(ReputationPaid {
         reputation: pay.reputation,
         gained: points - before,
+        lost: pay.points.max(0) - (points - before),
         points,
     })
 }

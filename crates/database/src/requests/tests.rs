@@ -131,10 +131,8 @@ fn items_without_room_come_by_mail_and_points_stop_at_the_cap() {
     let paid = store.report_request(1, TODAY, &report(&pay)).unwrap();
     let paid = paid.unwrap();
     assert_eq!((paid.items.bag.len(), paid.items.mailed.len()), (0, 2));
-    assert_eq!(
-        (paid.reputation[0].gained, paid.reputation[0].points),
-        (10, 100)
-    );
+    let points = paid.reputation[0];
+    assert_eq!((points.gained, points.lost, points.points), (10, 30, 100));
     // 55 copies are six stacks and the seventh item starts in the second mail too.
     let mails = store.list_parcels(1).unwrap();
     assert_eq!(mails.len(), 2);

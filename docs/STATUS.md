@@ -351,7 +351,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 ## Shops for reputation points (2026-12-23)
 
 - Merchants that take points open contract 49. Prices, the grade an item takes, the first grade and the most points come from the client data (`ReputationItem`, `ReputationSystem`; catalog format 121). Which merchant sells what is in `services/point_shops.tsv` and `services/shop_npcs.tsv`. For 22 goods the client data has a price but the tab is not known (`tab_known` is `no`): they stand in the first tab of the only shop of their reputation, or in the tab "Special" of the quartermaster. **Inferred.**
-- Shops: 609 Vanguard Initiative, glyph tokens and scrolls (183:2056, 183:2058); 6090 Vanguard Initiative, crystals (183:2057, 183:2059); 6160 Free Exodor (2000:60001, 2003:6000); 6170 Exodor Justicars (2000:60000).
+- Shops: 609 Vanguard Initiative (183:2056, 183:2058), where everything is held back for now; 6090 Vanguard Initiative, crystals (183:2057, 183:2059); 6160 Free Exodor (2000:60001, 2003:6000); 6170 Exodor Justicars (2000:60000).
 - Left out without a price in GF: 90168, 89787, 200940 to 200943 and 139096 to 139099 (609), 98681, 89739, 98676 and 206062 (616), 98681, 89738 and 98675 (617).
 - What the points of a day buy, with the 86 requests that are handed out, all with full pay. "Alone" needs item level 446, "in dungeons" a party from the matching window, item level 512 (524 at level 70) and all adventure coins of a day (1,440):
 
@@ -364,11 +364,11 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
   | Goods for Vanguard points | Points | Days at 65 to 69, alone | in dungeons | Days at 70, alone | in dungeons |
   | --- | ---: | ---: | ---: | ---: | ---: |
-  | Glyph token of a class | 300 | 2.7 | 1.0 | 6 | 0.4 |
+  | Held back: glyph token of a class | 300 | 2.7 | 1.0 | 6 | 0.4 |
   | Fine niveots, such as Focused or Savage | 400 | 3.6 | 1.3 | 8 | 0.5 |
   | Vyrsks, such as Powerful or Keen | 600 | 5.5 | 2.0 | 12 | 0.7 |
-  | Mahtnan Option Change Scroll, weapon | 2,000 | 18 | 6.6 | 40 | 2.5 |
-  | Mahtnan Option Change Scroll, armour | 1,000 | 9 | 3.3 | 20 | 1.2 |
+  | Held back: Mahtnan Option Change Scroll, weapon | 2,000 | 18 | 6.6 | 40 | 2.5 |
+  | Held back: Mahtnan Option Change Scroll, armour | 1,000 | 9 | 3.3 | 20 | 1.2 |
 
   | Goods for Exodor points | Points | Days at 68, 69 | Days at 70 |
   | --- | ---: | ---: | ---: |
@@ -378,12 +378,15 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | Skill Optimization Scrolls I and II (617) | 32 | 0.03 | 0.02 |
   | Held back: Tyrant's Soul (616), Lumikan's Horn Piece (617) | 9,600 | 9.6 | 5.5 |
 
-  The skill scrolls are cheap: one day at level 70 pays 35 of the best. That is the price in the client data. At another reputation (611, whose shop is not here) the same scrolls cost 1,000 to 4,000 points.
-- Unit tests cover the transaction, goods that do not fit, range and the extraction. Encrypted scenarios cover a purchase with the bytes of both windows, two commits at once, the next contract, too few points, a grade that is too low, goods that are not on offer, foreign contracts and requests of the other shop type, a full bag, walking away and the button of the request window. An ignored test finds a price for everything on offer in a local GF catalog. The windows are unverified on desktop.
+  A single skill scroll costs little, and one day at level 70 pays 35 of the best, but a class needs 9,625 of them for all its skills: about 82 days of both incomes. That is the price in the client data. At another reputation (611, whose shop is not here) the same scrolls cost 1,000 to 4,000 points.
+- Unit tests cover the transaction, goods that do not fit, range and the extraction. Encrypted scenarios cover a purchase with the bytes of both windows, two commits at once, the next contract, too few points, a grade that is too low, goods that are not on offer, foreign contracts and requests of the other shop type, a full bag, walking away and the button of the request window. Points above the maximum are lost, and the player is told. Ignored tests on a local GF catalog find a price for everything on offer, and a use: a crystal with an effect and gear with sockets for it, a material for gear, a scroll for a skill, a quest. Gear counts if placed monsters drop it or tokens buy it. The windows are unverified on desktop.
+- Held back are 71 of the 107 goods. The 13 glyph tokens lead to 255 glyphs that do nothing yet. The four Mahtnan scrolls work on 84 pieces of gear that only crafting and crates give, which the server does not have.
 
 ## Costumes for Vanguard points (2026-12-23)
 
 - The dressing room (contract 77) sells the 341 weapons and costumes that `StyleShopItemList` displays and that have a price in Vanguard points (`ReputationItem`), one with each request. They last 180 days from the purchase. **Confirmed by the client:** it takes the price from the points of reputation 609 for every product with sale type 2. **Inferred:** that all 341 are for sale; the server tells the client which are, and the client data has no such list.
+- **The same costumes are free in the TERA store of this server** (contract 63), which charges nothing for anything. That is a choice for this server, not how GF works. Whoever wants the prices to count has to close that store.
+- A purchase always gets an answer. A costume that the class, race or gender of the character cannot wear is refused, and so is any purchase of the dead.
 - Before, the dressing room offered nothing for sale.
 
   | Price | Goods | Days at 62 to 64 | At 65 to 69, alone | in dungeons | At 70, alone | in dungeons |

@@ -120,7 +120,7 @@ Read from the client's own packet writers and handlers; no desktop run has confi
 | `C_REQUEST_REPUTATION_STORE_TELEPORT` (12 bytes) | prefix only: the button of the request window |
 | `S_REQUEST_STYLE_SHOP_MARK_PRODUCTLIST` | products of the dressing room (contract 77), after `S_REQUEST_CONTRACT`; 36 bytes and a text each: text for the time before the sale, badge, item, begin of the sale (64-bit), price, a byte for "in preparation", discount in percent, sale type, an unknown byte |
 | `C_STYLE_SHOP_BUY_REPUTATION_ITEM` (16 bytes) | prefix, item |
-| `S_SUCCESS_STYLE_SHOP_BUY_REPUTATION_ITEM` | empty; the answer to a purchase. A refusal is only a system message |
+| `S_SUCCESS_STYLE_SHOP_BUY_REPUTATION_ITEM` | empty; the answer to a purchase. A refusal is only a system message. The client frees the window itself when it sends the purchase, so it waits for no answer (Confirmed); it locks the window only while its own question is open |
 
 Sale type 0 is the web shop with price and discount, 2 is for points: then the client ignores the price in the packet and reads `ReputationItem` for reputation 609.
 

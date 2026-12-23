@@ -77,8 +77,8 @@ impl Wearer {
         }
     }
 
-    /// The message that keeps the character from wearing an item, if any.
-    fn refusal(&self, item: Wearers) -> Option<&'static str> {
+    /// The message that keeps the character from ever wearing an item, if any.
+    fn unfit(&self, item: Wearers) -> Option<&'static str> {
         let missing = |set: u32, index: i32| {
             let bit = u32::try_from(index)
                 .ok()
@@ -89,14 +89,28 @@ impl Wearer {
             Some("SMT_BATTLE_USE_ITEM_DISABLE_RACE")
         } else if missing(item.classes, self.class) {
             Some("SMT_BATTLE_USE_ITEM_DISABLE_CLASS")
-        } else if self.level < item.level as i32 {
-            Some("SMT_BATTLE_WEAR_ITEM_DISABLE_LEVEL")
         } else if missing(item.genders, self.gender) {
             Some("SMT_CANNOT_USE_CHANGE_GENDER_ITEM")
         } else {
             None
         }
     }
+
+    /// The message that keeps the character from wearing an item now, if any.
+    fn refusal(&self, item: Wearers) -> Option<&'static str> {
+        self.unfit(item).or_else(|| {
+            (self.level < item.level as i32).then_some("SMT_BATTLE_WEAR_ITEM_DISABLE_LEVEL")
+        })
+    }
+}
+
+/// Why the class, race or gender of the character can never wear `template`, if so.
+pub(crate) fn not_for(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    template: u32,
+) -> Option<&'static str> {
+    Wearer::new(visit).unfit(catalog.items.wearers(template))
 }
 
 struct Inventory<'a> {

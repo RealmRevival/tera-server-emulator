@@ -40,6 +40,147 @@ impl RuntimeCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+    use tera_assets::effects::PassivityEffectType;
+
+    /// Merchants for points and for tokens, one of each shop.
+    const MERCHANTS: [(u16, u32); 8] = [
+        (183, 2058),
+        (183, 2059),
+        (2000, 60000),
+        (2003, 6000),
+        (411, 7002),
+        (230, 1016),
+        (63, 2951),
+        (29, 6101),
+    ];
+
+    /// What placed monsters drop, and what tokens among that or from quests buy.
+    fn within_reach(catalog: &RuntimeCatalog) -> HashSet<u32> {
+        let mut found = HashSet::new();
+        for (_, spawn) in catalog.combat.all_spawns() {
+            if let Some(npc) = catalog.combat.npc(spawn.npc) {
+                let bags = npc.loot_bags.iter().flat_map(|bag| bag.items.iter());
+                found.extend(bags.map(|item| item.item_id));
+                found.extend(npc.loot.iter().flatten().map(|item| item.item_id));
+            }
+        }
+        for task in catalog.quests.values().flat_map(|quest| &quest.tasks) {
+            found.extend(task.granted_items.iter().map(|item| item.item_id));
+        }
+        let mut tokens: Vec<u32> = found.iter().copied().collect();
+        while let Some(token) = tokens.pop() {
+            let shop = tera_assets::token_shop(token);
+            let shop = shop.filter(|_| !catalog.items.is_event_item(token));
+            for &(item, _) in shop
+                .iter()
+                .flat_map(|shop| &shop.tabs)
+                .flat_map(|t| &t.goods)
+            {
+                if !catalog.items.is_event_item(item) && found.insert(item) {
+                    tokens.push(item);
+                }
+            }
+        }
+        found
+    }
+
+    /// What a player can do with `item` on this server, if anything.
+    fn use_of(catalog: &RuntimeCatalog, reach: &HashSet<u32>, item: u32) -> Option<&'static str> {
+        let items = &catalog.items;
+        let level = |item| items.wearers(item).level;
+        let gear = |fits: &dyn Fn(u32) -> bool| reach.iter().any(|&item| fits(item));
+        if let Some(shop) = tera_assets::token_shop(item) {
+            let mut goods = shop.tabs.iter().flat_map(|tab| &tab.goods);
+            let all = goods.all(|&(item, _)| use_of(catalog, reach, item).is_some());
+            return all.then_some("token");
+        }
+        if let Some(crystal) = items.crystal(item) {
+            let works = crystal.passivities.iter().any(|id| {
+                let effect = catalog.passivities.get(id);
+                let effect = effect.and_then(|e| PassivityEffectType::from_id(e.r#type));
+                effect.is_some_and(PassivityEffectType::implemented)
+            });
+            let socket = |gear: u32| {
+                let slot = items.slot(gear).unwrap_or(0);
+                items.sockets(gear) > 0
+                    && crystal.part.slots().contains(&slot)
+                    && level(gear) >= level(item)
+            };
+            return (works && gear(&socket)).then_some("crystal");
+        }
+        if items.slot(item).is_some() {
+            return Some("worn");
+        }
+        if let Some(token) = catalog.option_changes.token(item) {
+            return gear(&|gear| token.group(gear).is_some()).then_some("options");
+        }
+        let polishes = |class| {
+            catalog.class_polishings(class).any(|polishing| {
+                let mut paid = polishing.effects.iter().flat_map(|effect| &effect.items);
+                let mut scrolls = polishing.scrolls.iter();
+                paid.any(|paid| paid.item_id == item) || scrolls.any(|s| s.item_id == item)
+            })
+        };
+        if tera_assets::skill_polishing_item(item).is_some() || (0..13).any(polishes) {
+            return Some("skills");
+        }
+        if items.use_effect(item).is_some() {
+            return Some("used");
+        }
+        let has = |list: &[(u32, u32)]| list.iter().any(|&(material, _)| material == item);
+        let upgrades = |gear| {
+            let enchant = items.enchant_row(gear).is_some_and(|(row, most)| {
+                (0..most)
+                    .filter_map(|at| tera_assets::enchant_step(row, at))
+                    .any(|step| has(&step.materials))
+            });
+            let repair = items.repair_row(gear).is_some_and(|row| {
+                (0..=15)
+                    .filter_map(|at| tera_assets::repair_cost(row, at))
+                    .any(|cost| has(&cost.materials))
+            });
+            enchant || repair
+        };
+        if gear(&upgrades) {
+            return Some("material");
+        }
+        let mut tasks = catalog.quests.values().flat_map(|quest| &quest.tasks);
+        let wanted = tasks.any(|task| task.objectives.iter().any(|o| o.item_id == item));
+        wanted.then_some("quest")
+    }
+
+    /// Nobody pays for something that does nothing on this server.
+    #[test]
+    #[ignore = "reads the runtime catalog of the client"]
+    fn everything_on_sale_has_a_use_that_players_can_reach() {
+        let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+        let path = path.unwrap_or_else(|| "../../data/game_data".into());
+        let mut catalog = RuntimeCatalog::load(&path).unwrap();
+        catalog.load_embedded_world_content().unwrap();
+        let reach = within_reach(&catalog);
+        let (mut uses, mut useless) = (BTreeMap::new(), Vec::new());
+        for (zone, template) in MERCHANTS {
+            let shop = tera_assets::merchant_shop(zone, template).unwrap();
+            for &(item, _) in shop.tabs.iter().flat_map(|tab| &tab.goods) {
+                match use_of(&catalog, &reach, item) {
+                    Some(name) => *uses.entry(name).or_insert(0) += 1,
+                    None => useless.push(item),
+                }
+            }
+        }
+        let vanguard = catalog.reputation(catalog.vanguard().reputation).unwrap();
+        for (&item, _) in vanguard.goods.iter().filter(|(_, good)| good.dressing_room) {
+            let worn = use_of(&catalog, &reach, item) == Some("worn");
+            if !worn || (0..13).all(|class| !catalog.items.fits_class(item, class)) {
+                useless.push(item);
+            }
+        }
+        assert!(useless.is_empty(), "{useless:?}; {uses:?}");
+        println!("{uses:?}");
+        // The option scrolls of Mahtnan's gear, which nobody can get, would not pass.
+        assert_eq!(use_of(&catalog, &reach, 4903), None);
+    }
 
     /// What the merchants sell exists in the client data, with a price that a character can hold.
     #[test]

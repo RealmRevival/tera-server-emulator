@@ -214,7 +214,7 @@ fn tokens_open_the_shop_that_takes_them() {
 }
 
 #[test]
-fn merchants_take_points_for_what_can_be_used() {
+fn merchants_take_points() {
     // Both quartermasters of Highwatch have the same shop, the crystal merchants another one.
     let shop = merchant_shop(183, 2058).unwrap();
     assert_eq!(merchant_shop(183, 2056), Some(shop));
@@ -224,7 +224,7 @@ fn merchants_take_points_for_what_can_be_used() {
     );
     assert_eq!(merchant_shop(183, 2059).unwrap().menu_id, 6090);
     // The client data has the prices.
-    assert_eq!((shop.price(97000), shop.price(98423)), (Some(0), None));
+    assert_eq!((shop.price(97000), shop.price(98423)), (None, None));
     assert_eq!(merchant_shop(183, 2045), None);
     // Every item stands once in its shop, whether it is held back or not.
     let mut seen = std::collections::HashSet::new();
@@ -238,7 +238,7 @@ fn merchants_take_points_for_what_can_be_used() {
             held += 1;
         }
     }
-    assert_eq!((sold, held), (53, 54));
+    assert_eq!((sold, held), (36, 71));
     let place = reputation_merchants_place();
     assert_eq!((place.min_level, place.zone_id), (65, 7031));
 }
