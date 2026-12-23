@@ -318,7 +318,8 @@ mod tests {
         for request in catalog.open_requests() {
             let quest = catalog.quest(request.quest_id).unwrap();
             let (_, hunts) = quest.tasks().split_last().unwrap();
-            for hunt in hunts {
+            // Fish are asked for without anybody to meet.
+            for hunt in hunts.iter().filter(|hunt| hunt.target_npcs().count() > 0) {
                 let there = hunt.target_npcs().any(|npc| met.contains(&npc));
                 assert!(there, "{}", request.id);
             }

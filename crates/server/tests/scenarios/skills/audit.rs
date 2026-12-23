@@ -682,6 +682,14 @@ fn character(catalog: &RuntimeCatalog, class: i32, number: usize, path: &Path) -
         ..Default::default()
     };
     store.create("first", &new).unwrap();
+    // Reapers begin on an island of their own.
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .execute(
+            "UPDATE characters SET zone_id=5, x=16260.0, y=1253.0, z=-4410.0, heading=0",
+            [],
+        )
+        .unwrap();
     if number > 0 {
         rusqlite::Connection::open(path)
             .unwrap()

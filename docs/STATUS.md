@@ -466,8 +466,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 ## Shops for reputation points (2026-12-23)
 
 - Merchants that take points open contract 49. Prices, the grade an item takes, the first grade and the most points come from the client data (`ReputationItem`, `ReputationSystem`; catalog format 121). Which merchant sells what is in `services/point_shops.tsv` and `services/shop_npcs.tsv`. For 22 goods the client data has a price but the tab is not known (`tab_known` is `no`): they stand in the first tab of the only shop of their reputation, or in the tab "Special" of the quartermaster. **Inferred.**
-- Shops: 609 Vanguard Initiative, glyph tokens (183:2056, 183:2058); 6090 Vanguard Initiative, crystals (183:2057, 183:2059); 6160 Free Exodor (2000:60001, 2003:6000); 6170 Exodor Justicars (2000:60000).
-- Shops: 609 Vanguard Initiative (183:2056, 183:2058), two boxes, the rest is held back for now; 6090 Vanguard Initiative, crystals (183:2057, 183:2059); 6160 Free Exodor (2000:60001, 2003:6000); 6170 Exodor Justicars (2000:60000).
+- Shops: 609 Vanguard Initiative, glyph tokens and boxes (183:2056, 183:2058); 6090 Vanguard Initiative, crystals (183:2057, 183:2059); 6160 Free Exodor (2000:60001, 2003:6000); 6170 Exodor Justicars (2000:60000).
 - Left out without a price in GF: 90168, 89787, 200940 to 200943 and 139096 to 139099 (609), 98681, 89739, 98676 and 206062 (616), 98681, 89738 and 98675 (617).
 - What the points of a day buy, with the 86 requests that are handed out, all with full pay. "Alone" needs item level 446, "in dungeons" a party from the matching window, item level 512 (524 at level 70) and all adventure coins of a day (1,440):
 

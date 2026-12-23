@@ -2,6 +2,9 @@
 
 ## Latest changes
 
+- **2026-12-23 #125 to #148 are on `main`, and the roadmap was measured anew (catalog format 133; databases keep working)**: every pull request was checked on its own. The databases of all seven releases open with the server, and a local one keeps every row of its tables.
+  - Two tests on the real catalog had not followed the fishing request (98351, quest 983501), which has nobody to hunt; CI ignores them, so nobody saw it. The attack audit waited for Reapers on map 5, who begin on 7087 now; it puts everybody beside the monster. The query that sets the switches of a companion asks for its owner now; the server had only ever named the player's own.
+  - Figures are in `ROADMAP.md`. Finished and doubled entries are gone from it.
 - **2026-12-23 monsters that stood still fight (`combat/npc/borrowed_skills.tsv`, `QuestNpc::skill_lender`, `npc/combat_ai`; no catalog rebuild)**: 918 templates of monsters, 2,988 of the placed ones and all of Exodor, use the skills of another template of their zone. GF ships the skills but not the link, so they had none and no AI either.
   - Inferred: only monsters without skills of their own, or with the lender's skills at power 0, with the same body or model, and at most three levels apart. 1,281 placed fighters still hurt nobody, most because their skills are of type `instance`.
   - **Code that looks something up by a skill of a monster asks for `key.skill_lender()`**, and packets about its actions name that template. Its own values stay under its own key.

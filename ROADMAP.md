@@ -4,15 +4,15 @@ Open work for **tera-server-emulator** targeting **TERA Online PC (Gameforge EU 
 
 ## Priorities (audit of 2026-12-23)
 
-Measured on a catalog built from the GF client (format 95) with the server's own rules applied. "Can be finished" means that the giver and every target are placed and every task has a kind the server runs; it does not replace a playthrough.
+Measured on a catalog built from the GF client (format 133) with the server's own rules applied. "Can be finished" means that the giver and every target are placed and every task has a kind the server runs; it does not replace a playthrough.
 
 | Area | Measured | Gap |
 | --- | --- | --- |
-| Story missions | 191 of 269 can be finished with everything they require (format 123) | 44 missions stop on their own, below |
-| Side quests | 1,643 of 2,322 can be finished taken alone | Mostly givers and targets without a place in the world |
-| Quest tasks | 6,700 of 7,094 have a kind before the world stages restore more | 394, most of them movies, conditions and teleports that GF ships without their data |
-| Placed monsters | 1,895 templates: 1,852 with XP, 1,660 with combat AI, 1,305 with loot | AI is thinnest at level 71 and up (64 of 107) |
-| Client requests | 216 routed | 575 missing, most in commerce (91), PvP and matching (71), guilds (68) and items (67) |
+| Missions | All 147 of the main story run to their end in a test; 226 of all 269 can be finished taken alone | 43 stop, below. 70 more wait for the placeholder quests 9999 and 99999 ("Unavailable Quest"), so GF itself has closed them |
+| Side quests | 1,658 of 2,322 can be finished taken alone | 664: a target (449) or the giver (170) stands nowhere, or a task has no known kind |
+| Quest tasks | 6,849 of 7,094 have a kind | 245: conditions (78), Vanguard rewards (34), teleports (29), Dark Rifts (25), movies, minigames and others |
+| Monsters | On the map 1,895 templates: 1,852 with XP, 1,657 with combat AI, 1,305 with loot. With events and dungeons 7,056: 7,013, 5,006 and 2,217 | Loot in dungeons, and AI at level 71 and up (226 of 406) |
+| Client requests | 270 routed, 7 in part | 522 missing, most in guilds (67), commerce (66), PvP and matching (65), items (63), GM commands (46), and pets and mounts (46) |
 | Desktop checks | 0 of 98,798 marked in the [playtest register](docs/manual/README.md) | Apart from a few confirmed flows in [Status](docs/STATUS.md), such as Aldrey's shop, the results are headless |
 
 ### 1. Play the main story through
@@ -23,12 +23,10 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Simulate the fights of the story dungeons with one player of the fitting level in common gear; the walk wins every fight.
 - [ ] Object NPCs whose repeated skill does damage (48 placed ones) stand still, and 33 repeat a skill the catalog does not have.
 - [ ] Work object 76 (60416) spawns nothing: its distances are negative.
-
 - [ ] Walk the chain on the desktop, first of all the mission dungeons 9823, 9822, 9818, 9821 and 9826: their entrances, the escorts and the timed hunts (17206, 17207, 18115, 4801).
 - [ ] The client shows no remaining time for a timed task; the server only says so in chat. The field that carries it is unknown. A missed limit restarts the task instead of going back to an earlier one; `quest/return_tasks.tsv` names it for the quests of dungeons, but the script there has run already.
 - [ ] Markers stay above NPCs already visited in a round of visits; the quest tracker drops them.
-- [ ] The missions still stopped: class trainings and introductions without a giver (1301 to 1384), 401, 1509, 6367 to 6369 and 50540, then the event missions, and the fishing missions from 61902 on (dishes).
-- [ ] The missions still stopped: class trainings and introductions without a giver (1301 to 1384, the start of older characters), 6367 to 6369 and 50540, then the event and fishing missions.
+- [ ] The 43 missions still stopped: 25 class trainings and introductions of older characters without a giver (1301 to 1384), 6367 to 6369, 50540, 302601, the fishing missions 61903, 61907 and 61914, and ten events with minigames.
 
 ### 2. Prove it on the desktop
 
@@ -49,49 +47,33 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
   | 70, Kaia's Soul +9 | 4 to 13 | 10 to 36 | 2 to 10 hours (made for a party) |
 
   The 21 million per second expected before came from the best parties on servers of 2019 and 2020 with unknown gear; for this version no such number is known. Their high critical shares agree with our formula. Missing: the extra damage of EP. Open: quest gear ends far below what the level 70 zones ask for.
-- [ ] Then the three drafts that wait for it, in this order: #96 (full boss HP, class debuffs), #94 (room-wide attacks) and #95 (debuffs on monster stats and speed).
-- [x] Shields and other buffs that monsters give themselves; some boss mechanics depend on them.
 
 ### 4. Close the economy loophole
 
-- [x] Merchants buy what players find, and nothing that the free native store gives away or that quests hand out again.
 - [ ] Decide on the chances of the Sea of Honor Voyage Map and of the Diamonds of bosses, which outweigh all other loot. `STATUS.md` compares them with the money of Vanguard requests.
 - [ ] The 10 gold of every new character: limit how often characters are created and deleted, or what they can send away at first.
 
 ### 5. Largest missing systems
 
-- [x] The trade broker: offering, searching, buying, collecting, expiry and past sales.
 - [ ] The trade broker on desktop: all four tabs with two characters, the fee in the question, the mail of an offer that ended.
 - [ ] Item lifetimes on desktop: the time in the tooltip, an item that ends while worn, combining two, a riding skill for some days. Then end dates for the 759 event items, a permanent book over a timed skill, and the second check of the hours when a trade completes.
 - [ ] Masterwork gear: the state per item exists, but nothing fills, sends or grants it.
-- [x] Item lifetimes (`periodInMinute`, `linkSkillPeriodDay`), which also brought back 141 token shop offers.
-- [x] Vanguard requests: field hunts, Celestial Arena, daily limits, the weekly bonus and reputation points.
-- [x] Adventure coins: growth, the price of dungeon runs, items and the lobby.
 - [ ] Ways into the dungeons outside the story: 33 Vanguard requests wait for them.
 - [ ] Adventure coins on desktop: lobby, profile, a run, and the window for too few. The higher maximum of accounts with a benefit.
 - [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
-- [x] Shops that take reputation points.
-- [x] Merchants that take tokens.
-- [x] Costumes for Vanguard points in the dressing room.
-- [x] Glyphs: learned by level and item, points, checks on every request.
 - [ ] The 20 glyphs that do nothing yet (`docs/STATUS.md`): overcharge damage, thralls and totems, the HP of held charges, a perfect evasion.
 - [ ] Glyphs on desktop: the window, sets, a glyph item, the notice after a level.
 - [ ] Mystery merchants: a stock that changes, and limits per account.
 - [ ] Reputation shops on desktop: the dressing room, both windows of Highwatch, a second purchase, the button of the request window. Elite points, which many requests pay.
-- [x] Plants, ores and essences for everybody, with production points.
 - [ ] Gathering on desktop: the nodes in the world, the bar, the points, two players at one node. Then proficiency, the buff after a pick, kits, and items that restore points.
 - [ ] Crafting: designs, the recipe list, making items, proficiency and grades.
-- [ ] What nothing can use yet and shops hold back: boxes, cards, dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
-- [x] Boxes: contents by class, draws, the box window, mail for what finds no room.
 - [ ] Boxes on desktop: the window with one and with several boxes, a full bag, a box without a window. Boxes without known chances (21 of quests, two others) and boxes with a choice stay shut; rare finds are not announced yet.
 - [ ] What nothing can use yet and shops hold back: cards, dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
-- [x] Dungeons through the matching window: ready parties, matching by role, joining a running dungeon, their own copy, one entry per run and the way back.
 - [ ] Battlegrounds (over 70 quest tasks need battleground wins, 36 of them for Vanguard requests; the pool in `state/matching.rs` is ready for them), then raids.
-- [x] Fishing: rods, bait, the minigame, waiting, and the Angler merchants.
 - [ ] Fishing on desktop: the bait switch, the charge and where the bait lands, both ways to catch a fish, a second player who watches. Then the mission "Let's Go Fishing" at level 68.
 - [ ] The [Fishing] quests from 61902 on: they want dishes, so they wait for crafting. Besides, 61903 has a step without a known way on, and the givers of 61907 and 61914 stand nowhere.
-- [ ] Mounts and companions beyond summoning, and the rest of guilds.
+- [ ] Mounts beyond summoning, the rest of companions, and the rest of guilds.
 
 ## Release and sessions
 
@@ -129,7 +111,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Desktop IPC and the rest of the world bootstrap, including world reload and lobby return with two clients.
 - [ ] Custom catalog startup and setup error feedback in the launcher; the server options page, GM console, macros and pins.
 - [ ] The installer and the self-update flow of `tera-launcher`.
-- [x] Terrain, walls and NPC paths without a command line: the launcher builds them in the background.
 - [ ] Desktop check of that build: the row "Terrain and walls", Stop and Continue, and how the game runs meanwhile.
 
 ### Combat
@@ -179,7 +160,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
 - [ ] The companion window: adopting a store pet, the list, summoning, swapping and dismissing, its return after a map change and login, and the view from a second client. Then the switch for Auto-Loot, the energy that falls, and food by a right click.
-- [x] Pets loot, lose energy, leave at 0 and eat.
 - [ ] Companions beyond that: special storage, potions, eating by themselves, gathering and big fish, names, deleting, sorting and more storage; then partner skills, gifts, fusion, evolution and adventures.
 - [ ] Changing the bank page (`C_VIEW_WARE` has no send counter, unlike `C_PUT_WARE_ITEM` and `C_GET_WARE_ITEM`).
 - [ ] Sell loot and an enchanted weapon to a merchant: does the client show the same sum as the basket, and does it ask before the weapon and before gear with a crystal? If it does, gear with crystals can be sold.
@@ -212,33 +192,21 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Remaining per-skill abnormality conditions.
 - [ ] Skill polishing: the 18 options with a missing effect (list in `docs/STATUS.md`) and experience bonuses (`SkillPolishingExp` events and abnormality type 47).
 - [ ] Links of 22 abnormalities to a stat of the caster in periodic damage and healing, shields (227, 228) and damage multipliers (162); list in `docs/GF_115_DIFFERENCES.md`. The stats of a caster still around should count at every change of the holder's stats.
-- [x] Resurrection by skills, scrolls and Vow of Rebirth; skills that take debuffs off; Divine Charge.
 - [ ] Items that raise their own holder (`C_REVIVE_NOW` type 3), skills that take buffs off enemies, and the MP of the stages of other charges.
-- [ ] Abnormalities monsters put on themselves (shields, moods): the AI asks for them, and the works that depend on them never come.
-- [x] AI works with several possible next works, and triggers linked to a work.
 - [ ] AI for the bosses that have none (Kelsaik, Gardan, Lumikan, Hellen, Harnovog, Tormented Desolarus): they rotate through their avoidable attacks. The last one shares 14 skills with 759:1003, but three lack their shots and others ask for helpers his dungeon does not have, so he does not borrow that AI. GF names the steps and phases of their skills in `SkillData` (Gardan, Lumikan, Hellen). 3047:1000 and 3055:1000 borrow the AI of 427:2005.
 - [ ] Lethal monster skills with an unknown target condition (`unknown` in `combat/npc/hp_changes.tsv`), among them those of Lumikan, Gardan, Harnovog, Desolarus and Hellen; they need GF evidence.
 - [ ] Monster areas for everybody (`all`, `allExceptMe`) that strike the monster's own side without naming NPCs.
 - [ ] Projectiles of 12 placed monster skills whose behaviour is unknown (`unknown` in `combat/npc/projectiles.tsv`), the strikes of stages that play several times (GF does not ship which), and the size of projectile areas of enlarged monsters.
-- [x] Shots strike the targets of the client's crosshair (Fireball, arrows, the Mystic's basic attack).
-- [x] Shots strike each named target once, and only those on the way to the crosshair.
-- [x] All projectiles of player skills, from the client data, each with its own share of the power.
-- [ ] Damage of arrows and piercing shells that falls with the targets they went through (Penetrating Arrow).
-- [x] Pushes and pulls of skills, for monsters, players and duelists.
 - [ ] Pushes of about 430 skills of newer monsters whose direction is unknown.
 - [ ] Attacks that still hurt nobody: the Gunner's Bombardment (a place picked on the ground), the bounces of Arc Bomb, and projectiles that follow others (`followed`, `condition_hit`).
 - [ ] Charged shots start on the client's own request after `S_GRANT_SKILL`; the server still lets them go itself, without a crosshair.
-- [x] Monster skills that strike at every `Targeting@interval`, and the projectiles of monsters.
 - [ ] Walls that shelter from ordinary monster areas, and heights counted from the ground (GF ships neither flag; only the areas in `combat/npc/wide_areas.tsv` have them).
 - [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; shove immunity (287) and the equipment lock (338).
-- [ ] Cancel conditions of abnormalities the server does not raise yet: struck by a skill, a reaction starts, an own skill lands, HP shares, damage taken, party changes.
+- [ ] Cancel conditions of abnormalities the server does not raise yet: HP shares, damage taken and party changes.
 - [ ] `canHold` buffs that wait behind a stronger one of their kind, critical periodic damage, auras whose radius is unknown (226) and what changes a radius (314).
 - [ ] The buffs that unlock the remaining locked skill categories (Spinning Counter, Counterpunch, the Valkyrie combos and others); those skills stay usable without them.
-- [x] Parties, random places and respawns in event territories; events that wait for flags, territories and deaths; alternatives of an event.
-- [x] Event timers with names, both directions, stops and the display (`S_CONTENTS_TIMER`).
 - [ ] AI works that start event groups: 1,009 groups wait for works the AI tables lack, and 2,784 kinds of event NPCs have no AI profile. Skills that start events (`skill_events.tsv`) lack 54 groups.
 - [ ] Event groups that end when their NPC resets, dies or fights (`stopWhenReset`, `stopWhenDeath`, `stopWhenCombat`).
-- [x] Ordinary monsters of dungeons (`normal` territories).
 - [ ] Villagers, chests, traps and barricades of ordinary dungeon territories (about 2,900 places).
 - [ ] Spawn steps that send their NPCs at a target (`startAggro`, `targetNpcId`; 607 steps), and flocks (`Party@flock`).
 - [ ] Remaining scripted-event triggers (`npcPartBreak`, `questFail`, `phaseInitialize`, two-gauge `ggt`/`glt` comparisons) and steps (guides, work-object spawns, console events, rank and timer UI, `npcAi`).
@@ -248,34 +216,20 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Places that do not fit the geometry (`geometry_report`): 127 monsters that cannot leave their spawn, revive point on 156, scroll point on 7011, arrivals on 13, 3, 7021, 2000 and 9507.
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
 - [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
-- [x] Edge explosions of Scythe and Aerial Scythe, and 3.5% power per level above the learn level.
-- [x] Runemarks of the Valkyrie and Runeburst.
-- [x] Elements of the Sorcerer and the Fusion skills.
-- [x] Power of skills by the HP of their caster or target.
-- [x] Abnormalities at the start of a skill, and the cooldowns they start and reset.
-- [ ] Pulls and pushes of strikes (`Reaction/DynamicReaction`), which GF ships for 17 skills of players and 1,893 of monsters.
 - [ ] Debuffs that skills name for players alone (`AbnormalityOnPvp`).
 - [ ] Overcharge of charged skills, and the passive skills that strengthen it (14081, 16026).
 - [ ] Weak points for the Archer (Weakness Exposed).
 - [ ] Blocks by the punches of the Brawler, with perfect blocks (Concentrate, Pugilism Mastery).
 - [ ] Reclamation of the Valkyrie.
-- [x] Critical rates of whole skills, for monsters and in duels, and critical power against monsters (36).
 - [ ] Item options run headless; confirm the tooltip on desktop. Unidentified gear and the window that chooses options run headless too; confirm on desktop that a right click opens it, or players need "Identify all gear" or `/@identify_items` to wear that gear. Missing: a source of the item later choices cost (94412, "[Event] Special Companion Pass", an event currency), taking back a draw of a reroll token (contract 108, the tokens work headless), the second set (86, 87), merging (96), masterwork, the lines of the 234 items of `RandomEquipmentTemplate`, and passivity types 10 to 12, 14 to 16, 169, 213, 220, 226 and 232.
 - [ ] Binding of gear runs headless; confirm the question and the bar on desktop. Missing: unbinding (contract 75), and companion gear, for which the client asks for the same contract before `C_EQUIP_SERVANT_ITEM`.
 - [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 106 and 169, and crystal fusion (contract 70).
-- [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 51, 52 (regeneration), 105, 106, 201, 208, 224 and 225, and 102 with condition 18 (critical hits taken), and crystal fusion (contract 70).
-- [ ] The passivities of crystals, item options, randomly drawn enchant effects and masterwork gear, once items carry them. Crystals also need the rule that only the first passivity of a kind works.
+- [ ] Passivities of masterwork gear, once items carry them.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.
-- [x] Abnormalities on the attack, defence, critical stats, run and attack speed of monsters.
-- [x] Buffs monsters give themselves and their allies with their skills, and the knockdowns and damage that end abnormalities of players (conditions 2, 15, 21).
 - [ ] Changes of a monster's maximum HP (type 1; no boss of GF uses them), and dungeon events of monster skills that only spawn, kill or move something (57).
-- [x] The AI of a monster keeps its cooldowns when its target dies.
 - [ ] Lift `held_back` from the immunity of Kartunan (47701000) once his helper has its territory (42700019).
 - [ ] Rest of the monster AI: the last work of a pattern when none can run, the counter of monsters after a block of their own (414:8000), works of several monsters together, moves toward a target, and the share of moves between attacks.
-- [ ] Event territories whose NPCs stand in parties: 951 are missing, so events spawn nothing there, many bosses among them. Some place their NPCs by a formation that is not known yet.
-- [ ] Such stats for the bosses only GF has (no source).
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).
-- [ ] After #96: the 22 of 40 abnormalities that scale with a stat of the caster and are not in yet (periodic damage, healing, shields, damage multipliers).
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
 - [ ] Passivity conditions 11 and 21 on the kind of reaction (stagger, knockdown), abnormalities of the target, value 7 of the knockdown triggers (208), and the triggers 106, 107 (hits taken) and 206 (resurrection). Passivities of cards and EP.
 - [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
@@ -283,7 +237,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 ## Quests and world content
 
 - [ ] Remaining quest task kinds: battleground wins (`전장승리`, 76 GF condition tasks, needs battlegrounds), Dark Rift (`검은틈Task`), guardian missions and minigames. The other kinds run; what is left of them misses its data (see [Priorities](#1-play-the-main-story-through)).
-- [ ] Quest givers and targets without a place in the world (679 side quests cannot be finished, most for this reason). Sort out first which belong to retired content.
+- [ ] Quest givers and targets without a place in the world (664 side quests cannot be finished, most for this reason). Sort out first which belong to retired content.
 - [ ] Territory-triggered acceptance, timed expiry and reset.
 - [ ] Remaining movement tracker conflicts, missing territories, absolute-height fences and timed objectives.
 - [ ] NPC phase records with missing or incompatible GF quest references, as their quests gain support.
@@ -316,6 +270,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Engineering
 
+- [ ] The tests on a real catalog are ignored in CI, so they fall behind unseen: three of them had on 2026-12-23. Run them before every release (`cargo test --release -- --ignored` with `TERA_TEST_CATALOG`).
 - [ ] `ItemData@requiredClass` is stored twice in the catalog (`wearers` for gear, `class_masks` for looting); keep one.
 - [ ] Some scenarios (`abnormality_stats`) are reported to fail now and then on a loaded machine. Make timing-bound ones wait for events instead of elapsed time.
 - [ ] Port the encrypted combat-deadline benchmark client to Rust.

@@ -158,8 +158,9 @@ impl Store {
     ) -> Result<()> {
         let tx = self.connection.transaction()?;
         tx.execute(
-            "DELETE FROM companion_switches WHERE companion_id=?1",
-            [companion],
+            "DELETE FROM companion_switches WHERE companion_id IN
+             (SELECT id FROM owned_companions WHERE id=?1 AND character_id=?2)",
+            [companion, i64::from(owner)],
         )?;
         for ability in switches {
             tx.execute(
@@ -375,6 +376,8 @@ mod tests {
         db.set_companion_switches(1, id, &[31, 82]).unwrap();
         db.set_companion_switches(1, id, &[82, 41]).unwrap();
         assert_eq!(known(&db).switches, [41, 82]);
+        db.set_companion_switches(2, id, &[]).unwrap();
+        assert_eq!(known(&db).switches, [41, 82], "not those of someone else");
     }
 
     #[test]
