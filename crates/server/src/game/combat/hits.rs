@@ -182,6 +182,8 @@ pub(super) async fn resolve_skill_hits(
     let mut landed = false;
     // The strike met a target, hurt or not.
     let mut reached = false;
+    // The buff whose weak side a strike found.
+    let mut found_weakness = None;
     // Struck targets weighed by their size, for gains per target.
     let mut gain_weight = 0.0_f64;
     let mut struck_npcs: Vec<QuestNpc> = Vec::new();
@@ -434,7 +436,7 @@ pub(super) async fn resolve_skill_hits(
             });
             let thrown =
                 push.and_then(|push| npcs.lock().react(space, target_id, &push, false, &mut roll));
-            let notices = afflict(
+            let mut notices = afflict(
                 &npcs,
                 visit,
                 &debuffs,
@@ -473,7 +475,12 @@ pub(super) async fn resolve_skill_hits(
                     frames.push(frame);
                 }
             }
+            let begun = std::mem::take(&mut notices.begun);
             notices.send(visit, target_id, &mut frames);
+            if let Some((at, ..)) = npcs.lock().npc_body(space, target_id) {
+                let target = (target_id, at);
+                frames.extend(visit.receive_from_debuffs(&catalog, &begun, target, &mut roll)?);
+            }
             let size = Some(outcome.template.size);
             let shouted = visit.glyphs_without_a_blow(skill_categories, size).theirs;
             if !shouted.is_empty() {
@@ -555,6 +562,7 @@ pub(super) async fn resolve_skill_hits(
                 target_down,
                 target_airborne: ctx.airborne,
                 critical: false,
+                weak_side: false,
             });
         // Some skills grow stronger with the HP that they or their targets have lost.
         let by_hp = attack_ctx.as_ref().map_or(1.0, |attack| {
@@ -567,10 +575,16 @@ pub(super) async fn resolve_skill_hits(
         let mut defender = (spec.power > 0.0)
             .then(|| npcs.lock().defender(space, target_id, xyz))
             .flatten();
-        if crate::skill_effects::strikes_from_behind(&skill_effects, contact) {
+        let weakness = stood
+            .as_ref()
+            .and_then(|&(at, ..)| visit.finds_weakness((target_id, at), skill_categories));
+        found_weakness = found_weakness.or(weakness);
+        if weakness.is_some() || crate::skill_effects::strikes_from_behind(&skill_effects, contact)
+        {
             let back = crate::damage::Direction::Back;
             if let Some(attack) = &mut attack_ctx {
                 attack.direction = back;
+                attack.weak_side = weakness.is_some();
             }
             if let Some((_, direction)) = &mut defender {
                 *direction = back;
@@ -852,7 +866,12 @@ pub(super) async fn resolve_skill_hits(
         frames.push(show_hp_pkt);
         visit.combat.target_bars.show(outcome.npc_id);
         if struck {
+            let begun = std::mem::take(&mut notices.begun);
             notices.send(visit, outcome.npc_id, &mut frames);
+            if let Some(&(at, ..)) = stood.as_ref() {
+                let target = (outcome.npc_id, at);
+                frames.extend(visit.receive_from_debuffs(&catalog, &begun, target, &mut roll)?);
+            }
             let size = Some(outcome.template.size);
             let prey = Prey {
                 npcs: &npcs,
@@ -1051,6 +1070,9 @@ pub(super) async fn resolve_skill_hits(
         landed = true;
         gain_weight += 1.0;
         struck_ids.push(explicit_target);
+    }
+    if let Some(buff) = found_weakness {
+        frames.extend(visit.end_abnormalities(|id| id == buff)?);
     }
     if landed {
         frames.extend(visit.restore_on_hit(&restores, &struck_ids, &blows, cast)?);
@@ -1265,6 +1287,8 @@ struct Notices {
     everyone: Vec<Vec<u8>>,
     /// Those that did not land.
     caster: Vec<Vec<u8>>,
+    /// The debuffs that began or were renewed.
+    begun: Vec<u32>,
 }
 
 impl Notices {
@@ -1305,6 +1329,9 @@ fn afflict(
             },
             &mut roll,
         );
+        if !landed.frames.is_empty() {
+            notices.begun.push(id);
+        }
         notices.everyone.extend(landed.frames);
         notices.caster.extend(landed.notice);
     }

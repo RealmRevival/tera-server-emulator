@@ -34,6 +34,8 @@ pub struct Attack<'a> {
     pub target_airborne: bool,
     /// The hit is critical; `false` until that is known.
     pub critical: bool,
+    /// The strike comes out of the weak side the attacker sees on its target.
+    pub weak_side: bool,
 }
 
 impl<'a> Attack<'a> {
@@ -51,6 +53,7 @@ impl<'a> Attack<'a> {
             target_down: false,
             target_airborne: false,
             critical: false,
+            weak_side: false,
         }
     }
 }
@@ -394,6 +397,7 @@ fn hit_holds(condition: i32, value: f64, attack: &Attack) -> bool {
         }
         34 => attack.target_hp >= value,
         35 => attack.own_hp >= value,
+        40 => attack.weak_side,
         _ => false,
     }
 }
@@ -468,6 +472,7 @@ mod tests {
         target_down: false,
         target_airborne: false,
         critical: false,
+        weak_side: false,
     };
 
     #[test]

@@ -383,6 +383,15 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Catalog format 68 adds the fixed enchant effects (`EquipmentEnchantData`, categories of one passivity) and equipment sets (`EquipmentSetData`). A worn item grants its effects from their enchant level on, a set those of every piece count reached; all of them add up. Steps that draw from several passivities are left out, because the drawn one belongs to the item instance. Unit tests cover thresholds, piece counts, equal passivities and the fixed/random split; an encrypted scenario enchants, equips and unequips and checks `S_PLAYER_STAT_UPDATE`. Unverified on desktop, including how the client's tooltips mark active effects. Many PvP and proc types among these passivities have no effect yet.
 
+## The weak side of a monster (2026-12-23)
+
+- Find Weakness of the Archer (320300) puts a debuff on a monster that gives the Archer a buff of eight seconds (effect 352). With that buff (effect 357) one side of the monster is weak: an arc of 30 degrees whose middle lies at most 45 degrees to either side of where the Archer stood. It stays where it is when the monster turns.
+- **Confirmed:** Radiant Arrow, Penetrating Arrow, Thunderbolt and 370120 (category 335) that strike out of the arc count as strikes from behind, with everything that asks for one, and the passive skill 16039 adds 15% (condition 40). What counts is where the Archer stands when the arrow lands. The first such strike ends the buff.
+- Confirmed by GF's data: the skills, abnormalities, effects and their values, and a picture for an arc of 30 degrees, the only one there is.
+- Effect 352 also works for the Reaper: 10151211 on a monster gives her 10151212.
+- Left out: duels, and Weakness Exploited (601612, 601613), whose passive skills 16090 to 16093 nobody can learn yet.
+- A unit test covers the place and the width of the arc. An encrypted scenario strikes beside it, out of it and once more afterwards. With the real catalog, Find Weakness gives its buff at once and the later debuff of the same skill does not replace it. Unverified on desktop: whether the picture lies where the server means it.
+
 ## Class mechanics (2026-12-22)
 
 - Abnormalities at the start of a skill and effect 261: encrypted scenarios play a chain that goes on and one that does not, with the cooldown of its button, an abnormality after its delay, and a cooldown that another one resets. The chains of all eight skills whose cooldown waits, and those of the Reaper, the Brawler and Boomerang Shuriken, were played with the real catalog. The effects of the other start abnormalities were not checked one by one. Unverified on desktop.

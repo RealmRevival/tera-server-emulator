@@ -1110,6 +1110,7 @@ impl Visit {
                 CooldownMoment::Expired => reason == EndReason::Expired,
                 CooldownMoment::Ended => true,
             })?);
+            frames.extend(self.weak_direction_closed(id)?);
             if catalog.abnormality_has_effect(id, AbnormalityEffectType::ThreeElements) {
                 frames.extend(self.restart_elements()?);
             } else if catalog.abnormality_has_effect(id, AbnormalityEffectType::ElementsReady) {

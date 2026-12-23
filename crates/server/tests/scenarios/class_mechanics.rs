@@ -5,6 +5,7 @@ use super::*;
 
 const SLAYER: i32 = 2;
 const SORCERER: i32 = 4;
+const ARCHER: i32 = 5;
 const PRIEST: i32 = 6;
 const MYSTIC: i32 = 7;
 const BRAWLER: i32 = 10;
@@ -1173,6 +1174,126 @@ async fn a_strike_without_power_misses_the_untouchable_and_may_do_nothing() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     let missed = afflict(&mut client, GYRE).await;
     assert!(missed.0.is_empty(), "{missed:?}");
+    drop(client);
+    server.await.unwrap();
+}
+
+/// The hits of `skill` from this place, whether the buff of Find Weakness ended with them, and
+/// the weak side that was opened, if any.
+async fn from_place(
+    client: &mut TestClient,
+    skill: u32,
+    [x, y]: [f32; 2],
+) -> (Vec<f64>, bool, Option<S_DIRECTION_WEAKNESS_BEGIN>) {
+    client
+        .send(C_START_SKILL {
+            SkillId: action(skill),
+            X: x,
+            Y: y,
+            Z: -4410.0,
+            ..Default::default()
+        })
+        .await;
+    let (mut hits, mut closed, mut opened) = (Vec::new(), [false; 2], None);
+    loop {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_EACH_SKILL_RESULT => {
+                let hit = S_EACH_SKILL_RESULT::decode(&packet).unwrap();
+                hits.push(hit.Value as f64 / if hit.Crit { 2.0 } else { 1.0 });
+            }
+            opcode::S_DIRECTION_WEAKNESS_BEGIN => {
+                opened = Some(S_DIRECTION_WEAKNESS_BEGIN::decode(&packet).unwrap());
+            }
+            opcode::S_DIRECTION_WEAKNESS_END => {
+                let end = S_DIRECTION_WEAKNESS_END::decode(&packet).unwrap();
+                closed[0] |= end.Abnormality == 601_611;
+            }
+            opcode::S_ABNORMALITY_END => {
+                closed[1] |= S_ABNORMALITY_END::decode(&packet).unwrap().Id == 601_611;
+            }
+            opcode::S_ACTION_END => {
+                assert_eq!(closed[0], closed[1], "both or none");
+                return (hits, closed[0], opened);
+            }
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_archer_strikes_the_weak_side_of_a_monster_once() {
+    const FIND_WEAKNESS: u32 = 320_300;
+    const ARROW: u32 = 41_200;
+    /// The monster looks at where the Archer stands first.
+    const MONSTER: [f32; 2] = [16_180.0, 1_253.0];
+    let arrow = blow(10_106, ARROW).replacen('{', r#"{"Categories":[335],"#, 1);
+    let find = format!(
+        r#"{{"TemplateId":10106,"SkillId":{FIND_WEAKNESS},"StageDurationsMs":[150],
+            "Impacts":[{{"DelayMs":30,"Power":0.0,"TargetingId":1,"TargetingIndex":0,
+                         "Areas":[{{"Radius":300.0,"Angle":360.0,"Atk":0.0}}]}}],
+            "TargetAbnormalities":[{{"DelayMs":30,"AbnormalityId":601610}}]}}"#
+    );
+    let files = [
+        ("player_skills.json", format!("[{arrow},{find}]")),
+        learned(ARCHER, &[ARROW, FIND_WEAKNESS]),
+        (
+            "abnormalities.json",
+            r#"[{"Id":601610,"DurationMs":8000,"Kind":25016,"BySkillCategory":[335],
+                 "TooltipValues":[{"EffectType":352,"Value":601611.0}]},
+                {"Id":601611,"DurationMs":8000,"IsBuff":true,"Kind":25018,"BySkillCategory":[335],
+                 "TooltipValues":[{"EffectType":357,"Value":335.0}]}]"#
+                .into(),
+        ),
+        (
+            "passivities.json",
+            // A strike at the weak side, as 16039 has it, and one from behind.
+            r#"[{"Id":1,"Type":152,"Method":3,"Value":1.15,"Condition":40,"ConditionValue":2.0},
+                {"Id":2,"Type":152,"Method":3,"Value":1.5,"Condition":24,"ConditionValue":2.0}]"#
+                .into(),
+        ),
+        (
+            "spawns.tsv",
+            format!("header\n5\t9\t92\t{}\t{}\t-4410\n", MONSTER[0], MONSTER[1]),
+        ),
+    ];
+    let (_temp, mut client, target, server) = before_a_target(ARCHER, &files).await;
+    for id in [1, 2] {
+        let message = C_CHAT {
+            Channel: 0,
+            Message: format!("/@passive_on {id}"),
+        };
+        client.send(message).await;
+    }
+    let front = [16_260.0, 1_253.0];
+    let (hits, ..) = from_place(&mut client, ARROW, front).await;
+    let plain = hits[0];
+
+    let (_, _, opened) = from_place(&mut client, FIND_WEAKNESS, front).await;
+    let weak = opened.expect("a weak side");
+    assert_eq!((weak.Target, weak.Abnormality), (target, 601_611));
+    // 30 degrees wide, at most 45 to either side of the Archer.
+    assert_eq!((weak.HalfWidth, weak.Fixed), (2_730, true));
+    assert!(weak.Direction.unsigned_abs() <= 8_192, "{}", weak.Direction);
+    let middle = f32::from(weak.Direction) * std::f32::consts::PI / 32_768.0;
+    let at = |angle: f32| {
+        [
+            MONSTER[0] + angle.cos() * 80.0,
+            MONSTER[1] + angle.sin() * 80.0,
+        ]
+    };
+
+    // Beside it nothing happens, whatever way the Archer turned.
+    let aside = middle - middle.signum() * 0.6;
+    let (hits, closed, _) = from_place(&mut client, ARROW, at(aside)).await;
+    assert!((hits[0] / plain - 1.0).abs() < 0.03, "{hits:?} {plain}");
+    assert!(!closed);
+    let (hits, closed, _) = from_place(&mut client, ARROW, at(middle)).await;
+    assert!((hits[0] / plain - 1.65).abs() < 0.05, "{hits:?} {plain}");
+    assert!(closed, "once");
+    let (hits, closed, _) = from_place(&mut client, ARROW, at(middle)).await;
+    assert!((hits[0] / plain - 1.0).abs() < 0.03, "{hits:?} {plain}");
+    assert!(!closed);
     drop(client);
     server.await.unwrap();
 }

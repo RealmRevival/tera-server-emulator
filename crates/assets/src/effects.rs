@@ -143,8 +143,12 @@ pub enum AbnormalityEffectType {
     StrikeFromBehind = 316,
     /// Lets a Sorcerer hold all three elements at once.
     ThreeElements = 351,
+    /// Gives the abnormality `value` to whoever puts it on somebody.
+    ForCaster = 352,
     /// Its end uses up the elements of the Sorcerer.
     ElementsReady = 354,
+    /// One side of a monster is weak against the holder's skills of category `value`.
+    WeakDirection = 357,
     /// Runs in dungeons cost its holder no adventure coins.
     FreeDungeonEntry = 367,
     AwakeningStat = 335,
@@ -242,7 +246,9 @@ impl AbnormalityEffectType {
         Self::Cleanse,
         Self::StrikeFromBehind,
         Self::ThreeElements,
+        Self::ForCaster,
         Self::ElementsReady,
+        Self::WeakDirection,
         Self::FreeDungeonEntry,
         Self::AwakeningStat,
         Self::PhysicalAttack,
@@ -328,7 +334,9 @@ impl AbnormalityEffectType {
             290 => Some(Self::Cleanse),
             316 => Some(Self::StrikeFromBehind),
             351 => Some(Self::ThreeElements),
+            352 => Some(Self::ForCaster),
             354 => Some(Self::ElementsReady),
+            357 => Some(Self::WeakDirection),
             367 => Some(Self::FreeDungeonEntry),
             335 => Some(Self::AwakeningStat),
             1001 => Some(Self::PhysicalAttack),
@@ -420,7 +428,9 @@ impl AbnormalityEffectType {
             Self::Cleanse => "Cleanse",
             Self::StrikeFromBehind => "StrikeFromBehind",
             Self::ThreeElements => "ThreeElements",
+            Self::ForCaster => "ForCaster",
             Self::ElementsReady => "ElementsReady",
+            Self::WeakDirection => "WeakDirection",
             Self::FreeDungeonEntry => "FreeDungeonEntry",
             Self::AwakeningStat => "AwakeningStat",
             Self::PhysicalAttack => "PhysicalAttack",
@@ -467,7 +477,9 @@ impl AbnormalityEffectType {
                 | Self::ApplyAbnormality
                 | Self::Companion
                 | Self::ThreeElements
+                | Self::ForCaster
                 | Self::ElementsReady
+                | Self::WeakDirection
                 | Self::FreeDungeonEntry
                 | Self::HpChange
                 | Self::Marker

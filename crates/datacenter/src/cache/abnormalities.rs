@@ -453,6 +453,29 @@ impl RuntimeCatalog {
             .map_or(&[], |entry| entry.auras.as_slice())
     }
 
+    /// The abnormality that whoever puts abnormality `id` on somebody gets itself (effect 352).
+    pub fn abnormality_for_caster(&self, id: u32) -> Option<u32> {
+        let own = self.effect_value(id, tera_assets::effects::AbnormalityEffectType::ForCaster)?;
+        (own > 0.0).then_some(own as u32)
+    }
+
+    /// The category of the skills for which abnormality `id` opens a weak side on a monster
+    /// (effect 357).
+    pub fn abnormality_weak_direction(&self, id: u32) -> Option<i32> {
+        let effect = tera_assets::effects::AbnormalityEffectType::WeakDirection;
+        self.effect_value(id, effect).map(|value| value as i32)
+    }
+
+    fn effect_value(
+        &self,
+        id: u32,
+        effect: tera_assets::effects::AbnormalityEffectType,
+    ) -> Option<f32> {
+        let mut values = self.abnormality_tooltip_values(id).iter();
+        let found = values.find(|value| value.effect_type == effect.id() as u32);
+        found.map(|value| value.value)
+    }
+
     /// Whether abnormality `id` takes control of its holder: a stun (effect 211) or one of the
     /// effects 212, 246 (forced reaction) and 340.
     pub fn abnormality_takes_control(&self, id: u32) -> bool {

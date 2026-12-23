@@ -315,6 +315,17 @@ The steps for **To Soothe a Crying Child** grant the damaged doll and sewing kit
 
 `S_SWITCH_INFO` (`53392`, 21 bytes) carries the skill that switches something on (`u64` at +4), the one that switches it off (`u64` at +12), both as action skill IDs, and at +20 a byte that is 1 while it is on. The client keeps the pair while that byte is 1. A press on the first skill then sends `C_START_SKILL` for the second one; without the packet it always sends the first. Read from the client's handler and its key handling; no desktop run has confirmed it.
 
+## The weak side of a monster (2026-12-23)
+
+Read from the client's own handlers; no desktop run has confirmed it.
+
+| Packet | Layout |
+| --- | --- |
+| `S_DIRECTION_WEAKNESS_BEGIN` (`33400`) | `u64` target at +4, `i32` abnormality at +12, `i16` middle of the arc at +16 as a heading seen from the target, `i16` half its width at +18, `i32` picture at +20, a byte at +24 that is 1 when the arc does not turn with the target, `i32` hit cylinder at +25 (0 for the whole body) |
+| `S_DIRECTION_WEAKNESS_END` (`38385`) | `u64` target at +4, `i32` abnormality at +12 |
+
+The first one follows `S_ABNORMALITY_BEGIN` or `S_ABNORMALITY_REFRESH` of the buff, the second one its `S_ABNORMALITY_END`. Only the Archer gets them.
+
 ## Resisted abnormalities (2026-12-22)
 
 - `S_ABNORMALITY_FAIL` (`39621`) tells an attacker that its abnormality did not land: `uint64 Target`, `uint32 Id`, `uint16 Reason` (1 a stronger one runs, 2 resisted, 3 immune), `bool WithoutTarget`. The GF client shows one message for 3 and another for every other reason; the flag selects one that names only the abnormality. The server always sends it false.

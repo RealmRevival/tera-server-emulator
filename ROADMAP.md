@@ -228,7 +228,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Perfect blocks with their counter-hit, attack skills that block while they run (`Defence@superArmor`), effects triggered by a block (passivities 210 and 252, abnormality effects 181-184), and the animations of a broken guard and Shield Wall.
 - [ ] Debuffs that skills name for players alone (`AbnormalityOnPvp`).
 - [ ] Overcharge of charged skills, and the passive skills that strengthen it (14081, 16026).
-- [ ] Weak points for the Archer (Weakness Exposed).
+- [ ] A free line before every attack of a monster, not only of those that shoot: whether walls shelter from the others too.
+- [x] Weak points for the Archer (Find Weakness).
+- [ ] Weak points in duels, and the Archer passives 16090 to 16093 (Weakness Exploited), which nobody can learn yet.
 - [ ] Blocks by the punches of the Brawler, with perfect blocks (Concentrate, Pugilism Mastery).
 - [ ] Reclamation of the Valkyrie.
 - [ ] Item options run headless; confirm the tooltip on desktop. Unidentified gear and the window that chooses options run headless too; confirm on desktop that a right click opens it, or players need "Identify all gear" or `/@identify_items` to wear that gear. Missing: a source of the item later choices cost (94412, "[Event] Special Companion Pass", an event currency), taking back a draw of a reroll token (contract 108, the tokens work headless), the second set (86, 87), merging (96), masterwork, the lines of the 234 items of `RandomEquipmentTemplate`, and passivity types 10 to 12, 14 to 16, 169, 213, 220, 226 and 232.

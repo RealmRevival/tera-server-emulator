@@ -288,6 +288,7 @@ pub(super) fn strike_opponent(
         // Air reactions between players are not modelled.
         target_airborne: false,
         critical: false,
+        weak_side: false,
     };
     let target_held = target.held_abnormalities();
     let own_held = visit.held_abnormalities();

@@ -11,6 +11,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 
 ### Fixed
 - Trainers open the window for learning skills.
+- Find Weakness of the Archer shows the weak side of a monster, and a charged arrow or Thunderbolt from there strikes harder.
 
 ## [0.6.0-alpha] - 2026-12-23
 

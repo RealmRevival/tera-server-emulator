@@ -653,6 +653,7 @@ impl Class<'_> {
                 target_down: is(6) && is(8),
                 target_airborne: is(7),
                 critical: true,
+                weak_side: false,
             };
             let critical = conditions::critical_chance(&passive, &attack);
             if strikes(skill) && conditions::ep_attack(&passive, &attack) > 0.0 {

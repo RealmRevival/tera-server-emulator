@@ -359,6 +359,27 @@ packet S_START_USER_PROJECTILE {
     float ProjectileSpeed = 1.0f;
 }
 
+# The weak side of a monster, an arc around it, which its client shows to one player.
+packet S_DIRECTION_WEAKNESS_BEGIN {
+    uint64 Target;
+    # The buff that lasts as long.
+    uint32 Abnormality;
+    # The middle of the arc, seen from the monster.
+    int16 Direction;
+    int16 HalfWidth;
+    # Which picture the client takes, from 0.
+    int32 Index = 0;
+    # The arc stays where it is when the monster turns.
+    bool Fixed = false;
+    # The part of the body it lies around, 0 for all of it.
+    int32 Part = 0;
+}
+
+packet S_DIRECTION_WEAKNESS_END {
+    uint64 Target;
+    uint32 Abnormality;
+}
+
 struct ArrowTarget {
     # Which of the arrows of the skill it is, from 0.
     int32 Index = 0;
