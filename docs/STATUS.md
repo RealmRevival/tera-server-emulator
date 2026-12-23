@@ -503,15 +503,17 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 ## Item levels of the last sets (2026-12-23)
 
 - **What was wrong:** Kaia's Soul, Mahtnan and Frost Flower had no item level, 337 items, and counted by the level of the item, 65. The full Frost Flower set that every class gets from a quest at level 65 (50549) came to 76, so nearly every dungeon and Vanguard request of level 65 and above stayed closed.
-- **Now, with the jewellery, belt, brooch and underwear of that quest:** the full set has 512 at +0, 517 at +3, 522 at +6, 527 at +9 and 532 at +12. **Inferred**, as GF does not ship the levels: the first dungeon for it asks for 512, and the texts of the materials name the dungeons that give those for the next three steps, which ask for 516 and 517, 520 to 522, and 524 to 526. The other sets lie between: Kaia's Fury 461 to 496, Kaia's Soul 498 to 507 (its dungeons 498 and 501), Mahtnan rare 501, legendary 504, mythical 507 to 511 (504 and 510), Frost Flower mythical from 518. A better set begins above the weaker one at its best where they are of different kinds, and grades keep their order at each enchant.
+- **Now, with the jewellery, belt, brooch and underwear of that quest:** the full set has 512 at +0, 517 at +3, 522 at +6, 527 at +9 and 532 at +12. **Inferred**, as GF does not ship the levels: the first dungeon for it asks for 512, and the texts of the materials name the dungeons that give those for the next three steps, which ask for 516 and 517, 520 to 522, and 524 to 526. The other sets lie between: Kaia's Fury 461 to 496, Kaia's Soul 498 to 503 (its dungeons 498 and 501), Mahtnan rare 501, legendary 504, mythical 507 to 511 (504 and 510), Frost Flower mythical from 518. A set that beats another kind in both attack values begins above it at its best; rare Mahtnan and Kaia's Soul +9 each win in one, and overlap. Grades keep their order at each enchant.
 - 219 items are twins of others with a level, same category, rank and stats, and have the same; among them are the jewellery, belt and brooch of the quest. The belts and brooches of Kaia's Fury and the Starshimmer jewellery are one step above the best before them (**Inferred**).
 - **What opens** with the quest gear at +0, by an ignored test that plays the quest with a class of each kind of armour, opens the boxes, binds and wears what comes out (item level 512.1 for each):
 
-  | Level | Dungeons by their entry rules | Group matching | Vanguard requests at once |
+  | Level | Dungeons whose entry rules it meets | Group matching | Vanguard requests at once |
   |---|---|---|---|
   | 65 | 0 to 1 of 1 | 0 to 1 (9809) | 1 to 5 |
   | 68 | 0 to 7 of 7 | 0 to 1 (9809) | 1 to 9 |
   | 70 | 0 to 21 of 21 | 0 to 1 (9809); 2 at +1, 3 at +3, 5 at +6, 6 at +9 | 1 to 9; 14 at +9 |
+
+  Meeting the rules is not a way in: 3030, 3103, 3126, 3202 and 3203 have no boss in the world, and others no entrance that stands. Matching asks for a full party unless `TERA_SMALL_PARTIES=1`; the teleportals outside let anybody in who meets the rules. Those of 9809, 9794, 3027 and 3036 (191:1502, 172:1072, 38:1502, 191:1505) come with the villagers of the towns, those of 9920 and 9068 (63:1404, 183:9000) stand where the client's territories have them. The list of 183:9000 is **Inferred** from its number.
 
   Nothing that was open closes. The other dungeons of the matching window ask for 513 to 524, which needs enchants (below).
 - **Seconds to kill** at level 70 with the quest gear, all classes but Lancer and Reaper, by the simple bot of `ROADMAP.md`: 4 to 11 for an ordinary monster of Exodor and 7 to 26 for an elite, against 5 to 16 and 13 to 32 with Kaia's Soul +9 in the same run. At +12 it would be 2 to 7 and 5 to 24.
@@ -539,7 +541,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | to +9 | 16 | 54, 74, 16 | 6,000 + 36,800 | 13 |
   | to +12 | 22 | 63, 24, 22 | 13,800 + 57,700 | 12 |
 
-- **In play the way ends at +9.** From +10 on each attempt takes Magnificent Pollen, which only dismantled mythical Frost Flower gives, and nothing gives that gear yet: the official notes name 3109, 3209 and 3047 for it, which have no way in. The costs of these steps are in the table already.
+- **In play the way ends at +9.** The last three steps take 24 Magnificent Pollen on average for the four pieces. It comes from dismantling mythical Frost Flower, which nothing gives yet: the official notes name 3109, 3209 and 3047 for it, which have no way in. The only other source is one piece from the quest "Ice Throne" (122). The costs of these steps are in the table already.
 - **Up to +9 the lotus decides.** The Development Merchant of Highwatch (183:2005) sells it at the price GF ships, 1,000 gold with the fee of merchants, but does not stand in the world yet: until then nobody can enchant the set. Fragments, seals and glyphs come from bosses (below), and one each of pollen and of the fourth material with the Vanguard request of the dungeon.
 - Rows 1125 to 1136 (Kaia's Soul, Mahtnan) and 1141 to 1144 (28 copies of Frost Flower with one material) stay without costs. The dungeons that gave the materials for Kaia's Soul and Mahtnan are closed in this version.
 
@@ -557,8 +559,9 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - **Confirmed:** which dungeon gives which item, by the texts of the items. They name four dungeons for Vitality Fragments (9794, 9809, 3105, 3027), so 9068, 3036 and 9920 drop none; fragments can be traded. **An emulator choice:** every amount and chance. The columns `drops`, `chance`, `min_amount` and `max_amount` hold them. Each drop lies on the ground by itself, so the looting rule of the party shares them.
 - 9920 drops nothing yet that takes the set further, as emblems are for +10 to +12.
-- **Evenings for each player of a party of five**, with all adventure coins (1,440), a report for each run and an even share: about 10 to +6 and 23 to +9, of which 2.5 to +3 in 9809. After +6 pollen decides, one a run.
-- **Nobody repeats it without limit.** A run costs 200 to 265 adventure coins with its first fight, and a boss that counts for the clear does not return in the same run. An ignored test plays 9809 alone in the quest gear: 1,400 coins give 7 kills and 21 fragments, then the dungeon lets the player in no more. Another works out what merchants pay at most for the new loot, opened, dismantled or traded in: at most 6 gold an evening, against 10,800 for the requests of 9809.
+- **Evenings for each player of a party of five**, with all adventure coins (1,440), a report for each run and an even share: about 10 to +6 and 23 to +9, of which 2.5 to +3 in 9809. After +6 pollen decides: each run gives one with its request, and unworn quest gear can be dismantled, 8 for the four pieces of a character. Pollen can be traded, so other characters shorten this.
+- **Nobody repeats it without limit.** A run costs 200 to 265 adventure coins with its first fight, and a boss that counts for the clear does not return in the same run. A scenario takes a player alone through matched copies of 9809 (`TERA_SMALL_PARTIES`): each gives its loot once and costs coins, and without enough of them nobody is asked in. An ignored test does the same in the dungeon that everybody shares, in the quest gear: 1,400 coins give 7 kills and 21 fragments. Another works out what merchants pay at most for the new loot, opened, dismantled or traded in: at most 6 gold an evening, against 10,800 for the requests of 9809.
+- The two chests give one of four accessories with equal chances, **an emulator choice**; their texts call it random. An ignored test makes sure that whatever these bosses drop can be opened by every class, worn, used, sold, dismantled or given away as a material.
 - **Missing:** Frost Flower crates, designs, and 3105, 3109, 3209 and 3047, which have no way in. **Unverified on desktop.**
 
 ## Enchanting and repair (2026-12-22)

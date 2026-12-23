@@ -397,10 +397,13 @@ mod tests {
         }
         // A better set begins above the weaker one at its best, and grades follow one another.
         assert!(of(kaias_fury, 15) < of(kaias_soul, 0));
+        // Legendary Mahtnan beats Kaia's Soul +9 in both attack values, the rare one in one.
+        assert!(of(kaias_soul, 0) < of(rare, 0));
+        assert!(of(kaias_soul, 9) < of(legendary, 0));
         assert!(of(mythical, 12) < of(frost_flower, 0));
         for enchant in 0..=9 {
-            let levels = [kaias_fury, kaias_soul].map(|set| of(set, enchant));
-            assert!(levels[0] < levels[1], "+{enchant}");
+            let levels = [kaias_fury, kaias_soul, rare].map(|set| of(set, enchant));
+            assert!(levels.is_sorted_by(|a, b| a < b), "+{enchant}: {levels:?}");
         }
         for enchant in 0..=12 {
             let levels =

@@ -197,6 +197,7 @@ hunting_zone	template	kind	menu
 183	7001	teleport	8307001
 183	7006	teleport	6322008
 183	8000	teleport	608000
+183	9000	teleport	1839000
 191	1501	teleport	1911501
 191	1502	teleport	809002
 191	1503	teleport	1911503

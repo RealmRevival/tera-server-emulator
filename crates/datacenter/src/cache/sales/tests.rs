@@ -532,6 +532,64 @@ fn worth(catalog: &RuntimeCatalog, item: u32, seen: &mut Vec<u32>) -> f64 {
     best
 }
 
+/// Whether a player can do anything with `item`: open it, wear it, use it, sell it, take it apart
+/// or give it away as a material.
+fn is_of_use(catalog: &RuntimeCatalog, item: u32) -> bool {
+    if catalog.item_box(item).is_some() {
+        return openers().any(|(class, race, gender)| {
+            let opener = Opener {
+                class,
+                race,
+                gender,
+            };
+            match catalog.box_contents(item, opener) {
+                BoxContents::Known { fixed, draws } => {
+                    let drawn = draws.iter().flat_map(|draw| &draw.goods);
+                    let mut goods = fixed.iter().chain(drawn);
+                    goods.all(|good| good.0 != item && is_of_use(catalog, good.0))
+                }
+                _ => false,
+            }
+        });
+    }
+    let materials = (1_000..20_000)
+        .flat_map(|row| (0..15).filter_map(move |enchant| tera_assets::enchant_step(row, enchant)));
+    catalog.items.slot(item).is_some()
+        || catalog
+            .merchant_pays(item, None)
+            .is_some_and(|pays| pays > 0)
+        || catalog.decomposition(item).is_some()
+        || tera_assets::skill_polishing_item(item).is_some()
+        || tera_assets::token_offers(item).next().is_some()
+        || materials
+            .flat_map(|step| &step.materials)
+            .any(|&(material, _)| material == item)
+}
+
+#[test]
+#[ignore = "reads the runtime catalog of the client"]
+fn nothing_that_bosses_drop_is_dead_weight() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let catalog = RuntimeCatalog::load(&path).unwrap();
+    for loot in tera_assets::dungeon_loot() {
+        assert!(is_of_use(&catalog, loot.item_id), "{loot:?}");
+        // Every class, race and gender can open a chest.
+        let known = |(class, race, gender)| {
+            let opener = Opener {
+                class,
+                race,
+                gender,
+            };
+            matches!(
+                catalog.box_contents(loot.item_id, opener),
+                BoxContents::Known { .. }
+            )
+        };
+        assert!(catalog.item_box(loot.item_id).is_none() || openers().all(known));
+    }
+}
+
 #[test]
 #[ignore = "reads the runtime catalog of the client"]
 fn one_player_makes_no_money_with_what_bosses_drop() {
