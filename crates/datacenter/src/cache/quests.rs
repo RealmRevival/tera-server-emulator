@@ -22,6 +22,20 @@ impl RuntimeCatalog {
         self.quests.get(&id)
     }
 
+    /// Whether any task asks to hit somebody with this skill.
+    pub fn asks_to_hit_with(&self, skill: u32) -> bool {
+        self.skills_to_hit_with
+            .get_or_init(|| {
+                let tasks = self.quests.values().flat_map(|quest| &quest.tasks);
+                tasks
+                    .filter(|task| task.kind() == TaskKind::SkillHit)
+                    .flat_map(|task| &task.objectives)
+                    .map(|goal| goal.skill_id)
+                    .collect()
+            })
+            .contains(&skill)
+    }
+
     pub fn work_object(&self, template_id: i32) -> Option<&QuestWorkObject> {
         self.work_objects.get(&template_id)
     }

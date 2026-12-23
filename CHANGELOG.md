@@ -16,6 +16,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Trainers open the window for learning skills.
 - Find Weakness of the Archer shows the weak side of a monster, and a charged arrow or Thunderbolt from there strikes harder.
 - Kaia's Soul, Mahtnan and Frost Flower gear counts with its real strength for the item level. The gear from the level 65 quest "The Well-meaning Barakas" now opens dungeons and Vanguard requests.
+- Hits no longer arrive late while the server is busy saving.
 
 ## [0.6.0-alpha] - 2026-12-23
 
