@@ -386,9 +386,10 @@ fn the_catalog_knows_which_skills_tasks_ask_to_hit_with() {
     assert_eq!(asked, [true, true, false, false]);
 }
 
-/// A quest that begins by itself waits for a giver in the open world, but for the two listed.
+/// A quest that begins by itself does not wait for its giver, wherever he stands. One of a
+/// festival waits for the festival.
 #[test]
-fn two_quests_begin_by_themselves_beside_their_giver() {
+fn a_marked_quest_does_not_wait_for_its_giver() {
     let directory = tempfile::tempdir().unwrap();
     let file = |name: &str| directory.path().join(name);
     let quests = [61906, 61907, 61914].map(|id| {
@@ -398,7 +399,11 @@ fn two_quests_begin_by_themselves_beside_their_giver() {
                 "Tasks":[{{"Id":1,"Kind":1}}]}}"#
         )
     });
-    std::fs::write(file("quests.json"), format!("[{}]", quests.join(","))).unwrap();
+    let fair = quests[0]
+        .replace("61906", "70211")
+        .replace(r#""IsMission""#, r#""Festival":true,"IsMission""#);
+    let quests = format!("[{},{fair}]", quests.join(","));
+    std::fs::write(file("quests.json"), quests).unwrap();
     let rules = r#"{"Npcs":[{"Npc":{"HuntingZoneId":62,"TemplateId":9903},"MaxHp":1,
         "Spawns":[{"ZoneId":7004,"X":0,"Y":0,"Z":0}]}]}"#;
     std::fs::write(file("rules.json"), rules).unwrap();
@@ -416,7 +421,7 @@ fn two_quests_begin_by_themselves_beside_their_giver() {
     let mut catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
     assert_eq!(begun(&catalog), [61906, 61907, 61914], "no giver anywhere");
     catalog.load_gameplay_rules(&file("rules.json")).unwrap();
-    assert_eq!(begun(&catalog), [61907, 61914]);
+    assert_eq!(begun(&catalog), [61906, 61907, 61914], "beside him");
 }
 
 pub(super) fn gf_catalog() -> std::path::PathBuf {
@@ -527,8 +532,11 @@ fn gf_few_quests_begin_by_themselves_at_once() {
                 });
                 let ids: Vec<_> = quests.iter().map(|quest| quest.quest_id).collect();
                 eprintln!("level {level} class {class} story done {done}: {ids:?}");
-                assert!(ids.len() <= 12, "{level}: {ids:?}");
-                assert!(!ids.contains(&6370) && !ids.contains(&8701));
+                // One that has never taken any.
+                assert!(ids.len() <= 19, "{level}: {ids:?}");
+                // 59901 and 8701 open maps of their own; 3298 has a giver in the open world.
+                assert_eq!(ids.contains(&3298), level >= 42);
+                assert!(!ids.contains(&59901) && !ids.contains(&8701));
             }
         }
     }
@@ -691,4 +699,57 @@ fn gf_bosses_of_the_story_and_of_dungeons_have_their_own_patterns() {
         (3018, 3000),
     ];
     assert_eq!(without, BTreeSet::from(known));
+}
+
+/// Every quest that GF marks begins for whoever meets its conditions, on the map it opens or on
+/// any. What stays away does so for a reason of its own.
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn gf_every_marked_quest_begins_once_its_conditions_hold() {
+    let mut catalog = RuntimeCatalog::load(&gf_catalog()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let (mut begun, mut away) = (0, Vec::new());
+    for quest in catalog.quests.values().filter(|quest| quest.starts_itself) {
+        let who = Applicant {
+            level: quest.min_level,
+            class: quest.classes.first().copied().unwrap_or(0),
+            race: quest.races.first().copied().unwrap_or(0),
+            item_level: quest.min_item_level as f32,
+        };
+        let opened = catalog.opening_quests.values();
+        let zone = opened
+            .filter(|it| it.quest_id == quest.quest_id)
+            .map(|it| it.zone_id)
+            .next();
+        let before: HashSet<i32> = quest.prerequisites().collect();
+        let state = |id: i32| before.contains(&id).then_some(true);
+        let quests = catalog.beginning_quests(who, zone.unwrap_or(7005), state);
+        if quests.iter().any(|it| it.quest_id == quest.quest_id) {
+            begun += 1;
+            // Once taken, running or done, it never comes a second time.
+            for done in [false, true] {
+                let state = |id: i32| (id == quest.quest_id).then_some(done).or(state(id));
+                let quests = catalog.beginning_quests(who, zone.unwrap_or(7005), state);
+                assert!(quests.iter().all(|it| it.quest_id != quest.quest_id));
+            }
+            continue;
+        }
+        let unplayable = quest
+            .tasks()
+            .iter()
+            .any(|task| task.kind() == TaskKind::Unsupported);
+        assert!(
+            quest.festival
+                || unplayable
+                || quest.start_area.is_some()
+                || quest.requires_explicit_start
+                || !catalog.marks_can_come(quest),
+            "{}",
+            quest.quest_id
+        );
+        away.push(quest.quest_id);
+    }
+    away.sort_unstable();
+    println!("{begun} begin, {} stay away: {away:?}", away.len());
+    assert!(begun > 150, "{begun}");
 }

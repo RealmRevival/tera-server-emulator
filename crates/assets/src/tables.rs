@@ -214,5 +214,4 @@ tables! {
     TASK_ITEMS => "quest/task_items.tsv",
     STARTING_ITEMS => "quest/starting_items.tsv",
     QUEST_PRESENTS => "quest/presents.tsv",
-    BEGIN_BESIDE_GIVER => "quest/begin_beside_giver.tsv",
 }

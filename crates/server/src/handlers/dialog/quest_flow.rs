@@ -22,8 +22,10 @@ pub(crate) async fn start_quest(
     quest_id: i32,
     origin: QuestOrigin,
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
-    if !accept_quest(db.clone(), &catalog, visit, quest_id, origin).await? {
-        return Ok(None);
+    match accept_quest(db.clone(), &catalog, visit, quest_id, origin).await? {
+        Accepted::Taken => {}
+        Accepted::NotOffered => return Ok(None),
+        Accepted::Full => return starts::journal_full(true).map(Some),
     }
     let changes = territory::apply(db.clone(), catalog.clone(), visit, None).await?;
     let mut advanced = vec![quest_id];
@@ -47,21 +49,29 @@ pub(crate) async fn start_quest(
     Ok(Some(frames))
 }
 
+/// What became of a quest that a player asked for.
+enum Accepted {
+    Taken,
+    NotOffered,
+    /// The journal has no place left.
+    Full,
+}
+
 async fn accept_quest(
     db: Database,
     catalog: &Arc<RuntimeCatalog>,
     visit: &Visit,
     quest_id: i32,
     origin: QuestOrigin,
-) -> io::Result<bool> {
+) -> io::Result<Accepted> {
     let Some(quest) = catalog.quest(quest_id).filter(|quest| match origin {
         QuestOrigin::Npc(npc) => quest.start_npc == Some(npc),
         QuestOrigin::PartyMember(_) => true,
     }) else {
-        return Ok(false);
+        return Ok(Accepted::NotOffered);
     };
     let Some(start) = starts::first_step(quest) else {
-        return Ok(false);
+        return Ok(Accepted::NotOffered);
     };
     let who = visit.applicant();
     let starting_items = starts::starting_items(catalog, quest);
@@ -75,7 +85,7 @@ async fn accept_quest(
                 .iter()
                 .any(|row| row.id == quest_id && !row.completed)
         {
-            return Ok(false);
+            return Ok(Accepted::NotOffered);
         }
         let rows = db.quest_journal(owner).map_err(io::Error::other)?;
         let existing: std::collections::HashMap<_, _> =
@@ -84,10 +94,22 @@ async fn accept_quest(
             .quest(quest_id)
             .is_some_and(|quest| can_offer(quest, &existing, who));
         if !available {
-            return Ok(false);
+            return Ok(Accepted::NotOffered);
         }
-        db.accept_quest_with_items(owner, start, &starting_items)
-            .map_err(io::Error::other)
+        let quest = catalog.quest(quest_id);
+        if quest.is_some_and(|quest| quest.fills_journal)
+            && starts::places_left(&catalog, &rows, None) == 0
+        {
+            return Ok(Accepted::Full);
+        }
+        let taken = db
+            .accept_quest_with_items(owner, start, &starting_items)
+            .map_err(io::Error::other)?;
+        Ok(if taken {
+            Accepted::Taken
+        } else {
+            Accepted::NotOffered
+        })
     })
     .await
 }

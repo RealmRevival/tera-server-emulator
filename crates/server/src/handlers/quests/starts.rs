@@ -55,10 +55,22 @@ pub(crate) fn starting_items(
         .collect()
 }
 
-/// The client's quest tracker shows this many quests. No quest begins by itself beyond them, but
-/// missions do: the main story must go on (an emulator choice; the client has a message for a full
-/// journal, but not the number).
-const TRACKED: usize = 20;
+/// The journal of the client holds this many ordinary quests ("12/30") and counts them as here.
+/// Missions, daily and guild quests take no place, so the main story always goes on.
+const PLACES: usize = 30;
+
+/// How many ordinary quests the journal still has room for. `completing` counts as completed.
+pub(crate) fn places_left(
+    catalog: &RuntimeCatalog,
+    rows: &[SavedQuest],
+    completing: Option<i32>,
+) -> usize {
+    let running = rows
+        .iter()
+        .filter(|row| !row.completed && completing != Some(row.id));
+    let quests = running.filter_map(|row| catalog.quest(row.id));
+    PLACES.saturating_sub(quests.filter(|quest| quest.fills_journal).count())
+}
 
 /// Whom quests that begin by themselves come to.
 pub(crate) struct Seeker {
@@ -87,10 +99,6 @@ pub(crate) fn due<'a>(
     completing: Option<i32>,
 ) -> (Vec<&'a JournalQuest>, bool) {
     let known: HashMap<_, _> = rows.iter().map(|row| (row.id, row.completed)).collect();
-    let active = rows
-        .iter()
-        .filter(|row| !row.completed && completing != Some(row.id))
-        .count();
     let mut quests = catalog.beginning_quests(seeker.who, seeker.zone, |id| {
         if completing == Some(id) {
             Some(true)
@@ -98,12 +106,16 @@ pub(crate) fn due<'a>(
             known.get(&id).copied()
         }
     });
-    quests.retain(|quest| !seeker.abandoned.contains(&quest.quest_id));
-    let mut room = TRACKED.saturating_sub(active);
+    // A class that begins elsewhere has those of the first maps behind it, in old saves too.
+    let behind = tera_assets::quests_finished_at_creation(seeker.who.class);
+    quests.retain(|quest| {
+        !seeker.abandoned.contains(&quest.quest_id) && !behind.contains(&quest.quest_id)
+    });
+    let mut room = places_left(catalog, rows, completing);
     let wanted = quests.len();
     quests.retain(|quest| {
-        let begins = quest.is_mission || room > 0;
-        room = room.saturating_sub(1);
+        let begins = !quest.fills_journal || room > 0;
+        room = room.saturating_sub(usize::from(quest.fills_journal));
         begins
     });
     let full = quests.len() < wanted;
