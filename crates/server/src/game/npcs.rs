@@ -297,6 +297,8 @@ pub struct SpawnedNpc {
     dialog_partners: HashMap<i32, fights::DialogPartner>,
     /// The last player who hit the NPC, credited when another NPC lands the killing blow.
     last_player_attacker: Option<i32>,
+    /// The players who took HP from the NPC in this fight. They share the credit for its death.
+    hitters: HashSet<i32>,
     /// Speed of the active walk/run movement if the client is currently moving this NPC.
     moving_speed: Option<i16>,
     /// The NPC whose `dynamicSpawn` work summoned this one; a summon never respawns.
@@ -403,6 +405,7 @@ impl SpawnedNpc {
     /// Leaves combat once nothing is left to fight: back home through the return state, or
     /// straight to peace when already there.
     pub(super) fn leave_combat(&mut self, online: &Online) {
+        self.hitters.clear();
         self.clear_aggro();
         self.end_anger();
         let carried = self.abnormalities.iter().map(|&(id, _)| id);
@@ -466,6 +469,8 @@ pub struct DamageResult {
     pub enraged: bool,
     pub remaining_enrage_ms: i32,
     pub cancelled_attack: Option<CancelledNpcAttack>,
+    /// Who took HP from the NPC, once it is dead.
+    pub hitters: HashSet<i32>,
 }
 
 #[derive(Clone)]

@@ -65,6 +65,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "clear_achievement",
     "clear_all_achievement",
     "set_achievement_cond_value",
+    "set_npcguild_point",
     "social",
     "recalc_stat",
     "invisible",
@@ -114,6 +115,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "clear_quest",
     "complete_all_quest",
     "refresh_quest",
+    "reset_daily_event_quest",
     "get_quest",
     // Skills
     "learn_skill",

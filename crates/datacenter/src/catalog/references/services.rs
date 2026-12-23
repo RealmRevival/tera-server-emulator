@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 21, manifest.service_tables.len())?;
+    count("service tables", 22, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("inventory_expansion", "inventory_expansion.json", "Id"),
         ("flight_paths", "flight_paths.json", "Id"),
@@ -76,6 +76,37 @@ pub(super) fn check(
                 named(token.item, "Results", item);
             }
         }
+    }
+    let vanguard = service(directory, manifest, "vanguard", "vanguard.json")?;
+    let known: crate::VanguardRules = read_json(directory, vanguard.name)?;
+    vanguard.count(known.requests.len())?;
+    let mut keys = Keys::new();
+    for request in &known.requests {
+        let key = id(request.id);
+        vanguard.unique(&mut keys, key)?;
+        reference(
+            findings,
+            (vanguard.name, key, "QuestId"),
+            ("quests.json", id(request.quest_id), &index.quests),
+        );
+        for pay in request
+            .pay
+            .iter()
+            .filter(|pay| pay.kind == crate::PayKind::Item)
+        {
+            reference(
+                findings,
+                (vanguard.name, key, "Pay"),
+                ("item index", id(pay.item_id), &index.items),
+            );
+        }
+    }
+    for item in known.weekly_bonuses.iter().flat_map(|bonus| &bonus.items) {
+        reference(
+            findings,
+            (vanguard.name, id(item.item_id), "WeeklyBonuses"),
+            ("item index", id(item.item_id), &index.items),
+        );
     }
     let crest_points = service(
         directory,

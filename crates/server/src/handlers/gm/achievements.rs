@@ -71,6 +71,15 @@ pub(super) async fn run(
                 frames,
             ))
         }
+        "set_npcguild_point" => {
+            let (id, points) = (int(args, 0) as i32, int(args, 1) as i32);
+            let db = ctx.db.clone();
+            let set = crate::handlers::vanguard::gm_set_points(db, visit, id, points).await?;
+            Ok(match set {
+                Some(frames) => Outcome::done(format!("Reputation {id}: {points} points."), frames),
+                None => Outcome::fail(format!("Unknown reputation {id}.")),
+            })
+        }
         _ => Ok(Outcome::unhandled()),
     }
 }

@@ -1,0 +1,190 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Vanguard requests ("event matching" and "daily events" in packet names) and reputation.
+# Layouts: GF 115.02 client readers and writers.
+
+struct RequestGoal {
+    int32 Count = 0;
+    int32 Required;
+}
+
+# Item: the item, or the icon of money, experience and points.
+struct RequestPayEntry {
+    uint32 Item;
+    int64 Amount;
+}
+
+struct RequestUnknownEntry {
+    int32 Unk1 = 0;
+    int32 Unk2 = 0;
+    int32 Unk3 = 0;
+}
+
+# 63 bytes. The client drops a battleground that is not Open. It reads Unk1 and Unk5 to Unk9, but
+# their use is not known, and nothing of the rest.
+struct RequestEntry {
+    array<RequestGoal> Goals;
+    array<RequestPayEntry> Pay;
+    array<RequestPayEntry> ExtraPay;
+    array<RequestUnknownEntry> Unk1;
+    array<RequestUnknownEntry> Unk2;
+    int32 Request;
+    int32 Unk3 = 0;
+    bool Matching = false;
+    int32 Unk4 = 0;
+    bool Open = true;
+    int32 QuestDbId = 0;
+    bool Ready = false;
+    int32 Unk5 = 0;
+    int32 Unk6 = 0;
+    int32 Unk7 = 0;
+    int32 Unk8 = 0;
+    int32 Unk9 = 0;
+}
+
+# 5 bytes. The answer returns Show.
+packet C_AVAILABLE_EVENT_MATCHING_LIST {
+    bool Show = false;
+}
+
+# 94 bytes and the entries. Today and its parts are counted reports. The client shows the weekly
+# bonus as received when it is not Open. It does not read the limits.
+packet S_AVAILABLE_EVENT_MATCHING_LIST {
+    array<RequestEntry> Requests;
+    array<RequestPayEntry> DailyBonus;
+    array<RequestPayEntry> WeeklyBonus;
+    int32 Unk1 = 0;
+    int32 Today = 0;
+    int32 TodayDungeons = 0;
+    int32 TodayBattlegrounds = 0;
+    int32 TodayFields = 0;
+    int32 Week = 0;
+    int32 WeekGoal = 0;
+    int32 DailyBonusReports = 0;
+    int32 DailyBonusGoal = 0;
+    int32 DailyBonusIndex = 0;
+    bool LimitReached = false;
+    bool DailyBonusEnabled = false;
+    bool WeeklyBonusEnabled = false;
+    int32 SecondsToDay = 0;
+    int32 SecondsToWeek = 0;
+    int32 Points = 0;
+    bool DailyBonusOpen = false;
+    bool WeeklyBonusOpen = false;
+    bool Show = false;
+    int32 Limit = 0;
+    int32 LimitBattlegrounds = 0;
+    int32 LimitDungeons = 0;
+    int32 LimitFields = 0;
+    int32 Level = 0;
+}
+
+# 16 bytes: report a request that is ready.
+packet C_COMPLETE_DAILY_EVENT {
+    stamp Stamp;
+    int32 Request;
+}
+
+# 13 bytes: collect the bonus of the day or of the week.
+packet C_COMPLETE_EXTRA_EVENT {
+    stamp Stamp;
+    bool Daily;
+}
+
+# 8 bytes: show a request in the tracker, and look for a group if it needs one.
+packet C_SELECT_EVENT_MATCHING {
+    int32 Request;
+}
+
+# 8 bytes: show a request in the tracker or take it off.
+packet C_CHECK_EVENT_MATCHING_LIST_CHECKBOX {
+    int32 Request;
+}
+
+# 24 bytes.
+packet C_REQUEST_EVENT_MATCHING_TELEPORT {
+    int32 Unk1 = 0;
+    int32 Request;
+    int32 Place;
+    int32 Unk2 = 0;
+    int32 Unk3 = 0;
+}
+
+struct RequestIdEntry {
+    int32 Request;
+}
+
+# The client fills the new entries from its own data, without their pay.
+packet S_ADD_NEW_EVENT_MATCHING_QUEST {
+    array<RequestIdEntry> Requests;
+}
+
+packet S_REMOVE_EVENT_MATCHING_QUEST {
+    int32 Quest;
+}
+
+# The request is ready to be reported.
+packet S_COMPLETE_EVENT_MATCHING_QUEST {
+    int32 Request;
+}
+
+struct RequestCountEntry {
+    int32 Count;
+}
+
+# 22 bytes and the counts: a request in the tracker. Kind: 0 state, 1 turns the tracker entry on or
+# off, 2 progress, which also adds a request the client does not know yet.
+packet S_EVENT_QUEST_SUMMARY {
+    array<RequestCountEntry> Counts;
+    int32 Request;
+    int32 Task;
+    bool FullPay = true;
+    bool Ready = false;
+    int32 Kind = 0;
+}
+
+# 23 bytes and the items.
+packet S_UPDATE_EVENT_MATCHING_BONUS_INFO {
+    array<RequestPayEntry> Items;
+    bool Daily = false;
+    bool Open = false;
+    bool LimitReached = false;
+    int32 Reports = 0;
+    int32 Goal = 0;
+    int32 Index = 0;
+}
+
+# The reputation window of the named character.
+packet C_NPCGUILD_LIST {
+    string Name = "";
+    int32 Unk1 = 0;
+}
+
+struct ReputationEntry {
+    int32 Group;
+    int32 Reputation;
+    int32 Grade;
+    int32 Exp = 0;
+    int32 Points;
+}
+
+packet S_NPCGUILD_LIST {
+    array<ReputationEntry> Reputations;
+    uint64 GameId;
+}
+
+# 36 bytes. Kind 2: grade, experience or points changed.
+packet S_UPDATE_NPCGUILD {
+    uint64 GameId;
+    int32 Kind = 2;
+    int32 Group;
+    int32 Reputation;
+    int32 Grade;
+    int32 Exp = 0;
+    int32 Points;
+}
+
+# The client announces the points itself.
+packet S_SEND_CHANGE_REPUTATION_POINT {
+    int32 Reputation;
+    int32 Gained;
+}

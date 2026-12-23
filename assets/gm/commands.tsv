@@ -304,7 +304,7 @@ set_achievement_accomplished	std	achievements	in	achievement:int:1:2000000000:56
 set_achievement_cond_value	std	achievements	in	template:int:1:2000000000:1009;param?:int:0:2000000000:0;value?:int:0:2000000000:100	<condition> [value1] [value]	Set an achievement condition.
 set_all_achievement_accomplished	std	achievements	in			Complete every achievement.
 set_npcguild_exp	std	achievements	in		<faction> <level> <exp>	Set a faction's reputation level and experience.
-set_npcguild_point	std	achievements	in		<faction> <points>	Set a faction's reputation points.
+set_npcguild_point	std	achievements	in	faction:int:1:2000000000:609;points:int:0:2000000000:1000	<faction> <points>	Set a faction's reputation points.
 add_battlepass_exp	std	progression	in			Add battle pass experience.
 add_battlepass_token	std	progression	in			Add battle pass tokens.
 add_ep	std	progression	in			Add EP points.

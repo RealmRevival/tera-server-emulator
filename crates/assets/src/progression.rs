@@ -61,6 +61,36 @@ pub fn max_level() -> i32 {
     })
 }
 
+/// A reputation as `progression/reputations.tsv` describes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reputation {
+    pub id: i32,
+    /// The heading it stands under in the reputation window.
+    pub group: i32,
+    /// The grade a character has with it. The server does not raise it.
+    pub grade: i32,
+    /// A character cannot hold more points.
+    pub most_points: i32,
+}
+
+pub fn reputation(id: i32) -> Option<Reputation> {
+    static TABLE: OnceLock<HashMap<i32, Reputation>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::REPUTATIONS)
+            .map(|row| {
+                let reputation = Reputation {
+                    id: row.get(0),
+                    group: row.get(1),
+                    grade: row.get(2),
+                    most_points: row.get(3),
+                };
+                (reputation.id, reputation)
+            })
+            .collect()
+    });
+    table.get(&id).copied()
+}
+
 /// Skill polishing experience: the total each level needs, from level 0, and the points it gives.
 fn polishing_levels() -> &'static [(i64, i32)] {
     static TABLE: OnceLock<Vec<(i64, i32)>> = OnceLock::new();

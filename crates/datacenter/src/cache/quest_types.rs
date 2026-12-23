@@ -286,7 +286,7 @@ pub struct QuestRewardItem {
     pub character_class: Option<i32>,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct QuestItemAmount {
     #[serde(alias = "itemId")]

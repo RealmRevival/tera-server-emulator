@@ -119,7 +119,7 @@ pub async fn use_item(
 }
 
 /// Whether the player is dead, casting or already flying, and so cannot leave.
-fn occupied(visit: &Visit) -> bool {
+pub(crate) fn occupied(visit: &Visit) -> bool {
     visit.vitals().hp <= 0 || visit.flying() || visit.combat.active_skill_id().is_some()
 }
 

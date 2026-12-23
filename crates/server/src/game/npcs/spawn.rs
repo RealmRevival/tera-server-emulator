@@ -147,6 +147,7 @@ impl NpcRegistry {
                 npc_target: None,
                 dialog_partners: Default::default(),
                 last_player_attacker: None,
+                hitters: HashSet::new(),
                 moving_speed: None,
                 summoner: None,
                 player_owner: None,

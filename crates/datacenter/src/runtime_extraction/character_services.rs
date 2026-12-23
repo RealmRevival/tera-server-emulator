@@ -53,6 +53,9 @@ pub(crate) fn write(
         "option_changes",
         changes.materials.len() + changes.tokens.len(),
     );
+    let vanguard = super::vanguard::vanguard(doc)?;
+    write_json(&directory.join("vanguard.json"), &vanguard)?;
+    counts.insert("vanguard", vanguard.requests.len());
     write_table(directory, counts, "guild_rules", &guild_rules(doc)?)?;
     write_table(directory, counts, "skill_polishing", &polishing)?;
     write_table(

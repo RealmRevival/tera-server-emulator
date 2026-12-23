@@ -49,15 +49,9 @@ pub(super) fn open_list(
     let mut choices = Vec::new();
     let mut buttons = Vec::new();
     for &entry in tera_assets::teleport_list(list) {
-        let Some(destination) =
-            catalog
-                .teleport_destination(entry.destination)
-                .filter(|destination| {
-                    !destination
-                        .conditions
-                        .iter()
-                        .any(|condition| matches!(condition, TeleportCondition::Festival(_)))
-                })
+        let Some(destination) = catalog
+            .teleport_destination(entry.destination)
+            .filter(|destination| destination.is_offered())
         else {
             continue;
         };

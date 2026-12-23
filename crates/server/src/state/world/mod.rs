@@ -117,6 +117,7 @@ pub struct Visit {
     pub companion_leaves_at: Option<tokio::time::Instant>,
     /// Items and skills that end.
     pub(crate) lifetimes: crate::inventory::lifetimes::Lifetimes,
+    pub(crate) requests: crate::handlers::vanguard::Requests,
     /// What ends go by, and the only time to send to a client.
     pub(crate) clock: tera_database::Clock,
     /// The skills the character may start, once its skill list went out.
@@ -614,6 +615,7 @@ impl Visit {
                 follower_tick: None,
                 companion_leaves_at: None,
                 lifetimes: crate::inventory::lifetimes::Lifetimes::new(ended),
+                requests: Default::default(),
                 clock: store.clock(),
                 startable: None,
                 quest: QuestSession {
@@ -847,6 +849,10 @@ impl Visit {
     /// Experience gained toward the next level.
     pub fn level_exp(&self) -> i64 {
         self.state.exp
+    }
+
+    pub(crate) fn item_level(&self) -> f32 {
+        self.stat_inputs.item_level
     }
 
     pub fn template_id(&self) -> u32 {

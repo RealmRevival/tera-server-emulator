@@ -51,6 +51,7 @@ pub(super) const TABLE_FILES: &[&str] = &[
     "teleports.json",
     "trade_broker.json",
     "unsupported_quests.json",
+    "vanguard.json",
     "villager_dialogues.json",
     "villager_services.json",
     "work_objects.json",
@@ -262,6 +263,7 @@ mod tests {
             "pegasus_routes",
             "skill_polishing",
             "teleport_destinations",
+            "vanguard",
             "villager_dialogues",
             "villager_services",
         ]
@@ -273,6 +275,9 @@ mod tests {
                 "class_skills.json" | "crest_max_points.json" | "hunting_zones.json" => "{}\n",
                 "companions.json" => r#"{"Storage":10,"Templates":[]}"#,
                 "option_changes.json" => r#"{"MaterialsPerLine":1,"Materials":[],"Tokens":[]}"#,
+                "vanguard.json" => {
+                    r#"{"FromLevel":20,"Reputation":609,"ResetWeekday":2,"Limits":[],"WeeklyBonuses":[],"PayLetter":{"Sender":"","Title":"","Body":""},"BonusLetter":{"Sender":"","Title":"","Body":""},"Requests":[],"EntryCoins":{}}"#
+                }
                 "item_metadata.json" => r#"{"equipment":{},"categories":{},"cooldowns":{}}"#,
                 "npcs.tsv" => crate::combat::NPC_TABLE_HEADER,
                 "skills.tsv" => "template_id\tskill_ids\n",

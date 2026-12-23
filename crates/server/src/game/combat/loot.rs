@@ -2,7 +2,7 @@
 //! Loot pickup, kill rewards and kill objectives.
 
 use super::*;
-use crate::party::Pickup;
+use crate::{online::KillShare, party::Pickup};
 
 /// The popup for a new item that no monster dropped.
 pub(crate) fn loot_item_popup(
@@ -186,6 +186,14 @@ pub(crate) async fn take_drop(
     Ok(frames)
 }
 
+/// Rewards a kill of this player. Its party shares it:
+/// - The kill counts for the quests and requests of the killer and of each member that took HP
+///   from the monster itself, however far away it is by now, and also when it died meanwhile. A
+///   member that did not strike gets nothing for them.
+/// - The living members in the same world space share the experience (an emulator choice).
+///
+/// Without a party the last hit decides (an emulator choice).
+#[expect(clippy::too_many_arguments)]
 pub(crate) async fn on_monster_killed(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -194,10 +202,11 @@ pub(crate) async fn on_monster_killed(
     npc_id: u64,
     xyz: [f32; 3],
     template: &tera_datacenter::NpcTemplate,
+    hitters: &HashSet<i32>,
 ) -> io::Result<Vec<Vec<u8>>> {
     let base_exp = npc_key_exp(template);
     let teammates = visit.party_teammates_in_space();
-    let party_count = 1 + teammates.len();
+    let party_count = 1 + teammates.iter().filter(|member| member.alive).count();
     let gained_exp = if party_count <= 1 || base_exp <= 0 {
         base_exp
     } else {
@@ -206,12 +215,21 @@ pub(crate) async fn on_monster_killed(
             .round()
             .max(1.0) as i64
     };
-    for mailbox in teammates {
-        let _ = mailbox.try_send(crate::online::WorkEvent::PartyNpcKilled {
-            npc_id,
-            template: Box::new(template.clone()),
-            exp: gained_exp,
-        });
+    for member in teammates {
+        let share = KillShare {
+            exp: member.alive.then_some(gained_exp),
+            counts: hitters.contains(&member.id),
+        };
+        if share.exp.is_none() && !share.counts {
+            continue;
+        }
+        let _ = member
+            .mailbox
+            .try_send(crate::online::WorkEvent::PartyNpcKilled {
+                npc_id,
+                template: Box::new(template.clone()),
+                share,
+            });
     }
     let mut frames = award_kill_credit(
         db,
@@ -220,11 +238,14 @@ pub(crate) async fn on_monster_killed(
         visit,
         npc_id,
         template,
-        gained_exp,
+        KillShare {
+            exp: Some(gained_exp),
+            counts: true,
+        },
     )
     .await?;
 
-    // 3. Spawn loot drops once for the killer's party.
+    // Spawn loot drops once for the killer's party.
     let space = visit.world_space();
     let owners = visit.drop_owners();
     let killer_name = visit.character().Name.clone();
@@ -246,9 +267,9 @@ pub(crate) async fn on_party_monster_killed(
     visit: &mut Visit,
     npc_id: u64,
     template: &tera_datacenter::NpcTemplate,
-    gained_exp: i64,
+    share: KillShare,
 ) -> io::Result<Vec<Vec<u8>>> {
-    award_kill_credit(db, catalog, npcs, visit, npc_id, template, gained_exp).await
+    award_kill_credit(db, catalog, npcs, visit, npc_id, template, share).await
 }
 
 async fn award_kill_credit(
@@ -258,44 +279,20 @@ async fn award_kill_credit(
     visit: &mut Visit,
     npc_id: u64,
     template: &tera_datacenter::NpcTemplate,
-    gained_exp: i64,
+    share: KillShare,
 ) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = Vec::new();
-    let owner = visit.character().Id;
-    let class = visit.character().Class;
-    let previous_level = visit.character().Level;
-
-    // 1. Award XP & persist progression.
-    let progression = with_database(db.clone(), move |store| {
-        let current = store
-            .progression(owner)
-            .map_err(io::Error::other)?
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::NotFound, "character progression missing")
-            })?;
-        let next = crate::progression::calculate_progression(current, gained_exp, 0, class);
-        store
-            .save_progression(owner, next)
-            .map_err(io::Error::other)?;
-        Ok(next)
-    })
-    .await?;
-    crate::progression::record(
-        owner,
-        "kill",
-        template.key.hunting_zone_id,
-        template.key.template_id.into(),
-        gained_exp,
-        progression,
-    );
-    frames.extend(visit.apply_progression_from(progression, gained_exp, npc_id)?);
-    if visit.character().Level > previous_level {
-        frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
+    if let Some(exp) = share.exp {
+        frames.extend(gain_exp(db.clone(), catalog.clone(), visit, npc_id, template, exp).await?);
     }
 
-    // 2. Credit active kill quests.
+    // Credit active kill quests.
     let quest_npc = npc_quest_key(template);
-    let kill_frames = credit_kill_objectives(db.clone(), catalog.clone(), visit, quest_npc).await?;
+    let kill_frames = if share.counts {
+        credit_kill_objectives(db.clone(), catalog.clone(), visit, quest_npc).await?
+    } else {
+        Vec::new()
+    };
     let quest_changed = !kill_frames.is_empty();
     frames.extend(kill_frames);
     if quest_changed {
@@ -324,6 +321,49 @@ async fn award_kill_credit(
     );
     frames.extend(crate::dungeons::on_kill(db, visit, template.key).await?);
 
+    Ok(frames)
+}
+
+/// Books `gained_exp` for the kill and shows it, with a level up if it makes one.
+async fn gain_exp(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    npc_id: u64,
+    template: &tera_datacenter::NpcTemplate,
+    gained_exp: i64,
+) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = Vec::new();
+    let owner = visit.character().Id;
+    let class = visit.character().Class;
+    let previous_level = visit.character().Level;
+
+    let progression = with_database(db.clone(), move |store| {
+        let current = store
+            .progression(owner)
+            .map_err(io::Error::other)?
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "character progression missing")
+            })?;
+        let next = crate::progression::calculate_progression(current, gained_exp, 0, class);
+        store
+            .save_progression(owner, next)
+            .map_err(io::Error::other)?;
+        Ok(next)
+    })
+    .await?;
+    crate::progression::record(
+        owner,
+        "kill",
+        template.key.hunting_zone_id,
+        template.key.template_id.into(),
+        gained_exp,
+        progression,
+    );
+    frames.extend(visit.apply_progression_from(progression, gained_exp, npc_id)?);
+    if visit.character().Level > previous_level {
+        frames.extend(journal::skills(db, catalog, visit).await?);
+    }
     Ok(frames)
 }
 

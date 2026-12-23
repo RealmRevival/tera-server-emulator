@@ -291,6 +291,15 @@ pub struct GmReply {
     pub message: String,
 }
 
+/// What a party member gets for a kill.
+#[derive(Clone, Copy)]
+pub struct KillShare {
+    /// Its experience; `None` for the dead, who gain none.
+    pub exp: Option<i64>,
+    /// The kill counts for its quests and requests.
+    pub counts: bool,
+}
+
 pub enum WorkEvent {
     RefreshNpcs,
     /// Damage used up the player's shield: end its abnormality.
@@ -357,13 +366,14 @@ pub enum WorkEvent {
         npc_id: u64,
         xyz: [f32; 3],
         template: Box<tera_datacenter::NpcTemplate>,
+        /// The players who took HP from it.
+        hitters: HashSet<i32>,
     },
-    /// A party teammate in the same world space killed an NPC: award shared XP, quest kill
-    /// credits, and achievements without spawning duplicate loot.
+    /// A party teammate in the same world space killed an NPC, without its loot.
     PartyNpcKilled {
         npc_id: u64,
         template: Box<tera_datacenter::NpcTemplate>,
-        exp: i64,
+        share: KillShare,
     },
     /// A party teammate picked up skill polishing experience for the whole party.
     PolishingExp(i64),
@@ -774,6 +784,12 @@ impl Player {
 
 pub fn game_id(id: i32) -> u64 {
     0x0000_8000_0000_0000 | u64::from(id as u32)
+}
+
+/// The character behind a [`game_id`], if it is the one of a player.
+pub fn character_id(game_id: u64) -> Option<i32> {
+    let id = game_id as u32 as i32;
+    (self::game_id(id) == game_id).then_some(id)
 }
 
 #[derive(Default)]

@@ -104,6 +104,34 @@ CREATE TABLE IF NOT EXISTS character_dungeon_entries (
     entries INTEGER NOT NULL,
     PRIMARY KEY (character_id, continent_id)
 );
+-- Counted reports of Vanguard requests in the day and week with these numbers.
+CREATE TABLE IF NOT EXISTS character_requests (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    day INTEGER NOT NULL,
+    dungeons INTEGER NOT NULL DEFAULT 0,
+    battlegrounds INTEGER NOT NULL DEFAULT 0,
+    fields INTEGER NOT NULL DEFAULT 0,
+    week INTEGER NOT NULL,
+    week_reports INTEGER NOT NULL DEFAULT 0,
+    bonus_paid INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS character_request_reports (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    quest_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id)
+);
+CREATE TABLE IF NOT EXISTS character_tracked_requests (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    quest_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id)
+);
+CREATE TABLE IF NOT EXISTS character_reputations (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    reputation_id INTEGER NOT NULL,
+    points INTEGER NOT NULL CHECK(points >= 0),
+    PRIMARY KEY (character_id, reputation_id)
+);
 CREATE TABLE IF NOT EXISTS character_dungeon_clears (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     continent_id INTEGER NOT NULL,

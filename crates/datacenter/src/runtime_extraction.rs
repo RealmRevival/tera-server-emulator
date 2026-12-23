@@ -20,6 +20,7 @@ pub(crate) mod quest_objects;
 pub(crate) mod quests;
 pub(crate) mod reference_sources;
 pub(crate) mod travel;
+mod vanguard;
 pub(crate) mod world_npcs;
 pub(crate) mod world_services;
 

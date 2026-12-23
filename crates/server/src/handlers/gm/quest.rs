@@ -12,6 +12,7 @@ async fn journal_rows(
 /// Journal, skill list and quest markers after a quest state change.
 async fn quest_frames(ctx: &ServerContext, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = journal::initial(ctx.db.clone(), ctx.catalog.clone(), visit).await?;
+    frames.extend(crate::handlers::vanguard::enter(ctx.db.clone(), &ctx.catalog, visit).await?);
     frames.extend(dialog::refresh_markers(ctx.db.clone(), ctx.catalog.clone(), visit).await?);
     Ok(frames)
 }
@@ -174,6 +175,8 @@ pub(super) async fn complete_all_quest(
         .into_iter()
         .filter(|row| !row.completed)
         .map(|row| row.id)
+        // Requests are reported in their window.
+        .filter(|&quest| ctx.catalog.quest_request(quest).is_none())
         .collect();
     let mut frames = Vec::new();
     let mut completed = 0;
@@ -237,6 +240,14 @@ pub(super) async fn run(
         "clear_quest" => clear_quest(ctx, visit, args).await,
         "complete_all_quest" => complete_all_quest(ctx, visit).await,
         "refresh_quest" => refresh_quest(ctx, visit).await,
+        "reset_daily_event_quest" => {
+            let (db, catalog) = (ctx.db.clone(), &ctx.catalog);
+            let frames = crate::handlers::vanguard::gm_new_day(db, catalog, visit).await?;
+            Ok(Outcome::done(
+                "The day of Vanguard requests starts over.",
+                frames,
+            ))
+        }
         "get_quest" => get_quest(ctx, visit, args).await,
         "fail_quest" => fail_quest(ctx, visit, args).await,
         _ => Ok(Outcome::unhandled()),

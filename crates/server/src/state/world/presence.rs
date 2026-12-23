@@ -3,6 +3,13 @@
 
 use super::*;
 
+/// A party member that shares a kill, and where it hears of it.
+pub struct Teammate {
+    pub id: i32,
+    pub alive: bool,
+    pub mailbox: tokio::sync::mpsc::Sender<crate::online::WorkEvent>,
+}
+
 impl Visit {
     /// Finish visible effects in the departing space before peers see the despawn.
     /// Snapshot the live pools under the same lock for both transfer and logout.
@@ -113,11 +120,8 @@ impl Visit {
         self.parties.lock().update_vitals(id, vitals)
     }
 
-    /// Other living party members currently in the same world space, returning their
-    /// `work_mailbox` senders for shared party rewards (kill XP, quest credit).
-    pub fn party_teammates_in_space(
-        &self,
-    ) -> Vec<tokio::sync::mpsc::Sender<crate::online::WorkEvent>> {
+    /// The other party members in the same world space, dead or alive.
+    pub fn party_teammates_in_space(&self) -> Vec<Teammate> {
         let me = self.character().Id;
         let space = self.world_space();
         let member_ids: Vec<i32> = self
@@ -135,8 +139,12 @@ impl Visit {
         member_ids
             .into_iter()
             .filter_map(|id| online.players.get(&id))
-            .filter(|player| space.contains_player(player.id, player.zone) && player.hp > 0)
-            .map(|player| player.work_mailbox.clone())
+            .filter(|player| space.contains_player(player.id, player.zone))
+            .map(|player| Teammate {
+                id: player.id,
+                alive: player.hp > 0,
+                mailbox: player.work_mailbox.clone(),
+            })
             .collect()
     }
 

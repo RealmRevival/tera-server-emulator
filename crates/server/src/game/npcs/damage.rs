@@ -164,6 +164,9 @@ impl NpcRegistry {
         };
         npc.last_player_attacker = Some(attacker_char_id);
         npc.hp -= applied_damage;
+        if applied_damage > 0 {
+            npc.hitters.insert(attacker_char_id);
+        }
         let killed = npc.hp == 0;
         // Ambient spawns are only non-aggressive: like any monster without
         // `isAggressiveMonster`, they fight back once attacked.
@@ -213,6 +216,11 @@ impl NpcRegistry {
             enraged,
             remaining_enrage_ms,
             cancelled_attack,
+            hitters: if killed {
+                std::mem::take(&mut npc.hitters)
+            } else {
+                HashSet::new()
+            },
         };
         let (event_territory, npc_key) = (npc.event_territory, npc.template.key);
         if applied_damage > 0 {

@@ -9,6 +9,7 @@ use tera_datacenter::{RuntimeCatalog, TaskKind};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
+    handlers::vanguard,
     persistence::{Database, with_database},
     social::system_chat,
     world::Visit,
@@ -155,6 +156,9 @@ impl JournalView<'_> {
         let mut completed = Vec::new();
         let mut update_frames = Vec::new();
         for row in rows {
+            if self.catalog.quest_request(row.id).is_some() {
+                continue;
+            }
             if row.completed {
                 if self
                     .catalog
@@ -232,6 +236,17 @@ impl JournalView<'_> {
         for row in rows.into_iter().filter(|row| !row.completed) {
             let is_advanced = advanced.contains(&row.id);
             if !is_advanced && !counted.contains(&row.id) {
+                continue;
+            }
+            if self.catalog.quest_request(row.id).is_some() {
+                let (db, catalog) = (self.db, self.catalog);
+                update_frames.extend(vanguard::progressed(
+                    db,
+                    catalog,
+                    self.owner,
+                    &row,
+                    is_advanced,
+                )?);
                 continue;
             }
             let Some(entry) = self.entry(&row)? else {
@@ -456,6 +471,7 @@ pub async fn dispatch(
         let Some(quest) = catalog
             .quest(quest_id)
             .filter(|quest| active && quest.has_supported_task())
+            .filter(|_| catalog.quest_request(quest_id).is_none())
         else {
             return system_chat("You can only share a supported quest in progress.");
         };
@@ -531,6 +547,8 @@ pub async fn dispatch(
         .Quests
         .into_iter()
         .filter_map(|quest| i32::try_from(quest.QuestId).ok())
+        // A request cannot be given up.
+        .filter(|&quest| catalog.quest_request(quest).is_none())
         .collect();
     let (zone, origin) = visit.location();
     let hidden = visit.quest.hidden_tracked.clone();

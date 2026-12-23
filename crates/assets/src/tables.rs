@@ -133,6 +133,7 @@ tables! {
     DISMANTLE_RANDOM => "progression/dismantle_random.tsv",
     ENCHANTING => "progression/enchanting.tsv",
     REPAIR => "progression/repair.tsv",
+    REPUTATIONS => "progression/reputations.tsv",
     SKILL_POLISHING_EXP => "progression/skill_polishing_exp.tsv",
     SKILL_POLISHING_ITEMS => "progression/skill_polishing_items.tsv",
     EQUIPMENT_EVOLUTION => "progression/equipment_evolution.tsv",

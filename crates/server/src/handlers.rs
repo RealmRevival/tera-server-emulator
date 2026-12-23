@@ -36,6 +36,7 @@ pub(crate) mod teleports;
 pub(crate) mod token_shop;
 pub(crate) mod trade;
 pub(crate) mod travel;
+pub(crate) mod vanguard;
 pub(crate) mod work_objects;
 
 use std::io;
@@ -130,6 +131,8 @@ pub enum Handler {
     Companions,
     /// The state of skill polishing; what changes it belongs to [`Self::Enchanting`].
     Polishing,
+    /// Vanguard requests and reputation.
+    Vanguard,
     Party,
     Guild,
     System,
@@ -169,6 +172,7 @@ impl Handler {
             Self::Interactions => "session.route.interactions",
             Self::Trade => "session.route.trade",
             Self::Polishing => "session.route.polishing",
+            Self::Vanguard => "session.route.vanguard",
             Self::Companions => "session.route.companions",
             Self::Party => "session.route.party",
             Self::Guild => "session.route.guild",
@@ -372,6 +376,13 @@ impl Registry {
             C_GET_OUT_SHUTTLE => C_GET_OUT_SHUTTLE => Interactions,
             C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,
             C_EVENT_GUIDE => EventGuidePacket => Services,
+            C_AVAILABLE_EVENT_MATCHING_LIST => C_AVAILABLE_EVENT_MATCHING_LIST => Vanguard,
+            C_COMPLETE_DAILY_EVENT => C_COMPLETE_DAILY_EVENT => Vanguard,
+            C_COMPLETE_EXTRA_EVENT => C_COMPLETE_EXTRA_EVENT => Vanguard,
+            C_SELECT_EVENT_MATCHING => C_SELECT_EVENT_MATCHING => Vanguard,
+            C_CHECK_EVENT_MATCHING_LIST_CHECKBOX => C_CHECK_EVENT_MATCHING_LIST_CHECKBOX => Vanguard,
+            C_REQUEST_EVENT_MATCHING_TELEPORT => C_REQUEST_EVENT_MATCHING_TELEPORT => Vanguard,
+            C_NPCGUILD_LIST => C_NPCGUILD_LIST => Vanguard,
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,
             C_APPLY_TITLE => C_APPLY_TITLE => Services,
             C_SKILL_LEARN_LIST => SkillLearnListPacket => Services,

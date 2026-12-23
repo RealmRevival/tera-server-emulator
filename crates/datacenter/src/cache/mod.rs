@@ -35,8 +35,10 @@ mod quest_types;
 use quest_types::JournalObjective;
 pub use quest_types::*;
 mod quests;
+mod reach;
 mod services;
 mod skills;
+mod vanguard;
 
 pub(crate) use abnormalities::AbnormalityEntry;
 pub use abnormalities::{
@@ -58,6 +60,10 @@ pub use services::{
     FlightPath, FlightStage, FlightStep, TeleportCondition, TeleportDestination,
     VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_BROKER, VILLAGER_SERVICE_MERCHANT,
     VILLAGER_SERVICE_SKILL_TRAINER, VillageArrival,
+};
+pub use vanguard::{
+    PayKind, RequestKind, RequestLetter, RequestLimits, RequestPay, RequestPlace, VanguardRequest,
+    VanguardRules, WeeklyBonus,
 };
 mod world_content;
 
@@ -215,6 +221,9 @@ pub struct RuntimeCatalog {
     /// The Pegasus of each flight path.
     pegasi: HashMap<i32, i32>,
     teleport_destinations: HashMap<i32, TeleportDestination>,
+    vanguard: VanguardRules,
+    /// See [`RuntimeCatalog::open_requests`], by place; worked out on first use.
+    open_requests: std::sync::OnceLock<Vec<usize>>,
 }
 
 /// An achievement with its conditions and rewards (`AchievementList`).
@@ -343,6 +352,7 @@ impl RuntimeCatalog {
             ("CrestData", self.crests.len()),
             ("Passivity", self.passivities.len()),
             ("SkillPolishingList", self.skill_polishings.len()),
+            ("EventMatching", self.vanguard.requests.len()),
             ("Abnormality", self.abnormalities.len()),
             ("WorkObjectData", self.work_objects.len()),
         ])

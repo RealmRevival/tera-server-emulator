@@ -31,6 +31,7 @@ impl NpcRegistry {
             return;
         };
         let cancelled = npc.die(now);
+        let hitters = std::mem::take(&mut npc.hitters);
         // Only credit a scripted `killNpc` (e.g. Argon Predator 828:5000 when the spike dies) to
         // a player who actually fought/damaged that NPC; unaggroed cleanup kills (e.g. remaining
         // Agitated Ghilliedhus 827:5017 after Varkas dies) drop no loot and award no XP.
@@ -45,6 +46,7 @@ impl NpcRegistry {
                 npc_id,
                 xyz: npc.xyz,
                 template: Box::new(npc.template.clone()),
+                hitters,
             });
         }
         if let Some(attack) = cancelled

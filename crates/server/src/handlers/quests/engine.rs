@@ -218,9 +218,15 @@ pub(crate) fn run(
         progress.changed.push(row.id);
         if saved.step != task.id {
             progress.advanced.push(row.id);
-            progress
-                .closing
-                .extend(closing_frame(store, owner, row.id, task, &finish.credits)?);
+            if catalog.quest_request(row.id).is_none() {
+                progress.closing.extend(closing_frame(
+                    store,
+                    owner,
+                    row.id,
+                    task,
+                    &finish.credits,
+                )?);
+            }
             progress.travelled |= step.transition.effects.travel.is_some();
             pending_awards.push((row.id, step, task.complete_abnormality_id));
         }

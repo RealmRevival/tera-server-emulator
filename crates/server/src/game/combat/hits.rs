@@ -1028,6 +1028,7 @@ pub(super) async fn resolve_skill_hits(
                 kill.npc_id,
                 kill.xyz,
                 &kill.template,
+                &kill.hitters,
             )
             .await?,
         );

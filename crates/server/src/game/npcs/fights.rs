@@ -161,6 +161,7 @@ impl NpcRegistry {
         }
         npc.hp -= applied;
         npc.last_player_attacker = Some(recoil.player);
+        npc.hitters.insert(recoil.player);
         if let Ok(frame) = (S_CREATURE_CHANGE_HP {
             CurHp: npc.hp,
             MaxHp: npc.max_hp,

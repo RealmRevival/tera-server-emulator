@@ -436,6 +436,13 @@ impl SpawnedNpc {
         } else {
             self.abnormality_strength.insert(id, by.strength);
         }
+        // Who lets it bleed takes HP from it too.
+        let mut ticks = by.catalog.abnormality_ticks(id).iter();
+        if let Some(player) = crate::online::character_id(by.source)
+            && ticks.any(|tick| tick.amount(self.max_hp, 1) < 0)
+        {
+            self.hitters.insert(player);
+        }
     }
 
     /// A shield abnormality fills the NPC's one pool, whatever was left in it.

@@ -154,6 +154,7 @@ impl NpcRegistry {
                     npc.hp_events_fired.clear();
                     npc.npc_target = None;
                     npc.last_player_attacker = None;
+                    npc.hitters.clear();
                     npc.returning = false;
                     npc.moving_speed = None;
                     npc.state = NpcStatus::Peace;

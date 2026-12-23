@@ -47,7 +47,12 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 - [ ] Item lifetimes on desktop: the time in the tooltip, an item that ends while worn, combining two, a riding skill for some days. Then end dates for the 759 event items, a permanent book over a timed skill, and the second check of the hours when a trade completes.
 - [ ] Masterwork gear: the state per item exists, but nothing fills, sends or grants it.
 - [x] Item lifetimes (`periodInMinute`, `linkSkillPeriodDay`), which also brought back 141 token shop offers.
-- [ ] Battlegrounds and dungeon matching (over 70 quest tasks need battleground wins), then raids.
+- [x] Vanguard requests: field hunts, Celestial Arena, daily limits, the weekly bonus and reputation points.
+- [ ] Ways into the dungeons outside the story: 48 Vanguard requests wait for them. Adventure coins as the price of an entry: 21 more wait for those, because nothing else limits their dungeons.
+- [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
+- [ ] Shops that take reputation points, and elite points, which many requests pay.
+- [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
+- [ ] Battlegrounds and dungeon matching (over 70 quest tasks need battleground wins, 36 of them for Vanguard requests), then raids.
 - [ ] Mounts and companions beyond summoning, fishing, and the rest of guilds.
 
 ## Release and sessions
@@ -162,7 +167,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), a roll for air reactions, and glyphs that add a knockdown (passivity 190).
 - [ ] Remaining per-skill abnormality conditions.
-- [ ] Skill polishing: the 18 options with a missing effect (list in `docs/STATUS.md`), experience bonuses (`SkillPolishingExp` events and abnormality type 47) and experience from vanguard requests.
+- [ ] Skill polishing: the 18 options with a missing effect (list in `docs/STATUS.md`) and experience bonuses (`SkillPolishingExp` events and abnormality type 47).
 - [ ] Links of 22 abnormalities to a stat of the caster in periodic damage and healing, shields (227, 228) and damage multipliers (162); list in `docs/GF_115_DIFFERENCES.md`. The stats of a caster still around should count at every change of the holder's stats.
 - [x] Resurrection by skills, scrolls and Vow of Rebirth; skills that take debuffs off; Divine Charge.
 - [ ] Items that raise their own holder (`C_REVIVE_NOW` type 3), skills that take buffs off enemies, and the MP of the stages of other charges.

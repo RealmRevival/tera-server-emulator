@@ -796,6 +796,39 @@ pub(crate) fn insert_parcel(
     Ok(Some(id as u32))
 }
 
+/// Mails new copies of `items`, as `(item, amount)`, in as many parcels like `letter` as they
+/// need. `false` when one of them is no item.
+pub(crate) fn mail_copies(
+    tx: &Transaction<'_>,
+    owner: i32,
+    letter: &NewParcel<'_>,
+    items: &[(u32, u32)],
+) -> Result<bool> {
+    let mut stacks = Vec::new();
+    for &(item, amount) in items {
+        if item == 0 || amount == 0 {
+            return Ok(false);
+        }
+        let most = max_stack(tx, item)?;
+        let mut left = amount;
+        while left > 0 {
+            let stack = left.min(most);
+            stacks.push((item, stack));
+            left -= stack;
+        }
+    }
+    for stacks in stacks.chunks(PARCEL_SLOTS) {
+        insert_parcel(tx, owner, letter)?;
+        let mut parcel = Filling::new(tx, owner)?;
+        for &(item, amount) in stacks {
+            if !parcel.add_copies(item, amount)? {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// Mails ended items to `owner`.
 pub(crate) fn return_items(tx: &Transaction<'_>, owner: i32, items: &[i64]) -> Result<()> {
     let letter = NewParcel {

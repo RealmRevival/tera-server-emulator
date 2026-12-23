@@ -14,6 +14,7 @@ mod journal;
 mod parcels;
 mod polishing;
 mod quest_progress;
+mod requests;
 mod schema;
 mod services;
 mod settings;
@@ -46,6 +47,10 @@ pub use polishing::{OwnedPolishing, PolishingOutcome, PolishingPurchase, Polishi
 pub use quest_progress::{
     CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestItemMode, QuestRecovery,
     QuestRestore, QuestStart, QuestTransition, QuestTravel,
+};
+pub use requests::{
+    PaidItems, ReputationPaid, ReputationPay, RequestCount, RequestPaid, RequestPeriod,
+    RequestReport, RequestState,
 };
 use rusqlite::{
     Connection, OptionalExtension, Result, functions::FunctionFlags, params, types::Value,

@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! Vanguard requests (`EventMatching`): what they ask for, for whom, and what they pay.
+
+use super::*;
+
+/// The client data about Vanguard requests.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct VanguardRules {
+    /// The first character level with requests (`beginLevel`).
+    pub from_level: i32,
+    /// The reputation whose points the window shows (`npcGuildId`).
+    pub reputation: i32,
+    /// Days from Monday to the one on which the weekly bonus starts over (`resetDay`).
+    pub reset_weekday: i64,
+    pub limits: Vec<RequestLimits>,
+    pub weekly_bonuses: Vec<WeeklyBonus>,
+    /// The mail for pay that finds no room in the bag.
+    pub pay_letter: RequestLetter,
+    /// The same for a weekly bonus.
+    pub bonus_letter: RequestLetter,
+    pub requests: Vec<VanguardRequest>,
+    /// Adventure coins an entry costs, by the continent of the dungeon
+    /// (`DungeonConstraint@requiredActPoint`); those without a price are left out.
+    pub entry_coins: BTreeMap<i32, i32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct RequestLetter {
+    pub sender: String,
+    pub title: String,
+    pub body: String,
+}
+
+/// How many requests a day count and pay in full, for a band of character levels
+/// (`CompleteLimitPerDay`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct RequestLimits {
+    pub min_level: i32,
+    pub max_level: i32,
+    pub total: i32,
+    pub dungeons: i32,
+    pub battlegrounds: i32,
+    pub fields: i32,
+}
+
+impl RequestLimits {
+    pub fn of(&self, kind: RequestKind) -> i32 {
+        match kind {
+            RequestKind::Dungeon | RequestKind::SoloDungeon => self.dungeons,
+            RequestKind::Battleground => self.battlegrounds,
+            RequestKind::Field => self.fields,
+        }
+    }
+}
+
+/// The items for `goal` requests in a week (`AdditionalReward`).
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WeeklyBonus {
+    pub min_level: i32,
+    pub max_level: i32,
+    pub goal: i32,
+    pub items: Vec<QuestItemAmount>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
+pub enum RequestKind {
+    #[default]
+    Field,
+    Dungeon,
+    SoloDungeon,
+    Battleground,
+}
+
+/// One request. Its objective is the quest `quest_id`, whose last task is the report.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct VanguardRequest {
+    pub id: i32,
+    pub kind: RequestKind,
+    pub quest_id: i32,
+    /// A character has one request of a category at a time.
+    pub category: i32,
+    /// Pays in full. The others take their place once the day's limit is reached.
+    pub full_pay: bool,
+    /// Comes back after the report; otherwise it is done once a day.
+    pub repeats: bool,
+    pub item_level: f32,
+    /// Character levels of the quest; 0 for no upper end.
+    pub min_level: i32,
+    pub max_level: i32,
+    /// The highest level at which a request in progress may be kept; 0 for none.
+    pub keep_level: i32,
+    pub places: Vec<RequestPlace>,
+    /// In the order of the window.
+    pub pay: Vec<RequestPay>,
+}
+
+impl VanguardRequest {
+    /// Whether a character of `level` may get the request.
+    pub fn suits(&self, level: i32) -> bool {
+        self.min_level <= level && (self.max_level <= 0 || level <= self.max_level)
+    }
+}
+
+/// Where a request takes place, and where its teleport leads.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct RequestPlace {
+    pub id: i32,
+    pub zone_id: i32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum PayKind {
+    #[default]
+    Item,
+    Money,
+    Exp,
+    Reputation,
+    SkillPolishingExp,
+    /// Elite points; the server has none.
+    ElitePointExp,
+}
+
+/// One entry of the pay. For all but items `item_id` only names the icon.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct RequestPay {
+    pub kind: PayKind,
+    pub item_id: u32,
+    pub amount: i64,
+    #[serde(default)]
+    pub reputation: i32,
+}
+
+impl VanguardRules {
+    pub fn limits(&self, level: i32) -> RequestLimits {
+        let band = |limits: &&RequestLimits| (limits.min_level..=limits.max_level).contains(&level);
+        self.limits.iter().find(band).copied().unwrap_or_default()
+    }
+
+    pub fn weekly_bonus(&self, level: i32) -> Option<&WeeklyBonus> {
+        self.weekly_bonuses
+            .iter()
+            .find(|bonus| (bonus.min_level..=bonus.max_level).contains(&level))
+    }
+
+    pub fn request(&self, id: i32) -> Option<&VanguardRequest> {
+        self.requests.iter().find(|request| request.id == id)
+    }
+}
+
+impl RuntimeCatalog {
+    pub fn vanguard(&self) -> &VanguardRules {
+        &self.vanguard
+    }
+
+    /// The request whose objective is `quest`.
+    pub fn quest_request(&self, quest: i32) -> Option<&VanguardRequest> {
+        self.vanguard
+            .requests
+            .iter()
+            .find(|request| request.quest_id == quest)
+    }
+
+    /// The requests a player can finish here. Held back are, whatever their kind,
+    /// - those with a task the server does not have (battlegrounds, festivals, fishing),
+    /// - hunts for monsters that stand nowhere, or only where no journey leads
+    ///   ([`RuntimeCatalog::reachable_continents`]); an entrance opens them,
+    /// - those that come back after each report while nothing limits the entries into their
+    ///   dungeon ([`RuntimeCatalog::entries_are_limited`]).
+    pub fn open_requests(&self) -> impl Iterator<Item = &VanguardRequest> {
+        let open = self.open_requests.get_or_init(|| {
+            let reachable = self.reachable_continents();
+            let mut spawned = HashMap::<QuestNpc, HashSet<i32>>::new();
+            for (continent, spawn) in self.combat.all_spawns() {
+                spawned.entry(spawn.npc).or_default().insert(continent);
+            }
+            // The request itself brings its holder to its places.
+            let met = |request: &VanguardRequest, npc: QuestNpc| {
+                let leads = |to| request.places.iter().any(|place| place.zone_id == to);
+                let mut stands = spawned.get(&npc).into_iter().flatten();
+                stands.any(|&at| {
+                    (reachable.contains(&at) || leads(at))
+                        && (!request.repeats || self.entries_are_limited(at))
+                })
+            };
+            let requests = self.vanguard.requests.iter().enumerate();
+            requests
+                .filter(|(_, request)| self.can_be_done(request, &met))
+                .map(|(place, _)| place)
+                .collect()
+        });
+        open.iter().map(|&place| &self.vanguard.requests[place])
+    }
+
+    /// Whether something keeps a character from entering `continent` again and again, if it needs
+    /// that. The client data gives a dungeon a price in adventure coins instead of daily entries.
+    /// The server has no coins, so only `services/dungeons.tsv` limits anything: without a daily
+    /// limit there, 800001 to 800005 would pay 0.7 to 1.9 levels as often as one likes. **Once
+    /// entries cost coins, this returns `true` for them.**
+    fn entries_are_limited(&self, continent: i32) -> bool {
+        !self.vanguard.entry_coins.contains_key(&continent)
+            || tera_assets::dungeon_rule(continent).is_some_and(|rule| rule.daily_limit > 0)
+    }
+
+    /// Whether every objective is a hunt for a monster that players can meet for the request.
+    fn can_be_done(
+        &self,
+        request: &VanguardRequest,
+        met: &impl Fn(&VanguardRequest, QuestNpc) -> bool,
+    ) -> bool {
+        let Some(quest) = self.quest(request.quest_id) else {
+            return false;
+        };
+        let Some((report, work)) = quest.tasks().split_last() else {
+            return false;
+        };
+        // Every request ends with a report in the window, a visit to an NPC that is nowhere.
+        !work.is_empty()
+            && report.kind() == TaskKind::VisitNpc
+            && work.iter().all(|task| {
+                task.kind() == TaskKind::Kill && task.target_npcs().any(|npc| met(request, npc))
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a local GF catalog"]
+    fn the_client_catalog_names_its_requests() {
+        let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+        let path = path
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data"));
+        let mut catalog = RuntimeCatalog::load(&path).unwrap();
+        catalog.load_embedded_world_content().unwrap();
+        let rules = catalog.vanguard();
+        assert_eq!(rules.requests.len(), 171);
+        assert_eq!((rules.from_level, rules.reputation), (20, 609));
+        assert_eq!(rules.reset_weekday, 2);
+        assert_eq!(rules.limits(20).total, 16);
+        assert_eq!(rules.weekly_bonus(65).unwrap().items.len(), 5);
+        let basilisks = rules.request(800030).unwrap();
+        assert_eq!(
+            (
+                basilisks.min_level,
+                basilisks.max_level,
+                basilisks.keep_level
+            ),
+            (20, 22, 23)
+        );
+        let closed: Vec<i32> = rules
+            .requests
+            .iter()
+            .filter(|request| !catalog.open_requests().any(|open| open.id == request.id))
+            .map(|request| request.id)
+            .collect();
+        println!("{} held back: {closed:?}", closed.len());
+        assert!(closed.contains(&800050), "a battleground");
+        assert!(closed.contains(&2330), "its monsters stand nowhere");
+        // Hunts of the kind `Field` in the dungeon Echoes of Aranea, and a training camp.
+        let continents = catalog.reachable_continents();
+        for (request, continent) in [(98311, 9069), (98312, 9069), (7005, 3048)] {
+            let open = continents.contains(&continent);
+            assert_eq!(!closed.contains(&request), open, "{request}");
+        }
+        // Bastion of Lok has an entrance and a price in coins, but no daily limit.
+        assert!(continents.contains(&9087));
+        assert_eq!(rules.entry_coins[&9087], 40);
+        for request in 800001..=800005 {
+            assert!(closed.contains(&request), "{request}");
+        }
+        // Celestial Arena lets a character in twice a day.
+        for request in [98301, 98302, 800030, 2331] {
+            assert!(!closed.contains(&request), "{request}");
+        }
+    }
+}

@@ -21,4 +21,5 @@ pub(crate) mod stats;
 pub(crate) mod target_condition;
 pub(crate) mod terrain;
 pub(crate) mod territory;
+pub(crate) mod vanguard;
 pub(crate) mod vitals;

@@ -57,6 +57,30 @@ Read from the client's own packet writers and readers; no desktop run has confir
 - `S_UPDATE_BIDDING_COUNT` is one 32-bit number, the drops that still wait for a roll.
 - `S_ASK_BIDDING_RARE_ITEM` with `CanBid` 0 goes to members who may only watch. Encrypted loopback checks these bytes; no desktop run has confirmed them yet.
 
+## Vanguard requests and reputation (2026-12-23)
+
+Read from the client's own packet writers and handlers; no desktop run has confirmed it. "Prefix" is the 8-byte send counter and checksum. All numbers have 32 bits unless noted.
+
+| Packet | Layout |
+| --- | --- |
+| `C_AVAILABLE_EVENT_MATCHING_LIST` (5 bytes) | a byte the answer returns: 1 shows the window |
+| `S_AVAILABLE_EVENT_MATCHING_LIST` (94 bytes and entries) | requests, daily and weekly bonus items, counts and goals, resets, points, limits; see `schemas/requests.prot`. The client reads nothing after the returned byte, so the limits behind it are inferred |
+| `C_COMPLETE_DAILY_EVENT` (16 bytes) | prefix, request: report it |
+| `C_COMPLETE_EXTRA_EVENT` (13 bytes) | prefix, a byte: 1 for the bonus of the day, 0 for the week |
+| `C_SELECT_EVENT_MATCHING`, `C_CHECK_EVENT_MATCHING_LIST_CHECKBOX` (8 bytes) | request: show it in the tracker (and look for a group), or turn its tracker entry on or off |
+| `C_REQUEST_EVENT_MATCHING_TELEPORT` (24 bytes) | unknown, request, place (`Target@id`), two unknown |
+| `S_ADD_NEW_EVENT_MATCHING_QUEST` | array of requests |
+| `S_REMOVE_EVENT_MATCHING_QUEST` | quest, not request |
+| `S_COMPLETE_EVENT_MATCHING_QUEST` | request: it is ready to be reported, not yet paid |
+| `S_EVENT_QUEST_SUMMARY` (22 bytes and counts) | counts, request, task, a byte for full pay, a byte for ready, kind: 0 state, 1 turns the tracker entry on or off, 2 progress |
+| `S_UPDATE_EVENT_MATCHING_BONUS_INFO` (23 bytes and items) | items, bytes for daily, open and limit reached, reports, goal, index |
+| `C_NPCGUILD_LIST` | character name, unknown |
+| `S_NPCGUILD_LIST` | entries of group, reputation, grade, experience, points; player (64-bit) |
+| `S_UPDATE_NPCGUILD` (36 bytes) | player (64-bit), kind (2 for a change), group, reputation, grade, experience, points |
+| `S_SEND_CHANGE_REPUTATION_POINT` | reputation, points gained |
+
+Pay entries hold an item and a 64-bit amount; money, experience and points use the icon items of `Compensation@templateId`. Requests are never in `S_QUEST_INFO` or `S_UPDATE_QUEST`.
+
 ## Skill polishing, contract types 97 and 98 (2026-12-22)
 
 Read from the client's own packet writers and handlers; no desktop run has confirmed it. "Prefix" is the 8-byte send counter and checksum. A polishing is a row of `SkillPolishingList`, an effect one of `SkillPolishingEffectList`.

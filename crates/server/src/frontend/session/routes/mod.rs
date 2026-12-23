@@ -104,6 +104,16 @@ pub(super) async fn run(
             session.out.send_all(frames).await?;
             Ok(Handled)
         }
+        Handler::Vanguard => {
+            let Some(active) = entered(&mut session.visit) else {
+                return Ok(Pass);
+            };
+            let (db, catalog) = (ctx.db.clone(), ctx.catalog.clone());
+            let frames =
+                crate::handlers::vanguard::dispatch(db, catalog, active, code, packet).await?;
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
         Handler::Party => party(session, ctx, code, packet).await,
         Handler::Guild => guild(session, ctx, code, packet).await,
         Handler::System => system(session, ctx, code, packet).await,
@@ -363,6 +373,7 @@ async fn world_visit(
         territory::apply(db.clone(), catalog.clone(), v, None).await?;
         replies.extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
         replies.extend(journal::initial(db.clone(), catalog.clone(), v).await?);
+        replies.extend(crate::handlers::vanguard::enter(db.clone(), catalog, v).await?);
         replies.push(services::crest_info(db.clone(), v.character().Id).await?);
         // Push the achievement list on every spawn; the GF window
         // shows nothing without it and does not request it on open.

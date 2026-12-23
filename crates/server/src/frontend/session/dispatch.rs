@@ -346,7 +346,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     active.end_abnormalities(|carried| carried == id)?
                                 }
                                 online::WorkEvent::TakeOff(removal) => active.apply_removal(*removal)?,
-                                online::WorkEvent::NpcKilled { npc_id, xyz, template } => {
+                                online::WorkEvent::NpcKilled { npc_id, xyz, template, hitters } => {
                                     crate::combat::loot::on_monster_killed(
                                         ctx.db.clone(),
                                         ctx.catalog.clone(),
@@ -355,10 +355,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         npc_id,
                                         xyz,
                                         &template,
+                                        &hitters,
                                     )
                                     .await?
                                 }
-                                online::WorkEvent::PartyNpcKilled { npc_id, template, exp } => {
+                                online::WorkEvent::PartyNpcKilled { npc_id, template, share } => {
                                     crate::combat::loot::on_party_monster_killed(
                                         ctx.db.clone(),
                                         ctx.catalog.clone(),
@@ -366,7 +367,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         active,
                                         npc_id,
                                         &template,
-                                        exp,
+                                        share,
                                     )
                                     .await?
                                 }
@@ -503,6 +504,10 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         }
                         _ = wait_until(Some(active.lifetimes.deadline())), if active.entered() => {
                             let frames = crate::inventory::lifetimes::tick(ctx.db.clone(), ctx.catalog.clone(), active).await?;
+                            session.out.send_all(frames).await?;
+                        }
+                        _ = wait_until(Some(active.requests.deadline())), if active.entered() => {
+                            let frames = crate::handlers::vanguard::refresh(ctx.db.clone(), &ctx.catalog, active).await?;
                             session.out.send_all(frames).await?;
                         }
                         _ = wait_until(active.fall_recall_at) => {

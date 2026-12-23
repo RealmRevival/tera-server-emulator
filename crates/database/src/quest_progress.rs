@@ -129,7 +129,7 @@ fn remember_terminal_task(
     Ok(())
 }
 
-fn insert_quest(tx: &Transaction<'_>, owner: i32, start: QuestStart) -> Result<bool> {
+pub(crate) fn insert_quest(tx: &Transaction<'_>, owner: i32, start: QuestStart) -> Result<bool> {
     if start.id <= 0 || start.step <= 0 || start.target_count < 0 {
         return Ok(false);
     }
