@@ -385,6 +385,7 @@ mod tests {
                 value: 1.2,
                 target: None,
                 range: None,
+                step: 0.0,
             },
             stacks: 1,
             categories: Vec::new(),

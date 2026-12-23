@@ -90,6 +90,11 @@ pub(super) fn resolve_attack_hit(
     };
     // Whom an area takes counts for its limit and for a split loss, even if its condition fails.
     let targets = victims.len();
+    let places: std::collections::HashMap<i32, Crowd> = victims
+        .iter()
+        .map(|&(id, ..)| id)
+        .zip(impact.places(victims.iter().map(|(.., taken)| &taken[..])))
+        .collect();
     let areas_on: std::collections::HashMap<i32, Vec<&SkillArea>> = victims
         .iter()
         .map(|(id, _, taken)| {
@@ -201,8 +206,12 @@ pub(super) fn resolve_attack_hit(
                 attacking,
                 &mut crate::damage::SplitMix(seed.rotate_left(17)),
             );
+            let share = places[&player_id].share(Default::default(), 0.0, &own_effects, attacking);
             crate::stats::scaled(
-                crate::stats::scaled(amount, dealt * guards * target.damage_while_casting()),
+                crate::stats::scaled(
+                    amount,
+                    dealt * guards * target.damage_while_casting() * share,
+                ),
                 target.incoming_stats.damage_taken(attacked),
             )
         } else if impact.damage > 0 {
@@ -655,27 +664,32 @@ pub(super) fn npc_hits<'a>(
     });
     victims.truncate(impact.most_targets().unwrap_or(usize::MAX));
     let targets = victims.len();
+    let places = impact.places(victims.iter().map(|(.., taken)| &taken[..]));
     victims
         .into_iter()
-        .filter_map(|(target, _, taken)| {
+        .zip(places)
+        .filter_map(|((target, _, taken), place)| {
             let striking = taken.iter().filter(|it| it.strikes);
             let areas: Vec<_> = striking.map(|it| it.area).collect();
-            (!areas.is_empty()).then_some((target, areas))
+            (!areas.is_empty()).then_some((target, place, areas))
         })
-        .map(|(target, areas)| crate::npcs::fights::PendingNpcHit {
-            attacker: npc.game_id,
-            target,
-            skill_id: attack.skill_id,
-            categories: attack.categories.clone(),
-            damage: impact.damage,
-            power: impact.power_of(&areas),
-            fixed: FixedChange::of(areas, targets),
-            own_side: impact.own_side.is_some(),
-            breaks_immunity: attack.breaks_immunity,
-            stats: attack.attacker,
-            type_factors: attack.type_factors,
-            from: npc_xyz,
-        })
+        .map(
+            |(target, place, areas)| crate::npcs::fights::PendingNpcHit {
+                attacker: npc.game_id,
+                target,
+                skill_id: attack.skill_id,
+                categories: attack.categories.clone(),
+                damage: impact.damage,
+                power: impact.power_of(&areas),
+                fixed: FixedChange::of(areas, targets),
+                own_side: impact.own_side.is_some(),
+                breaks_immunity: attack.breaks_immunity,
+                place,
+                stats: attack.attacker,
+                type_factors: attack.type_factors,
+                from: npc_xyz,
+            },
+        )
         .collect()
 }
 

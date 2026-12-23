@@ -340,10 +340,14 @@ impl Abnormality {
             Some(Effect::HpOnHit) => matches!(method, 2 | 3),
             Some(Effect::SkillStaminaCost) => method == 2,
             Some(Effect::StrikeFromBehind) => (0..=2).contains(&method),
+            Some(Effect::Undivided) => true,
             _ => false,
         };
         if skill_effect && let Ok(method) = u8::try_from(method) {
             let id = self.id.unsigned_abs();
+            let by_count = (kind == Effect::Undivided.id())
+                .then(|| tera_assets::abnormality_effect_rule(id, kind, f64::from(value)))
+                .flatten();
             self.skill_effects.push(crate::SkillEffect {
                 kind: kind as u16,
                 method,
@@ -353,7 +357,10 @@ impl Abnormality {
                     (Some(Effect::StrikeFromBehind), 2) => Some(crate::PassiveTarget::Player),
                     _ => tera_assets::abnormality_target(id).and_then(crate::PassiveTarget::parse),
                 },
-                range: tera_assets::abnormality_range(id, kind),
+                range: by_count
+                    .map(|rule| rule.limits.map(|limit| limit as f32))
+                    .or_else(|| tera_assets::abnormality_range(id, kind)),
+                step: by_count.map_or(0.0, |rule| rule.variation as f32),
             });
             return;
         }

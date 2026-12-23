@@ -207,6 +207,7 @@ fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
         fixed: Default::default(),
         own_side: false,
         breaks_immunity: false,
+        place: crate::game::target_count::Crowd::ALONE,
         categories: Vec::new(),
         stats: crate::damage::Attacker::npc(99, 5022, 5, 0.0, false),
         type_factors: Default::default(),

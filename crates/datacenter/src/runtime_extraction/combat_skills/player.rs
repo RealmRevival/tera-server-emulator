@@ -238,6 +238,7 @@ pub(super) fn player(
         } else {
             None
         },
+        spread: crate::combat::Spread::of(kind),
         self_abnormalities,
         target_abnormalities,
         placements: skill_placements(doc, skill, rate)?,

@@ -4,6 +4,7 @@
 use super::triggers::Prey;
 use super::*;
 use crate::game::passive_triggers::{AFTER_HIT, Landed};
+use crate::game::target_count::{self, Crowd};
 use std::collections::BTreeSet;
 use tera_datacenter::TargetAbnormality;
 
@@ -212,7 +213,7 @@ pub(super) async fn resolve_skill_hits(
         || skill_info
             .is_some_and(|skill| skill.impacts.iter().any(|impact| !impact.areas.is_empty()));
     let level = i64::from(visit.character().Level.max(1));
-    let targets = npcs.lock().find_targets(
+    let found = npcs.lock().targets_by_area(
         space,
         &visit.visible_npcs,
         crate::npcs::TargetQuery {
@@ -227,8 +228,8 @@ pub(super) async fn resolve_skill_hits(
             explicit_only: reach.explicit_only,
         },
     );
-    let taken = explicit_target != 0 && targets.contains(&explicit_target);
-    let crowd = tera_assets::multi_hit_landing(template_id, raw_skill_id, targets.len() as u32);
+    let taken = explicit_target != 0 && found.iter().any(|&(id, _)| id == explicit_target);
+    let crowd = tera_assets::multi_hit_landing(template_id, raw_skill_id, found.len() as u32);
     let reaction_strength = visit.reaction_strength();
     let caster = visit.location().1;
     let thrower = projectile.map_or(xyz, |_| caster);
@@ -250,10 +251,52 @@ pub(super) async fn resolve_skill_hits(
         0 if !multi_hit => Some(0),
         _ => None,
     };
+    // The more targets an area takes, the less each of them suffers.
+    // A projectile strikes nobody twice with targetings of the same positive ID either.
+    let by = projectile.filter(|_| spec.targeting_id > 0 && !spec.second_hit);
+    let struck_already = |target: u64| {
+        let struck = |by| (by, spec.targeting_id, target);
+        if by.is_some_and(|by| visit.combat.struck_by.contains(&struck(by))) {
+            return true;
+        }
+        let active = visit.combat.active_skill.as_ref();
+        active.zip(once_per).is_some_and(|(active, group)| {
+            Some(active.action_id) == action_id && active.hit_targets.contains(&(group, target))
+        })
+    };
+    let rival = visit
+        .duel_opponent()
+        .filter(|&(id, _)| {
+            !struck_already(id)
+                && !reach.areas.is_empty()
+                && !reach.explicit_only
+                && duels::opponent_in_areas(visit, &reach, xyz, heading).is_some()
+        })
+        .is_some();
+    let struck: Vec<_> = found
+        .iter()
+        .map(|&(id, area)| (!struck_already(id)).then_some(area))
+        .collect();
+    let places = target_count::places(&struck, usize::from(rival));
+    let spread = (
+        skill_info.map_or_else(Default::default, |skill| skill.spread),
+        tera_assets::target_count_exception(template_id, raw_skill_id),
+    );
+    let bonus = catalog.passive_target_count_bonus(&active_passivities, skill_categories);
+    let share_of = |crowd: Crowd, contact| {
+        // An arrow or a shell meets one after the other.
+        let crowd = if reach.explicit_only {
+            Crowd::on_the_way(spec.nth as usize)
+        } else {
+            crowd
+        };
+        crowd.share(spread, bonus, &skill_effects, contact)
+    };
     // The marks of this moment count for every target.
-    let targets: Vec<_> = targets
+    let targets: Vec<_> = found
         .into_iter()
-        .filter_map(|id| Some((id, visit.marked(&marking, id)?)))
+        .zip(places)
+        .filter_map(|((id, _), place)| Some((id, place, visit.marked(&marking, id)?)))
         .collect();
     let debuffs_for = |marked: &runemarks::Marked| -> Vec<TargetAbnormality> {
         let meant = |debuff: &&TargetAbnormality| {
@@ -262,9 +305,7 @@ pub(super) async fn resolve_skill_hits(
         };
         debuffs.iter().filter(meant).copied().collect()
     };
-    // A projectile strikes nobody twice with targetings of the same positive ID either.
-    let by = projectile.filter(|_| spec.targeting_id > 0 && !spec.second_hit);
-    for (target_id, marked) in targets {
+    for (target_id, place, marked) in targets {
         if let Some(projectile) = by
             && !visit
                 .combat
@@ -562,7 +603,7 @@ pub(super) async fn resolve_skill_hits(
                 let mut roll =
                     crate::damage::SplitMix((u64::from(hit_id) << 32) ^ target_id ^ skill_id);
                 let dealt = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll);
-                let damage = crate::stats::scaled(damage, dealt);
+                let damage = crate::stats::scaled(damage, dealt * share_of(place, contact));
                 let scale = crate::passive_conditions::outgoing(&passives, attack, 0.0);
                 ((damage as f64 * scale).round() as i64).max(i64::from(damage > 0))
             }
@@ -877,6 +918,15 @@ pub(super) async fn resolve_skill_hits(
     if let Some(((opponent, at), marked)) = opponent.zip(marked) {
         let mut strong = strong;
         strong.power *= marked.share;
+        let place = Crowd {
+            before: struck.iter().flatten().count(),
+            targets: struck.iter().flatten().count() + 1,
+            in_flight: false,
+        };
+        let contact = crate::skill_effects::Contact {
+            categories: skill_categories,
+            other: None,
+        };
         opponent_hit = duels::strike_opponent(
             (&catalog, &npcs),
             visit,
@@ -896,6 +946,7 @@ pub(super) async fn resolve_skill_hits(
                 skill: skill_info,
                 debuffs: &debuffs_for(&marked),
                 crowd,
+                share: share_of(place, contact),
                 authored_power,
             },
             &mut frames,

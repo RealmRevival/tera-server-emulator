@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 67/213 | 12340/15151 effect rows | `████████████████░░░░` 81% |
+| Abnormality effects | 68/213 | 12354/15151 effect rows | `████████████████░░░░` 81% |
 | Passivity effects | 96/154 | 23636/24263 passivities | `███████████████████░` 97% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **69** / 213 total authored types (74 catalogued in `AbnormalityEffectType`).
+Implemented: **70** / 213 total authored types (75 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -74,6 +74,7 @@ Implemented: **69** / 213 total authored types (74 catalogued in `AbnormalityEff
 | `245` | `Immunity` | Implemented |
 | `248` | `StackTrigger` | Implemented |
 | `249` | `CrystalImmunity` | Implemented |
+| `253` | `Undivided` | Implemented |
 | `261` | `SkillCooldownReset` | Implemented |
 | `264` | `Companion` | Implemented |
 | `280` | `StaminaGain` | Implemented |

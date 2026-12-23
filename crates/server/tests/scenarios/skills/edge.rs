@@ -82,6 +82,9 @@ async fn play(client: &mut TestClient, skill: u32) -> Cast {
     }
 }
 
+/// What each of three targets of one strike takes.
+const SHARE: f64 = 0.7;
+
 /// Every hit of `cast` has `plain` damage, twice as much when it is critical.
 fn assert_hits(cast: &Cast, count: usize, plain: f64, explodes: bool) {
     assert_eq!(cast.hits.len(), count);
@@ -127,7 +130,7 @@ const PLAIN: f64 = 47.4 * 1.2 * 1.44;
 #[tokio::test]
 async fn scythe_explodes_on_every_target_and_spends_ten_edge_once() {
     let (mut client, server, _temp) = warrior(3).await;
-    assert_hits(&play(&mut client, SCYTHE).await, 3, PLAIN, false);
+    assert_hits(&play(&mut client, SCYTHE).await, 3, PLAIN * SHARE, false);
     // Only one of the two targetings gives Edge, once for its three targets, and ten is the most.
     for edge in [4, 8, 10] {
         let rain = play(&mut client, RAIN).await;
@@ -139,10 +142,10 @@ async fn scythe_explodes_on_every_target_and_spends_ten_edge_once() {
     }
     // Its own power and 12.5 times as much, on each of the three.
     let scythe = play(&mut client, SCYTHE).await;
-    assert_hits(&scythe, 3, PLAIN * 13.5, true);
+    assert_hits(&scythe, 3, PLAIN * 13.5 * SHARE, true);
     assert_eq!(scythe.edge(), [0]);
     assert_eq!(scythe.stats[0].EdgeTimeRemaining, 0);
-    assert_hits(&play(&mut client, SCYTHE).await, 3, PLAIN, false);
+    assert_hits(&play(&mut client, SCYTHE).await, 3, PLAIN * SHARE, false);
     drop(client);
     server.await.unwrap();
 }

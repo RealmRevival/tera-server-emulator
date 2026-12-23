@@ -14,6 +14,7 @@ mod skill_events;
 mod skill_removals;
 mod skills;
 mod target_conditions;
+mod target_count;
 
 pub use abnormalities::*;
 pub use classes::*;
@@ -29,3 +30,4 @@ pub use skill_events::*;
 pub use skill_removals::*;
 pub use skills::*;
 pub use target_conditions::*;
+pub use target_count::*;

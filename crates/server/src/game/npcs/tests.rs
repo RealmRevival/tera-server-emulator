@@ -2373,6 +2373,7 @@ fn a_fixed_loss_follows_the_attack_through_the_shield_and_shows_alone() {
                 value: 0.5,
                 target: None,
                 range: None,
+                step: 0.0,
             },
             stacks: 1,
             categories: Vec::new(),
