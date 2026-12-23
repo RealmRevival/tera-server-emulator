@@ -17,9 +17,9 @@ Measured on a catalog built from the GF client (format 95) with the server's own
 
 ### 1. Play the main story through
 
-A test walks all 147 story quests through the server's own handlers (`the_main_story_can_be_played`). It finds one stop for twelve classes and none for Reapers ([list](docs/STATUS.md#the-main-story-walked-by-a-test-2026-12-23)).
+A test walks all 147 story quests through the server's own handlers (`the_main_story_can_be_played`). It finds no stop for any class ([details](docs/STATUS.md#the-main-story-walked-by-a-test-2026-12-23)).
 
-- [ ] Kelsaik (5602, level 54) needs the event step `npcAi`; it is the last place of the walk where a player stops.
+- [ ] Simulate the fights of the story dungeons with one player of the fitting level in common gear; the walk wins every fight.
 - [ ] Object NPCs whose repeated skill does damage (48 placed ones) stand still, and 33 repeat a skill the catalog does not have.
 - [ ] Work object 76 (60416) spawns nothing: its distances are negative.
 

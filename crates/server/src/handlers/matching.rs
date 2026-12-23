@@ -94,8 +94,8 @@ impl Candidate {
         until.is_some_and(|&until| until > tokio::time::Instant::now())
     }
 
-    /// Whether its situation allows it to go anywhere: not held on the map its story begins on, alive, on its own feet, in no duel and
-    /// not in a dungeon.
+    /// Whether its situation allows it to go anywhere: not held on the map its story begins on,
+    /// alive, on its own feet, in no duel and not in a dungeon.
     fn is_free(&self) -> bool {
         let player = &self.player;
         !self.confined

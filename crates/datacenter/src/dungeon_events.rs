@@ -224,6 +224,8 @@ pub enum DungeonEventAction {
     EventGauge(EventGaugeChange),
     /// Switches the AI of matching NPCs to another pattern list (`changePatternList`).
     ChangePatternList(EventPatternList),
+    /// Gives matching NPCs another AI (`npcAi`).
+    NpcAi(EventNpcAi),
     /// Turns a territory's abnormality on or off (`turnAbnormalityTerritory`): while on,
     /// players inside it carry the territory's `Attribute@abnormality`.
     AbnormalityTerritory(EventTerritoryToggle),
@@ -240,6 +242,13 @@ pub enum DungeonEventAction {
     MovePlayers(EventMove),
     /// Only waits (a leading `empty` task).
     Wait,
+}
+
+/// The AI an `npcAi` step gives to NPCs; 0 is the one they begin with.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct EventNpcAi {
+    pub npc: EventNpc,
+    pub ai: u32,
 }
 
 /// Where a `setPos` or `teleport` step sends the players; `zone` is absent for the space's

@@ -79,8 +79,18 @@ struct WorldNpcParty {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcAiKey {
+    hunting_zone_id: u16,
+    template_id: u32,
+    /// The number of an AI that events switch it to; absent for the one it begins with.
+    #[serde(default)]
+    ai: Option<u32>,
+}
+
+#[derive(Deserialize)]
 struct WorldNpcCombatAi {
-    npc: WorldNpcKey,
+    npc: WorldNpcAiKey,
     #[serde(flatten)]
     profile: crate::NpcCombatAi,
 }
@@ -209,7 +219,9 @@ impl CombatCatalog {
                 hunting_zone_id: entry.npc.hunting_zone_id,
                 template_id: entry.npc.template_id,
             };
-            if let Some(npc) = self.npcs.get_mut(&key) {
+            if let Some(ai) = entry.npc.ai {
+                self.switched_ai.insert((key, ai), entry.profile);
+            } else if let Some(npc) = self.npcs.get_mut(&key) {
                 npc.behavior.combat_ai = Some(entry.profile);
             }
         }

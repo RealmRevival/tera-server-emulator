@@ -3291,3 +3291,8 @@ attacks	attacks[]	cuts[]	flee	flee.distance	flee.healthRatio	flee.probability	ig
 	30		null								3290	1		2
 	38		null							2	3291			8
 	61	23	null								3292	2		4
+	4		null					102	108	2	3293			
+	9		null								3294			
+	8		null								3295			
+	10		null				true			2	3296			1
+	9		null				true			2	3297			1

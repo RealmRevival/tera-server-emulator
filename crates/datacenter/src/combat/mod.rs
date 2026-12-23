@@ -78,6 +78,8 @@ pub struct CombatCatalog {
     npcs: HashMap<QuestNpc, NpcTemplate>,
     spawns_by_zone: HashMap<i32, Vec<NpcSpawn>>,
     hunting_zones: HashMap<i32, Vec<u16>>,
+    /// AIs that events switch an NPC to, by its number.
+    switched_ai: HashMap<(QuestNpc, u32), crate::NpcCombatAi>,
     dungeon_events: crate::DungeonEvents,
     dynamic_geo: crate::DynamicGeo,
 }
@@ -86,6 +88,16 @@ impl CombatCatalog {
     /// The hunting zones whose NPCs belong to continent `zone`.
     pub fn hunting_zones(&self, zone: i32) -> &[u16] {
         self.hunting_zones.get(&zone).map_or(&[], Vec::as_slice)
+    }
+
+    /// The AI number `ai` of `npc`: 0 is the one it begins with, which may be none. `None` when
+    /// it is not known.
+    pub fn npc_ai(&self, npc: QuestNpc, ai: u32) -> Option<Option<&crate::NpcCombatAi>> {
+        if ai == 0 {
+            Some(self.npc(npc)?.behavior.combat_ai.as_ref())
+        } else {
+            self.switched_ai.get(&(npc, ai)).map(Some)
+        }
     }
 
     /// The reaction a body, a player template or an NPC's `basicActionId`, plays for `motion`.
@@ -182,6 +194,7 @@ impl CombatCatalog {
             npcs,
             spawns_by_zone,
             hunting_zones: read_json(&directory.join("hunting_zones.json"))?,
+            switched_ai: HashMap::new(),
             dungeon_events: Default::default(),
             dynamic_geo: Default::default(),
         })

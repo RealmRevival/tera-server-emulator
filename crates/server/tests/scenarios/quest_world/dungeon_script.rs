@@ -286,3 +286,93 @@ async fn quests_go_back_outside_their_dungeons_but_not_from_the_way_out() {
     drop(alice);
     server.await.unwrap();
 }
+
+/// 5602: Kelsaik strikes back in earnest once he is hurt, and only that skill marks the player.
+#[tokio::test]
+async fn an_event_gives_a_boss_another_ai_and_its_skill_ends_the_task() {
+    let temp = tempfile::tempdir().unwrap();
+    let write = |file: &str, text: &str| std::fs::write(temp.path().join(file), text).unwrap();
+    write(
+        "npcs.tsv",
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         474\t5009\t301521\t1\t100000\t1.0\t0\tKelsaik\n",
+    );
+    write(
+        "npc_skills.json",
+        r#"[{"HuntingZoneId":474,"TemplateId":5009,"Skills":[{"SkillId":1301,"DurationMs":600,
+             "AttackRange":100.0,"MotionOnly":true,
+             "Impacts":[{"DelayMs":100,"Areas":[{"Radius":3000.0,"Angle":360.0,"Atk":0.0}]}],
+             "TargetAbnormalities":[{"DelayMs":100,"AbnormalityId":99000070,
+                                     "Landing":{"Rate":10.0}}]}]}]"#,
+    );
+    write(
+        "abnormalities.json",
+        r#"[{"Id":99000070,"DurationMs":60000}]"#,
+    );
+    write(
+        "player_skills.json",
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":400.0,"AttackAngle":360.0,
+             "DamageMultiplier":1.0,"StageDurationsMs":[150]}]"#,
+    );
+    write(
+        "quests.json",
+        r#"[{"QuestId":5602,"IsMission":true,"Tasks":[
+             {"Id":3,"NextId":8,"Kind":1,"Objectives":[
+              {"Targets":[{"HuntingZoneId":474,"TemplateId":1007}],"RequiredCount":1}]},
+             {"Id":8,"NextId":10,"Kind":19,"Objectives":[{"Targets":[
+              {"HuntingZoneId":474,"TemplateId":5009}],"AbnormalityId":99000070,"RequiredCount":1}]},
+             {"Id":10,"Kind":1,"Objectives":[
+              {"Targets":[{"HuntingZoneId":474,"TemplateId":1009}],"RequiredCount":1}]}]}]"#,
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let start = tera_database::QuestStart {
+        id: 5602,
+        step: 3,
+        target_count: 1,
+    };
+    assert!(db.lock().accept_quest(1, start).unwrap());
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    gm::run(&mut alice, "/@jump_task 5602 8").await;
+    gm::run(&mut alice, "/@teleport 9074 69400 -100034 -9788").await;
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    alice.receive_next::<S_SPAWN_ME>().await;
+    // The task brings him; a step shows him.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    go(&mut alice, [69_410.0, -100_034.0, -9_788.0]).await;
+    let kelsaik = meet(&mut alice, (474, 5009)).await;
+    let marks = |frame: &Vec<u8>| {
+        field_u16(frame, 2).unwrap() == opcode::S_ABNORMALITY_BEGIN
+            && S_ABNORMALITY_BEGIN::decode(frame).unwrap().Id == 99_000_070
+    };
+    // Unhurt he does not know the skill.
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    assert!(!alice.frames_so_far().await.iter().any(marks));
+    let step = || db.lock().quest_journal(1).unwrap()[0].step;
+    assert_eq!(step(), 8);
+    for _ in 0..40 {
+        alice
+            .attack(C_START_SKILL {
+                SkillId: (1u64 << 28) | 10100,
+                X: 69_410.0,
+                Y: -100_034.0,
+                Z: -9_788.0,
+                DestX: kelsaik.X,
+                DestY: kelsaik.Y,
+                DestZ: kelsaik.Z,
+                ..Default::default()
+            })
+            .await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        if alice.frames_so_far().await.iter().any(marks) {
+            break;
+        }
+    }
+    assert_eq!(step(), 10);
+    drop(alice);
+    server.await.unwrap();
+}

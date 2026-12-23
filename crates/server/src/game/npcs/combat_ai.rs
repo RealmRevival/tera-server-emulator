@@ -413,6 +413,14 @@ impl CombatAiState {
         self.damaged.record(now, damage);
     }
 
+    /// The NPC has another AI: nothing of the one before counts any more.
+    pub(super) fn change_ai(&mut self) {
+        self.reset();
+        self.pattern_list = None;
+        self.phase = None;
+        self.queued = None;
+    }
+
     /// Switches to another pattern list; its pattern starts at the next choice.
     pub(super) fn change_pattern_list(&mut self, list: u32) {
         if self.pattern_list != Some(list) {
