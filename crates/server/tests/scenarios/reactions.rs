@@ -406,7 +406,8 @@ pub(super) async fn beside_a_monster_with(
     );
     write(
         "reactions.json",
-        r#"[{"Npc":true,"Body":42,"Motion":2,"ReactionId":4202,"DurationMs":500,"FrontMs":200}]"#,
+        r#"[{"Npc":true,"Body":42,"Motion":2,"ReactionId":4202,"DurationMs":500,"FrontMs":200},
+            {"Npc":true,"Body":42,"Motion":1,"ReactionId":4201,"DurationMs":500}]"#,
     );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -549,4 +550,78 @@ async fn a_bite_wakes_a_sleeper_and_a_knockdown_ends_fear() {
         drop(client);
         server.await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn a_pull_moves_a_monster_that_a_second_strike_then_finds() {
+    // The monster stands 200 units ahead. The first strike pulls it by 150; the second reaches
+    // no farther than 60 units.
+    const PULL: u32 = 390_100;
+    let more = format!(
+        r#",{{"TemplateId":10101,"SkillId":{PULL},"StageDurationsMs":[900],"TotalAtk":1.0,"Impacts":[
+            {{"DelayMs":100,"Power":1.0,"TargetingId":-1,"Areas":[{{"Radius":300.0,"Atk":1.0,
+              "Reaction":{{"MiniRate":100000.0,"MiniMotion":1,"Push":{{"Pull":true,"Value":150.0,
+                "Speed":300.0,"EndSpeed":300.0}}}}}}]}},
+            {{"DelayMs":400,"Power":1.0,"TargetingId":-1,"Areas":[{{"Radius":60.0,"Atk":1.0}}]}}]}}"#
+    );
+    // An ordinary monster, and a boss that nothing moves.
+    for (key, pulled) in [((9, 92), true), (BOSS, false)] {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut client, npc, server) = beside_a_monster_with(&temp, key, &more, "[]").await;
+        let request = C_START_SKILL {
+            X: 17_100.0,
+            ..skill(PULL)
+        };
+        client.send(request).await;
+        let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
+        assert_eq!((hit.Target, hit.ReactionPush), (npc, pulled));
+        let mut hits = 1;
+        loop {
+            let packet = client.read().await;
+            match field_u16(&packet, 2).unwrap() {
+                opcode::S_EACH_SKILL_RESULT => hits += 1,
+                opcode::S_ACTION_END
+                    if S_ACTION_END::decode(&packet).unwrap().GameId == player_game_id(1) =>
+                {
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if pulled {
+            assert_eq!((hit.ReactionX, hit.ReactionY), (17_150.0, 1_253.0));
+            assert_eq!(hits, 2);
+        }
+        drop(client);
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_monster_pulls_a_player_who_ends_beside_it() {
+    let pull = r#"{"BasicRate":1000000.0,"BasicMotion":1,
+        "Push":{"Pull":true,"Relative":true,"Value":50.0,"Speed":600.0,"EndSpeed":600.0}}"#;
+    let temp = tempfile::tempdir().unwrap();
+    let (mut client, server) = beside_a_wolf(&temp, pull, 300).await;
+    // 180 units in front of the wolf.
+    client
+        .send(C_START_SKILL {
+            X: 17_100.0,
+            ..skill(SWING)
+        })
+        .await;
+    let (hit, _) = bitten(&mut client).await;
+    assert!(hit.ReactionEnable && hit.ReactionPush);
+    assert_eq!(hit.ReactionHeading, 0, "it does not turn");
+    assert!((hit.ReactionX - 17_230.0).abs() < 2.0, "{}", hit.ReactionX);
+    // The client has not told anything of its way: it is there all the same.
+    let end = own_end(&mut client).await;
+    let end = if end.Type == 9 {
+        own_end(&mut client).await
+    } else {
+        end
+    };
+    assert_eq!((end.ActionId, end.X), (hit.ReactionId, hit.ReactionX));
+    drop(client);
+    server.await.unwrap();
 }

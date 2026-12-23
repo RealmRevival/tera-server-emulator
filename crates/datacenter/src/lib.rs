@@ -44,8 +44,8 @@ pub use combat::{
     FriendlyStrike, GivenAbnormality, HitCylinder, LootRule, NpcAggroRule, NpcAttackFallbacks,
     NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcGift, NpcLaunch, NpcLootBag, NpcLootItem,
     NpcProjectile, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate, OwnSide, OwnSideChange,
-    PassiveTarget, PlayerSkill, ProjectileSpec, SelfAbnormality, SkillAnimSeq, SkillArea,
-    SkillConnection, SkillDash, SkillDefence, SkillImpact, SkillLaunch, SkillPlacement,
+    PUSHED_MOTION, PassiveTarget, PlayerSkill, ProjectileSpec, Push, SelfAbnormality, SkillAnimSeq,
+    SkillArea, SkillConnection, SkillDash, SkillDefence, SkillImpact, SkillLaunch, SkillPlacement,
     StaminaDrain, SummonCommand, TargetAbnormality, TargetingCost, TypeFactors,
 };
 pub use combat_ai::{

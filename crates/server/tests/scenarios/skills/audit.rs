@@ -11,7 +11,8 @@
 //!
 //! A full run takes about twelve minutes, most of it waiting for skills to end; a few single skills
 //! take one or two. `TERA_TEST_CATALOG` names the catalog (default: `data/game_data`),
-//! `TERA_AUDIT_OUTPUT` the table to write, and `TERA_AUDIT_SKILLS` single skills as
+//! `TERA_AUDIT_OUTPUT` the table to write, `TERA_AUDIT_SIZE` the size of the monster (0 small, 1
+//! medium, 2 large, which nothing pushes), and `TERA_AUDIT_SKILLS` single skills as
 //! `class:skill,...`.
 
 use super::*;
@@ -571,20 +572,26 @@ fn audit_catalog(directory: &Path) -> Arc<RuntimeCatalog> {
         "equipment_stats.json",
         "passivities.json",
         "player_skills.json",
+        "reactions.json",
         "skill_polishing.json",
         "skills.tsv",
     ] {
         std::fs::copy(real.join(name), directory.join(name)).unwrap();
     }
-    // A big monster that hardly walks (`combat/npc/speeds.tsv`).
+    // A monster that hardly walks (`combat/npc/speeds.tsv`).
+    let size = std::env::var("TERA_AUDIT_SIZE").unwrap_or_else(|_| "2".into());
     std::fs::write(
         directory.join("npcs.tsv"),
-        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\t\
-         appear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\t\
-         hide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\trun_speed\t\
-         hit_cylinders\tanger_gauge\n\
-         38\t34\t300930\t70\t900000000000000\t1.0\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t160\t2\t0\t\
-         0\t0\t[{\"radius\":35.0,\"angle\":0.0,\"distance\":0.0,\"z\":0.0,\"height\":120.0}]\t0\n",
+        format!(
+            "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\t\
+             appear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\t\
+             hide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\t\
+             run_speed\thit_cylinders\tanger_gauge\tspawn_script_id\tdespawn_script_id\t\
+             obstacle\tbody\n\
+             38\t34\t300930\t70\t900000000000000\t1.0\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t160\t{size}\t0\t\
+             0\t0\t[{{\"radius\":35.0,\"angle\":0.0,\"distance\":0.0,\"z\":0.0,\"height\":120.0}}]\t0\t\
+             0\t0\t0\t3009300\n"
+        ),
     )
     .unwrap();
     let [x, y, z] = MONSTER_AT;

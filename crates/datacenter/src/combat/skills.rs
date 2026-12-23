@@ -360,6 +360,67 @@ pub struct AreaReaction {
     /// Points it adds to the gauge that forces a knockdown.
     #[serde(skip_serializing_if = "zero_u32")]
     pub gauge: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub push: Option<Push>,
+}
+
+/// The motion of a [`tera_assets::STAGGER`], the only one that a push replaces.
+pub const PUSHED_MOTION: u8 = 1;
+
+/// How an area pushes or pulls whom it staggers (`DynamicReaction`): the client's speeds with
+/// the curated way ([`tera_assets::AreaPush`]).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct Push {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pull: bool,
+    /// `value` is how far from the centre it ends, not how far it goes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub relative: bool,
+    pub value: f32,
+    /// It goes along the facing of the attacker, turned by `angle` degrees.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub facing: bool,
+    #[serde(skip_serializing_if = "super::is_zero_f32")]
+    pub angle: f32,
+    /// How far ahead of where the strike comes from the centre lies, and in which direction
+    /// (`offsetDistance` and `rotateAngle` of the area).
+    #[serde(skip_serializing_if = "super::is_zero_f32")]
+    pub ahead: f32,
+    #[serde(skip_serializing_if = "super::is_zero_f32")]
+    pub ahead_angle: f32,
+    /// It may take the place of an earlier push that still runs.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cuts: bool,
+    /// `reactionSpeed`, `reactionEndSpeed` and `reactionAccel`.
+    pub speed: f32,
+    pub end_speed: f32,
+    pub acceleration: f32,
+}
+
+impl Push {
+    /// How long the client takes for `distance`: from its speed to its end speed, which it keeps.
+    pub fn duration(&self, distance: f32) -> std::time::Duration {
+        const SLOWEST: f32 = 50.0;
+        const LONGEST: f32 = 5.0;
+        let (start, end) = (self.speed.max(SLOWEST), self.end_speed.max(SLOWEST));
+        let changing = if self.acceleration == 0.0 {
+            0.0
+        } else {
+            ((end - start) / self.acceleration).max(0.0)
+        };
+        let covered = (start + end) * 0.5 * changing;
+        let seconds = if distance <= covered {
+            // distance = start t + a/2 t^2
+            let root = (start * start + 2.0 * self.acceleration * distance)
+                .max(0.0)
+                .sqrt();
+            2.0 * distance / (start + root)
+        } else {
+            changing + (distance - covered) / if changing > 0.0 { end } else { start }
+        };
+        std::time::Duration::from_secs_f32(seconds.clamp(0.0, LONGEST))
+    }
 }
 
 impl AreaReaction {
@@ -390,6 +451,7 @@ impl AreaReaction {
             pvp_basic_rate: motions.pvp_basic,
             pvp_mini_rate: motions.pvp_mini,
             gauge: motions.gauge,
+            push: None,
         };
         let pushes = |rate: f32, by_size: Option<[f32; 3]>, pvp: f32| {
             rate > 0.0 || pvp > 0.0 || by_size.is_some_and(|rates| rates.iter().any(|r| *r > 0.0))
@@ -908,5 +970,29 @@ impl DamageType {
             "magical" => Self::Magical,
             _ => Self::None,
         }
+    }
+}
+
+#[cfg(test)]
+mod push_tests {
+    use super::Push;
+
+    #[test]
+    fn a_push_slows_down_to_its_end_speed_and_keeps_it() {
+        let push = |speed, end_speed, acceleration| Push {
+            speed,
+            end_speed,
+            acceleration,
+            ..Default::default()
+        };
+        let ms = |push: Push, distance| push.duration(distance).as_millis();
+        assert_eq!(ms(push(500.0, 500.0, 0.0), 250.0), 500);
+        // 1,000 to 500 at 500 a second takes a second and 750 units.
+        let braking = push(1_000.0, 500.0, -500.0);
+        assert_eq!(ms(braking, 750.0), 1_000);
+        assert_eq!(ms(braking, 1_000.0), 1_500);
+        assert_eq!(ms(braking, 0.0), 0);
+        // Without any speed it does not last for ever.
+        assert_eq!(ms(Push::default(), 100_000.0), 5_000);
     }
 }

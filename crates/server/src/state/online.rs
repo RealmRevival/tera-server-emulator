@@ -593,14 +593,15 @@ impl Player {
         let action = self.action.as_ref();
         action.is_some_and(|action| action.gets_up)
             || (!push.area.ignores_protection
-                && (self.reaction.is_some_and(|it| it.protects(now))
-                    || action.is_some_and(|action| {
-                        let window = &action.guard(self.template_id()).no_reaction;
-                        let elapsed = now.saturating_duration_since(action.started).as_secs_f64()
-                            * 1_000.0
-                            * f64::from(action.speed);
-                        f64::from(window.start) < elapsed && elapsed < f64::from(window.end)
-                    })))
+                && (self.reaction.is_some_and(|it| {
+                    it.protects(now) && !reactions::Slide::may_cut(push.area, Some(&it))
+                }) || action.is_some_and(|action| {
+                    let window = &action.guard(self.template_id()).no_reaction;
+                    let elapsed = now.saturating_duration_since(action.started).as_secs_f64()
+                        * 1_000.0
+                        * f64::from(action.speed);
+                    f64::from(window.start) < elapsed && elapsed < f64::from(window.end)
+                })))
     }
 
     pub fn template_id(&self) -> u32 {
@@ -709,7 +710,10 @@ impl Player {
         roll: &mut impl crate::damage::Roll,
     ) -> Option<Reaction> {
         let now = std::time::Instant::now();
-        if push.area.mini_motion == 0 || self.reacting(now).is_some() || self.withstands(push, now)
+        let held = self.reacting(now);
+        if push.area.mini_motion == 0
+            || (held.is_some() && !reactions::Slide::may_cut(push.area, held))
+            || self.withstands(push, now)
         {
             return None;
         }
@@ -737,10 +741,14 @@ impl Player {
         now: std::time::Instant,
     ) -> Option<Reaction> {
         let body = catalog.combat.reaction(false, self.template_id(), motion)?;
+        let at = [self.x, self.y, self.z];
+        let clear = |from, to| crate::game::terrain::walk_reachable(self.zone, from, to, false).end;
+        let strike = (push.from, push.heading);
+        let slide = reactions::slide(push.area, motion, None, at, strike, clear);
         let cause = reactions::Cause {
             id: push.id,
             knockdown,
-            at: [self.x, self.y, self.z],
+            at,
             heading: self.heading,
             from: push.from,
             attacker_heading: push.heading,
@@ -749,6 +757,7 @@ impl Player {
                 size: push.size,
                 enraged: push.enraged,
             },
+            slide,
         };
         let reaction = Reaction::new(body, &cause, now);
         self.heading = reaction.heading;

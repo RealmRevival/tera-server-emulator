@@ -111,15 +111,21 @@ pub(super) fn read_impacts(
             };
             let (interval, until) = if rule.once { (0, 0) } else { (interval, until) };
             let effect = fields(doc, effects)?;
-            let pushes = fields(doc, first_child(doc, Some(area), "Reaction")?)?;
+            let reactions = first_child(doc, Some(area), "Reaction")?;
+            let pushes = fields(doc, reactions)?;
             let rate = |name| finite(pushes.float_or_text(name), 0.0).max(0.0);
             let rates = (
                 rate("basicRate"),
                 rate("miniRate"),
                 pushes.authored_flag("ignoreSkill"),
             );
-            let reaction = motions(here)
-                .and_then(|motions| crate::combat::AreaReaction::authored(rates, motions));
+            let motions = motions(here);
+            let way = motions.and_then(|motions| motions.push);
+            let mut reaction =
+                motions.and_then(|motions| crate::combat::AreaReaction::authored(rates, motions));
+            if let Some(reaction) = &mut reaction {
+                reaction.push = push(doc, reactions, way, &attrs)?;
+            }
             let wide = npc.map_or_else(Default::default, |skill| {
                 tera_assets::npc_wide_area(skill, here)
             });
@@ -325,4 +331,31 @@ pub(super) fn repetition(timing: &Attributes, rate: f32) -> (i32, i32) {
     }
     let until = round_ms(timing.integer("until", 0).max(0) as f32 / rate).clamp(0, 60_000);
     (interval, until)
+}
+
+/// The client's speeds of a push (`DynamicReaction`) with its curated `way`.
+fn push(
+    doc: &Document,
+    reaction: Option<Element<'_>>,
+    way: Option<tera_assets::AreaPush>,
+    area: &Attributes,
+) -> io::Result<Option<crate::combat::Push>> {
+    let Some((way, node)) = way.zip(first_child(doc, reaction, "DynamicReaction")?) else {
+        return Ok(None);
+    };
+    let speeds = fields(doc, Some(node))?;
+    let number = |name, fallback| finite(speeds.float_or_text(name), fallback);
+    Ok(Some(crate::combat::Push {
+        pull: way.pull,
+        relative: way.relative,
+        value: way.value,
+        facing: way.facing,
+        angle: way.angle,
+        ahead: area_offset(area).max(0.0),
+        ahead_angle: finite(area.float("rotateAngle", 0.0), 0.0),
+        cuts: way.cuts,
+        speed: number("reactionSpeed", 0.0).clamp(0.0, 10_000.0),
+        end_speed: number("reactionEndSpeed", 0.0).clamp(0.0, 10_000.0),
+        acceleration: number("reactionAccel", 0.0).clamp(-10_000.0, 10_000.0),
+    }))
 }

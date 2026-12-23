@@ -88,6 +88,7 @@ async fn a_reaction_that_found_the_mailbox_full_still_ends_the_skill() {
             .is_ok()
         {}
         let cause = crate::game::reactions::Cause {
+            slide: None,
             by: Default::default(),
             id: 7,
             knockdown: true,
@@ -168,6 +169,7 @@ async fn a_skill_a_hit_has_cut_does_not_end_again_before_the_session_hears_of_th
         let mut online = visit.online().lock();
         let player = online.players.get_mut(&1).unwrap();
         let cause = crate::game::reactions::Cause {
+            slide: None,
             id: 7,
             knockdown: true,
             by: Default::default(),
@@ -1426,6 +1428,7 @@ async fn an_ally_ends_a_knockdown() {
         let mut online = visit.online().lock();
         let player = online.players.get_mut(&1).unwrap();
         let cause = crate::game::reactions::Cause {
+            slide: None,
             by: Default::default(),
             id: 7,
             knockdown: true,

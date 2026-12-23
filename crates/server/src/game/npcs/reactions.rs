@@ -4,12 +4,12 @@
 use super::*;
 use crate::{
     damage::Roll,
-    game::reactions::{self, CUT_BY_CHOICE, CUT_BY_REACTION, Cause, Odds, Reaction, WEAR},
+    game::reactions::{self, CUT_BY_CHOICE, CUT_BY_REACTION, Cause, Odds, Reaction, Slide, WEAR},
     online::Push,
     stat_sheet::Stat,
 };
 use tera_assets::{KNOCKDOWN, STAGGER};
-use tera_datacenter::{NpcSize, SkillArea};
+use tera_datacenter::{AreaReaction, NpcSize, SkillArea};
 
 /// How worn an NPC is by reactions of one sort.
 #[derive(Clone, Copy, Debug, Default)]
@@ -81,12 +81,13 @@ impl SpawnedNpc {
     }
 
     /// Whether what the NPC does, or an earlier reaction, protects it from every push.
-    fn withstands(&self, ignores_protection: bool, now: Instant) -> bool {
+    fn withstands(&self, area: &AreaReaction, ignores_protection: bool, now: Instant) -> bool {
         // Large ones keep their protection against every skill.
         if ignores_protection && self.template.size != NpcSize::Large {
             return false;
         }
-        self.reaction.is_some_and(|it| it.protects(now))
+        self.reaction
+            .is_some_and(|it| it.protects(now) && !Slide::may_cut(area, Some(&it)))
             || self.active_attack.as_ref().is_some_and(|attack| {
                 let window = &attack.guard(self.template.key).no_reaction;
                 let elapsed = attack.skill_time(now);
@@ -149,7 +150,7 @@ impl SpawnedNpc {
     ) -> bool {
         let ignores = push.area.ignores_protection && self.template.size != NpcSize::Large;
         let (rate, _) = push.area.rates(Some(self.template.size));
-        if push.area.basic_motion == 0 || self.withstands(ignores, now) {
+        if push.area.basic_motion == 0 || self.withstands(push.area, ignores, now) {
             return false;
         }
         if ignores {
@@ -176,9 +177,9 @@ impl SpawnedNpc {
         let (_, rate) = push.area.rates(Some(self.template.size));
         push.area.mini_motion > 0
             && rate > 0.0
-            && !self.in_reaction(now)
+            && (!self.in_reaction(now) || Slide::may_cut(push.area, self.reacting(now)))
             && !self.is_held(now, catalog)
-            && !self.withstands(push.area.ignores_protection, now)
+            && !self.withstands(push.area, push.area.ignores_protection, now)
             && self
                 .reaction_odds(catalog, push, rate, true, now)
                 .happens(roll)
@@ -358,9 +359,19 @@ impl NpcRegistry {
         }?;
         let body = *catalog.combat.reaction(true, npc.template.body, motion)?;
         let interruption = npc.interrupt(now, CUT_BY_REACTION);
+        let (at, size) = (npc.xyz, npc.template.size);
+        // Where it lands is settled at once, as for a throw into the air.
+        let (footprint, zone) = (Self::npc_displacement_body(npc), npc.space.zone_id());
+        let clear = |registry: &Self, from, to| {
+            let clear = registry.stop_at_obstacles(space, Some(npc_id), footprint, from, to);
+            crate::game::terrain::walk_reachable(zone, from, clear, false).end
+        };
+        let strike = (push.from, push.heading);
+        let open = |from, to| clear(self, from, to);
+        let slide = reactions::slide(push.area, motion, Some(size), at, strike, open);
+        let npc = self.npcs.get_mut(&npc_id)?;
         npc.moving_speed = None;
         npc.wear[usize::from(mini)].add(now);
-        let at = npc.xyz;
         let reaction = Reaction::new(
             &tera_datacenter::BodyReaction {
                 distance: body.distance * npc.template.scale,
@@ -375,6 +386,7 @@ impl NpcRegistry {
                 attacker_heading: push.heading,
                 direction: push.area.direction,
                 by: Default::default(),
+                slide,
             },
             now,
         );
@@ -383,11 +395,10 @@ impl NpcRegistry {
         let sort = if mini { STAGGER } else { KNOCKDOWN };
         npc.reaction_began(sort, now, &catalog);
         npc.next_attack_at = npc.next_attack_at.max(Some(reaction.ends));
-        // Where it lands is settled at once, as for a throw into the air.
-        let (footprint, zone) = (Self::npc_displacement_body(npc), npc.space.zone_id());
-        let clear =
-            self.stop_at_obstacles(space, Some(npc_id), footprint, at, reaction.destination());
-        let landing = crate::game::terrain::walk_reachable(zone, at, clear, false).end;
+        let landing = match slide {
+            Some(slide) => slide.to,
+            None => clear(self, at, reaction.destination()),
+        };
         if let Some(npc) = self.npcs.get_mut(&npc_id) {
             npc.xyz = landing;
         }

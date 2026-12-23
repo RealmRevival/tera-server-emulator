@@ -303,7 +303,7 @@ The steps for **To Soothe a Crying Child** grant the damaged doll and sewing kit
 
 ## Reactions (2026-12-22)
 
-- `S_EACH_SKILL_RESULT` starts a reaction: `ReactionEnable`, the target's position and new facing, `ReactionSkillId` (type 2, flag `1 << 32`, the reaction ID of the struck body) and `ReactionId`, its action ID. The client builds a local `S_ACTION_STAGE` from them. `ReactionPush` makes it slide the creature to the position first; an ordinary knockdown carries itself with its animation and leaves it false.
+- `S_EACH_SKILL_RESULT` starts a reaction: `ReactionEnable`, the target's position and new facing, `ReactionSkillId` (type 2, flag `1 << 32`, the reaction ID of the struck body) and `ReactionId`, its action ID. The client builds a local `S_ACTION_STAGE` from them. `ReactionPush` makes it slide the creature to the position, with the speeds of `DynamicReaction` in its own data; the position is then the end of a push or pull and not the place of the target. An ordinary knockdown carries itself with its animation and leaves it false.
 - The skill the target was playing ends just before with `S_ACTION_END` type 9. The reaction ends with an `S_ACTION_END` of its own IDs: 0 when it is over, 5 for a skill that gets up, 6 for another skill, 7 when the player moves to get up, which the client asks for with `C_CANCEL_SKILL`.
 - An attack that a monster breaks off for a new target, also a taunting one, or for a work that takes the place of everything, ends with `S_ACTION_END` type 15. Inferred; unverified on desktop.
 
