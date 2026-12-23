@@ -88,7 +88,7 @@ Catalog format 34 extracts `Passivity@prob`, NPC `Area/Reaction` motion IDs (`re
 
 ## Alpha 0.5.0 packaging (2026-12-23)
 
-Prepared `v0.5.0-alpha` (catalog format 119) covering the completable main story, trade broker, guilds, mail, trades, Vanguard requests, adventure coins, crystals, item options, skill polishing, healing and resurrection, class mechanics and monster fights. It cannot open databases of `v0.4.0-alpha` and earlier; the launcher shows the server's message about that. Desktop verification remains open.
+Prepared `v0.5.0-alpha` (catalog format 119) covering the completable main story, trade broker, guilds, mail, trades, Vanguard requests, adventure coins, crystals, item options, skill polishing, healing and resurrection, class mechanics and monster fights. The tagged version cannot open databases of `v0.4.0-alpha` and earlier. `main` brings them up to date since then (`database/src/upgrade.rs`), checked headless with the schema of every release. Desktop verification remains open.
 
 ## Alpha 0.4.0 packaging (2026-12-22)
 

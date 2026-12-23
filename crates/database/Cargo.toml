@@ -9,3 +9,6 @@ rust-version.workspace = true
 rusqlite = { workspace = true, features = ["bundled", "functions", "hooks"] }
 tera-assets = { workspace = true }
 tera-protocol = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

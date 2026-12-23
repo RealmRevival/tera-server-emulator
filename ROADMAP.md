@@ -59,7 +59,7 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 
 ## Release and sessions
 
-- [ ] On desktop, start v0.5.0-alpha with a database of v0.4.0-alpha: the launcher should open its log tab and show the whole message of the server.
+- [ ] On desktop, start with a database of v0.4.0-alpha: characters, gear, quests and mail should be there, and `tera.db.before-upgrade` beside it.
 - [ ] Verify the installer and portable upgrades on Windows with both default and custom catalogs.
 - [ ] Accounts have no password: whoever reaches the server can log in under any account name. Fine on one PC and a trusted LAN; needed before anything wider.
 - [ ] Check shop, gathering and conversation windows during same-zone travel in the GF client.

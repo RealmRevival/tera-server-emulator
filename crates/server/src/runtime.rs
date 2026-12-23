@@ -80,6 +80,7 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
             .map_err(io::Error::other)?
     };
     warn_about(&clock);
+    upgrade(&mut config.db.lock()).map_err(io::Error::other)?;
     // Gear that a former catalog or setting left unidentified would never be wearable.
     let identified = config
         .db
@@ -105,6 +106,25 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
         stop,
         task,
     })
+}
+
+/// Moves what the database of an older release holds into the present tables, and tells the operator
+/// where the copy of it is.
+fn upgrade(store: &mut tera_database::Store) -> tera_database::StoreResult<()> {
+    if let Some(copy) = store.saved_copy() {
+        tracing::info!(
+            "The database comes from an older version. A copy of it is kept as {}",
+            copy.display()
+        );
+    }
+    if let Some(moved) = store.finish_upgrade()? {
+        tracing::info!(
+            "Brought the database up to date: {} mail(s) moved, {} companion item(s) sent back by mail",
+            moved.mails,
+            moved.companions
+        );
+    }
+    Ok(())
 }
 
 /// Tells the operator when the computer's clock is not what the server goes by.

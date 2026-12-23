@@ -21,6 +21,7 @@ mod schema;
 mod services;
 mod settings;
 mod skill_ends;
+mod upgrade;
 pub use abnormalities::SavedAbnormality;
 pub use broker::{
     Collected, Listing, NewOffer, Offer, OfferLimits, OfferOutcome, PricedKind, Purchase, Sale,
@@ -63,12 +64,14 @@ pub use settings::SettingsOwner;
 pub use skill_ends::SkillLesson;
 use std::{collections::HashSet, path::Path};
 use tera_protocol::packets::{C_CREATE_USER, LobbyEntry, LobbySlot};
+pub use upgrade::Upgraded;
 
 pub struct Store {
     connection: Connection,
     selected_ids: HashSet<i32>,
     journal_version: std::sync::Arc<std::sync::atomic::AtomicU64>,
     clock: Clock,
+    saved_copy: Option<std::path::PathBuf>,
 }
 
 pub struct Selected {
@@ -92,9 +95,10 @@ pub fn class_max_vitals(class: i32, level: i32) -> (i64, i32) {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self, OpenError> {
-        let db = Connection::open(path)?;
+        let mut db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         schema::check(&db, path)?;
+        let saved_copy = upgrade::set_aside(&mut db, path)?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         db.execute_batch(schema::SCHEMA)?;
         // Any change to a quest journal table bumps the version, so callers holding a copy
@@ -113,6 +117,7 @@ impl Store {
             selected_ids: HashSet::new(),
             journal_version,
             clock: Clock::new(),
+            saved_copy,
         };
         store.limit_stacks(|_| u32::MAX)?;
         store.bind_on_pickup(|_| false)?;

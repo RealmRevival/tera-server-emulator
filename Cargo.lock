@@ -4843,6 +4843,7 @@ name = "tera-database"
 version = "0.5.0-alpha"
 dependencies = [
  "rusqlite",
+ "tempfile",
  "tera-assets",
  "tera-protocol",
 ]

@@ -2,6 +2,9 @@
 
 ## Latest changes
 
+- **2026-12-23 databases of older releases keep working (`database/src/upgrade.rs`; no new catalog format)**: the server saves a copy (`tera.db.before-upgrade`) when it opens the file and renames the tables that changed; once it knows stack sizes and lifetimes, it moves their content (`Store::finish_upgrade`) in one transaction. If it stops between the two, the next start goes on.
+  - Mails keep text, money and items that were not taken; their time begins anew. Former companions come back by mail as their items, because a companion's template needs the catalog. The former broker tables were never used and stay.
+  - Checked with the server on the schemas of all five releases. Files of a version between two releases may still be refused with the message that names what they lack. Not seen on desktop yet.
 - **2026-12-23 release `v0.5.0-alpha` (catalog format 119)**: version, `CHANGELOG.md`, `ROADMAP.md` and `docs/STATUS.md`. It cannot open databases of `v0.4.0-alpha` and earlier (the mail tables changed); the release notes say so. When the server stops by itself, the launcher opens its log tab with the reason (`server::stop_reason`); not seen on desktop yet. The performance comparison workflow is gone; `benchmarks/` still runs by hand.
 - **2026-12-23 monsters answer a new target, and some rage by the clock (`npcs/reactions.rs`, `npcs/combat_ai.rs`, `newTarget` and `cuts` in `npc/combat_ai`; no new catalog format)**:
   - 616 AIs (193 of placed monsters) have works for a new target. They start at once, whatever their conditions and cooldowns say: one for a target its skill reaches, usually a blow to the side, another for one farther off. 507 of the far ones only walk up to it, which every monster does anyway. A monster that goes on with its attack leaves them out.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Telling a database file of an older server version from a current one. There is no conversion
-//! before the first release, so such a file has to be reset, and the error says so.
+//! Telling a database file that this version cannot use from one it can. Files of the releases are
+//! brought up to date (`upgrade`); one of a version between them may have to be reset, and the
+//! error says so.
 
 use rusqlite::{Connection, Result};
 use std::{
@@ -51,7 +52,8 @@ impl From<rusqlite::Error> for OpenError {
     }
 }
 
-/// Fails when a table that `db` already has lacks a column of the current schema. Only reads.
+/// Fails when a table that `db` already has lacks a column of the current schema and cannot be
+/// brought up to date. Only reads.
 pub(crate) fn check(db: &Connection, path: &Path) -> Result<(), OpenError> {
     let current = Connection::open_in_memory()?;
     current.execute_batch(SCHEMA)?;
@@ -63,7 +65,7 @@ pub(crate) fn check(db: &Connection, path: &Path) -> Result<(), OpenError> {
         let present = columns(db, &table)?;
         let mut missing = columns(&current, &table)?;
         missing.retain(|column| !present.contains(column));
-        if !present.is_empty() && !missing.is_empty() {
+        if !present.is_empty() && !missing.is_empty() && !crate::upgrade::is_former(db, &table)? {
             return Err(OpenError::Outdated {
                 path: path.to_owned(),
                 table,
@@ -91,10 +93,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let old = Connection::open(&path).unwrap();
         old.execute_batch(
-            "CREATE TABLE character_parcels (id INTEGER PRIMARY KEY, character_id INTEGER NOT NULL,
-                 sender TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, money INTEGER,
-                 item_id INTEGER, item_amount INTEGER, status INTEGER, claimed INTEGER,
-                 created_at INTEGER);",
+            "CREATE TABLE character_coins (character_id INTEGER PRIMARY KEY, amount INTEGER);",
         )
         .unwrap();
         drop(old);
@@ -104,7 +103,7 @@ mod tests {
         };
         let text = error.to_string();
         assert!(text.contains(&path.display().to_string()), "{text}");
-        let missing = "character_parcels lacks recipient, sender_id, sender_lists";
+        let missing = "character_coins lacks coins, since, most";
         assert!(text.contains(missing), "{text}");
         assert!(!text.contains("CREATE"), "{text}");
         assert_eq!(std::fs::read(&path).unwrap(), before);

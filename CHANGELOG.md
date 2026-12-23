@@ -2,6 +2,11 @@
 
 All notable changes to the TERA emulator. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). Releases stay alpha (`0.x.y-alpha`) until the roadmap's playable milestone; alpha releases are published as full GitHub releases, not pre-releases.
 
+## [Unreleased]
+
+### Added
+- Databases of all earlier releases are brought up to date when the server starts, with their characters, items and mail. A copy of the old file stays beside it as `tera.db.before-upgrade`. Companions come back by mail, as the items they were made from.
+
 ## [0.5.0-alpha] - 2026-12-23
 
 The fifth alpha for Gameforge EU `115.02` x64 makes the main story completable and adds the trade broker, guilds, mail, player trading, Vanguard requests, adventure coins, crystals, item options and skill polishing. Player healing, resurrection, debuffs and monster fights follow the game data much more closely. The launcher rebuilds the default game catalog (format 119) on first start after the update.
