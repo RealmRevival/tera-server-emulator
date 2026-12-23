@@ -526,11 +526,8 @@ fn prepare_character(
     let id = selected.character.Id;
     let class = selected.character.Class;
     // Its party's dungeon is gone: whoever comes back stands where it went in from.
-    let back = store.take_dungeon_return(id, selected.zone);
+    let back = store.leave_dungeon(id, selected.zone, None);
     if let Some((zone, xyz, heading)) = back.map_err(io::Error::other)? {
-        store
-            .save_location(id, zone, xyz, heading)
-            .map_err(io::Error::other)?;
         (selected.zone, selected.xyz, selected.heading) = (zone, xyz, heading);
     }
     let (ended, undressed) = crate::inventory::lifetimes::end_before_entry(store, catalog, id)?;

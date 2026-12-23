@@ -140,11 +140,11 @@ impl Visit {
         matches!(self.world_space(), WorldSpace::Party(..))
     }
 
-    /// The copy of the dungeon the character is in that belongs to its matched party, and
-    /// whether the character has been on the party's run before.
-    pub(crate) fn matched_copy(&self) -> Option<(u64, bool)> {
+    /// The copy of `dungeon` that belongs to the character's matched party, and whether the
+    /// character has been on the party's run before.
+    pub(crate) fn copy_in(&self, dungeon: i32) -> Option<(u64, bool)> {
         let id = self.character().Id;
-        self.parties.lock().copy_of(id, self.state.zone)
+        self.parties.lock().copy_of(id, dungeon)
     }
 
     /// The character is on the run of its matched party now.
