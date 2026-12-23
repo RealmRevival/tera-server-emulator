@@ -42,7 +42,8 @@ Since 2026-12-23 every task of the 64 missions from 17216 to 5002 runs in the re
 
 ### 5. Largest missing systems
 
-- [ ] The trade broker: no request is handled.
+- [x] The trade broker: offering, searching, buying, collecting, expiry and past sales.
+- [ ] The trade broker on desktop: all four tabs with two characters, the fee in the question, the mail of an offer that ended.
 - [ ] Item lifetimes on desktop: the time in the tooltip, an item that ends while worn, combining two, a riding skill for some days. Then end dates for the 759 event items, a permanent book over a timed skill, and the second check of the hours when a trade completes.
 - [ ] Masterwork gear: the state per item exists, but nothing fills, sends or grants it.
 - [x] Item lifetimes (`periodInMinute`, `linkSkillPeriodDay`), which also brought back 141 token shop offers.
@@ -222,7 +223,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Raids (extending, places, the right to invite, merging) and party votes (kick, dismiss, looting rule, dungeon reset); the leader still decides alone.
 - [ ] Party gold bidding for rare drops and the longer life of bind-on-pickup drops; every other looting option runs.
 - [ ] The rest of guilds: applications and the recruitment board, the introduction, perks, levels and funds, emblems, wars and the guild bank. Founding, members, ranks, the announcement and chat run.
-- [ ] Trade broker: registering, searching, buying, price offers, settlement and history.
+- [ ] Trade broker: price offers between two players who are online (`C_TRADE_BROKER_SUGGEST_DEAL`).
 - [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check of the whole window; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.
 - [ ] Party dungeons: weekly limits, clear rewards (`DungeonClearCompensation`) and the native clear notice (`S_DUNGEON_CLEAR`, no known layout); daily entry limits, level and item level checks and clear counts run.
 - [ ] Restore the remaining gameplay tables stripped from the client DataCenter and register their paths in `crates/assets/src/tables.rs`.

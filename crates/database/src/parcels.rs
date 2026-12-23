@@ -10,11 +10,9 @@ use crate::{
     inventory::{
         Container, Crystal,
         changes::{
-            WriteScope, add_copies, change_balance, free_slots, max_stack, move_copies,
-            plain_copies, take_plain,
+            Arrival, WriteScope, change_balance, max_stack, plain_copies, put_in_bag, take_plain,
         },
-        lifetimes::{end_of, new_end, set_end},
-        state::{STATEFUL, plain, roll},
+        state::{plain, roll},
     },
 };
 use rusqlite::{
@@ -595,7 +593,7 @@ const ACCEPTS: &str = "WITH sender AS (SELECT name,account_name FROM characters 
          SELECT NOT EXISTS (SELECT 1 FROM character_blocked_users
                             WHERE character_id=?1 AND blocked_name=(SELECT name FROM sender))
             AND (SELECT COUNT(*) FROM character_parcels
-                 WHERE character_id=?1 AND status<4 AND sender_id<>0) < ?3
+                 WHERE character_id=?1 AND status<4 AND sender_id NOT IN (0,?1)) < ?3
             AND (SELECT COUNT(*) FROM character_parcels p JOIN characters c ON c.id=p.sender_id
                  WHERE p.character_id=?1 AND p.status<4
                    AND c.account_name=(SELECT account_name FROM sender)
@@ -659,14 +657,20 @@ fn empty_parcel(tx: &impl WriteScope, owner: i32, id: u32) -> Result<TakeParcel>
     if parcel.money > 0 && change_balance(tx, owner, parcel.money)?.is_none() {
         return Ok(TakeParcel::Refused);
     }
-    let from_system: bool = tx.query_row(
-        "SELECT sender_id=0 FROM character_parcels WHERE id=?1",
+    let sender: i32 = tx.query_row(
+        "SELECT sender_id FROM character_parcels WHERE id=?1",
         [id],
         |row| row.get(0),
     )?;
+    let arrival = match sender {
+        0 => Arrival::New,
+        own if own == owner => Arrival::Back,
+        _ => Arrival::Passed,
+    };
     let items = items_of(tx, id)?;
     for item in &items {
-        match unpack(tx, owner, item, from_system)? {
+        let mailbox = (owner, Container::Mail);
+        match put_in_bag(tx, owner, item.instance, mailbox, arrival)? {
             Some(true) => {}
             Some(false) => return Ok(TakeParcel::BagFull),
             None => return Ok(TakeParcel::Refused),
@@ -676,53 +680,6 @@ fn empty_parcel(tx: &impl WriteScope, owner: i32, id: u32) -> Result<TakeParcel>
         money: parcel.money,
         items,
     })
-}
-
-/// Puts one attachment into the bag. Copies of a stackable item join its stacks; anything else
-/// keeps its row. `false` without room, `None` without the item.
-///
-/// The time of an item from the system starts now, unless it runs already. What a player sent
-/// had an owner before: it keeps its end, or has none.
-fn unpack(
-    tx: &impl WriteScope,
-    owner: i32,
-    item: &ParcelItem,
-    from_system: bool,
-) -> Result<Option<bool>> {
-    let found: Option<(bool, bool)> = tx
-        .query_row(
-            &format!(
-                "SELECT soulbound,{STATEFUL} FROM inventory_items
-                 WHERE db_id=?1 AND character_id=?2 AND container=?3"
-            ),
-            params![item.instance, owner, Container::Mail as u32],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let Some((bound, stateful)) = found else {
-        return Ok(None);
-    };
-    let ends_at = end_of(tx, item.instance)?;
-    if item.enchant == 0 && !stateful && ends_at.is_none() && max_stack(tx, item.item)? > 1 {
-        tx.execute(
-            "DELETE FROM inventory_items WHERE db_id=?1",
-            [item.instance],
-        )?;
-        let put = if from_system { add_copies } else { move_copies };
-        return put(tx, owner, item.item, item.amount, bound).map(Some);
-    }
-    let Some(&slot) = free_slots(tx, owner, 1)?.first() else {
-        return Ok(Some(false));
-    };
-    tx.execute(
-        "UPDATE inventory_items SET container=0,slot=?2,
-                soulbound=soulbound OR binds_on_pickup(item_id) WHERE db_id=?1",
-        params![item.instance, slot],
-    )?;
-    if from_system && ends_at.is_none() {
-        set_end(tx, item.instance, new_end(tx, item.item)?)?;
-    }
-    Ok(Some(true))
 }
 
 /// The parcel inserted last, while items go into its slots.
@@ -839,8 +796,7 @@ pub(crate) fn insert_parcel(
     Ok(Some(id as u32))
 }
 
-/// Mails items that wait in [`Container::Ended`] to `owner`, with all that is on them. What was
-/// bound stays bound.
+/// Mails ended items to `owner`.
 pub(crate) fn return_items(tx: &Transaction<'_>, owner: i32, items: &[i64]) -> Result<()> {
     let letter = NewParcel {
         sender: "TERA System",
@@ -850,8 +806,25 @@ pub(crate) fn return_items(tx: &Transaction<'_>, owner: i32, items: &[i64]) -> R
         item_id: 0,
         item_amount: 0,
     };
+    mail_items(tx, owner, items, &letter, 0)
+}
+
+/// Mails items that nobody owns to `owner`, with all that is on them. What was bound stays bound.
+/// `sender` is 0 for the system; with the recipient itself the items also stay as they are when
+/// they are taken: they neither bind, nor does their time start.
+pub(crate) fn mail_items(
+    tx: &Transaction<'_>,
+    owner: i32,
+    items: &[i64],
+    letter: &NewParcel<'_>,
+    sender: i32,
+) -> Result<()> {
     for items in items.chunks(PARCEL_SLOTS) {
-        insert_parcel(tx, owner, &letter)?;
+        let id = insert_parcel(tx, owner, letter)?;
+        tx.execute(
+            "UPDATE character_parcels SET sender_id=?2 WHERE id=?1",
+            params![id, sender],
+        )?;
         let mut parcel = Filling::new(tx, owner)?;
         for &item in items {
             tx.execute(

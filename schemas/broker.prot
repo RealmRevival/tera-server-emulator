@@ -1,0 +1,331 @@
+# The trade broker. Prices are for the whole offer unless a name says otherwise. Fields named Tcat
+# belong to a second currency, which this server does not have.
+
+packet C_TRADE_BROKER_REGISTER_ITEM {
+    stamp Stamp;
+    int64 DbId;
+    uint32 ItemId;
+    int32 Amount;
+    int64 UnitPrice;
+    int64 UnitPriceTcat = 0;
+}
+
+packet C_TRADE_BROKER_UNREGISTER_ITEM {
+    stamp Stamp;
+    int32 TradeId;
+}
+
+packet C_TRADE_BROKER_REGISTERED_ITEM_LIST {
+}
+
+# `Unidentified` of all entries below is the grade of an unidentified item, 0 for all others.
+struct BrokerOwnOffer {
+    int32 TradeId;
+    int32 SellType = 0;
+    int64 DbId;
+    uint32 ItemId;
+    int32 Amount;
+    int32 Enchant;
+    # Unix seconds. The client works out the days left (WorldData.TradeBroker@expireDays).
+    int64 RegisteredAt;
+    int64 Price;
+    bool Masterwork = false;
+    int32 Unidentified = 0;
+    int64 PriceTcat = 0;
+    bool Awakened = false;
+    # The client does not read it.
+    int32 UnbindCount = 0;
+}
+
+packet S_TRADE_BROKER_REGISTERED_ITEM_LIST {
+    array<BrokerOwnOffer> Offers;
+}
+
+# Asks what an item sells for. The answer opens the window for the price.
+packet C_TRADE_BROKER_INPUT_PRICE {
+    int64 DbId;
+    # The same as in the lists. The server looks at the item itself.
+    int32 Unidentified;
+}
+
+packet S_TRADE_BROKER_INPUT_PRICE {
+    # Unit prices, 0 when there is none.
+    int64 Lowest;
+    int64 Average;
+    int64 LowestTcat = 0;
+    int64 AverageTcat = 0;
+    # The part of the whole price that registering costs.
+    double FeeRate;
+}
+
+# Sent at every login. The client reads nothing of the answer.
+packet C_TRADE_BROKER_HIGHEST_ITEM_LEVEL {
+}
+
+packet S_TRADE_BROKER_HIGHEST_ITEM_LEVEL {
+    float Level;
+}
+
+packet C_TRADE_BROKER_CLOSE {
+}
+
+# Limits are inclusive. -1 stands for a field that was left empty, and so does a price of 0.
+packet C_TRADE_BROKER_WAITING_ITEM_LIST_NEW {
+    stamp Stamp;
+    # Words of the name.
+    string Name = "";
+    # `ItemData@category` names, separated by `;`.
+    string Categories = "";
+    # Item IDs, separated by `;`.
+    string Items = "";
+    # The words as typed, when the client took one of them for a condition such as "masterwork".
+    string TypedName = "";
+    int32 MinLevel;
+    int32 MaxLevel;
+    int32 MinGrade;
+    # Only sellers one can bargain with now.
+    bool SellerOnline;
+    # 1 unidentified items only, 2 identified ones only.
+    int32 Identified;
+    bool Masterwork;
+    # Only items that can be enchanted. The client's box reads "Enchantable".
+    bool Enchantable;
+    int32 MinItemLevel;
+    int32 MaxItemLevel;
+    # `StrSheet_BrokerageOptionCategory`, a passivity type.
+    int32 Option;
+    double OptionValue;
+    # 0 at least the value, 1 exactly, 2 at most.
+    int32 OptionCompare;
+    int32 MinRank;
+    int32 MaxRank;
+    int32 MinEnchant;
+    int32 MaxEnchant;
+    # Of one copy.
+    int64 MinPrice;
+    int64 MaxPrice;
+    # The name is the whole name.
+    bool Exact;
+    # Also the other items of the equipment sets found.
+    bool WithSets;
+    int64 MinPriceTcat;
+    int64 MaxPriceTcat;
+    # Nothing has to be named.
+    bool Everything;
+    bool Awakened;
+    # Inferred: only items that were unbound or can be. The client's window has no box for it.
+    bool Unbound;
+    # Only what the character can use. The client's box reads "Wearable".
+    bool Usable;
+}
+
+packet C_TRADE_BROKER_WAITING_ITEM_LIST_PAGE {
+    int32 Page;
+}
+
+packet C_TRADE_BROKER_WAITING_ITEM_LIST_SORT {
+    int32 Column;
+    bool Descending;
+}
+
+struct BrokerFoundOffer {
+    string Seller = "";
+    int32 TradeId;
+    int64 DbId;
+    uint32 ItemId;
+    int32 Amount;
+    int32 Enchant;
+    bool Masterwork = false;
+    int32 Unidentified = 0;
+    int64 Price;
+    # What the buyer pays.
+    int64 PriceWithFee;
+    # 0 can be bargained with now, 1 cannot, 3 is the player.
+    int32 SellerState;
+    int32 SellerId;
+    float ItemLevel;
+    int32 Rank = 0;
+    int64 PriceTcat = 0;
+    int64 PriceTcatWithFee = 0;
+    int32 Bargain = 0;
+    # Milliseconds until the player may bargain for it again.
+    int64 BargainWait = 0;
+    bool Awakened = false;
+    int32 UnbindCount = 0;
+}
+
+packet S_TRADE_BROKER_WAITING_ITEM_LIST {
+    array<BrokerFoundOffer> Offers;
+    # From 0.
+    int32 Page;
+    int32 Pages;
+}
+
+packet C_TRADE_BROKER_BUY_IT_NOW {
+    stamp Stamp;
+    int32 TradeId;
+    bool PayWithTcat;
+}
+
+# The client reads nothing of it and asks for its list again.
+packet S_TRADE_BROKER_BUY_IT_NOW {
+    bool Success;
+}
+
+packet C_TRADE_BROKER_SOLD_ITEM_LIST {
+}
+
+packet C_TRADE_BROKER_BOUGHT_ITEM_LIST {
+}
+
+struct BrokerSoldOffer {
+    string Seller = "";
+    int32 TradeId;
+    int32 SellType = 0;
+    int64 DbId;
+    uint32 ItemId;
+    int32 Amount;
+    int32 Enchant;
+    bool Masterwork = false;
+    int32 Unidentified = 0;
+    int64 RegisteredAt;
+    # What the seller asked.
+    int64 Price;
+    int32 SellerId;
+    # Bought for the price asked, without bargaining.
+    bool AtOnce = true;
+    int64 SoldAt;
+    # What the buyer paid.
+    int64 Paid;
+    # What the seller gets.
+    int64 Proceeds;
+    int64 ProceedsTcat = 0;
+    int64 PriceTcat = 0;
+    bool ForTcat = false;
+    bool Awakened = false;
+    # The client does not read it.
+    int32 UnbindCount = 0;
+}
+
+packet S_TRADE_BROKER_SOLD_ITEM_LIST {
+    array<BrokerSoldOffer> Offers;
+    int64 Total;
+    int64 TotalTcat = 0;
+}
+
+struct BrokerBoughtOffer {
+    string Seller = "";
+    int32 TradeId;
+    int32 SellType = 0;
+    int64 DbId;
+    uint32 ItemId;
+    int32 Amount;
+    int32 Enchant;
+    bool Masterwork = false;
+    int32 Unidentified = 0;
+    int64 RegisteredAt;
+    int64 Price;
+    int32 SellerId;
+    bool AtOnce = true;
+    int64 SoldAt;
+    int64 Paid;
+    int64 PaidTcat = 0;
+    int64 PriceTcat = 0;
+    bool ForTcat = false;
+    bool Awakened = false;
+    # The client does not read it.
+    int32 UnbindCount = 0;
+}
+
+packet S_TRADE_BROKER_BOUGHT_ITEM_LIST {
+    array<BrokerBoughtOffer> Offers;
+}
+
+struct BrokerTradeId {
+    int32 TradeId;
+}
+
+# Collects the money for what was sold.
+packet C_TRADE_BROKER_CALC_SOLD_ITEM {
+    array<BrokerTradeId> Trades;
+}
+
+# Collects what was bought.
+packet C_TRADE_BROKER_CALC_BOUGHT_ITEM {
+    array<BrokerTradeId> Trades;
+}
+
+# How many sales and purchases wait at the broker. The client shows a notice for each kind.
+packet S_TRADE_BROKER_CALC_NOTIFY {
+    int32 Sold;
+    int32 Bought;
+}
+
+# Past sales, asked for like offers.
+packet C_TRADE_BROKER_HISTORY_ITEM_LIST_NEW {
+    string Name = "";
+    string Categories = "";
+    string Items = "";
+    string TypedName = "";
+    int32 MinLevel;
+    int32 MaxLevel;
+    int32 MinGrade;
+    int32 Identified;
+    bool Masterwork;
+    bool Enchantable;
+    int32 MinItemLevel;
+    int32 MaxItemLevel;
+    int32 Option;
+    double OptionValue;
+    int32 OptionCompare;
+    int32 MinRank;
+    int32 MaxRank;
+    int32 MinEnchant;
+    int32 MaxEnchant;
+    int64 MinPrice;
+    int64 MaxPrice;
+    bool Exact;
+    bool WithSets;
+    int64 MinPriceTcat;
+    int64 MaxPriceTcat;
+    bool Everything;
+    bool Awakened;
+    bool Unbound;
+    bool Usable;
+}
+
+packet C_TRADE_BROKER_HISTORY_ITEM_LIST_PAGE {
+    int32 Page;
+}
+
+packet C_TRADE_BROKER_HISTORY_ITEM_LIST_SORT {
+    int32 Column;
+    bool Descending;
+}
+
+struct BrokerPastSale {
+    string Seller = "";
+    int32 TradeId;
+    int64 DbId;
+    uint32 ItemId;
+    int32 Amount;
+    int32 Enchant;
+    bool Masterwork = false;
+    int32 Unidentified = 0;
+    int32 SellerId;
+    bool AtOnce = true;
+    int64 SoldAt;
+    int64 Price;
+    float ItemLevel;
+    int32 Rank = 0;
+    int64 PriceTcat = 0;
+    bool ForTcat = false;
+    bool Awakened = false;
+    int32 UnbindCount = 0;
+}
+
+packet S_TRADE_BROKER_HISTORY_ITEM_LIST {
+    array<BrokerPastSale> Sales;
+    int32 Page;
+    int32 Pages;
+}

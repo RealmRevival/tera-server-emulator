@@ -571,3 +571,12 @@ fn counters_strike_back_with_a_skill_of_their_own() {
     assert_eq!(counter_hit(11009, 150_330), Some(150_380));
     assert_eq!(counter_hit(10813, 140_100), None);
 }
+
+#[test]
+fn the_trade_broker_has_its_fees_and_limits() {
+    let rules = trade_broker();
+    assert_eq!((rules.register_fee_percent, rules.buy_fee_percent), (5, 15));
+    assert_eq!((rules.running_offers, rules.waiting_sales), (10, 50));
+    assert_eq!(rules.highest_price, 99_900_000_000);
+    assert_eq!((rules.average_days, rules.history_days), (3, 30));
+}

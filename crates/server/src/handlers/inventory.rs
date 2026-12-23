@@ -242,11 +242,14 @@ impl Inventory<'_> {
         offered: Option<(i32, u32)>,
     ) -> io::Result<Option<Vec<u8>>> {
         let owner = offered.map_or(self.owner, |(owner, _)| owner);
-        let Some(mut item) = self
-            .db
-            .item(owner, request.DbId as i64)
-            .map_err(io::Error::other)?
-        else {
+        let id = request.DbId as i64;
+        let own = self.db.item(owner, id).map_err(io::Error::other)?;
+        // Or somebody offers it at the trade broker.
+        let found = match own {
+            None => self.db.offered_item(self.owner, id),
+            own => Ok(own),
+        };
+        let Some(mut item) = found.map_err(io::Error::other)? else {
             return Ok(None);
         };
         if let Some((_, amount)) = offered {
@@ -265,10 +268,9 @@ impl Inventory<'_> {
             Id: item.template,
             OwnerId: game_id(owner),
             Slot: item.position.slot,
-            Container: if item.position.container == Container::Pocket {
-                0
-            } else {
-                item.position.container as i32
+            Container: match item.position.container {
+                Container::Pocket | Container::Broker => 0,
+                container => container as i32,
             },
             Pocket: i32::from(item.position.container == Container::Pocket),
             Durability: self.durability(&item),

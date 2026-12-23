@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 pub(crate) mod binding;
+pub(crate) mod broker;
 pub(crate) mod channels;
 pub(crate) mod companions;
 pub(crate) mod consumables;
@@ -112,6 +113,7 @@ pub enum Handler {
     Mail,
     InGameStore,
     Merchant,
+    Broker,
     Warehouse,
     Inventory,
     Journal,
@@ -153,6 +155,7 @@ impl Handler {
             Self::InGameStore => "session.route.ingame_store",
             Self::Warehouse => "session.route.warehouse",
             Self::Merchant => "session.route.merchant",
+            Self::Broker => "session.route.broker",
             Self::Inventory => "session.route.inventory",
             Self::Journal => "session.route.journal",
             Self::Services => "session.route.services",
@@ -298,6 +301,25 @@ impl Registry {
             C_MEDAL_STORE_BUY_ADD_BASKET => C_MEDAL_STORE_BUY_ADD_BASKET => Merchant,
             C_MEDAL_STORE_BUY_DEL_BASKET => C_MEDAL_STORE_BUY_DEL_BASKET => Merchant,
             C_MEDAL_STORE_COMMIT => C_MEDAL_STORE_COMMIT => Merchant,
+            C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Broker,
+            C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Broker,
+            C_TRADE_BROKER_CLOSE => C_TRADE_BROKER_CLOSE => Broker,
+            C_TRADE_BROKER_HIGHEST_ITEM_LEVEL => C_TRADE_BROKER_HIGHEST_ITEM_LEVEL => Broker,
+            C_TRADE_BROKER_INPUT_PRICE => C_TRADE_BROKER_INPUT_PRICE => Broker,
+            C_TRADE_BROKER_REGISTER_ITEM => C_TRADE_BROKER_REGISTER_ITEM => Broker,
+            C_TRADE_BROKER_UNREGISTER_ITEM => C_TRADE_BROKER_UNREGISTER_ITEM => Broker,
+            C_TRADE_BROKER_WAITING_ITEM_LIST_NEW => C_TRADE_BROKER_WAITING_ITEM_LIST_NEW => Broker,
+            C_TRADE_BROKER_WAITING_ITEM_LIST_PAGE => C_TRADE_BROKER_WAITING_ITEM_LIST_PAGE => Broker,
+            C_TRADE_BROKER_WAITING_ITEM_LIST_SORT => C_TRADE_BROKER_WAITING_ITEM_LIST_SORT => Broker,
+            C_TRADE_BROKER_BUY_IT_NOW => C_TRADE_BROKER_BUY_IT_NOW => Broker,
+            C_TRADE_BROKER_SOLD_ITEM_LIST => C_TRADE_BROKER_SOLD_ITEM_LIST => Broker,
+            C_TRADE_BROKER_BOUGHT_ITEM_LIST => C_TRADE_BROKER_BOUGHT_ITEM_LIST => Broker,
+            C_TRADE_BROKER_CALC_SOLD_ITEM => C_TRADE_BROKER_CALC_SOLD_ITEM => Broker,
+            C_TRADE_BROKER_CALC_BOUGHT_ITEM => C_TRADE_BROKER_CALC_BOUGHT_ITEM => Broker,
+            C_TRADE_BROKER_HISTORY_ITEM_LIST_NEW => C_TRADE_BROKER_HISTORY_ITEM_LIST_NEW => Broker,
+            C_TRADE_BROKER_HISTORY_ITEM_LIST_PAGE => C_TRADE_BROKER_HISTORY_ITEM_LIST_PAGE => Broker,
+            C_TRADE_BROKER_HISTORY_ITEM_LIST_SORT => C_TRADE_BROKER_HISTORY_ITEM_LIST_SORT => Broker,
+            C_TRADE_BROKER_REGISTERED_ITEM_LIST => C_TRADE_BROKER_REGISTERED_ITEM_LIST => Broker,
             C_SHOW_ITEMLIST => C_SHOW_ITEMLIST => Inventory,
             C_SHOW_ITEM_TOOLTIP_EX => C_SHOW_ITEM_TOOLTIP_EX => Inventory,
             C_REQUEST_USER_ITEMLEVEL_INFO => C_REQUEST_USER_ITEMLEVEL_INFO => Inventory,

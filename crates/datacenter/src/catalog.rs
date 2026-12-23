@@ -22,7 +22,7 @@ pub use binary::pack;
 pub use coverage::coverage;
 pub use integrity::{audit, validate};
 
-const FORMAT_VERSION: u32 = 112;
+const FORMAT_VERSION: u32 = 113;
 const GENERATOR: &str = env!("TERA_CATALOG_GENERATOR");
 
 /// Fails unless `directory` holds a catalog in the current format.
@@ -368,6 +368,7 @@ fn project_with_progress(
     export::write_json(&output.join("equipment_stats.json"), &item_tables.equipment)?;
     export::write_json(&output.join("shop_items.json"), &item_tables.shop)?;
     export::write_json(&output.join("item_use.json"), &item_tables.item_use)?;
+    export::write_json(&output.join(crate::broker::FILE), &item_tables.broker)?;
     export::write_json(&output.join("class_skills.json"), &skills)?;
     export::write_json(&output.join("player_skills.json"), &combat_skills.players)?;
     export::write_json(&output.join("npc_skills.json"), &combat_skills.npcs)?;

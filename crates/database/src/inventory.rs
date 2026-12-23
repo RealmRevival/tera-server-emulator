@@ -36,6 +36,8 @@ pub enum Container {
     Mail = 102,
     /// Items that have ended. They have no owner, so nothing a player does finds them.
     Ended = 103,
+    /// Items in offers of the trade broker. They have no owner either.
+    Broker = 104,
     Equipment = 14,
 }
 
@@ -62,7 +64,7 @@ impl Container {
             Self::Pocket => 80,
             Self::Equipment => 24,
             Self::Vault => 100,
-            Self::Mail | Self::Ended => 0,
+            Self::Mail | Self::Ended | Self::Broker => 0,
         }
     }
 
@@ -134,6 +136,8 @@ fn row_item(row: &Row<'_>) -> Result<Item> {
     let container = match row.get(2)? {
         101 => Container::Pocket,
         102 => Container::Mail,
+        103 => Container::Ended,
+        104 => Container::Broker,
         id => Container::from_wire(id).ok_or(rusqlite::Error::InvalidQuery)?,
     };
     Ok(Item {

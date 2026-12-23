@@ -48,6 +48,7 @@ pub(super) const TABLE_FILES: &[&str] = &[
     "spawns.tsv",
     "teleport_destinations.json",
     "teleports.json",
+    "trade_broker.json",
     "unsupported_quests.json",
     "villager_dialogues.json",
     "villager_services.json",

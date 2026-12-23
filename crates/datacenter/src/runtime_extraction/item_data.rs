@@ -8,7 +8,7 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    Document, Element, ItemCatalog,
+    BrokerItem, Document, Element, ItemCatalog, broker,
     cache::ShopCatalogItem,
     items::{
         Crystal, CrystalPart, EquipmentCombatStats, EquipmentStats, ItemMixTiming, Recall,
@@ -367,6 +367,7 @@ pub(crate) struct ItemTables {
     pub(crate) equipment: Vec<EquipmentStats>,
     pub(crate) shop: Vec<ShopEntry>,
     pub(crate) item_use: Vec<ItemUse>,
+    pub(crate) broker: broker::Table,
 }
 
 impl ItemTables {
@@ -390,6 +391,13 @@ impl ItemTables {
         let mut metadata = HashMap::new();
         let mut equipment = BTreeMap::new();
         let mut item_use = BTreeMap::new();
+        let mut broker_items = Vec::new();
+        let mut days = 0;
+        for sheet in sheets(doc, "WorldData")? {
+            if let Some(broker) = first_child(doc, Some(sheet), "TradeBroker")? {
+                days = fields(doc, Some(broker))?.number("expireDays");
+            }
+        }
         read_items(doc, items, |id, row, stats| {
             if let Some(stats) = stats {
                 equipment.insert(id, stats);
@@ -405,6 +413,21 @@ impl ItemTables {
                 );
             }
             let text = localized.get(&id);
+            let flag = ["tradeBrokerTradable", "tradable"]
+                .into_iter()
+                .find(|flag| row.value(flag).is_some());
+            if flag.is_none_or(|flag| row.flag(flag))
+                && let Some((name, _)) = text
+            {
+                broker_items.push(BrokerItem {
+                    template_id: id,
+                    name: name.clone(),
+                    rank: row.integer("rank", 0).max(0),
+                    required_level: Some(row.integer("requiredLevel", 0))
+                        .filter(|&level| level > 1)
+                        .unwrap_or(0),
+                });
+            }
             if let Some(item) = item_use_row(
                 id,
                 row,
@@ -441,6 +464,10 @@ impl ItemTables {
             equipment: equipment.into_values().collect(),
             shop,
             item_use: item_use.into_values().collect(),
+            broker: broker::Table {
+                days,
+                items: broker_items,
+            },
         })
     }
 }

@@ -165,6 +165,10 @@ fn classify_villager(title: &str, name: &str) -> u16 {
                 services |= bits;
             }
         }
+        // Brokers of towns that few players visit: "Temporarily Closed", "Vacationing".
+        if title.contains("closed") || title.contains("vacationing") {
+            services &= !BROKER;
+        }
         if services != 0 {
             return services;
         }

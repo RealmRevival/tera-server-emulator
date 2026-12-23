@@ -172,6 +172,7 @@ impl RuntimeCatalog {
             gathering_nodes: HashMap::new(),
             quest_actors: Vec::new(),
             shop_items,
+            broker: crate::Broker::from_cache(directory)?,
             abnormalities,
             crests: read_json::<Vec<Crest>>(&directory.join("crests.json"))?
                 .into_iter()

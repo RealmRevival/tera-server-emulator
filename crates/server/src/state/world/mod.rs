@@ -225,6 +225,9 @@ pub struct Contracts {
     pub ingame_store: Option<i32>,
     pub merchant: Option<Merchant>,
     pub(crate) token_shop: Option<crate::handlers::token_shop::TokenShop>,
+    pub(crate) broker: Option<crate::handlers::broker::Window>,
+    /// When the player last looked through offers. It outlives the window.
+    pub(crate) broker_asked: Option<tokio::time::Instant>,
     pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
 }
 
@@ -268,6 +271,7 @@ impl Contracts {
             || self.ingame_store.is_some()
             || self.merchant.is_some()
             || self.token_shop.is_some()
+            || self.broker.is_some()
     }
 
     /// Whether an open contract already uses this stack.
@@ -301,7 +305,10 @@ impl Contracts {
 
     /// Ends every contract (map changes, leaving the NPC).
     pub fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            broker_asked: self.broker_asked,
+            ..Default::default()
+        };
     }
 }
 

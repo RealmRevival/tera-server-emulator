@@ -52,6 +52,7 @@ pub(super) async fn run(
         Handler::Mail => mail(session, ctx, code, packet).await,
         Handler::InGameStore => ingame_store(session, ctx, code, packet).await,
         Handler::Merchant => merchant(session, ctx, code, packet).await,
+        Handler::Broker => broker(session, ctx, code, packet).await,
         Handler::Warehouse => warehouse(session, ctx, code, packet).await,
         Handler::Inventory => inventory(session, ctx, code, packet).await,
         Handler::Journal => journal(session, ctx, code, packet).await,
@@ -342,6 +343,8 @@ async fn world_visit(
         replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);
         if v.first_entry {
             replies.extend(crate::handlers::guild::login(ctx, v.character().Id).await?);
+            let waiting = crate::handlers::broker::sales::waiting(db.clone(), v.character().Id);
+            replies.extend(waiting.await?);
         }
     }
     if code == opcode::C_RETURN_TO_LOBBY {

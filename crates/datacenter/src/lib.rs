@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod broker;
 mod cache;
 pub mod catalog;
 mod combat;
@@ -18,6 +19,7 @@ use aes::{
     Aes128,
     cipher::{BlockEncrypt, KeyInit},
 };
+pub use broker::{Broker, BrokerItem, ItemQuery, Limits};
 pub use cache::{
     AbnormalityStackTrigger, AbnormalityTick, Achievement, AchievementCondition, Aura, Barrier,
     BranchOption, Companion, CompanionTemplate, Companions, ConditionalPassive, CooldownCut,
@@ -28,8 +30,8 @@ pub use cache::{
     Rebirth, ReceivedAbnormality, Reflection, RuntimeCatalog, ShopCatalogItem, SkillCosts,
     SkillEffect, SkillPolishing, StatEffect, StatLink, SummonBonus, TaskKind, TeleportCondition,
     TeleportDestination, TickResource, TokenGroup, TokenKind, VILLAGER_SERVICE_BANKER,
-    VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER, VillageArrival, WorkNpcSpawn,
-    WorkOutcome, WornItem, current_ranks, skill_rank_key,
+    VILLAGER_SERVICE_BROKER, VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER,
+    VillageArrival, WorkNpcSpawn, WorkOutcome, WornItem, current_ranks, skill_rank_key,
 };
 pub use combat::{
     AbnormalityLanding, AreaHpChange, AreaReaction, BodyReaction, ChargeStage, CombatCatalog,

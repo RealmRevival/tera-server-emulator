@@ -4,6 +4,8 @@
 
 use tera_assets::TravelMenu;
 
+use crate::handlers::broker;
+
 use super::*;
 
 pub async fn dispatch(
@@ -284,6 +286,7 @@ pub async fn dispatch(
                             .await?,
                     );
                 }
+                Choice::Broker => frames.extend(broker::open(visit)?),
                 Choice::SkillTrainer => {
                     frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
                 }

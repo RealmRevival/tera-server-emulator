@@ -117,6 +117,7 @@ tables! {
     GUILD_MANAGERS => "services/guild_managers.tsv",
     TOKEN_SHOPS => "services/token_shops.tsv",
     TOKEN_MERCHANTS => "services/token_merchants.tsv",
+    TRADE_BROKER => "services/trade_broker.tsv",
     DUNGEONS => "services/dungeons.tsv",
     DUNGEON_CLEARS => "services/dungeon_clears.tsv",
     ACHIEVEMENT_ANY_CONDITION => "progression/achievement_any_condition.tsv",

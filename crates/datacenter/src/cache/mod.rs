@@ -56,8 +56,8 @@ pub(crate) use passivities::{Crest, Passivity};
 pub use polishing::{PolishingEffect, PolishingScroll, SkillPolishing};
 pub use services::{
     FlightPath, FlightStage, FlightStep, TeleportCondition, TeleportDestination,
-    VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_MERCHANT, VILLAGER_SERVICE_SKILL_TRAINER,
-    VillageArrival,
+    VILLAGER_SERVICE_BANKER, VILLAGER_SERVICE_BROKER, VILLAGER_SERVICE_MERCHANT,
+    VILLAGER_SERVICE_SKILL_TRAINER, VillageArrival,
 };
 mod world_content;
 
@@ -198,6 +198,8 @@ pub struct RuntimeCatalog {
     villager_services: HashMap<QuestNpc, u16>,
     quests_by_npc: HashMap<QuestNpc, Vec<i32>>,
     shop_items: Vec<ShopCatalogItem>,
+    /// What the trade broker takes.
+    pub broker: crate::Broker,
     abnormalities: HashMap<u32, AbnormalityEntry>,
     crests: HashMap<i32, Crest>,
     passivities: HashMap<i32, Passivity>,

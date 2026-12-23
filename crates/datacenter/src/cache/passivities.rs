@@ -231,6 +231,12 @@ impl RuntimeCatalog {
             .collect()
     }
 
+    /// The type and value of a passivity, by which players look for items.
+    pub fn passivity_value(&self, id: i32) -> Option<(i32, f32)> {
+        let passivity = self.passivities.get(&id)?;
+        Some((passivity.r#type, passivity.value))
+    }
+
     /// The stat change passivity `id` applies to a character of `level`: unconditional or limited
     /// to a level (condition 2 up to it, 3 from it), not limited to a skill category, on a
     /// creature stat (types 1-9, 17-19, 168 and 1001-1010) with method 1, 2 or 3.

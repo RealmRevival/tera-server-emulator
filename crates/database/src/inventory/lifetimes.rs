@@ -6,7 +6,7 @@
 //! What has ended is not deleted at once: it waits in [`Container::Ended`] with all that is on
 //! it, in case the clock was wrong, and goes after the server has run for another 30 days.
 
-use super::Container;
+use super::{Container, changes::take_out};
 use crate::{
     Store,
     parcels::{return_crystals, return_items},
@@ -98,15 +98,7 @@ impl Store {
                 "INSERT INTO ended_items(instance,owner,ran_at) VALUES (?1,?2,server_ran())",
                 params![item.db_id, owner],
             )?;
-            tx.execute(
-                "UPDATE inventory_items SET character_id=0,container=?2,slot=0 WHERE db_id=?1",
-                params![item.db_id, Container::Ended as u32],
-            )?;
-            // A gear set that names an item which is gone could not be put on any more.
-            tx.execute(
-                "DELETE FROM equipment_presets WHERE instance=?1",
-                [item.db_id],
-            )?;
+            take_out(&tx, item.db_id, Container::Ended)?;
         }
         tx.commit()?;
         Ok(ended)

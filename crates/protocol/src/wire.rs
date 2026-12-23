@@ -66,7 +66,7 @@ macro_rules! numbers {
     };
 }
 
-numbers!(u8, i16, u16, i32, u32, i64, u64, f32);
+numbers!(u8, i16, u16, i32, u32, i64, u64, f32, f64);
 
 impl Record for bool {
     fn write(&self, out: &mut Vec<u8>) -> io::Result<()> {

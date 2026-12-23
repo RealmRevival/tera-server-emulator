@@ -23,7 +23,7 @@ use tokio::time::Instant;
 use crate::{
     handlers::{
         binding, consumables, dismantling, enchanting, evolution, expansion, ingame_store,
-        inventory::warehouse, mail, merchant, repair, token_shop,
+        inventory::warehouse, mail, merchant, repair,
     },
     persistence::Database,
     world::{Contracts, Visit},
@@ -174,8 +174,7 @@ pub(crate) fn close(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
 /// Pegasus: nothing begun on the ground goes on in the air. A duel has rules of its own.
 fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = close(visit)?;
-    frames.extend(merchant::cancel(visit)?);
-    frames.extend(token_shop::cancel(visit)?);
+    frames.extend(merchant::cancel_all(visit)?);
     if let Some(recipe) = visit.contracts.pending_recipe.take() {
         frames.extend(consumables::finish_recipe_frames(visit, &recipe, false)?);
     }
@@ -196,8 +195,11 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         pegasus_map: _,
         merchant: _,
         token_shop: _,
+        broker: _,
+        broker_asked,
         pending_recipe: _,
     } = std::mem::take(&mut visit.contracts);
+    visit.contracts.broker_asked = broker_asked;
     for (kind, open) in [
         (warehouse::WAREHOUSE_CONTRACT, warehouse),
         (enchanting::CONTRACT, enchant.map(|open| open.id)),

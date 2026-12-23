@@ -185,7 +185,7 @@ pub(super) fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<
 }
 
 /// Reads the state of an instance.
-pub(super) fn read(connection: &Connection, id: i64) -> Result<ItemState> {
+pub(crate) fn read(connection: &Connection, id: i64) -> Result<ItemState> {
     let mut state = ItemState {
         crystals: connection
             .prepare_cached(

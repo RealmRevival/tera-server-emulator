@@ -263,6 +263,12 @@ async fn run(
             }
         }
     });
+    let broker_task = tokio::spawn(handlers::broker::expiry::sweep(
+        db.clone(),
+        players.clone(),
+        catalog.broker.days(),
+        closing.subscribe(),
+    ));
     let mail_task = tokio::spawn(handlers::mail::sweep(
         db.clone(),
         players.clone(),
@@ -337,6 +343,7 @@ async fn run(
     }
     let _ = report_task.await;
     let _ = mail_task.await;
+    let _ = broker_task.await;
     if let Some(path) = fallback_path {
         fallbacks::save(path, fallback_usage).await;
     }

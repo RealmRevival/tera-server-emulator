@@ -1,0 +1,8 @@
+rule	value	certainty
+register_fee_percent	5	inferred
+buy_fee_percent	15	inferred
+running_offers	10	inferred
+waiting_sales	50	inferred
+highest_price	99900000000	inferred
+average_days	3	confirmed
+history_days	30	emulator choice

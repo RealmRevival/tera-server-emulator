@@ -87,6 +87,7 @@ enum Choice {
     Shop(usize),
     WorldShop,
     Banker,
+    Broker,
     SkillTrainer,
     FoundGuild,
     ViewOffer(i32),

@@ -2,6 +2,7 @@
 pub use rusqlite::{Error as StoreError, Result as StoreResult};
 mod abnormalities;
 mod achievements;
+mod broker;
 mod clock;
 mod companions;
 mod contacts;
@@ -18,6 +19,10 @@ mod services;
 mod settings;
 mod skill_ends;
 pub use abnormalities::SavedAbnormality;
+pub use broker::{
+    Collected, Listing, NewOffer, Offer, OfferLimits, OfferOutcome, PricedKind, Purchase, Sale,
+    Withdrawal,
+};
 pub use clock::{Clock, ClockStart, computer_time};
 pub use companions::{AdoptOutcome, Companion, NewCompanion};
 pub use contacts::Contact;
@@ -263,6 +268,7 @@ impl Store {
                 [id],
             )?;
             parcels::forget_character(&tx, id)?;
+            broker::forget_character(&tx, id)?;
             if let Some(guild) = guild {
                 guilds::settle(&tx, guild)?;
             }

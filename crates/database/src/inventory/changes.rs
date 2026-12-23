@@ -5,7 +5,7 @@
 use super::{
     Container,
     expansion::slots,
-    lifetimes::{ENDS_AT, new_end, set_end},
+    lifetimes::{ENDS_AT, end_of, new_end, set_end},
     state::{NO_CRYSTALS, STATEFUL, plain, roll},
 };
 use rusqlite::{Connection, OptionalExtension, Result, Savepoint, Transaction, params};
@@ -58,17 +58,31 @@ pub(crate) fn add_copies(
     bound: bool,
 ) -> Result<bool> {
     let ends_at = new_end(tx, item)?;
-    place_copies(tx, owner, (item, amount), bound, ends_at, false)
+    place_copies(tx, owner, (item, amount), bound, ends_at, Arrival::New)
 }
 
 /// [`add_item`] for what a monster dropped, which may be identified where the same item from
 /// elsewhere is not.
 pub(crate) fn add_drop(tx: &impl WriteScope, owner: i32, item: u32, amount: u32) -> Result<bool> {
     let ends_at = new_end(tx, item)?;
-    place_copies(tx, owner, (item, amount), false, ends_at, true)
+    place_copies(tx, owner, (item, amount), false, ends_at, Arrival::Drop)
 }
 
-/// Puts copies that had an owner before, and no end, into the bag. Their time does not start now.
+/// How an item comes into a bag.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Arrival {
+    /// Nobody had it before: its time starts now, and it may bind.
+    New,
+    /// New, from a monster.
+    Drop,
+    /// From another owner: it may bind.
+    Passed,
+    /// Back to who had it: it stays as it is.
+    Back,
+}
+
+/// Puts copies that had another owner before, and no end, into the bag. Their time does not start
+/// now.
 pub(crate) fn move_copies(
     tx: &impl WriteScope,
     owner: i32,
@@ -76,7 +90,7 @@ pub(crate) fn move_copies(
     amount: u32,
     bound: bool,
 ) -> Result<bool> {
-    place_copies(tx, owner, (item, amount), bound, None, false)
+    place_copies(tx, owner, (item, amount), bound, None, Arrival::Passed)
 }
 
 fn place_copies(
@@ -85,16 +99,17 @@ fn place_copies(
     (item, amount): (u32, u32),
     bound: bool,
     ends_at: Option<i64>,
-    dropped: bool,
+    arrival: Arrival,
 ) -> Result<bool> {
     if item == 0 || amount == 0 || amount > i32::MAX as u32 {
         return Ok(false);
     }
     let max_stack = max_stack(tx, item)?;
     let bound = bound
-        || tx
-            .prepare_cached("SELECT binds_on_pickup(?1)")?
-            .query_row([item], |row| row.get(0))?;
+        || arrival != Arrival::Back
+            && tx
+                .prepare_cached("SELECT binds_on_pickup(?1)")?
+                .query_row([item], |row| row.get(0))?;
     // Single items never share a stack, nor an end.
     let stacks: Vec<(i64, u32, Option<i64>)> = tx
         .prepare_cached(&format!(
@@ -149,11 +164,72 @@ fn place_copies(
         let instance = tx.last_insert_rowid();
         set_end(tx, instance, ends_at)?;
         if added == 1 {
-            roll(tx, instance, item, dropped)?;
+            roll(tx, instance, item, arrival == Arrival::Drop)?;
         }
         left -= added;
     }
     Ok(true)
+}
+
+/// Takes an instance from wherever it lies and puts it, without an owner, into `container`.
+pub(crate) fn take_out(tx: &impl WriteScope, instance: i64, container: Container) -> Result<()> {
+    tx.execute(
+        "UPDATE inventory_items SET character_id=0,container=?2,slot=0 WHERE db_id=?1",
+        params![instance, container as u32],
+    )?;
+    // A gear set that names an item which is gone could not be put on any more.
+    tx.execute(
+        "DELETE FROM equipment_presets WHERE instance=?1",
+        [instance],
+    )?;
+    Ok(())
+}
+
+/// Puts an instance that waits in `container` for `holder` (0 for nobody) into the bag of
+/// `owner`. Copies of a stackable item join its stacks; anything else keeps its row. `false`
+/// without room, `None` without the item.
+///
+/// The time of a new item starts now, unless it runs already. One that had an owner before keeps
+/// its end, or has none.
+pub(crate) fn put_in_bag(
+    tx: &impl WriteScope,
+    owner: i32,
+    instance: i64,
+    (holder, container): (i32, Container),
+    arrival: Arrival,
+) -> Result<Option<bool>> {
+    let found: Option<(u32, u32, bool, bool)> = tx
+        .query_row(
+            &format!(
+                "SELECT item_id,amount,soulbound,enchant=0 AND NOT {STATEFUL} FROM inventory_items
+                 WHERE db_id=?1 AND character_id=?2 AND container=?3"
+            ),
+            params![instance, holder, container as u32],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    let Some((item, amount, bound, plain)) = found else {
+        return Ok(None);
+    };
+    let fresh = matches!(arrival, Arrival::New | Arrival::Drop);
+    let ends_at = end_of(tx, instance)?;
+    if plain && ends_at.is_none() && max_stack(tx, item)? > 1 {
+        tx.execute("DELETE FROM inventory_items WHERE db_id=?1", [instance])?;
+        let ends_at = if fresh { new_end(tx, item)? } else { None };
+        return place_copies(tx, owner, (item, amount), bound, ends_at, arrival).map(Some);
+    }
+    let Some(slot) = free_slot(tx, owner)? else {
+        return Ok(Some(false));
+    };
+    tx.execute(
+        "UPDATE inventory_items SET character_id=?3,container=0,slot=?2,
+                soulbound=soulbound OR (?4 AND binds_on_pickup(item_id)) WHERE db_id=?1",
+        params![instance, slot, owner, arrival != Arrival::Back],
+    )?;
+    if fresh && ends_at.is_none() {
+        set_end(tx, instance, new_end(tx, item)?)?;
+    }
+    Ok(Some(true))
 }
 
 /// The first empty slot of the bag.
@@ -188,7 +264,7 @@ pub(super) fn remove_stack(
     remove_from_container(tx, owner, Container::Inventory, id, current, amount)
 }
 
-pub(super) fn remove_from_container(
+pub(crate) fn remove_from_container(
     tx: &impl WriteScope,
     owner: i32,
     container: Container,

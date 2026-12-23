@@ -27,6 +27,7 @@ mod abnormality_stats;
 mod auras;
 mod binding;
 mod blocks;
+mod broker;
 mod combat;
 mod companions;
 mod crystals;

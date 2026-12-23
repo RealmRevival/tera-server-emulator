@@ -43,6 +43,10 @@ pub(super) fn push_source_entries(
             choices.push(Choice::Banker);
             buttons.push(button("Open Bank", choices.len() as u32, OPTION_BUTTON));
         }
+        if flags & tera_datacenter::VILLAGER_SERVICE_BROKER != 0 && choices.len() < 5 {
+            choices.push(Choice::Broker);
+            buttons.push(button("Trade Broker", choices.len() as u32, OPTION_BUTTON));
+        }
         if flags & tera_datacenter::VILLAGER_SERVICE_SKILL_TRAINER != 0 && choices.len() < 5 {
             choices.push(Choice::SkillTrainer);
             buttons.push(button(

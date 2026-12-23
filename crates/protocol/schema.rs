@@ -37,7 +37,7 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
         min_size += match *ty {
             "string" | "int16" | "uint16" => 2,
             "bytes" | "blob" | "float" | "int32" | "uint32" => 4,
-            "int64" | "uint64" | "stamp" => 8,
+            "int64" | "uint64" | "double" | "stamp" => 8,
             "byte" | "bool" => 1,
             t if t.starts_with("array<") => 4,
             t if t.starts_with("pad<") || t.starts_with("fixedbytes<") => {
@@ -91,6 +91,7 @@ fn emit(out: &mut String, kind: &str, name: &str, fields: &[Field]) {
             t => {
                 dtype.push_str(match t {
                     "float" => "f32",
+                    "double" => "f64",
                     "byte" => "u8",
                     "int16" => "i16",
                     "uint16" => "u16",

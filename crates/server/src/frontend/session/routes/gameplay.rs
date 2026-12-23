@@ -249,6 +249,30 @@ pub(super) async fn merchant(
     }
 }
 
+pub(super) async fn broker(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    // The client asks for the highest item level while it still loads its first map.
+    let Some(active) = &mut session.visit else {
+        return Ok(Pass);
+    };
+    if !active.entered() && code != opcode::C_TRADE_BROKER_HIGHEST_ITEM_LEVEL {
+        return Ok(Pass);
+    }
+    let (db, catalog) = (ctx.db.clone(), ctx.catalog.clone());
+    match crate::handlers::broker::dispatch(db, catalog, &ctx.players, active, code, packet).await?
+    {
+        Some(frames) => {
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
+        None => Ok(Pass),
+    }
+}
+
 pub(super) async fn warehouse(
     session: &mut Session,
     ctx: &ServerContext,

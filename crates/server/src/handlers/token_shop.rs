@@ -241,8 +241,7 @@ async fn begin(
     goods: tera_assets::TokenShop,
 ) -> io::Result<Vec<Vec<u8>>> {
     let owned = owned(db, visit, goods.token_id).await?;
-    let mut frames = merchant::cancel(visit)?;
-    frames.extend(cancel(visit)?);
+    let mut frames = merchant::cancel_all(visit)?;
     let contract = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let shop = TokenShop {
         contract: Some(contract),

@@ -422,6 +422,46 @@ pub fn founds_guilds(hunting_zone_id: u16, template_id: u32) -> bool {
         .contains(&(hunting_zone_id, template_id))
 }
 
+/// Fees and limits of the trade broker (`services/trade_broker.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TradeBroker {
+    /// What registering costs, in percent of the whole price. It is never given back.
+    pub register_fee_percent: i64,
+    /// What a buyer pays besides the price, in percent of it.
+    pub buy_fee_percent: i64,
+    /// Offers of one character that run.
+    pub running_offers: u32,
+    /// Sales whose money, and purchases whose item, one character has not collected.
+    pub waiting_sales: u32,
+    /// The highest price of a whole offer.
+    pub highest_price: i64,
+    /// The days the average price is taken from.
+    pub average_days: i64,
+    /// The days past sales are listed.
+    pub history_days: i64,
+}
+
+pub fn trade_broker() -> TradeBroker {
+    static TABLE: OnceLock<TradeBroker> = OnceLock::new();
+    *TABLE.get_or_init(|| {
+        let rule = |name: &str| -> i64 {
+            rows(crate::tables::TRADE_BROKER)
+                .find(|row| row.text(0) == name)
+                .unwrap_or_else(|| panic!("services/trade_broker.tsv lacks {name}"))
+                .get(1)
+        };
+        TradeBroker {
+            register_fee_percent: rule("register_fee_percent"),
+            buy_fee_percent: rule("buy_fee_percent"),
+            running_offers: rule("running_offers") as u32,
+            waiting_sales: rule("waiting_sales") as u32,
+            highest_price: rule("highest_price"),
+            average_days: rule("average_days"),
+            history_days: rule("history_days"),
+        }
+    })
+}
+
 /// The shop a token opens when it is used from the bag (`services/token_shops.tsv`). Everything
 /// in it is paid with that token.
 #[derive(Clone, Debug, PartialEq, Eq)]

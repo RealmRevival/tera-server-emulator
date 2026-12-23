@@ -126,17 +126,45 @@ CREATE TABLE IF NOT EXISTS character_gathering (
     ready_at INTEGER NOT NULL,
     PRIMARY KEY (character_id, node_id)
 );
-CREATE TABLE IF NOT EXISTS broker_listings (
+-- Offers of the trade broker, running or sold (`sold_at`) but not settled by both sides. The item
+-- belongs to nobody (character 0) until it is handed over; what it is stays here for the lists.
+CREATE TABLE IF NOT EXISTS broker_offers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    seller INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    seller INTEGER NOT NULL,
+    seller_name TEXT NOT NULL,
+    instance INTEGER NOT NULL,
     item_id INTEGER NOT NULL,
     amount INTEGER NOT NULL,
-    price INTEGER NOT NULL
+    enchant INTEGER NOT NULL,
+    masterwork INTEGER NOT NULL DEFAULT 0,
+    price INTEGER NOT NULL,
+    registered_at INTEGER NOT NULL,
+    buyer INTEGER,
+    paid INTEGER,
+    sold_at INTEGER,
+    seller_settled INTEGER NOT NULL DEFAULT 0,
+    buyer_settled INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS broker_proceeds (
-    seller INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
-    amount INTEGER NOT NULL
+CREATE INDEX IF NOT EXISTS idx_broker_offers_seller ON broker_offers(seller, sold_at);
+CREATE INDEX IF NOT EXISTS idx_broker_offers_buyer ON broker_offers(buyer);
+CREATE INDEX IF NOT EXISTS idx_broker_offers_running ON broker_offers(item_id) WHERE sold_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_broker_offers_age ON broker_offers(registered_at) WHERE sold_at IS NULL;
+-- Sales of the trade broker, for its list of past sales and the average price.
+CREATE TABLE IF NOT EXISTS broker_history (
+    id INTEGER PRIMARY KEY,
+    seller INTEGER NOT NULL,
+    seller_name TEXT NOT NULL,
+    instance INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    enchant INTEGER NOT NULL,
+    masterwork INTEGER NOT NULL,
+    unidentified INTEGER NOT NULL,
+    price INTEGER NOT NULL,
+    sold_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_broker_history_item ON broker_history(item_id, sold_at);
+CREATE INDEX IF NOT EXISTS idx_broker_history_age ON broker_history(sold_at);
 
 CREATE TABLE IF NOT EXISTS character_learned_skills (
     character_id INTEGER NOT NULL,
@@ -329,7 +357,7 @@ CREATE TABLE IF NOT EXISTS character_parcels (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     character_id INTEGER NOT NULL,
     recipient TEXT NOT NULL,
-    -- 0 for mail from the system.
+    -- 0 for mail from the system; the recipient itself when its own items come back.
     sender_id INTEGER NOT NULL DEFAULT 0,
     sender TEXT NOT NULL,
     -- The sender still has it among the sent mails.

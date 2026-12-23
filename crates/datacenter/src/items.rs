@@ -660,6 +660,11 @@ impl ItemCatalog {
             .filter(|&level| level > 0)
     }
 
+    /// The highest level of any gear, without enchanting.
+    pub fn highest_item_level(&self) -> i32 {
+        self.equipment.values().copied().max().unwrap_or_default()
+    }
+
     /// `ItemData@rareGrade` of `template`: 0 for common items, higher for rarer ones.
     pub fn rare_grade(&self, template: u32) -> u8 {
         self.rare_grades.get(&template).copied().unwrap_or_default()

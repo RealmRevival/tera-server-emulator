@@ -15,7 +15,7 @@ use tera_datacenter::{RuntimeCatalog, Storefront};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    handlers::{mail::Draft, token_shop},
+    handlers::{broker, mail::Draft, token_shop},
     inventory,
     persistence::{Database, with_database},
     social::{system_chat, system_message},
@@ -313,7 +313,17 @@ pub fn close_if_outside(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     {
         return cancel(visit);
     }
-    token_shop::close_if_outside(visit)
+    let mut frames = token_shop::close_if_outside(visit)?;
+    frames.extend(broker::close_if_outside(visit)?);
+    Ok(frames)
+}
+
+/// Ends every trade with an NPC or in a token shop. Only one can be open.
+pub(crate) fn cancel_all(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = cancel(visit)?;
+    frames.extend(token_shop::cancel(visit)?);
+    frames.extend(broker::cancel(visit)?);
+    Ok(frames)
 }
 
 pub fn open(storefront: &Storefront, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
@@ -327,8 +337,7 @@ pub fn open(storefront: &Storefront, visit: &mut Visit) -> io::Result<Vec<Vec<u8
         sales: Vec::new(),
     };
     let game_id = visit.game_id();
-    let mut frames = cancel(visit)?;
-    frames.extend(token_shop::cancel(visit)?);
+    let mut frames = cancel_all(visit)?;
     frames.extend([
         S_REQUEST_CONTRACT {
             SenderName: visit.character().Name.clone(),
