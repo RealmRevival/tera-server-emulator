@@ -179,6 +179,7 @@ pub(super) fn bursts(
                 if skill_id != 0 {
                     found.push(crate::combat::Burst {
                         after,
+                        targeting: index,
                         skill_id,
                         delay_ms: round_ms(timing.integer("time", 0) as f32 / rate)
                             .clamp(0, 30_000),

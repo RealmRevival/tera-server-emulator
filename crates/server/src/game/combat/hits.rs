@@ -969,13 +969,19 @@ pub(super) async fn resolve_skill_hits(
         frames.extend(visit.charge_element(&catalog, raw_skill_id)?);
         // HP, MP, class resource and abnormalities of the landed targeting; MP is scaled by
         // MP-on-hit passivities.
-        // Of targetings that ask for marks only those count whose marks the strike found.
+        // Of targetings that ask for marks each has its own, and only those count whose marks
+        // the strike found.
+        let own = spec.targeting_index;
         let mut found: BTreeSet<_> = met
             .iter()
-            .map(|met| met.marked.targeting() as i32)
+            .flat_map(|met| {
+                let others = marking.others(met.marked.marks(), own.max(0) as u32);
+                others.chain([met.marked.targeting()])
+            })
+            .map(|targeting| targeting as i32)
             .collect();
         if met.is_empty() {
-            found.insert(spec.targeting_index);
+            found.insert(own);
         }
         let gains = found
             .into_iter()

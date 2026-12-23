@@ -463,6 +463,7 @@ pub fn skill_element(template_id: u32, skill_id: u32) -> Option<usize> {
 /// What charged elements open for a Sorcerer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fusion {
+    pub class: i32,
     /// The element that is not charged; `None` when all of them are.
     pub lacks: Option<usize>,
     /// It lasts as long as the Fusion is open.
@@ -477,9 +478,10 @@ pub fn fusions() -> &'static [Fusion] {
     TABLE.get_or_init(|| {
         rows(crate::tables::SKILL_FUSIONS)
             .map(|row| Fusion {
-                lacks: element(&row, 0),
-                abnormality: row.get(1),
-                skill: row.get(2),
+                class: row.get(0),
+                lacks: element(&row, 1),
+                abnormality: row.get(2),
+                skill: row.get(3),
             })
             .collect()
     })

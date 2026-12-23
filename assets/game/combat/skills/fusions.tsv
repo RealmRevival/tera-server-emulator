@@ -1,5 +1,5 @@
-lacks	abnormality_id	skill_id
-arcane	502020	360200
-ice	502030	360300
-fire	502040	360400
--	502050	360600
+class_id	lacks	abnormality_id	skill_id
+4	arcane	502020	360200
+4	ice	502030	360300
+4	fire	502040	360400
+4	-	502050	360600

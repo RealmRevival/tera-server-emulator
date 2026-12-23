@@ -241,6 +241,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] Elements of the Sorcerer and the Fusion skills.
 - [x] Power of skills by the HP of their caster or target.
 - [x] Abnormalities at the start of a skill, and the cooldowns they start and reset.
+- [ ] Pulls and pushes of strikes (`Reaction/DynamicReaction`), which GF ships for 17 skills of players and 1,893 of monsters.
 - [ ] Weak points for the Archer (Weakness Exposed).
 - [ ] Blocks by the punches of the Brawler, with perfect blocks (Concentrate, Pugilism Mastery).
 - [ ] Reclamation of the Valkyrie.
