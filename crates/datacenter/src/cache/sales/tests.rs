@@ -597,7 +597,7 @@ fn one_player_makes_no_money_with_what_bosses_drop() {
     let path = path.unwrap_or_else(|| "../../data/game_data".into());
     let catalog = RuntimeCatalog::load(&path).unwrap();
     const COINS_OF_A_DAY: f64 = 1_440.0;
-    for dungeon in [9809, 9794, 3027, 9068, 3036, 9920] {
+    for dungeon in [9809, 9794, 3027, 9068, 3036, 9920, 3047] {
         let coins = catalog.adventure_coins.price(dungeon);
         assert!(coins >= 200, "{dungeon} costs {coins}");
         let loot = tera_assets::dungeon_loot().iter().filter(|loot| {

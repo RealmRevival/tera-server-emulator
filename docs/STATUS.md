@@ -556,13 +556,14 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | 3027 | 5 | 4 Vitality Fragments, 5 Stamina Seals, 5 scrolls, a Starglimmer chest by 10% |
   | 9068, 3036 | 5 | 5 Victory Glyphs, a Starglimmer chest by 10% |
   | 9920 | 5 | 5 Prestige Emblems, a Starglimmer chest by 10% |
+  | 3047 | 5 | the same, and a crate of legendary Frost Flower for the weapon, body, hands and feet by 6% each |
 
-- **Confirmed:** which dungeon gives which item, by the texts of the items. They name four dungeons for Vitality Fragments (9794, 9809, 3105, 3027), so 9068, 3036 and 9920 drop none; fragments can be traded. **An emulator choice:** every amount and chance. The columns `drops`, `chance`, `min_amount` and `max_amount` hold them. Each drop lies on the ground by itself, so the looting rule of the party shares them.
-- 9920 drops nothing yet that takes the set further, as emblems are for +10 to +12.
+- **Confirmed:** which dungeon gives which item, by the texts of the items. They name four dungeons for Vitality Fragments (9794, 9809, 3105, 3027), so 9068, 3036 and 9920 drop none; fragments can be traded. The crates name no dungeon; the official notes give them to 3047. **An emulator choice:** every amount and chance. The columns `drops`, `chance`, `min_amount` and `max_amount` hold them. Each drop lies on the ground by itself, so the looting rule of the party shares them.
+- The emblems of 9920 and 3047 take the set no further yet, as they are for +10 to +12. A piece from a crate of 3047 is the same gear as that of the quest and gives 2 Luminous Pollen when dismantled. Mythical gear does not drop: it is crafted.
 - **Evenings for each player of a party of five**, with all adventure coins (1,440), a report for each run and an even share: about 10 to +6 and 23 to +9, of which 2.5 to +3 in 9809. After +6 pollen decides: each run gives one with its request, and unworn quest gear can be dismantled, 8 for the four pieces of a character. Pollen can be traded, so other characters shorten this.
 - **Nobody repeats it without limit.** A run costs 200 to 265 adventure coins with its first fight, and a boss that counts for the clear does not return in the same run. A scenario takes a player alone through matched copies of 9809 (`TERA_SMALL_PARTIES`): each gives its loot once and costs coins, and without enough of them nobody is asked in. An ignored test does the same in the dungeon that everybody shares, in the quest gear: 1,400 coins give 7 kills and 21 fragments. Another works out what merchants pay at most for the new loot, opened, dismantled or traded in: at most 6 gold an evening, against 10,800 for the requests of 9809.
 - The two chests give one of four accessories with equal chances, **an emulator choice**; their texts call it random. An ignored test makes sure that whatever these bosses drop can be opened by every class, worn, used, sold, dismantled or given away as a material.
-- **Missing:** Frost Flower crates, designs, the loot of 3047, and 3105, 3109 and 3209, which have no way in. **Unverified on desktop.**
+- **Missing:** designs, and 3105, 3109 and 3209, which have no way in. **Unverified on desktop.**
 
 ## The way into the Hall of the Argon Queen (2026-12-23)
 

@@ -248,15 +248,20 @@ fn equipment_item_level_follows_level_table_and_enchant_steps() {
 /// The texts of the items name the dungeons that give them.
 #[test]
 fn bosses_drop_what_the_texts_name_their_dungeon_for() {
-    let sources: [(u32, &[i32]); 8] = [
+    let sources: [(u32, &[i32]); 12] = [
         (9_456, &[9809, 9794, 3027]),
         (9_457, &[3027]),
         (9_458, &[9068, 3036]),
-        (9_459, &[9920]),
+        (9_459, &[9920, 3047]),
         (90_187, &[9809, 9794]),
-        (90_188, &[3027, 9068, 3036, 9920]),
+        (90_188, &[3027, 9068, 3036, 9920, 3047]),
         (98_666, &[9809, 9794, 3027]),
         (98_668, &[9809, 9794, 3027]),
+        // Crates of legendary Frost Flower, by the official notes.
+        (9_485, &[3047]),
+        (9_486, &[3047]),
+        (9_487, &[3047]),
+        (9_488, &[3047]),
     ];
     let clears = |loot: &DungeonLoot, dungeon| {
         dungeon_clear(dungeon, loot.hunting_zone_id, loot.template_id).is_some()
