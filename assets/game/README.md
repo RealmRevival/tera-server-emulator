@@ -148,6 +148,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest, or one of several |
 | `quest/guild_quests.tsv` | Guild quests: the deed and how often, minutes, and what they pay in tokens, contribution, funds and experience |
 | `quest/guild_rewards.tsv` | The rewards for the tokens of a week, by the size of the guild |
+| `services/login_rewards.tsv` | The present for each day an account logs in, by the count of days; after the last one they begin again. GF ships the window but no presents, so these are an emulator choice: change them freely, or delete all rows to have none. Days go from 1 on without a gap |
+| `services/return_gifts.tsv` | The gift for an account that was away for `return_after_days` (`combat/constants.tsv`), by the level of the character that takes it. Both are GF's |
 | `services/guild_member_levels.tsv` | The experience and contribution a guild gets when a member reaches a level, and whether Reapers, who start higher, count too |
 | `services/guild_joining.tsv` | The most accounts and characters in a guild, and the hours a character waits after leaving one |
 | `services/unavailable.tsv` | Requests that a click sends and nobody answers, because the system behind the button is missing, and why. `C_REQUEST_CONTRACT` is listed with the contract it asks for. The player is told that the service is unavailable. Whoever answers such a request deletes its row; a test insists on it. Requests that the client also sends by itself do not belong here. The list of battlegrounds will be one of them once somebody sends `S_BATTLE_FIELD_ENTRANCE_INFO`: the client then asks for it again without a click |

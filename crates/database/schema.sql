@@ -815,6 +815,20 @@ CREATE TABLE IF NOT EXISTS account_guardian_points (
     points INTEGER NOT NULL,
     claimed INTEGER NOT NULL
 );
+-- When an account was last in the world, and since when it has a gift for returning players waiting,
+-- both in Unix seconds.
+CREATE TABLE IF NOT EXISTS account_visits (
+    account_name TEXT PRIMARY KEY,
+    last_seen INTEGER NOT NULL,
+    returned_at INTEGER
+);
+-- How many presents of the present round of accumulated logins an account has, and the day of the
+-- last one.
+CREATE TABLE IF NOT EXISTS account_login_rewards (
+    account_name TEXT PRIMARY KEY,
+    claimed INTEGER NOT NULL,
+    last_day INTEGER NOT NULL
+);
 
 -- Adventure coins. Without a row a character has all its level holds. `since` is the time from
 -- which on the next ones grow, `most` the maximum at that time.

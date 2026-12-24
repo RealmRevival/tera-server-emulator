@@ -636,7 +636,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             session.out.send_all(frames).await?;
                         }
                         _ = wait_until(Some(active.requests.deadline())), if active.entered() => {
-                            let frames = crate::handlers::vanguard::refresh(ctx.db.clone(), &ctx.catalog, active).await?;
+                            let mut frames = crate::handlers::vanguard::refresh(ctx.db.clone(), &ctx.catalog, active).await?;
+                            frames.extend(crate::handlers::rewards::tick(active)?);
                             session.out.send_all(frames).await?;
                         }
                         _ = wait_until(active.fall_recall_at) => {

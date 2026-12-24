@@ -462,6 +462,7 @@ async fn world_visit(
         replies.push(
             social::initial_block_list(db.clone(), ctx.players.clone(), v.character().Id).await?,
         );
+        replies.extend(crate::handlers::rewards::enter(db.clone(), v).await?);
         replies.push(crate::handlers::mail::counters(db.clone(), v.character().Id).await?);
         if v.first_entry {
             replies.push(gathering::on_login(db.clone(), v).await?);

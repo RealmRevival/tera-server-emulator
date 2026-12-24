@@ -857,3 +857,60 @@ packet S_FINDNAME {
     string Name;
     int32 Kind;
 }
+
+# The accumulated login ("AttendEvent" window): one present for each day an account comes.
+struct LoginRewardDay {
+    int32 Day;
+    int32 Item;
+    int64 Amount;
+    bool Highlight;
+}
+
+# Fills the window. NextReset is in Unix seconds; the client shows its hour.
+packet S_START_STACK_ATTENDANCE_EVENT_INFO {
+    array<LoginRewardDay> Days;
+    int64 Start;
+    int64 End;
+    int64 NextReset;
+    # 1 login, 2 one Vanguard request.
+    int32 Condition = 1;
+    int32 DayCount;
+    # 0 for all, 1 for new and 2 for returning players: the title.
+    int32 Kind = 0;
+}
+
+struct LoginRewardState {
+    int32 Day;
+    # 1 to be claimed, 2 received.
+    int32 State;
+}
+
+# Opens the window. With Waiting above 0 the client at once claims Today by itself.
+packet S_UPDATE_STACK_ATTENDANCE_EVENT_INFO {
+    array<LoginRewardState> Days;
+    int32 Kind = 0;
+    int32 Today;
+    int32 Waiting;
+}
+
+# A new day began. An open window asks for its state.
+packet S_UPDATE_STACK_ATTENDANCE_EVENT_RESET_TIME {
+    int64 NextReset;
+}
+
+packet C_REQUEST_STACK_ATTENDANCE_EVENT_INFO_UPDATE {
+}
+
+packet C_REQUEST_STACK_ATTENDANCE_EVENT_REWARD {
+    int32 Day;
+}
+
+# The page for returning players: opens with its gift, and the gift is taken.
+packet S_RETURN_USER {
+}
+
+packet S_RETURN_USER_REWARD_END {
+}
+
+packet C_RETURN_USER_GIFT {
+}

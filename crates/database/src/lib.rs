@@ -26,6 +26,7 @@ mod production;
 mod proficiency;
 mod quest_progress;
 mod requests;
+mod rewards;
 mod schema;
 mod services;
 mod settings;
@@ -81,6 +82,7 @@ pub use requests::{
     PaidItems, ReputationPaid, ReputationPay, RequestCount, RequestPaid, RequestPeriod,
     RequestReport, RequestState,
 };
+pub use rewards::LoginRewards;
 use rusqlite::{
     Connection, OptionalExtension, Result, functions::FunctionFlags, params, types::Value,
 };

@@ -165,6 +165,10 @@ pub struct Visit {
     /// Quest state that lives only for the session: escorts, defences, hidden trackers and
     /// the cached journal.
     pub quest: QuestSession,
+    /// The day whose present for logins the client knows of.
+    pub(crate) login_day: i64,
+    /// The day the client knows has begun.
+    pub(crate) login_told: i64,
     /// The last topology load was the one after choosing the character.
     pub(crate) first_entry: bool,
     /// The last topology load ended a travel rather than the first entry or a revival within
@@ -460,6 +464,9 @@ impl Farewell {
     fn save(&self, db: &mut tera_database::Store) {
         if self.phase != VisitPhase::Selected {
             crate::gathering::on_logout(db, self.id);
+            if let Err(error) = db.account_leaves(self.id) {
+                tracing::error!("Failed to save when an account left: {error}");
+            }
             if let Err(error) = db.add_play_time(self.id, self.seconds_played) {
                 tracing::error!("Failed to save the time played: {error}");
             }
@@ -807,6 +814,8 @@ impl Visit {
                 teleport_offer: None,
                 flight: None,
                 landed: false,
+                login_day: 0,
+                login_told: 0,
                 first_entry: false,
                 arrived_by_travel: false,
                 reviving_here: false,

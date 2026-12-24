@@ -49,6 +49,7 @@ pub(crate) mod proficiency;
 pub(crate) mod quests;
 pub(crate) mod repair;
 pub(crate) mod resurrection;
+pub(crate) mod rewards;
 pub(crate) mod services;
 pub(crate) mod social;
 pub(crate) mod teleports;
@@ -110,6 +111,8 @@ type DashLocationPacket = RawPacket<{ opcode::C_NOTIFY_LOCATION_IN_DASH }>;
 type WebShopPacket = RawPacket<{ opcode::C_SHOW_AWESOMIUMWEB_SHOP }>;
 type PlaytimePacket = RawPacket<{ opcode::C_REQUEST_PLAYTIME }>;
 type RightItemsPacket = RawPacket<{ opcode::C_REQUEST_RIGHT_ITEM_LIST }>;
+type LoginRewardInfoPacket = RawPacket<{ opcode::C_REQUEST_STACK_ATTENDANCE_EVENT_INFO_UPDATE }>;
+type ReturnGiftPacket = RawPacket<{ opcode::C_RETURN_USER_GIFT }>;
 type EventGuidePacket = RawPacket<{ opcode::C_EVENT_GUIDE }>;
 type AchievementListPacket = RawPacket<{ opcode::C_REQUEST_ACHIEVEMENT_LIST }>;
 type SkillLearnListPacket = RawPacket<{ opcode::C_SKILL_LEARN_LIST }>;
@@ -471,6 +474,9 @@ impl Registry {
             C_GET_OUT_SHUTTLE => C_GET_OUT_SHUTTLE => Interactions,
             C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,
             C_EVENT_GUIDE => EventGuidePacket => Services,
+            C_REQUEST_STACK_ATTENDANCE_EVENT_INFO_UPDATE => LoginRewardInfoPacket => Services,
+            C_REQUEST_STACK_ATTENDANCE_EVENT_REWARD => C_REQUEST_STACK_ATTENDANCE_EVENT_REWARD => Services,
+            C_RETURN_USER_GIFT => ReturnGiftPacket => Services,
             C_AVAILABLE_EVENT_MATCHING_LIST => C_AVAILABLE_EVENT_MATCHING_LIST => Vanguard,
             C_COMPLETE_DAILY_EVENT => C_COMPLETE_DAILY_EVENT => Vanguard,
             C_COMPLETE_EXTRA_EVENT => C_COMPLETE_EXTRA_EVENT => Vanguard,

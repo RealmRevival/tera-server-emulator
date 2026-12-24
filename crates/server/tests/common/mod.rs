@@ -114,6 +114,8 @@ pub struct HeadlessClient {
     pub recipes: S_ARTISAN_RECIPE_LIST,
     /// Area section item rules, collected aside: the client keeps them as background state.
     pub item_rules: Vec<S_ENABLE_DISABLE_SELLABLE_ITEM_LIST>,
+    /// What the server said about presents for logins, unread.
+    pub presents: Vec<Vec<u8>>,
     /// What the character carried when it entered.
     pub abnormalities: Vec<S_ABNORMALITY_BEGIN>,
     /// The stances and auras of the character, on or off, as told when it enters the world.
@@ -157,6 +159,7 @@ impl HeadlessClient {
             professions: S_ARTISAN_SKILL_LIST::default(),
             recipes: S_ARTISAN_RECIPE_LIST::default(),
             item_rules: Vec::new(),
+            presents: Vec::new(),
             abnormalities: Vec::new(),
             switches: Vec::new(),
             fight: None,
@@ -297,8 +300,20 @@ impl HeadlessClient {
             .await
             .expect("response deadline")
             .unwrap();
-            if field_u16(&frame, 2).unwrap() != S_ENABLE_DISABLE_SELLABLE_ITEM_LIST::OPCODE {
-                self.start_timers(field_u16(&frame, 2).unwrap());
+            let code = field_u16(&frame, 2).unwrap();
+            // They come with a login and with a new day, whatever else goes on.
+            if matches!(
+                code,
+                S_START_STACK_ATTENDANCE_EVENT_INFO::OPCODE
+                    | S_UPDATE_STACK_ATTENDANCE_EVENT_INFO::OPCODE
+                    | S_UPDATE_STACK_ATTENDANCE_EVENT_RESET_TIME::OPCODE
+                    | S_RETURN_USER::OPCODE
+            ) {
+                self.presents.push(frame);
+                continue;
+            }
+            if code != S_ENABLE_DISABLE_SELLABLE_ITEM_LIST::OPCODE {
+                self.start_timers(code);
                 return frame;
             }
             self.item_rules

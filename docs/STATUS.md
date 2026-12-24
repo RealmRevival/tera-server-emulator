@@ -1392,6 +1392,31 @@ The [roadmap](../ROADMAP.md#phase-6--gameplay-fidelity) gives the implementation
 - The schema-15 export and reload verified 1,688 normal reward groups and multiple impact times for 15,374 player skill rows and 13,421 NPC skill rows in the local GF DataCenter.
 - Configured gathering, crafting, merchant, companion, revive, vault and broker flows use the [local rules and commands](ARCHITECTURE.md#local-gameplay-rules). Native GF merchant, companion, crafting, storage and broker panels remain open for protocol and desktop verification.
 
+## Presents for logins and returning players (2026-12-24)
+
+- **Accumulated logins** (`handlers/rewards.rs`, `services/login_rewards.tsv`; new table `account_login_rewards`): the window opens at login, the client claims the present of the day by itself, and it comes by mail. Only days with a login count; after the 28th the round begins again.
+- **Returning players** (`services/return_gifts.tsv`; new table `account_visits`): who was away for 30 days finds a page with a box of gear and supplies for its level, for 30 days.
+- Both belong to the **account**: more characters, a second session or two claims at once bring nothing more. Days begin at 07:00 UTC like those of the Vanguard requests, wherever the player lives; the client shows the hour in its own time. A clock that jumps neither gives a day twice nor holds the next ones up. Everything goes by mail, so a full bag loses nothing.
+- A day that begins while somebody plays is announced, and its present comes with the next change of the map: the window would otherwise open in the middle of a fight.
+- **Confirmed** by the client: both windows, the layouts, that the client claims by itself, the sender and title of the mails, that logging in is the condition, and for returning players the 30 days, the levels and all 13 gifts.
+- **Inferred:** that both count per account; that the 30 days are those since the last logout; that the gift goes by the level of the character that takes it.
+- **Emulator choice:** the presents of the logins, since GF ships none, and the round of 28 days. None can be sold to merchants:
+
+  | Days | Present | Worth |
+  | --- | --- | --- |
+  | 1, 4 of each week | 10 Rejuvenation Potions | supplies |
+  | 2, 5 | 5 Elixirs | supplies |
+  | 3 | 3 Kaia's Bound Mead | supplies |
+  | 6 | Complete Veteran Crystalbind, 1 hour | supplies |
+  | 7 | 30% Gold Hunter Boost, 5 hours | about 140 gold at level 70, if hunted all the time |
+  | 14 | 30% Reputation Boost, 5 hours | at most 245 Vanguard points, about 58 gold |
+  | 21 | Complete Veteran Crystalbind, 3 hours | supplies |
+  | 28 | 3 Feasts | supplies |
+
+  That makes at most 200 gold in four weeks, about 7 a day. The Vanguard requests of one day at level 70 pay up to 30,000 gold and 815 points.
+- **Left out:** presents for time played. GF ships twelve of them, but only for one special kind of account (`playTimeReward` of `AccountTrait`): the usual one has them switched off. The monthly calendar and the events with a goal have neither presents nor dates in GF's data.
+- Unit tests cover the rounds, the clock, presents that cannot be mailed and the gift. Encrypted scenarios cover two characters of one account in two sessions, made-up days, another login, a day that begins while playing and the return. An ignored test finds a use and no price for every present and a content for every gift in a local GF catalog. Unverified on desktop.
+
 ## Earlier verification
 
 Verification logs from the retired C# implementation (up to 2026-12-03) are kept in git history.
