@@ -344,7 +344,7 @@ async fn a_ready_party_has_the_dungeon_to_itself_and_returns_to_where_it_came_fr
             ..Default::default()
         })
         .await;
-    boris.receive_next::<S_LEAVE_PARTY>().await;
+    boris.receive_next::<S_BAN_PARTY>().await;
     assert_eq!(arrive(&mut boris).await.0, 5);
     boris
         .send(C_ENTER_DUNGEON {

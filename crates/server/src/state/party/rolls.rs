@@ -461,6 +461,14 @@ mod tests {
         parties
             .manage(opcode::C_BAN_PARTY_MEMBER, 1, &kick)
             .unwrap();
+        let agree = request(&C_ANSWER_BANNING_PARTY_MEMBER {
+            PlayerId: 2,
+            Agrees: true,
+            ..Default::default()
+        });
+        parties
+            .manage(opcode::C_ANSWER_BANNING_PARTY_MEMBER, 3, &agree)
+            .unwrap();
         // Neither a kick nor a dismissal decides a roll.
         parties.answer_roll(&online, 1, 1, true).unwrap();
         let dismiss = request(&C_DISMISS_PARTY {});

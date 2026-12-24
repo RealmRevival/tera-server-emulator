@@ -600,11 +600,7 @@ async fn party_looting_positions_leader_changes_and_bans_reach_the_members() {
             ..Default::default()
         })
         .await;
-    assert_eq!(
-        alice.receive_next::<S_BAN_PARTY_MEMBER>().await.Name,
-        "Alice"
-    );
-    alice.receive_next::<S_LEAVE_PARTY>().await;
+    alice.receive_next::<S_BAN_PARTY>().await;
     drop(alice);
     drop(boris);
     server.await.unwrap();

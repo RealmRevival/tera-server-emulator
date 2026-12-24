@@ -196,6 +196,50 @@ packet C_BAN_PARTY_MEMBER {
     uint32 PlayerId;
 }
 
+# The member who reads this was kicked.
+packet S_BAN_PARTY {
+}
+
+# Whether to kick a member. The client of the one who asks agrees by itself and may take the
+# question back with a no. The last two numbers come back with the answer.
+packet S_ASK_BANNING_PARTY_MEMBER {
+    uint32 ServerId = 2800;
+    uint32 PlayerId;
+    bool Asker;
+    # Chooses the text: everybody has to agree, or `Needed` do.
+    bool Everybody;
+    int32 Needed;
+    int32 Echo1 = 0;
+    int32 Echo2 = 0;
+}
+
+packet C_ANSWER_BANNING_PARTY_MEMBER {
+    uint32 ServerId;
+    uint32 PlayerId;
+    bool Agrees;
+    int32 Echo1;
+    int32 Echo2;
+}
+
+# Closes the window of any vote, as the other two do.
+packet S_CANCEL_PARTY_MEMBER_BAN {
+}
+
+# Whether to end the party; the leader sees that it waits for the others.
+packet S_VOTE_DISMISS_PARTY {
+    bool Leader;
+}
+
+packet C_VOTE_DISMISS_PARTY {
+    bool Agrees;
+}
+
+packet S_CANCEL_VOTE_DISMISS_PARTY {
+}
+
+packet S_COMPLETE_VOTE {
+}
+
 # Friend list packets (GF 115.02)
 struct FriendEntry {
     string Name;
