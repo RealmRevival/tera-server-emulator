@@ -862,6 +862,10 @@ fn notice(name: &str, parameters: &[(&str, &str)]) -> io::Result<Update> {
 fn appearance(equipment: &[Item], game_id: u64) -> S_USER_EXTERNAL_CHANGE {
     let slot = |slot| equipment.iter().find(|item| item.position.slot == slot);
     let template = |position| slot(position).map_or(0, |item| item.template);
+    let fitted = |position| {
+        let fitting = slot(position).and_then(|item| item.state.fitting);
+        super::looks::fitting::transform(fitting)
+    };
     let dyed = |position| {
         let dye = slot(position).and_then(|item| item.state.dye);
         dye.map_or(0, |dye| dye.colour)
@@ -891,6 +895,10 @@ fn appearance(equipment: &[Item], game_id: u64) -> S_USER_EXTERNAL_CHANGE {
         StyleHeadDye: dyed(14),
         StyleFaceDye: dyed(15),
         StyleBodyDye: dyed(17),
+        StyleHeadTransform: fitted(14),
+        StyleFaceTransform: fitted(15),
+        StyleBackTransform: fitted(18),
+        UsedStyleHeadTransform: slot(14).is_some_and(|item| item.state.fitting.is_some()),
         ..Default::default()
     }
 }

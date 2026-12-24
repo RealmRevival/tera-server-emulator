@@ -719,3 +719,68 @@ async fn hair_coupons_give_their_styles_and_some_let_the_player_go_back() {
     drop((alice, boris));
     world.end().await;
 }
+
+#[tokio::test]
+async fn a_fitted_hat_sits_the_same_for_everybody_and_after_a_login() {
+    const HAT: u32 = 520;
+    let world = setup()
+        .items(&[(520, 1, HAT, 14, 14, 1), (521, 1, HAT, 0, 7, 1)])
+        .host(4)
+        .await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    let request = C_REQUEST_CONTRACT {
+        Type: 91,
+        ..Default::default()
+    };
+    let window = all::<S_REQUEST_CONTRACT>(&ask(&mut alice, request).await).remove(0);
+    let price = C_REQUEST_ACCESSORY_COST_INFO {
+        ContractId: window.Id,
+        DbId: 520,
+    };
+    let price = all::<S_RESPONSE_ACCESSORY_COST_INFO>(&ask(&mut alice, price).await).remove(0);
+    assert_eq!((price.Item, price.Amount), (0, 0));
+    let fit = |item: u64, scale: f32| C_COMMIT_ACCESSORY_TRANSFORM {
+        ContractId: window.Id,
+        DbId: item,
+        Fit: StyleTransform {
+            Scale: scale,
+            TransZ: 1.3,
+            DebugX: 900.0,
+            ..Default::default()
+        },
+    };
+    let saved = |frames: &[Vec<u8>]| {
+        let answers = all::<S_COMMIT_ACCESSORY_TRANSFORM_RESULT>(frames);
+        answers
+            .iter()
+            .map(|answer| answer.Success)
+            .collect::<Vec<_>>()
+    };
+    // Not in the bag, and not as large as a house.
+    assert_eq!(saved(&ask(&mut alice, fit(521, 0.5)).await), [false]);
+    assert_eq!(saved(&ask(&mut alice, fit(520, 50.0)).await), [false]);
+    boris.frames_so_far().await;
+    assert_eq!(saved(&ask(&mut alice, fit(520, 0.5)).await), [true]);
+    let seen = all::<S_ITEM_TRANSFORM_DATA>(&boris.frames_so_far().await).remove(0);
+    assert_eq!((seen.GameId, seen.Item), (player_game_id(1), HAT as i32));
+    assert_eq!(
+        (seen.Fit.Scale, seen.Fit.TransZ, seen.Fit.DebugX),
+        (0.5, 1.3, 0.0)
+    );
+    drop(alice);
+    let mut alice = world.alice().await;
+    let own = alice.receive_next::<S_ITEM_TRANSFORM_DATA>().await;
+    assert_eq!((own.Item, own.Fit.Scale), (HAT as i32, 0.5));
+    drop(boris);
+    let mut boris = world.boris().await;
+    loop {
+        let met = boris.receive_next::<S_SPAWN_USER>().await;
+        if met.PlayerId == 1 {
+            assert_eq!(met.StyleHeadTransform.Scale, 0.5);
+            assert!(met.UsedStyleHeadTransform);
+            break;
+        }
+    }
+    drop((alice, boris));
+    world.end().await;
+}

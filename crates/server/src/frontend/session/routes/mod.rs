@@ -553,6 +553,7 @@ async fn world_visit(
             replies.extend(crate::ace::on_arrival(npcs, v)?);
         }
         if v.entered() {
+            replies.extend(v.show_fittings()?);
             replies.extend(crate::handlers::travel::pegasus::begin_stage(catalog, v)?);
         }
         replies.extend(npcs.lock().geo_spawns(v.world_space()));

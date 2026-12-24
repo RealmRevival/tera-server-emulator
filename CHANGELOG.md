@@ -88,6 +88,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Dyes colour costumes and gear, for a while or for good, and everybody sees it.
 - Appearance, Gender and Race Change Vouchers work. Clothes the new body cannot wear go into the bag or the mail.
 - Meruma's hairstyle coupons work, also those that let you keep your old hair.
+- "Restyle Accessories" works: move, turn and scale hats, masks and wings.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

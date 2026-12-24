@@ -122,6 +122,12 @@ CREATE TABLE IF NOT EXISTS item_dyes (
     began INTEGER NOT NULL,
     ends_at INTEGER
 );
+-- How a costume piece was fitted to its wearer: scale, three turns and three shifts, each as the
+-- bits of a 32-bit float.
+CREATE TABLE IF NOT EXISTS item_fittings (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    numbers TEXT NOT NULL
+);
 -- When an item ends, in Unix seconds. An item without a row lasts for good.
 CREATE TABLE IF NOT EXISTS item_ends (
     instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,

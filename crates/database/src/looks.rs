@@ -310,7 +310,7 @@ mod tests {
     }
 
     /// Texts that are no names of characters: of accounts and other things, and what players wrote.
-    const OTHER_TEXTS: [&str; 32] = [
+    const OTHER_TEXTS: [&str; 33] = [
         "account_card_book.account_name",
         "account_card_rewards.account_name",
         "account_card_sets.account_name",
@@ -341,6 +341,7 @@ mod tests {
         "guilds.announcement",
         "guilds.name",
         "guilds.name_key",
+        "item_fittings.numbers",
         "owned_companions.name",
         "pocket_names.name",
     ];

@@ -66,10 +66,10 @@ pub use guilds::{
 pub use inventory::{
     BANK_TAB, BankAction, BankAnswer, BankEntry, BankMove, BankRefusal, Combined, Container,
     Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput, Dye, DyeOutcome,
-    EndedItems, EtchOutcome, Etching, ExpandOutcome, ExpansionCost, Fusing, Item, ItemCondition,
-    ItemRework, ItemSlot, ItemState, ItemTraits, KeptItem, Landed, MoveItem, MoveOutcome,
-    NewOptions, OpenedBox, OptionChange, OptionOutcome, PastItem, PastTrade, ReworkOutcome,
-    SOCKETS, Tackle, TimedItem, TradeItem, TradeOffer, TradeOutcome, Yield,
+    EndedItems, EtchOutcome, Etching, ExpandOutcome, ExpansionCost, Fitting, Fusing, Item,
+    ItemCondition, ItemRework, ItemSlot, ItemState, ItemTraits, KeptItem, Landed, MoveItem,
+    MoveOutcome, NewOptions, OpenedBox, OptionChange, OptionOutcome, PastItem, PastTrade,
+    ReworkOutcome, SOCKETS, Tackle, TimedItem, TradeItem, TradeOffer, TradeOutcome, Yield,
 };
 pub use journal::{GivenUp, SavedQuest};
 pub use looks::{BodyOutcome, NameOutcome, NewFace, NewLook, Voucher};

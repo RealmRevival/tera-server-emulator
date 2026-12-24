@@ -19,6 +19,7 @@ pub(crate) const STATEFUL: &str = "(EXISTS (SELECT 1 FROM equipment_wear WHERE i
     OR EXISTS (SELECT 1 FROM item_options WHERE instance=db_id)
     OR EXISTS (SELECT 1 FROM item_etchings WHERE instance=db_id)
     OR EXISTS (SELECT 1 FROM item_dyes WHERE instance=db_id)
+    OR EXISTS (SELECT 1 FROM item_fittings WHERE instance=db_id)
     OR EXISTS (SELECT 1 FROM item_traits WHERE instance=db_id))";
 
 /// SQL condition on a row of `inventory_items`: its kind and amount say everything about it.
@@ -85,6 +86,10 @@ pub struct Dye {
     pub ends_at: Option<i64>,
 }
 
+/// How a costume piece was fitted to its wearer: scale, turns and shifts, as the bits of floats.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fitting(pub [u32; 7]);
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemState {
     /// Filled sockets in their order.
@@ -98,6 +103,7 @@ pub struct ItemState {
     pub etching: Option<Etching>,
     /// Its dye, unless that has ended.
     pub dye: Option<Dye>,
+    pub fitting: Option<Fitting>,
 }
 
 /// What a new item starts with.
@@ -237,6 +243,7 @@ pub(super) fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<
         "item_traits",
         "item_etchings",
         "item_dyes",
+        "item_fittings",
     ] {
         tx.execute(&format!("DELETE FROM {table} WHERE instance=?1"), [id])?;
     }
@@ -256,6 +263,9 @@ pub(super) fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<
     }
     if let Some(dye) = state.dye {
         set_dye(tx, id, dye)?;
+    }
+    if let Some(fitting) = state.fitting {
+        set_fitting(tx, id, fitting)?;
     }
     let traits = state.traits;
     if traits != ItemTraits::default() {
@@ -291,6 +301,45 @@ pub(super) fn set_dye(tx: &Connection, id: i64, dye: Dye) -> Result<()> {
         params![id, dye.colour, dye.began, dye.ends_at],
     )?;
     Ok(())
+}
+
+fn set_fitting(tx: &Connection, id: i64, Fitting(numbers): Fitting) -> Result<()> {
+    let numbers = numbers.map(|number| number.to_string()).join(",");
+    tx.execute(
+        "INSERT OR REPLACE INTO item_fittings(instance,numbers) VALUES (?1,?2)",
+        params![id, numbers],
+    )?;
+    Ok(())
+}
+
+fn fitting(connection: &Connection, id: i64) -> Result<Option<Fitting>> {
+    let numbers: Option<String> = connection
+        .prepare_cached("SELECT numbers FROM item_fittings WHERE instance=?1")?
+        .query_row([id], |row| row.get(0))
+        .optional()?;
+    Ok(numbers.and_then(|numbers| {
+        let numbers: Vec<u32> = numbers
+            .split(',')
+            .filter_map(|it| it.parse().ok())
+            .collect();
+        numbers.try_into().ok().map(Fitting)
+    }))
+}
+
+impl Store {
+    /// Keeps how the costume piece `id` of `owner` sits.
+    pub fn fit_accessory(&mut self, owner: i32, id: i64, fitting: Fitting) -> Result<bool> {
+        let owned: bool = self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM inventory_items
+             WHERE character_id=?1 AND db_id=?2 AND container=14 AND amount=1)",
+            params![owner, id],
+            |row| row.get(0),
+        )?;
+        if owned {
+            set_fitting(&self.connection, id, fitting)?;
+        }
+        Ok(owned)
+    }
 }
 
 /// Reads the state of an instance.
@@ -333,6 +382,7 @@ pub(crate) fn read(connection: &Connection, id: i64) -> Result<ItemState> {
                 })
             })
             .optional()?,
+        fitting: fitting(connection, id)?,
         ..Default::default()
     };
     let mut lines = connection.prepare_cached(

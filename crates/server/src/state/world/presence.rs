@@ -468,6 +468,53 @@ impl Visit {
         self.state.character.Name = name;
     }
 
+    /// The costume piece `item` in `slot` sits like this from now on, for whoever meets the
+    /// character too. Returns what shows it.
+    pub(crate) fn fit(&mut self, slot: u32, item: u32, fit: StyleTransform) -> io::Result<Vec<u8>> {
+        if let Some(index) = [14, 15, 18].iter().position(|&known| known == slot) {
+            self.fittings[index] = fit.clone();
+        }
+        let me = self.character().Id;
+        if let Some(player) = self.online.lock().players.get_mut(&me) {
+            let avatar = Arc::make_mut(&mut player.avatar);
+            avatar.StyleHeadTransform = self.fittings[0].clone();
+            avatar.StyleFaceTransform = self.fittings[1].clone();
+            avatar.StyleBackTransform = self.fittings[2].clone();
+            avatar.UsedStyleHeadTransform = self.fittings[0] != StyleTransform::default();
+        }
+        S_ITEM_TRANSFORM_DATA {
+            GameId: self.game_id(),
+            Item: item as i32,
+            Fit: fit,
+            Fitted: true,
+        }
+        .encode()
+    }
+
+    /// Shows the player its own fitted pieces, which `S_LOGIN` does not tell.
+    pub(crate) fn show_fittings(&self) -> io::Result<Vec<Vec<u8>>> {
+        let styles = self.character().Styles;
+        let pieces = styles
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&item| i32::from_le_bytes(item));
+        let fitted = pieces
+            .zip(&self.fittings)
+            .filter(|&(item, fit)| item > 0 && *fit != StyleTransform::default());
+        fitted
+            .map(|(item, fit)| {
+                S_ITEM_TRANSFORM_DATA {
+                    GameId: self.game_id(),
+                    Item: item,
+                    Fit: fit.clone(),
+                    Fitted: true,
+                }
+                .encode()
+            })
+            .collect()
+    }
+
     /// The character has another face from now on, for whoever meets it too.
     pub(crate) fn set_face(&mut self, appearance: [u8; 8], details: Option<Vec<u8>>) {
         let character = &mut self.state.character;
@@ -665,6 +712,11 @@ impl Visit {
             put(&mut character.Styles, index, style);
         }
         character.CostumeDye = look.StyleBodyDye;
+        self.fittings = [
+            look.StyleHeadTransform.clone(),
+            look.StyleFaceTransform.clone(),
+            look.StyleBackTransform.clone(),
+        ];
         character.WeaponEnchant = look.WeaponEnchant;
         self.online
             .lock()

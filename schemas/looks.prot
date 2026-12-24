@@ -155,3 +155,33 @@ packet S_USER_CHANGE_FACE_CUSTOM {
     uint64 GameId;
     fixedbytes<8> Appearance;
 }
+
+packet C_REQUEST_ACCESSORY_COST_INFO {
+    int32 ContractId;
+    uint64 DbId;
+}
+
+# Without an item the client saves without naming a price.
+packet S_RESPONSE_ACCESSORY_COST_INFO {
+    int32 Paid;
+    int64 Item;
+    int32 Amount;
+}
+
+packet C_COMMIT_ACCESSORY_TRANSFORM {
+    stamp Stamp;
+    int32 ContractId;
+    uint64 DbId;
+    StyleTransform Fit;
+}
+
+packet S_COMMIT_ACCESSORY_TRANSFORM_RESULT {
+    bool Success;
+}
+
+packet S_ITEM_TRANSFORM_DATA {
+    uint64 GameId;
+    int32 Item;
+    StyleTransform Fit;
+    bool Fitted;
+}

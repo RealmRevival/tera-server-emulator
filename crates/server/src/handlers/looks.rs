@@ -3,6 +3,7 @@
 
 pub(crate) mod coupons;
 pub(crate) mod dyes;
+pub(crate) mod fitting;
 pub(crate) mod makeover;
 mod names;
 
@@ -66,6 +67,8 @@ pub(crate) async fn dispatch(
         opcode::C_REQUEST_CHANGE_CHARACTER_NAME => names::change(ctx, visit, packet).await,
         opcode::C_CANCEL_PREPARE_CHANGE_USER_APPEARANCE => makeover::cancel(visit),
         opcode::C_CHANGE_LOOKS_PREMIUM_TRY => coupons::try_on(ctx, visit, packet).await,
+        opcode::C_REQUEST_ACCESSORY_COST_INFO => fitting::price(visit, packet),
+        opcode::C_COMMIT_ACCESSORY_TRANSFORM => fitting::save(ctx, visit, packet).await,
         opcode::C_COMMIT_FACE_BONE_DATA => coupons::keep(ctx, visit, packet).await,
         _ => {
             let (db, catalog) = (ctx.db.clone(), Arc::clone(&ctx.catalog));

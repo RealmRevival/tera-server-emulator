@@ -82,6 +82,8 @@ pub struct Visit {
     online: Players,
     parties: Parties,
     state: Selected,
+    /// How the costume pieces on head, face and back sit.
+    fittings: [StyleTransform; 3],
     catalog: Arc<RuntimeCatalog>,
     stat_inputs: Inputs,
     phase: VisitPhase,
@@ -321,6 +323,7 @@ pub struct Contracts {
     pub(crate) new_name: Option<crate::handlers::looks::Offer>,
     pub(crate) dyeing: Option<crate::handlers::looks::dyes::Window>,
     pub(crate) coupon: Option<crate::handlers::looks::coupons::Window>,
+    pub(crate) fitting: Option<i32>,
     /// A new appearance, once the countdown is over.
     pub(crate) makeover: Option<crate::handlers::looks::makeover::Waiting>,
 }
@@ -754,6 +757,15 @@ impl Visit {
                 .coins(id)
                 .inspect_err(|_| store.release(id))
                 .map_err(io::Error::other)?;
+            let worn = store
+                .items(id, tera_database::Container::Equipment)
+                .inspect_err(|_| store.release(id))
+                .map_err(io::Error::other)?;
+            let fittings = [14, 15, 18].map(|slot| {
+                let piece = worn.iter().find(|item| item.position.slot == slot);
+                let fitting = piece.and_then(|item| item.state.fitting);
+                crate::handlers::looks::fitting::transform(fitting)
+            });
             // A raid tells whoever joins it two things about each of its 30 members.
             let (mailbox, inbox) = mpsc::channel(128);
             let (work_mailbox, work_inbox) = mpsc::channel(64);
@@ -778,6 +790,7 @@ impl Visit {
                 online,
                 parties,
                 state,
+                fittings,
                 catalog,
                 stat_inputs,
                 phase: VisitPhase::Selected,
@@ -940,6 +953,10 @@ impl Visit {
             StyleHeadDye: dye(11),
             StyleFaceDye: dye(12),
             StyleBodyDye: character.CostumeDye,
+            StyleHeadTransform: self.fittings[0].clone(),
+            StyleFaceTransform: self.fittings[1].clone(),
+            StyleBackTransform: self.fittings[2].clone(),
+            UsedStyleHeadTransform: self.fittings[0] != StyleTransform::default(),
             Level: character.Level,
             ..Default::default()
         };
