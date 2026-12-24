@@ -332,6 +332,24 @@ packet S_GUILD_ACCOUNT_LIMIT_INFO_CHANGED {
     int32 Accounts;
 }
 
+# Action 1 item taken, 2 money taken, 3 item stored, 4 money stored.
+struct GuildWareEntry {
+    string Name;
+    int64 Id;
+    int64 At;
+    int32 Action;
+    int32 ItemId;
+    int64 ItemDbId;
+    int32 Amount;
+    int64 Money;
+}
+
+packet S_GUILD_WARE_HISTORY {
+    array<GuildWareEntry> Entries;
+    int32 Page;
+    int32 Pages;
+}
+
 packet S_GUILD_MONEY_INFO_CHANGED {
     int32 GuildId;
     int64 Funds;
@@ -452,6 +470,10 @@ packet S_RESULT_LEARN_GUILD_PERK {
 packet C_REQUEST_GUILD_INFO {
     int32 GuildId;
     int32 Kind;
+}
+
+packet C_GET_GUILD_WARE_HISTORY {
+    int32 Page;
 }
 
 packet C_REQUEST_START_GUILD_QUEST {

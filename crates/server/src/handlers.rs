@@ -16,6 +16,7 @@ pub(crate) mod dismantling;
 pub(crate) mod dressing_room;
 pub(crate) mod duel;
 pub(crate) mod dungeons;
+pub(crate) mod emotes;
 pub(crate) mod enchanting;
 pub(crate) mod ep;
 
@@ -577,6 +578,7 @@ impl Registry {
             C_ACCEPT_GUILD_APPLY => C_ACCEPT_GUILD_APPLY => Guild,
             C_REQUEST_GUILD_PERK_LIST => GuildPerkListPacket => Guild,
             C_REQUEST_LEARN_GUILD_PERK => C_REQUEST_LEARN_GUILD_PERK => Guild,
+            C_GET_GUILD_WARE_HISTORY => C_GET_GUILD_WARE_HISTORY => Guild,
             C_REQUEST_START_GUILD_QUEST => C_REQUEST_START_GUILD_QUEST => Guild,
             C_REQUEST_CANCEL_GUILD_QUEST => C_REQUEST_CANCEL_GUILD_QUEST => Guild,
             C_REQUEST_FINISH_GUILD_QUEST => C_REQUEST_FINISH_GUILD_QUEST => Guild,

@@ -127,6 +127,32 @@ fn read_items(
             }
         }
     }
+    for sheet in sheets(doc, "SocialData")? {
+        let limited = super::first_child(doc, Some(sheet), "LimitedList")?;
+        for entry in limited
+            .map(|list| doc.children(list))
+            .transpose()?
+            .into_iter()
+            .flatten()
+        {
+            let row = fields(doc, Some(entry))?;
+            let race = super::race_index(row.text("limitedRace"));
+            let gender = super::gender_index(row.text("limitedGender"));
+            let emote = fields(doc, super::first_child(doc, Some(entry), "Social")?)?.number("id");
+            if let (Some(race), Some(gender)) = (race, gender)
+                && emote > 0
+            {
+                items.costume_emotes.push(crate::CostumeEmote {
+                    emote,
+                    race,
+                    gender,
+                    items: super::option_changes::item_ids(&row, "limitedEquipItem")
+                        .into_iter()
+                        .collect(),
+                });
+            }
+        }
+    }
     rows(doc, "ContinentData", |row| {
         if ["battleField", "citywar"].contains(&row.text("channelType")) {
             items.battlefields.insert(row.integer("id", 0));
@@ -257,6 +283,9 @@ fn read_items(
         }
         if row.value("tradable").is_some() && !row.flag("tradable") {
             items.untradable.insert(id);
+        }
+        if row.flag("guildWarehouseStorable") {
+            items.guild_storable.insert(id);
         }
         // Prices reach 25 billion, and two have a fraction.
         let price = row.decimal("buyPrice").unwrap_or_default() as i64;

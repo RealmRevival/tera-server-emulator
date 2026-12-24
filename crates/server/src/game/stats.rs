@@ -29,6 +29,8 @@ pub(crate) struct Inputs {
     pub ep_passives: Vec<i32>,
     /// Passivities of the skills its guild learned.
     pub guild_passives: Vec<i32>,
+    /// The tabs of its bank.
+    pub guild_bank_tabs: u32,
 }
 
 impl Inputs {
@@ -60,6 +62,7 @@ impl Inputs {
             .collect();
         Ok(Self {
             guild_passives,
+            guild_bank_tabs: catalog.guild_effect(tera_datacenter::GuildEffect::BankTabs, &perks),
             polishing,
             polishing_passives,
             ep_passives: catalog.ep().passivities(ep.perks()),

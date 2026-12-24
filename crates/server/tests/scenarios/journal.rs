@@ -602,7 +602,7 @@ async fn leader_party_markers_reach_every_member_and_others_are_ignored() {
     let db = test_store(&temp.path().join("test.db"));
     put(&temp, "quests.json", "[]");
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
-    let (address, server) = host_test_world(db, catalog, None, 2).await;
+    let (address, server) = host_test_world(db, catalog, None, 3).await;
     let (mut alice, mut boris) = connect_party(address).await;
 
     let markers = vec![
@@ -636,6 +636,24 @@ async fn leader_party_markers_reach_every_member_and_others_are_ignored() {
         })
         .await;
     for frame in boris.frames_after(&mut alice).await {
+        assert_ne!(field_u16(&frame, 2).unwrap(), S_PARTY_MARKER::OPCODE);
+    }
+
+    // Who goes to another map or comes back into the game still sees them.
+    console(&mut boris, "/@teleport 7001 100 200 300").await;
+    arrive(&mut boris).await;
+    let shown = boris.receive_next::<S_PARTY_MARKER>().await;
+    assert_eq!(shown.Markers, markers);
+    drop(boris);
+    alice.receive_next::<S_LOGOUT_PARTY_MEMBER>().await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let shown = boris.receive_next::<S_PARTY_MARKER>().await;
+    assert_eq!(shown.Markers, markers);
+
+    // An endless list changes nothing.
+    let many = vec![markers[0].clone(); 33];
+    alice.send(C_PARTY_MARKER { Markers: many }).await;
+    for frame in alice.frames_after(&mut boris).await {
         assert_ne!(field_u16(&frame, 2).unwrap(), S_PARTY_MARKER::OPCODE);
     }
     drop((alice, boris));

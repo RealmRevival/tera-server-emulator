@@ -468,6 +468,7 @@ async fn world_visit(
         replies.extend(npcs.lock().drops_in(v.world_space())?);
         replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);
         if v.first_entry {
+            replies.extend(crate::handlers::emotes::enter(db.clone(), v).await?);
             replies.extend(crate::handlers::guild::login(ctx, v.character().Id).await?);
             let waiting = crate::handlers::broker::sales::waiting(db.clone(), v.character().Id);
             replies.extend(waiting.await?);

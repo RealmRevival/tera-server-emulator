@@ -43,6 +43,9 @@ const QUEST_SHARE_DURATION: Duration = Duration::from_secs(30);
 /// Members a party holds that is no raid.
 const LIMIT: usize = 5;
 
+/// The most targets that a party marks at once (an emulator choice, against forged lists).
+const MARKER_LIMIT: usize = 32;
+
 /// How long an invitation waits for its answer.
 fn invite_duration() -> Duration {
     Duration::from_secs_f64(tera_assets::constant("party_invite_sec"))
@@ -66,6 +69,8 @@ pub struct Directory {
     rolls: rolls::Rolls,
     /// Kicks of each party that wait for the end of the roll shown to it.
     kicks: HashMap<u64, Vec<i32>>,
+    /// The targets each leader has marked.
+    markers: HashMap<u64, Vec<PartyMarker>>,
     /// The parties that are raids.
     raids: HashMap<u64, raids::Raid>,
     /// Members besides the leaders who may invite.
@@ -336,8 +341,9 @@ impl Directory {
         self.leave_queue(recipient.id, "SMT_DUNGEONMATCHING_CANCEL2")?;
         let group = self.group(sender.id).unwrap_or(u64::from(id));
         let members = self.groups.entry(group).or_insert_with(|| vec![sender]);
-        members.push(recipient);
-        self.publish(group)
+        members.push(recipient.clone());
+        self.publish(group)?;
+        self.show_markers(&recipient)
     }
 
     pub fn update_vitals(&mut self, player: i32, vitals: &crate::vitals::Vitals) -> io::Result<()> {
@@ -654,6 +660,7 @@ impl Directory {
         self.kicks.remove(&id);
         self.end_ballot(id)?;
         self.raids.remove(&id);
+        self.markers.remove(&id);
         for member in &self.groups[&id] {
             self.inviters.remove(&member.id);
         }
@@ -742,13 +749,14 @@ impl Directory {
                 self.authorize(id, change.PlayerId as i32, change.CanInvite)?;
             }
             opcode::C_PARTY_MARKER => {
-                // The leader's markers reach every member.
-                let frame = S_PARTY_MARKER {
-                    Markers: C_PARTY_MARKER::decode(packet)?.Markers,
+                // The leader's markers reach every member, later ones too.
+                let markers = C_PARTY_MARKER::decode(packet)?.Markers;
+                if markers.len() > MARKER_LIMIT {
+                    return Ok(());
                 }
-                .encode()?;
-                for member in members.iter() {
-                    send(member, frame.clone());
+                self.markers.insert(id, markers);
+                for member in &self.groups[&id] {
+                    self.show_markers(member)?;
                 }
             }
             opcode::C_CHANGE_PARTY_MANAGER => {
@@ -771,6 +779,23 @@ impl Directory {
                 }
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// What shows `player` the targets that its party has marked, if there are any.
+    pub fn marked(&self, player: i32) -> io::Result<Option<Vec<u8>>> {
+        let markers = self.group(player).and_then(|id| self.markers.get(&id));
+        let frame = markers.map(|markers| {
+            let markers = markers.clone();
+            S_PARTY_MARKER { Markers: markers }.encode()
+        });
+        frame.transpose()
+    }
+
+    fn show_markers(&self, member: &Player) -> io::Result<()> {
+        if let Some(frame) = self.marked(member.id)? {
+            send(member, frame);
         }
         Ok(())
     }

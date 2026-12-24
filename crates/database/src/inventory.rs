@@ -8,6 +8,7 @@ mod dismantling;
 mod etching;
 pub(crate) mod expansion;
 mod fishing;
+mod guild_bank;
 pub(crate) mod lifetimes;
 mod options;
 pub(crate) mod state;
@@ -28,6 +29,7 @@ pub use dismantling::{DismantleInput, DismantleOutcome, DismantleOutput};
 pub use etching::EtchOutcome;
 pub use expansion::{ExpandOutcome, ExpansionCost};
 pub use fishing::{Landed, Tackle};
+pub use guild_bank::{BANK_TAB, BankAction, BankAnswer, BankEntry, BankMove, BankRefusal};
 pub use lifetimes::{EndedItems, KeptItem, TimedItem};
 pub use options::{OptionChange, OptionOutcome};
 pub use state::{Crystal, Etching, ItemState, ItemTraits, NewOptions, SOCKETS};
@@ -48,6 +50,8 @@ pub enum Container {
     Broker = 104,
     /// What companions wear (`companion_clothes`). It belongs to the owner of the companion.
     Companion = 105,
+    /// Items in the bank of a guild, whose negative number is their owner.
+    GuildBank = 106,
     Equipment = 14,
 }
 
@@ -74,7 +78,7 @@ impl Container {
             Self::Pocket => 80,
             Self::Equipment => 24,
             Self::Vault => 100,
-            Self::Mail | Self::Ended | Self::Broker | Self::Companion => 0,
+            Self::Mail | Self::Ended | Self::Broker | Self::Companion | Self::GuildBank => 0,
         }
     }
 
@@ -149,6 +153,7 @@ fn row_item(row: &Row<'_>) -> Result<Item> {
         103 => Container::Ended,
         104 => Container::Broker,
         105 => Container::Companion,
+        106 => Container::GuildBank,
         id => Container::from_wire(id).ok_or(rusqlite::Error::InvalidQuery)?,
     };
     Ok(Item {

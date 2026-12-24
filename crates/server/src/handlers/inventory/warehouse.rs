@@ -14,6 +14,37 @@ fn personal(kind: i32) -> bool {
     kind == BANK
 }
 
+/// An item in the window of a bank.
+pub(super) fn ware_entry(item: &Item, bank: i32, reader: i32) -> WareItemEntry {
+    WareItemEntry {
+        Crystals: ItemDetails(item).crystals(),
+        Enigma: ItemDetails(item).unidentified(),
+        Id: item.template as i32,
+        DbId: item.db_id as u64,
+        OwnerId: reader as u64,
+        Container: bank,
+        Slot: item.position.slot,
+        AmountTotal: item.amount as i32,
+        Amount: item.amount as i32,
+        Enchant: item.enchant as i32,
+        Soulbound: item.soulbound,
+        AvailableUntil: ItemDetails(item).ends_at(),
+        ..Default::default()
+    }
+}
+
+/// The bank a request is about.
+fn asked_for(code: u16, packet: &[u8]) -> io::Result<i32> {
+    Ok(match code {
+        opcode::C_VIEW_WARE => C_VIEW_WARE::decode(packet)?.Type,
+        opcode::C_PUT_WARE_ITEM => C_PUT_WARE_ITEM::decode(packet)?.Container,
+        opcode::C_GET_WARE_ITEM => C_GET_WARE_ITEM::decode(packet)?.Container,
+        opcode::C_MOVE_WARE_POS => C_MOVE_WARE_POS::decode(packet)?.Container,
+        opcode::C_WAREHOUSE_AUTO_SORT => C_WAREHOUSE_AUTO_SORT::decode(packet)?.Container,
+        _ => BANK,
+    })
+}
+
 struct Transfer {
     from: Container,
     pocket: i32,
@@ -49,21 +80,7 @@ impl Inventory<'_> {
             Money: self.db.vault_money(self.owner).map_err(io::Error::other)?,
             Items: items
                 .into_iter()
-                .map(|item| WareItemEntry {
-                    Crystals: ItemDetails(&item).crystals(),
-                    Enigma: ItemDetails(&item).unidentified(),
-                    Id: item.template as i32,
-                    DbId: item.db_id as u64,
-                    OwnerId: self.owner as u64,
-                    Container: BANK,
-                    Slot: item.position.slot,
-                    AmountTotal: item.amount as i32,
-                    Amount: item.amount as i32,
-                    Enchant: item.enchant as i32,
-                    Soulbound: item.soulbound,
-                    AvailableUntil: ItemDetails(&item).ends_at(),
-                    ..Default::default()
-                })
+                .map(|item| ware_entry(&item, BANK, self.owner))
                 .collect(),
             ..Default::default()
         }
@@ -284,19 +301,24 @@ pub(crate) async fn dispatch(
     if visit.contracts.warehouse.is_none() {
         return Ok(Some(Vec::new()));
     }
+    let guild_bank = asked_for(code, packet)? == guild_bank::BANK;
     let owner = visit.character().Id;
     let game_id = visit.game_id();
     let packet = packet.to_vec();
     with_database(db, move |db| {
-        Inventory {
+        let mut inventory = Inventory {
             db,
             catalog,
             owner,
             game_id,
             owner_name: String::new(),
             wearer: Default::default(),
+        };
+        if guild_bank {
+            inventory.guild_bank_request(code, &packet)
+        } else {
+            inventory.warehouse_request(code, &packet)
         }
-        .warehouse_request(code, &packet)
     })
     .await
     .map(Some)
@@ -306,6 +328,24 @@ pub async fn open_warehouse_dialog(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    open(db, catalog, visit, false).await
+}
+
+/// The bank of the character's guild, in the same window.
+pub async fn open_guild_bank(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    open(db, catalog, visit, true).await
+}
+
+async fn open(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    guild_bank: bool,
 ) -> io::Result<Vec<Vec<u8>>> {
     let (owner, game_id, owner_name) = (
         visit.character().Id,
@@ -323,15 +363,19 @@ pub async fn open_warehouse_dialog(
     }
     .encode()?;
     let warehouse = with_database(db, move |db| {
-        Inventory {
+        let inventory = Inventory {
             db,
             catalog,
             owner,
             game_id,
             owner_name,
             wearer: Default::default(),
+        };
+        if guild_bank {
+            inventory.guild_bank_frame(0)
+        } else {
+            inventory.warehouse_frame(0)
         }
-        .warehouse_frame(0)
     })
     .await?;
     visit.contracts.warehouse = Some(id);

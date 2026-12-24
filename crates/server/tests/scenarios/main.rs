@@ -43,6 +43,7 @@ mod companion_clothes;
 mod companion_growth;
 mod companion_looks;
 mod companions;
+mod costume_emotes;
 mod crafting;
 mod crystals;
 mod dismantling;

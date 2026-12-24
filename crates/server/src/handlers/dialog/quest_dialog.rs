@@ -91,6 +91,7 @@ pub(super) async fn turn_in(
         &mut choices,
         &mut buttons,
     );
+    services::push_guild_bank(visit, &mut choices, &mut buttons);
     if buttons.is_empty() {
         return Ok(false);
     }

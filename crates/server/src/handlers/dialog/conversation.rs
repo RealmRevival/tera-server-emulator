@@ -153,6 +153,7 @@ pub async fn dispatch(
             &mut choices,
             &mut buttons,
         );
+        services::push_guild_bank(visit, &mut choices, &mut buttons);
         // Whoever has no dialogue in the client's texts and nothing to offer stays silent: the
         // window would be empty.
         if choices.is_empty()
@@ -284,6 +285,11 @@ pub async fn dispatch(
                     frames.extend(
                         inventory::open_warehouse_dialog(db.clone(), catalog.clone(), visit)
                             .await?,
+                    );
+                }
+                Choice::GuildBank => {
+                    frames.extend(
+                        inventory::open_guild_bank(db.clone(), catalog.clone(), visit).await?,
                     );
                 }
                 Choice::Broker => frames.extend(broker::open(visit)?),

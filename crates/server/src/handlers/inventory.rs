@@ -5,9 +5,10 @@
 mod binding;
 pub(crate) mod crystals;
 pub(crate) mod details;
+mod guild_bank;
 pub(crate) mod lifetimes;
 pub(crate) mod warehouse;
-pub use warehouse::open_warehouse_dialog;
+pub use warehouse::{open_guild_bank, open_warehouse_dialog};
 
 use std::{io, sync::Arc};
 use tera_database::{Container, Item, ItemSlot, MoveItem, Store};
@@ -37,6 +38,9 @@ impl Update {
     pub(crate) async fn apply(mut self, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         let stats = self.stats || self.appearance.is_some();
         if let Some(appearance) = self.appearance {
+            let emotes =
+                crate::handlers::emotes::sync(visit, [appearance.StyleBody, appearance.StyleBack])?;
+            self.frames.extend(emotes);
             self.frames.push(visit.publish_equipment(appearance)?);
         }
         if stats {

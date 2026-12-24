@@ -105,6 +105,25 @@ pub(super) fn push_source_entries(
     }
 }
 
+/// Offers the guild bank beside the personal one, to members of a guild that has a bank.
+pub(super) fn push_guild_bank(
+    visit: &Visit,
+    choices: &mut Vec<Choice>,
+    buttons: &mut Vec<DialogButtonEntry>,
+) {
+    let banker = choices
+        .iter()
+        .any(|choice| matches!(choice, Choice::Banker));
+    if banker && visit.has_guild_bank() && choices.len() < 5 {
+        choices.push(Choice::GuildBank);
+        buttons.push(button(
+            "Open Guild Bank",
+            choices.len() as u32,
+            OPTION_BUTTON,
+        ));
+    }
+}
+
 /// Appends the journey of an NPC, within the same limit.
 fn push_journey(
     catalog: &RuntimeCatalog,

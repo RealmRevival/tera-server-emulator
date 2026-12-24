@@ -464,6 +464,11 @@ impl Visit {
             .is_none_or(|needed| self.abnormalities.active.contains_key(&needed))
     }
 
+    /// Whether the guild of the character has a bank.
+    pub(crate) fn has_guild_bank(&self) -> bool {
+        self.stat_inputs.guild_bank_tabs > 0
+    }
+
     /// Whether something about the guild waits for the session.
     pub(crate) fn guild_news(&self) -> bool {
         self.guild_exp || self.perks_changed.load(Ordering::Acquire)

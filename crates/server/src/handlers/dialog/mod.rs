@@ -98,6 +98,7 @@ enum Choice {
     /// A shop that takes something else than gold.
     CurrencyShop,
     Banker,
+    GuildBank,
     Broker,
     SkillTrainer,
     FoundGuild,

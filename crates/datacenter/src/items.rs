@@ -69,6 +69,17 @@ struct ItemUse {
     effect: ItemUseEffect,
 }
 
+/// An emote that needs a costume (`SocialData/LimitedList`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default, rename_all = "PascalCase")]
+pub struct CostumeEmote {
+    pub emote: u32,
+    pub race: i32,
+    pub gender: i32,
+    /// Any of these costumes gives it.
+    pub items: BTreeSet<u32>,
+}
+
 /// The companion an item gives (`combatItemType="GET_SERVANT"`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompanionItem {
@@ -371,6 +382,9 @@ pub struct ItemCatalog {
     /// (`ItemData@boundType="Equip"`).
     #[serde(default)]
     pub(crate) bound_when_worn: BTreeSet<u32>,
+    /// Emotes that come with a costume.
+    #[serde(default)]
+    pub(crate) costume_emotes: Vec<CostumeEmote>,
     /// The pool of each option an item draws when it is made, in their order
     /// (`ItemData@linkPassivityCategoryId`).
     #[serde(default, serialize_with = "serialize_ordered")]
@@ -396,6 +410,9 @@ pub struct ItemCatalog {
     /// Items players cannot pass on (`ItemData@tradable="false"`).
     #[serde(default)]
     pub(crate) untradable: BTreeSet<u32>,
+    /// Items a guild bank takes (`ItemData@guildWarehouseStorable`).
+    #[serde(default)]
+    pub(crate) guild_storable: BTreeSet<u32>,
     /// Items players cannot destroy or dismantle (`ItemData@destroyable="false"`).
     #[serde(default)]
     pub(crate) indestructible: BTreeSet<u32>,
@@ -620,6 +637,7 @@ impl ItemCatalog {
             ranks: BTreeMap::new(),
             unique: BTreeSet::new(),
             bound_when_worn: BTreeSet::new(),
+            costume_emotes: Vec::new(),
             option_pools: HashMap::new(),
             unidentified: HashMap::new(),
             identified_drops: BTreeSet::new(),
@@ -628,6 +646,7 @@ impl ItemCatalog {
             sockets: HashMap::new(),
             battlefields: BTreeSet::new(),
             untradable: BTreeSet::new(),
+            guild_storable: BTreeSet::new(),
             indestructible: BTreeSet::new(),
             lifetimes: HashMap::new(),
             event_items: BTreeSet::new(),
@@ -756,6 +775,11 @@ impl ItemCatalog {
     /// `ItemData@rareGrade` of `template`: 0 for common items, higher for rarer ones.
     pub fn rare_grade(&self, template: u32) -> u8 {
         self.rare_grades.get(&template).copied().unwrap_or_default()
+    }
+
+    /// Whether a guild bank takes `template`.
+    pub fn is_guild_storable(&self, template: u32) -> bool {
+        self.guild_storable.contains(&template)
     }
 
     /// Whether players may pass `template` on to each other (`ItemData@tradable`).
@@ -927,6 +951,19 @@ impl ItemCatalog {
         self.companions.get(&template).copied()
     }
 
+    /// The emotes the costumes `worn` give a character of this race and gender.
+    pub fn costume_emotes(&self, worn: &[u32], race: i32, gender: i32) -> Vec<u32> {
+        let all = self.costume_emotes.iter();
+        let own = all.filter(|one| (one.race, one.gender) == (race, gender));
+        let own = own.filter(|one| worn.iter().any(|item| one.items.contains(item)));
+        own.map(|one| one.emote).collect()
+    }
+
+    /// Whether this emote needs a costume.
+    pub fn is_costume_emote(&self, emote: u32) -> bool {
+        self.costume_emotes.iter().any(|one| one.emote == emote)
+    }
+
     /// How many more companions using `template` makes room for.
     pub fn companion_places(&self, template: u32) -> Option<u32> {
         self.companion_places.get(&template).copied()
@@ -970,5 +1007,27 @@ mod tests {
         assert!(items.belongs_in(5, 1), "an item the catalog lacks");
         assert_eq!(part_slot("Weapon"), Some(1));
         assert_eq!(part_slot("STYLE_PARTNER"), None);
+    }
+    /// Run it with `--ignored` and `TERA_TEST_CATALOG` after changing the extraction.
+    #[test]
+    #[ignore = "requires a local GF catalog"]
+    fn every_emote_of_a_costume_has_its_wearers() {
+        let dir = std::env::var_os("TERA_TEST_CATALOG").expect("TERA_TEST_CATALOG");
+        let catalog = crate::RuntimeCatalog::from_cache(Path::new(&dir)).unwrap();
+        let items = &catalog.items;
+        assert_eq!(items.costume_emotes.len(), 42);
+        for one in &items.costume_emotes {
+            let mut costumes = one.items.iter();
+            assert!(
+                costumes.any(|&item| items.slot(item) == Some(17)),
+                "{}",
+                one.emote
+            );
+            let any = *one.items.first().unwrap();
+            let given = items.costume_emotes(&[any], one.race, one.gender);
+            assert!(given.contains(&one.emote) && items.is_costume_emote(one.emote));
+        }
+        // The general emotes need none.
+        assert!((1..=42).all(|emote| !items.is_costume_emote(emote)));
     }
 }

@@ -44,6 +44,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Raids of up to 30 players can be formed and sorted into groups, whole parties can join, and leaders can let members invite.
 - A party agrees on a new looting rule before it counts, and sees what its members receive.
 - Guilds accept quests for hunting, bosses, gathering and fishing. All members work on them together; they bring the guild funds and experience, and every member a box for the tokens of the week.
+- Guilds have a bank. Bankers open it for members once the guild has learned a bank skill; everybody stores items and gold, the rank decides who takes them out, and the log tells who did what.
+- Costumes with an emote of their own bring it: it stands on the page for special emotes while you wear them.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
@@ -74,6 +76,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Bosses such as Nightmare Antaroth, Nightmare Lachelith and Nightmare Kylos give experience worth the fight instead of about 2,500 points.
 - Monsters move on as soon as a quick attack or step is over instead of standing still for up to 0.7 seconds.
 - Over 1,100 guards, monsters and bosses walk their patrols in the open world instead of standing or strolling about, among them those of the Kelba, the Devans and the Lokians.
+- Whoever joins a party, changes the map or logs in again sees the targets that the leader has marked.
 
 ## [0.6.0-alpha] - 2026-12-23
 
