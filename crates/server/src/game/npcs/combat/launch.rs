@@ -483,7 +483,7 @@ impl SpawnedNpc {
             tera_datacenter::TurnKind::Left => i32::from(self.heading) + units(turn.angle),
             tera_datacenter::TurnKind::Right => i32::from(self.heading) - units(turn.angle),
             tera_datacenter::TurnKind::ToTarget => face(target),
-            tera_datacenter::TurnKind::ToSpawn => face(self.spawn_xyz),
+            tera_datacenter::TurnKind::ToSpawn => face(self.home()),
         } as i16;
         let swept =
             (i32::from(target_heading.wrapping_sub(self.heading)).abs() as f32) * 360.0 / 65_536.0;

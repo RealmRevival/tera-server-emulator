@@ -209,6 +209,7 @@ impl NpcRegistry {
                 npc.apply_skill_aggro(attacker_char_id, effect, now);
             }
             // The hit reply carries the combat status itself.
+            npc.leave_peace();
             npc.state = super::NpcStatus::Combat;
             npc.in_fight = true;
         }
@@ -407,7 +408,7 @@ impl NpcRegistry {
             landed: false,
         });
         npc.heading = reaction_heading;
-        let home = (npc.spawn_xyz, npc.leash_sq());
+        let home = (npc.home(), npc.leash_sq());
         let (from, body, zone) = (
             npc.xyz,
             Self::npc_displacement_body(npc),

@@ -134,7 +134,7 @@ impl SpawnedNpc {
         }
     }
 
-    /// One run step toward the spawn point, around the walls in between; on arrival the NPC
+    /// One run step back to where its fight began, around the walls in between; on arrival the NPC
     /// faces its spawn heading and returns to peace. Without a way home it is put there (an
     /// emulator choice), since it could not fight or be fought where it stands.
     pub(super) fn step_home(&mut self, online: &Online) {
@@ -143,7 +143,7 @@ impl SpawnedNpc {
             return;
         }
         let from = self.xyz;
-        let home = self.spawn_xyz;
+        let home = self.way_back();
         let speed = (f32::from(self.run_speed()) * HOMEWARD) as i16;
         let step = distance_per_tick(speed);
         let zone = self.space.zone_id();
@@ -616,6 +616,58 @@ mod tests {
         }
         assert!(!npc.returning && npc.xyz == npc.spawn_xyz);
         assert!(widest > 200.0, "it went through the wall");
+    }
+
+    #[test]
+    fn a_monster_goes_back_to_where_its_fight_began() {
+        // On its walk 500 units from where it came into the world, somebody strikes it.
+        let begin = |key: Option<(u16, u32)>| {
+            let (mut registry, players, id) = monster([0.0, 0.0, 0.0]);
+            let npc = registry.npcs.get_mut(&id).unwrap();
+            npc.xyz = [500.0, 0.0, 0.0];
+            npc.template.behavior.leash_range = 1_000.0;
+            if let Some((zone, template)) = key {
+                npc.template.key.hunting_zone_id = zone;
+                npc.template.key.template_id = template;
+            }
+            npc.set_state(&players.lock(), NpcStatus::Combat, 0);
+            (registry, players, id)
+        };
+        let (mut registry, players, id) = begin(None);
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        // How far it may stray counts from there, and only on the ground.
+        for (xyz, strayed) in [
+            ([1_400.0, 0.0, 900.0], false),
+            ([-400.0, 0.0, 0.0], false),
+            ([1_600.0, 0.0, 0.0], true),
+            ([-600.0, 0.0, 0.0], true),
+        ] {
+            npc.xyz = xyz;
+            assert_eq!(npc.has_strayed(), strayed, "{xyz:?}");
+        }
+        let goes_back = |npc: &mut SpawnedNpc| {
+            npc.xyz = [900.0, 0.0, 0.0];
+            npc.leave_combat(&players.lock());
+            assert!(npc.returning);
+            for _ in 0..200 {
+                npc.step_home(&players.lock());
+                if !npc.returning {
+                    break;
+                }
+            }
+            (npc.xyz, npc.state)
+        };
+        assert_eq!(goes_back(npc), ([500.0, 0.0, 0.0], NpcStatus::Peace));
+        // Struck again on the way, it does not wander off bit by bit.
+        npc.set_state(&players.lock(), NpcStatus::Combat, 0);
+        npc.xyz = [700.0, 0.0, 0.0];
+        npc.leave_combat(&players.lock());
+        npc.set_state(&players.lock(), NpcStatus::Combat, 0);
+        assert_eq!(npc.home(), [500.0, 0.0, 0.0]);
+        // Kelsaik is one of the few that go back to where they came into the world.
+        let (mut registry, _, id) = begin(Some((3010, 1000)));
+        let npc = registry.npcs.get_mut(&id).unwrap();
+        assert_eq!(goes_back(npc), ([0.0; 3], NpcStatus::Peace));
     }
 
     #[test]

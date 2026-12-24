@@ -167,6 +167,7 @@ impl NpcRegistry {
                 attack_skills,
                 spawn_xyz: xyz,
                 spawn_heading: spawn.heading,
+                fought_from: None,
                 xyz,
                 heading: spawn.heading,
                 hp: max_hp,

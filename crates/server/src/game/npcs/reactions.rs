@@ -357,16 +357,16 @@ pub fn area_reaction(
         .map_or(fallback, |area| area.reaction)
 }
 
-/// Where a slide or a throw `from → to` that ends at `clear(to)` leaves an NPC that lives at `spawn` and may
-/// stray as far as `leash_sq` says: past that it would forget the fight and go home, so it
+/// Where a slide or a throw `from → to` that ends at `clear(to)` leaves an NPC whose fight began at `home` and that
+/// may stray as far as `leash_sq` says: past that it would forget the fight and go home, so it
 /// ends there (an emulator choice).
 pub(super) fn within_leash(
-    (spawn, leash_sq): ([f32; 3], f32),
+    (home, leash_sq): ([f32; 3], f32),
     from: [f32; 3],
     to: [f32; 3],
     clear: impl Fn([f32; 3]) -> [f32; 3],
 ) -> [f32; 3] {
-    let within = |at| dist_sq_3d(spawn, at) <= leash_sq;
+    let within = |at| dist_sq_2d(home, at) <= leash_sq;
     let end = clear(to);
     if within(end) {
         return end;
@@ -420,7 +420,7 @@ impl NpcRegistry {
         if !movable || !held || dist_sq_3d(from, to) > REACH * REACH {
             return Some(stay);
         }
-        let home = (npc.spawn_xyz, npc.leash_sq());
+        let home = (npc.home(), npc.leash_sq());
         let (body, zone) = (Self::npc_displacement_body(npc), npc.space.zone_id());
         let end = within_leash(home, from, to, |to| {
             let clear = self.stop_at_obstacles(space, Some(npc_id), body, from, to);
@@ -473,7 +473,7 @@ impl NpcRegistry {
         let body = *catalog.combat.reaction(true, npc.template.body, motion)?;
         let interruption = npc.interrupt(now, CUT_BY_REACTION);
         let (at, size, fixed) = (npc.xyz, npc.template.size, npc.template.obstacle);
-        let home = (npc.spawn_xyz, npc.leash_sq());
+        let home = (npc.home(), npc.leash_sq());
         // Where it lands is settled at once, as for a throw into the air.
         let (footprint, zone) = (Self::npc_displacement_body(npc), npc.space.zone_id());
         let clear = |registry: &Self, from, to| {

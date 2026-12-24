@@ -594,12 +594,16 @@ fn a_guard_ignores_monsters_beyond_its_leash_and_returning_ones() {
     // Returning home, the raider is out of reach of new fights.
     index.get_mut(&raider).unwrap().returning = true;
     assert_eq!(registry.npcs[&guard].find_npc_target(&index), None);
-    // In view of the guard but beyond the leash around its spawn: chasing it would only
-    // drag the guard past its leash and back again.
+    // On its round far from its spawn it fights whoever is there, since a fight counts from where
+    // it begins. In view but beyond the leash, a raider would only drag it out and back again.
     index.get_mut(&raider).unwrap().returning = false;
     let guard_npc = registry.npcs.get_mut(&guard).unwrap();
     guard_npc.xyz = [2_200.0, 0.0, 0.0];
+    guard_npc.template.behavior.leash_range = 300.0;
+    guard_npc.template.behavior.aggro_radius = 500.0;
     index.get_mut(&raider).unwrap().xyz = [2_350.0, 0.0, 0.0];
+    assert_eq!(registry.npcs[&guard].find_npc_target(&index), Some(raider));
+    index.get_mut(&raider).unwrap().xyz = [2_600.0, 0.0, 0.0];
     assert_eq!(registry.npcs[&guard].find_npc_target(&index), None);
 }
 

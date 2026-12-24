@@ -933,6 +933,7 @@ impl SpawnedNpc {
                 side: self.side(),
                 hostile,
                 spawn_xyz: self.spawn_xyz,
+                home: self.home(),
                 scale: self.template.scale,
                 abnormalities: &self.abnormalities,
                 party: self
@@ -1267,6 +1268,7 @@ impl SpawnedNpc {
                 side: self.side(),
                 hostile,
                 spawn_xyz: self.spawn_xyz,
+                home: self.home(),
                 scale: self.template.scale,
                 abnormalities: &self.abnormalities,
                 party: self
@@ -1369,7 +1371,7 @@ impl SpawnedNpc {
             xyz: self.xyz,
             heading: self.heading,
             scale: self.template.scale,
-            home: self.spawn_xyz,
+            home: self.home(),
             leash_sq: self.leash_sq(),
             stays: self.is_rooted() || self.own_run_speed(Instant::now()) <= 0,
         }
@@ -1492,6 +1494,7 @@ struct NpcView<'a> {
     /// Monsters count monsters as their side, villagers villagers (`GetNpcCountInRange`).
     hostile: bool,
     spawn_xyz: [f32; 3],
+    home: [f32; 3],
     scale: f32,
     /// Its abnormalities with their end (`IsInAbnormality`).
     abnormalities: &'a [(u32, Instant)],
@@ -1866,7 +1869,7 @@ fn evaluate(
             check(inside == *expected)
         }
         NpcAiCondition::OutOfCombatSpace { distance, expected } => {
-            let away = super::dist_sq_2d(at.origin, at.npc.spawn_xyz).sqrt() > *distance;
+            let away = super::dist_sq_2d(at.origin, at.npc.home).sqrt() > *distance;
             check(away == *expected)
         }
         NpcAiCondition::PatternTime { compare: op, value } => {
@@ -2226,6 +2229,7 @@ mod tests {
                     side: WorldSpace::Shared(5).into(),
                     hostile: true,
                     spawn_xyz: [0.0; 3],
+                    home: [0.0; 3],
                     scale: 2.0,
                     abnormalities: &self.abnormalities,
                     party: &[],
