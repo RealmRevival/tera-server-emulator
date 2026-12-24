@@ -151,7 +151,7 @@ fn event_arrow_expires_for_one_viewer_while_the_scene_actor_stays() {
 }
 
 #[test]
-#[ignore = "requires a locally generated GF 115.02 catalog"]
+#[ignore = "requires a local GF catalog"]
 fn stepstone_departure_markers_clear_before_travel() {
     let path = std::env::var_os("TERA_TEST_CATALOG")
         .map(std::path::PathBuf::from)
@@ -2981,7 +2981,7 @@ fn client_catalog() -> Arc<RuntimeCatalog> {
 
 /// Goes through the missions of Stepstone Isle and looks at the whole map after each task.
 #[test]
-#[ignore = "requires a locally generated GF 115.02 catalog"]
+#[ignore = "requires a local GF catalog"]
 fn nobody_is_in_two_places_on_stepstone() {
     let catalog = client_catalog();
     let missions = [
@@ -3065,7 +3065,7 @@ fn journal_row(id: i32, step: i32, completed: bool) -> tera_database::SavedQuest
 /// a task needs is there during it, and whoever takes the quest is there until it is completed,
 /// also when the reward found no room. And every rule can come true.
 #[test]
-#[ignore = "requires a locally generated GF 115.02 catalog"]
+#[ignore = "requires a local GF catalog"]
 fn nobody_misses_whom_a_quest_of_gf_needs() {
     // They belong to steps that GF cut out of the quests of their rules.
     const CUT: [(u16, u32); 7] = [
@@ -3286,7 +3286,7 @@ fn monsters_without_room_share_their_point() {
 /// The monsters of the battle wait until its task, and all are there again when the quest is
 /// given up and taken once more on the spot.
 #[test]
-#[ignore = "requires a locally generated GF 115.02 catalog"]
+#[ignore = "requires a local GF catalog"]
 fn the_battle_of_shadetree_can_be_fought_again() {
     let catalog = client_catalog();
     let space = WorldSpace::Copy(9828, CopyId::private(1));
@@ -3331,7 +3331,7 @@ fn the_battle_of_shadetree_can_be_fought_again() {
 /// another service is there twice, and no villager placed here stands inside another. The same
 /// one may stand in several places far apart.
 #[test]
-#[ignore = "requires a locally generated GF 115.02 catalog"]
+#[ignore = "requires a local GF catalog"]
 fn nobody_with_a_service_stands_there_twice() {
     // Actors of scenes, with each other or with an object, who stood that close before.
     const CLOSE: [[(u16, u32); 2]; 4] = [

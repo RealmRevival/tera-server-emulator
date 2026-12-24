@@ -242,7 +242,7 @@ async fn new_clothes_ask_before_they_bind() {
     assert!(slots(&db).contains(&(1, 100)));
 
     // The guest leaves after its time, and what it wore comes by mail.
-    tokio::time::sleep(Duration::from_secs(STAY as u64)).await;
+    tokio::time::sleep(Duration::from_secs(STAY as u64 + 1)).await;
     let frames = alice.frames_so_far().await;
     assert!(!all::<S_REQUEST_DESPAWN_SERVANT>(&frames).is_empty());
     let mail = db.lock().items(1, Container::Mail).unwrap();

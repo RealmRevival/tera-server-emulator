@@ -276,7 +276,7 @@ mod tests {
     /// Nobody begins a proficiency test that cannot be passed: for every part some merchant in
     /// the world offers a design in its menu, for gold, points or tokens.
     #[test]
-    #[ignore = "reads the runtime catalog of the client"]
+    #[ignore = "requires a local GF catalog"]
     fn every_part_of_a_proficiency_test_has_a_design_on_sale() {
         let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
         let path = path.unwrap_or_else(|| "../../data/game_data".into());
