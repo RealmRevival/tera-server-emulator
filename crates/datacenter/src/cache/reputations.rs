@@ -202,7 +202,7 @@ mod tests {
 
     /// Nobody pays for something that does nothing on this server.
     #[test]
-    #[ignore = "reads the runtime catalog of the client"]
+    #[ignore = "requires a local GF catalog"]
     fn everything_on_sale_has_a_use_that_players_can_reach() {
         let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
         let path = path.unwrap_or_else(|| "../../data/game_data".into());
@@ -234,7 +234,7 @@ mod tests {
 
     /// What the merchants sell exists in the client data, with a price that a character can hold.
     #[test]
-    #[ignore = "reads the runtime catalog of the client"]
+    #[ignore = "requires a local GF catalog"]
     fn the_client_catalog_prices_what_merchants_sell_for_points() {
         let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
         let path = path.unwrap_or_else(|| "../../data/game_data".into());

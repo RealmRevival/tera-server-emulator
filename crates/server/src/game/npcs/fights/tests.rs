@@ -402,7 +402,7 @@ fn stepstone_catalog() -> RuntimeCatalog {
 }
 
 #[test]
-#[ignore = "requires a locally generated GF 115.02 catalog"]
+#[ignore = "requires a local GF catalog"]
 fn emun_damages_a_player_engaged_enemy_in_shadetree() {
     let catalog = Arc::new(stepstone_catalog());
     let space = WorldSpace::Copy(9828, CopyId::private(1));
@@ -491,6 +491,7 @@ fn assert_assist(
         let mut online = players.lock();
         let mut player = online.players.remove(&1).unwrap();
         player.zone = space.zone_id();
+        player.instance = space.copy();
         player.visible_npcs = visible;
         [player.x, player.y, player.z] = origin;
         // Without armour among eight monsters: it must outlive the ally's first hit.
@@ -528,7 +529,7 @@ fn assert_assist(
 }
 
 #[test]
-#[ignore = "requires a locally generated GF 115.02 catalog"]
+#[ignore = "requires a local GF catalog"]
 fn stepstone_runtime_catalog() {
     let catalog = stepstone_catalog();
     let letter = catalog.document_page(81257).unwrap();
