@@ -195,7 +195,6 @@ impl Online {
     }
 
     pub fn remove(&mut self, actor: i32) {
-        crate::channels::leave_all(self, actor);
         let _ = self.leave_duel(actor);
         let _ = self.leave_trade(actor);
         self.set_engaged(actor, false);

@@ -8,8 +8,10 @@ use super::{
     lifetimes::{ENDS_AT, end_of, new_end, set_end},
     state::{NO_CRYSTALS, STATEFUL, UNTOUCHED, plain, roll},
 };
-use crate::services::SaleStack;
-use rusqlite::{Connection, OptionalExtension, Result, Savepoint, Transaction, params};
+use crate::{Store, services::SaleStack};
+use rusqlite::{
+    Connection, OptionalExtension, Result, Savepoint, Transaction, TransactionBehavior, params,
+};
 use std::{collections::HashSet, ops::Deref};
 
 /// Limit writes to an explicit transaction or a savepoint in one.
@@ -315,6 +317,32 @@ pub(crate) fn remove_from_container(
         )?
     };
     Ok(affected == 1)
+}
+
+impl Store {
+    /// Takes one of the stack `id` of `item` out of the bag or the pocket of `owner`; `false`
+    /// when it is not there.
+    pub fn use_up_item(&mut self, owner: i32, id: i64, item: u32) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut used = false;
+        for bag in [Container::Inventory, Container::Pocket] {
+            let held: Option<u32> = tx
+                .query_row(
+                    "SELECT amount FROM inventory_items
+                     WHERE db_id=?1 AND character_id=?2 AND item_id=?3 AND container=?4",
+                    params![id, owner, item, bag as u32],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(held) = held {
+                used = remove_from_container(&tx, owner, bag, id, held, 1)?;
+            }
+        }
+        tx.commit()?;
+        Ok(used)
+    }
 }
 
 /// Takes what a merchant buys out of its stack. There is no buying back: enchantment, options and

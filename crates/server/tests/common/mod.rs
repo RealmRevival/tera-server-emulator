@@ -106,6 +106,8 @@ pub struct HeadlessClient {
     pub stats: S_PLAYER_STAT_UPDATE,
     /// The mail counters sent at world entry.
     pub mail: S_PARCEL_READ_RECV_STATUS,
+    /// Whom the character blocked when it came.
+    pub blocked: S_USER_BLOCK_LIST,
     /// The production points at the login.
     pub production: S_FATIGABILITY_POINT,
     pub professions: S_ARTISAN_SKILL_LIST,
@@ -150,6 +152,7 @@ impl HeadlessClient {
             achievements: S_LOAD_ACHIEVEMENT_LIST::default(),
             stats: S_PLAYER_STAT_UPDATE::default(),
             mail: S_PARCEL_READ_RECV_STATUS::default(),
+            blocked: Default::default(),
             production: S_FATIGABILITY_POINT::default(),
             professions: S_ARTISAN_SKILL_LIST::default(),
             recipes: S_ARTISAN_RECIPE_LIST::default(),
@@ -267,7 +270,7 @@ impl HeadlessClient {
         client.achievements = client.receive().await;
         client.expect(opcode::S_VISITED_SECTION_LIST).await;
         client.expect(opcode::S_LOAD_CLIENT_USER_SETTING).await;
-        client.expect(opcode::S_USER_BLOCK_LIST).await;
+        client.blocked = client.receive().await;
         client.mail = client.receive().await;
         client.production = client.receive().await;
         client.professions = client.receive().await;

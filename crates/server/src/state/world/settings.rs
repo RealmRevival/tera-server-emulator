@@ -7,6 +7,7 @@ impl Visit {
     pub async fn load_settings(&self, account: String) -> io::Result<Vec<Vec<u8>>> {
         let character = &self.state.character;
         let id = character.Id;
+        self.show_section();
         let current = VisitedSectionEntry {
             MapId: character.WorldId as u32,
             GuardId: character.GuardId as u32,
@@ -53,6 +54,14 @@ impl Visit {
         .await
     }
 
+    /// Lets friends see where the character is.
+    fn show_section(&self) {
+        let character = &self.state.character;
+        let section = [character.WorldId, character.GuardId, character.SectionId];
+        let mut online = self.online.lock();
+        online.presence.entry(character.Id).or_default().section = section;
+    }
+
     pub async fn visit_section(&mut self, packet: &[u8]) -> io::Result<Vec<u8>> {
         let req = C_VISIT_NEW_SECTION::decode(packet)?;
         let character = &mut self.state.character;
@@ -60,6 +69,7 @@ impl Visit {
         character.WorldId = req.MapId as i32;
         character.GuardId = req.GuardId as i32;
         character.SectionId = req.SectionId as i32;
+        self.show_section();
         with_database(self.db.clone(), move |db| {
             let section = VisitedSectionEntry {
                 MapId: req.MapId,

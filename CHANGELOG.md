@@ -48,6 +48,9 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Costumes with an emote of their own bring it: it stands on the page for special emotes while you wear them.
 - Flying mounts take off: they fly until their energy is spent, glide down and recover on the ground.
 - The Guardian Legion calls from level 65 on: "Tuwangi Reflexes Training" starts every 66 minutes and shows on the map, which leads there. Right answers earn points for up to 40 rewards a day, a Guardian Legion Jewel Box and reputation each.
+- Friends see whether you are online, busy or hidden, and where you are.
+- Megaphones work: one line of up to 50 letters for the whole server.
+- Owners of a private chat channel change its password (/password) and throw players out (/chatkick).
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
@@ -59,6 +62,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - You talk to people from up to 180 units away instead of 350, and the windows of shops, camps and flight masters close once you are 200 units from where you opened them.
 - Nobody rides where it is forbidden, as in many dungeons and battlegrounds.
 - A hit throws you off your mount, and slows hold the mount as well.
+- An application to a listed party lapses after 20 seconds; you can ask again then.
+- You can block up to 120 players.
 
 ### Fixed
 - Trainers open the window for learning skills.
@@ -88,6 +93,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Monsters choose an attack first and then walk into its reach, step back or walk around you, as their data says. Before, they only used what reached you from where they stood.
 - Dark Herald of the Valkyrie, Binding Sword of the Warrior and Chained Leash of the Lancer pull monsters together.
 - Bombardment of the Gunner falls on the place you aim at and hurts who stands there. Divine Wrath of the Brawler carries you to the place you aim at, and takes its Rage once instead of twice.
+- The list of blocked players shows the right level and class.
+- Private chat channels no longer end when you teleport, and /chat no longer makes a channel by a typing error.
 
 ## [0.6.0-alpha] - 2026-12-23
 

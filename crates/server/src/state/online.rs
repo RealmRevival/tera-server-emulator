@@ -985,6 +985,15 @@ pub fn character_id(game_id: u64) -> Option<i32> {
     (self::game_id(id) == game_id).then_some(id)
 }
 
+/// What friends see of somebody who plays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Presence {
+    /// 0 online, 1 busy, 2 offline, as the player chose.
+    pub state: i32,
+    /// World, guard and section of the map.
+    pub section: [i32; 3],
+}
+
 #[derive(Default)]
 pub struct Online {
     pub players: Crowd,
@@ -994,6 +1003,8 @@ pub struct Online {
     pub instances: HashMap<i32, (i32, u64)>,
     /// Password-protected chat rooms (`C_JOIN_PRIVATE_CHANNEL`).
     pub private_channels: crate::channels::PrivateChannels,
+    /// What friends see of the characters that play.
+    pub(crate) presence: HashMap<i32, Presence>,
     pub duels: crate::duel::Requests,
     pub trades: crate::trade::Trades,
     /// Items that somebody has linked in the chat.
@@ -1028,6 +1039,12 @@ impl Online {
         first.zone == second.zone
             && first.instance == second.instance
             && (first.instance.is_some() || !self.solo_zones.contains(&first.zone))
+    }
+
+    /// The character logs out: it leaves its chat channels, and friends forget its state.
+    pub(crate) fn chat_logout(&mut self, id: i32) {
+        crate::channels::leave_all(self, id);
+        self.presence.remove(&id);
     }
 
     /// Lets `readers` look at what `message` of `author` links. Whoever has logged out in the

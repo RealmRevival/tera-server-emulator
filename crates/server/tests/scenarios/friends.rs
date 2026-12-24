@@ -172,7 +172,19 @@ async fn blocks_beat_requests_and_repeated_requests_stop() {
         })
         .await;
     assert!(friends(&mut alice).await.is_empty());
-    boris.receive_next::<S_USER_BLOCK_LIST>().await;
+    let row = boris.receive_next::<S_ADD_BLOCKED_USER>().await;
+    assert_eq!((row.Name.as_str(), row.ServerId), ("Alice", 2800));
+    // Again is once too often.
+    boris
+        .send(C_BLOCK_USER {
+            Name: "alice".into(),
+            ServerId: 2800,
+        })
+        .await;
+    assert_eq!(
+        message(&mut boris).await,
+        message_id("SMT_BANLIST_CANT_REG_ALREADY_USERNAME")
+    );
 
     alice.send(ask("Boris", "")).await;
     assert_eq!(
@@ -243,12 +255,12 @@ async fn introductions_notes_and_the_time_played_are_kept() {
             ServerId: 2800,
         })
         .await;
-    let blocked = boris.receive_next::<S_USER_BLOCK_LIST>().await.BlockList;
+    let blocked = boris.receive_next::<S_ADD_BLOCKED_USER>().await;
     for (client, memo) in [(&mut boris, "sells rocks"), (&mut alice, "is nice")] {
         client
             .send(C_EDIT_BLOCKED_USER_MEMO {
                 Memo: memo.into(),
-                Id: blocked[0].Id,
+                Id: blocked.Id,
                 ServerId: 2800,
             })
             .await;
@@ -289,6 +301,86 @@ async fn introductions_notes_and_the_time_played_are_kept() {
     drop((boris, clara));
     server.await.unwrap();
     assert!(db.lock().play_time(1).unwrap() > 3_600);
+}
+
+/// Friends see what a player shows of itself and where it is, unless it hides.
+#[tokio::test]
+async fn friends_see_state_and_place_and_nobody_else_does() {
+    let world = Setup::new().host(2).await;
+    let limits = tera_database::FriendLimits {
+        entries: 10,
+        asks: 3,
+    };
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    let show = |state| C_CHANGE_MY_STATE { State: state };
+    // Strangers hear nothing, not even with an open request.
+    world
+        .db
+        .lock()
+        .ask_friend(1, "Boris", "", &limits, 0)
+        .unwrap();
+    kit::ask(&mut alice, show(1)).await;
+    let heard = boris.frames_so_far().await;
+    assert!(all::<S_CHANGE_FRIEND_STATE>(&heard).is_empty());
+
+    assert!(world.db.lock().accept_friend(2, "Alice").unwrap().is_some());
+    alice
+        .send(C_VISIT_NEW_SECTION {
+            MapId: 1,
+            GuardId: 24,
+            SectionId: 183_001,
+        })
+        .await;
+    alice.receive_next::<S_VISIT_NEW_SECTION>().await;
+    for (state, place) in [(1, [1, 24, 183_001]), (2, [0; 3]), (0, [1, 24, 183_001])] {
+        alice.send(show(state)).await;
+        let news = boris.receive_next::<S_CHANGE_FRIEND_STATE>().await;
+        assert_eq!(news.State, state);
+        send_empty(&mut boris, opcode::C_UPDATE_FRIEND_INFO).await;
+        let seen = boris.receive_next::<S_UPDATE_FRIEND_INFO>().await;
+        let seen = &seen.Friends[0];
+        assert_eq!((seen.Id, seen.Status), (news.Id, state));
+        assert_eq!([seen.WorldId, seen.GuardId, seen.SectionId], place);
+    }
+
+    // States that do not exist change nothing, and a flood stays with its author.
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    for state in [-1, 4, i32::MAX] {
+        alice.send(show(state)).await;
+    }
+    for number in 0..60 {
+        alice.send(show(number % 2)).await;
+    }
+    ping_through(&mut alice).await;
+    let heard = all::<S_CHANGE_FRIEND_STATE>(&boris.frames_so_far().await);
+    assert!((1..=5).contains(&heard.len()), "{}", heard.len());
+    assert!(heard.iter().all(|news| (0..2).contains(&news.State)));
+    send_empty(&mut boris, opcode::C_UPDATE_FRIEND_INFO).await;
+    let seen = boris.receive_next::<S_UPDATE_FRIEND_INFO>().await;
+    assert_eq!(
+        seen.Friends[0].Status, 1,
+        "the last one counts all the same"
+    );
+    drop((alice, boris));
+    world.end().await;
+}
+
+/// The client reads both numbers of a blocked player, then level and class.
+#[test]
+fn a_row_of_the_block_list_carries_the_server() {
+    let row = BlockedUserEntry {
+        Id: 7,
+        Level: 65,
+        Class: 3,
+        ..Default::default()
+    };
+    let list = S_USER_BLOCK_LIST {
+        BlockList: vec![row],
+    };
+    let bytes = list.encode().unwrap();
+    let first = usize::from(u16::from_le_bytes([bytes[6], bytes[7]]));
+    let numbers = [8, 12, 16, 20].map(|at| i32_at(&bytes, first + at));
+    assert_eq!(numbers, [7, 2800, 65, 3]);
 }
 
 fn codes(frames: &[Vec<u8>], wanted: u16) -> usize {
@@ -340,8 +432,11 @@ async fn lists_that_are_too_long_for_a_packet_keep_nobody_out() {
         Name: name.into(),
         ServerId: 2800,
     };
+    let blocked = &alice.blocked.BlockList;
+    assert_eq!(blocked.len(), 130);
+    assert_eq!(blocked[0].MyNote, "🦀".repeat(10));
     alice.send(block("Boris")).await;
-    alice.receive_next::<S_CHAT>().await;
+    told(&mut alice, "SMT_BANLIST_MAX_USER").await;
     alice.send(block("Nowhere")).await;
     let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
     assert_eq!(refused.Message, message_id("SMT_FRIEND_NOT_EXIST_USER"));
@@ -351,9 +446,8 @@ async fn lists_that_are_too_long_for_a_packet_keep_nobody_out() {
             ServerId: 2800,
         })
         .await;
-    let blocked = alice.receive_next::<S_USER_BLOCK_LIST>().await.BlockList;
-    assert_eq!(blocked.len(), 129);
-    assert_eq!(blocked[0].MyNote, "🦀".repeat(10));
+    let removed = alice.receive_next::<S_REMOVE_BLOCKED_USER>().await;
+    assert_eq!((removed.Id, removed.ServerId), (1, 2800));
 
     alice
         .write(frame(opcode::C_UPDATE_FRIEND_INFO, &[]).unwrap())

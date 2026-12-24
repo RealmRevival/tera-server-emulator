@@ -23,8 +23,9 @@ pub(crate) const MESSAGE_LIMIT: usize = 60;
 
 /// How long a player waits before announcing a listing again (emulator choice).
 const ANNOUNCE_PAUSE: Duration = Duration::from_secs(10);
-/// How long a player waits before asking the same leader again (emulator choice).
-const APPLY_PAUSE: Duration = Duration::from_secs(30);
+/// How long an application waits for an answer. The player can ask the same leader again
+/// afterwards, also after a no (emulator choice).
+const APPLICATION_LASTS: Duration = Duration::from_secs(20);
 /// The longest place of a ping that is passed on.
 const PLACE_LIMIT: usize = 256;
 
@@ -56,8 +57,8 @@ pub(crate) struct Board {
     listings: HashMap<i32, Listing>,
     posted: u64,
     searches: HashMap<i32, Search>,
-    /// Open applications: applicant to the listing's poster.
-    applications: HashMap<i32, i32>,
+    /// Open applications: applicant to the leader asked, and until when.
+    applications: HashMap<i32, (i32, Instant)>,
     /// When a party, or a player without one, announced a listing last.
     announced: HashMap<Announcer, Instant>,
     /// When an applicant asked a leader last.
@@ -70,7 +71,7 @@ impl Board {
         self.listings.remove(&player);
         self.searches.remove(&player);
         self.applications
-            .retain(|&applicant, &mut owner| applicant != player && owner != player);
+            .retain(|&applicant, &mut (owner, _)| applicant != player && owner != player);
     }
 
     /// Takes down the listing of a player who joined another party.
@@ -216,7 +217,8 @@ impl Directory {
         {
             return Ok(Vec::new());
         }
-        self.board.applications.retain(|_, owner| *owner != player);
+        let applications = &mut self.board.applications;
+        applications.retain(|_, (owner, _)| *owner != player);
         let mut frames = system_message("SMT_PARTYBOARD_DELETE_YOUR_LIST", &[])?;
         frames.extend(self.my_listing(player)?);
         Ok(frames)
@@ -393,7 +395,7 @@ impl Directory {
         }
         let leader = self.leader_of(member);
         let asked = &mut self.board.asked;
-        asked.retain(|_, last| now.saturating_duration_since(*last) < APPLY_PAUSE);
+        asked.retain(|_, last| now.saturating_duration_since(*last) < APPLICATION_LASTS);
         if asked.contains_key(&(applicant, leader)) {
             let name = online
                 .players
@@ -422,21 +424,27 @@ impl Directory {
             return system_message("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_OFFLINE", &[]);
         }
         self.board.asked.insert((applicant, leader.id), now);
-        self.board.applications.insert(applicant, leader.id);
+        let lapses = now + APPLICATION_LASTS;
+        let applications = &mut self.board.applications;
+        applications.insert(applicant, (leader.id, lapses));
         system_message("SMT_PARTYBOARD_APPLY", &[("UserName", &leader.name)])
     }
 
-    /// `C_PARTY_APPLICATION_DENIED`: `leader` turns down `applicant`, who hears of it.
+    /// `C_PARTY_APPLICATION_DENIED`: `leader` turns down `applicant`, who hears of it unless the
+    /// application has lapsed.
     pub fn deny_application(
         &mut self,
         online: &Online,
         leader: i32,
         applicant: i32,
+        now: Instant,
     ) -> io::Result<()> {
-        if self.board.applications.get(&applicant) != Some(&leader) {
+        let applications = &mut self.board.applications;
+        applications.retain(|_, (_, lapses)| now < *lapses);
+        if applications.get(&applicant).map(|&(asked, _)| asked) != Some(leader) {
             return Ok(());
         }
-        self.board.applications.remove(&applicant);
+        applications.remove(&applicant);
         if let (Some(leader), Some(applicant)) =
             (online.players.get(&leader), online.players.get(&applicant))
         {
