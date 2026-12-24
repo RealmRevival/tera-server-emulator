@@ -13,6 +13,38 @@ CREATE TABLE IF NOT EXISTS inventory_pockets (
     owner INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     filter INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS pocket_names (
+    owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    pocket INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY(owner,pocket)
+);
+-- Finished trades between two players. A side is 0 once its character is deleted.
+CREATE TABLE IF NOT EXISTS trades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requester INTEGER NOT NULL,
+    requester_name TEXT NOT NULL,
+    recipient INTEGER NOT NULL,
+    recipient_name TEXT NOT NULL,
+    requester_money INTEGER NOT NULL,
+    recipient_money INTEGER NOT NULL,
+    traded_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_trades_requester ON trades(requester, id);
+CREATE INDEX IF NOT EXISTS idx_trades_recipient ON trades(recipient, id);
+CREATE INDEX IF NOT EXISTS idx_trades_age ON trades(traded_at);
+CREATE TABLE IF NOT EXISTS trade_items (
+    trade INTEGER NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+    place INTEGER NOT NULL,
+    from_requester INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    instance INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    enchant INTEGER NOT NULL,
+    masterwork INTEGER NOT NULL,
+    unidentified INTEGER NOT NULL,
+    PRIMARY KEY(trade,place)
+);
 CREATE TABLE IF NOT EXISTS inventory_sizes (
     owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     container INTEGER NOT NULL,

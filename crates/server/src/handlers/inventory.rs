@@ -17,6 +17,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 
 pub(crate) use self::binding::{Consent, bind, may_bind};
 use self::{crystals::Gear, details::ItemDetails};
+use crate::handlers::text::plain_line;
 use crate::{
     online::{Linker, game_id},
     persistence::{Database, with_database},
@@ -439,22 +440,41 @@ impl Inventory<'_> {
     /// consent (`confirmed`, contract 32); it and what should have been bound on pickup is
     /// bound in the same step.
     fn wear(&mut self, item: &Item, requested: u32, confirmed: bool) -> io::Result<Update> {
+        if let Err(refused) = self.put_on(item, requested, confirmed)? {
+            return Ok(refused);
+        }
+        self.gear_refresh(Some(
+            S_EQUIP_ITEM {
+                GameId: self.game_id,
+                ItemDbId: item.db_id as u64,
+            }
+            .encode()?,
+        ))
+    }
+
+    /// [`Self::wear`] without showing the gear; `Err` has what to tell when it is not worn.
+    fn put_on(
+        &mut self,
+        item: &Item,
+        requested: u32,
+        confirmed: bool,
+    ) -> io::Result<Result<(), Update>> {
         let Some(slot) = self
             .worn_slot(item, requested)?
             .filter(|_| item.amount == 1)
         else {
-            return Ok(Update::default());
+            return Ok(Err(Update::default()));
         };
         if let Some(refused) = self.hindered()? {
-            return Ok(refused);
+            return Ok(Err(refused));
         }
         if let Some(refusal) = self.refusal(item)? {
             let name = format!("@item:{}", item.template);
-            return notice(refusal, &[("ItemName", &name)]);
+            return notice(refusal, &[("ItemName", &name)]).map(Err);
         }
         let consent = self.needs_consent(item);
         if consent && !confirmed {
-            return notice("SMT_CANT_UNBIND_NOT_BOUND", &[]);
+            return notice("SMT_CANT_UNBIND_NOT_BOUND", &[]).map(Err);
         }
         let bind = consent
             || (item.position.container != Container::Equipment
@@ -473,16 +493,89 @@ impl Inventory<'_> {
                 bind,
             )
             .map_err(io::Error::other)?;
-        if !worn {
+        Ok(if worn { Ok(()) } else { Err(Update::default()) })
+    }
+
+    /// Puts on a gear set. The client keeps the sets and names each slot with its item, or as
+    /// empty; slots it does not name stay as they are. Every piece goes by the rules for a
+    /// single one, and one that is refused leaves the others alone. What comes off goes into the
+    /// bag last, when the pieces that were put on have left it.
+    fn wear_set(&mut self, request: C_CHANGE_EQUIP_PRESET) -> io::Result<Update> {
+        if !self.is_self(request.GameId) {
             return Ok(Update::default());
         }
-        self.gear_refresh(Some(
-            S_EQUIP_ITEM {
-                GameId: self.game_id,
-                ItemDbId: item.db_id as u64,
+        let mut told = Vec::new();
+        let mut changed = false;
+        let mut slots = std::collections::BTreeMap::new();
+        for piece in &request.Items {
+            let slot = u32::try_from(piece.Slot).unwrap_or(u32::MAX);
+            if slot < Container::Equipment.capacity() {
+                slots.entry(slot).or_insert(piece.DbId);
             }
-            .encode()?,
-        ))
+        }
+        for (&slot, &id) in slots.iter().filter(|&(_, &id)| id != 0) {
+            let item = self.db.item(self.owner, id).map_err(io::Error::other)?;
+            let item = item.filter(|item| {
+                matches!(
+                    item.position.container,
+                    Container::Inventory | Container::Equipment
+                )
+            });
+            let Some(item) = item else {
+                told.extend(system_message("SMT_NO_ITEM", &[])?);
+                continue;
+            };
+            let at = item.position;
+            let worn = at.container == Container::Equipment && at.slot == slot;
+            if worn || self.worn_slot(&item, slot)? != Some(slot) {
+                continue;
+            }
+            match self.put_on(&item, slot, false)? {
+                Ok(()) => changed = true,
+                Err(refused) => told.extend(refused.frames),
+            }
+        }
+        for (&slot, _) in slots.iter().filter(|&(_, &id)| id == 0) {
+            let worn = self.equipment()?;
+            if worn.iter().any(|item| item.position.slot == slot) {
+                match self.lay_down(slot, u32::MAX)? {
+                    Ok(_) => changed = true,
+                    Err(refused) => told.extend(refused.frames),
+                }
+            }
+        }
+        let mut update = if changed {
+            self.gear_refresh(None)?
+        } else {
+            Update::default()
+        };
+        told.append(&mut update.frames);
+        update.frames = told;
+        Ok(update)
+    }
+
+    /// Gives an extra pocket a name of its own.
+    fn name_pocket(&mut self, request: &C_CHANGE_POCKET_NAME) -> io::Result<Update> {
+        let name = plain_line(&request.Name);
+        if !POCKET_NAME.contains(&name.encode_utf16().count()) {
+            return Ok(Update::default());
+        }
+        let cost = tera_assets::constant("pocket_name_price") as i64;
+        let named = self
+            .db
+            .name_pocket(self.owner, request.Pocket, &name, cost)
+            .map_err(io::Error::other)?;
+        match named {
+            None => return Ok(Update::default()),
+            Some(false) => return notice("SMT_INVEN_NOT_ENOUGH_MONEY", &[]),
+            Some(true) => {}
+        }
+        let mut frames = self.full_refresh(self.item_level(&self.equipment()?))?;
+        frames.extend(pocket_names(self.db, self.owner)?);
+        Ok(Update {
+            frames,
+            ..Default::default()
+        })
     }
 
     fn unequip(&mut self, request: C_UNEQUIP_ITEM) -> io::Result<Update> {
@@ -506,8 +599,24 @@ impl Inventory<'_> {
     /// first free one when that is used. Only when the bag is full does it change places with
     /// the item there, if the character can wear that one in its stead.
     fn take_off(&mut self, worn: u32, requested: u32) -> io::Result<Update> {
+        let item = match self.lay_down(worn, requested)? {
+            Ok(item) => item,
+            Err(refused) => return Ok(refused),
+        };
+        self.gear_refresh(Some(
+            S_UNEQUIP_ITEM {
+                GameId: self.game_id,
+                ItemDbId: item as u64,
+            }
+            .encode()?,
+        ))
+    }
+
+    /// [`Self::take_off`] without showing the gear; `Err` has the answer when the piece did not
+    /// go into the bag.
+    fn lay_down(&mut self, worn: u32, requested: u32) -> io::Result<Result<i64, Update>> {
         if let Some(refused) = self.hindered()? {
-            return Ok(refused);
+            return Ok(Err(refused));
         }
         let slots = self
             .db
@@ -520,7 +629,7 @@ impl Inventory<'_> {
                 .iter()
                 .any(|item| item.position.slot == worn)
             {
-                return Ok(Update::default());
+                return Ok(Err(Update::default()));
             }
             if let Some(at) = bag.iter().position(|item| item.position.slot == requested) {
                 let other = bag.swap_remove(at);
@@ -529,10 +638,10 @@ impl Inventory<'_> {
                     && !self.needs_consent(&other)
                     && self.refusal(&other)?.is_none()
                 {
-                    return self.wear(&other, worn, false);
+                    return self.wear(&other, worn, false).map(Err);
                 }
             }
-            return notice("SMT_INVEN_FULL", &[]);
+            return notice("SMT_INVEN_FULL", &[]).map(Err);
         }
         let used = bag.iter().any(|item| item.position.slot == requested);
         let destination = (requested < slots && !used).then_some(requested);
@@ -552,16 +661,7 @@ impl Inventory<'_> {
                 },
             )
             .map_err(io::Error::other)?;
-        let Some(item) = result else {
-            return Ok(Update::default());
-        };
-        self.gear_refresh(Some(
-            S_UNEQUIP_ITEM {
-                GameId: self.game_id,
-                ItemDbId: item as u64,
-            }
-            .encode()?,
-        ))
+        Ok(result.ok_or_else(Update::default))
     }
 
     fn move_or_swap(&mut self, request: C_MOVE_ITEM) -> io::Result<Update> {
@@ -668,6 +768,12 @@ impl Inventory<'_> {
             }
             opcode::C_USE_ITEM => return self.use_equipment(C_USE_ITEM::decode(packet)?),
             opcode::C_UNEQUIP_ITEM => return self.unequip(C_UNEQUIP_ITEM::decode(packet)?),
+            opcode::C_CHANGE_EQUIP_PRESET => {
+                return self.wear_set(C_CHANGE_EQUIP_PRESET::decode(packet)?);
+            }
+            opcode::C_CHANGE_POCKET_NAME => {
+                return self.name_pocket(&C_CHANGE_POCKET_NAME::decode(packet)?);
+            }
             opcode::C_MOVE_ITEM if packet.len() == 44 => {
                 return self.move_or_swap(C_MOVE_ITEM::decode(packet)?);
             }
@@ -708,6 +814,32 @@ impl Inventory<'_> {
             ..Default::default()
         })
     }
+}
+
+/// Letters of a pocket's name (GF `RESTRICTION_POCKET_NAME`).
+const POCKET_NAME: std::ops::RangeInclusive<usize> = 1..=12;
+
+/// The names that `owner` gave its extra pockets, if any. The client has its own for the others.
+fn pocket_names(db: &Store, owner: i32) -> io::Result<Option<Vec<u8>>> {
+    let names = db.pocket_names(owner).map_err(io::Error::other)?;
+    if names.is_empty() {
+        return Ok(None);
+    }
+    let names = names.into_iter();
+    let names = names.map(|(pocket, name)| PocketName {
+        Name: name,
+        Pocket: pocket,
+    });
+    S_CHANGE_POCKET_NAME {
+        Names: names.collect(),
+    }
+    .encode()
+    .map(Some)
+}
+
+/// [`pocket_names`] for a character that logs in.
+pub(crate) async fn known_pocket_names(db: Database, owner: i32) -> io::Result<Option<Vec<u8>>> {
+    with_database(db, move |db| pocket_names(db, owner)).await
 }
 
 /// An update that only tells the player something.

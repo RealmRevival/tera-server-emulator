@@ -108,6 +108,7 @@ pub struct HeadlessClient {
     pub mail: S_PARCEL_READ_RECV_STATUS,
     /// Whom the character blocked when it came.
     pub blocked: S_USER_BLOCK_LIST,
+    pub pocket_names: Vec<PocketName>,
     /// The production points at the login.
     pub production: S_FATIGABILITY_POINT,
     pub professions: S_ARTISAN_SKILL_LIST,
@@ -155,6 +156,7 @@ impl HeadlessClient {
             stats: S_PLAYER_STAT_UPDATE::default(),
             mail: S_PARCEL_READ_RECV_STATUS::default(),
             blocked: Default::default(),
+            pocket_names: Vec::new(),
             production: S_FATIGABILITY_POINT::default(),
             professions: S_ARTISAN_SKILL_LIST::default(),
             recipes: S_ARTISAN_RECIPE_LIST::default(),
@@ -252,9 +254,12 @@ impl HeadlessClient {
         client.expect(opcode::S_PLAYER_CHANGE_STAMINA).await;
         client.expect(opcode::S_PLAYER_CHANGE_MP).await;
         client.expect(opcode::S_INVEN_USERDATA).await;
-        client.expect(opcode::S_ITEMLIST).await;
-        client.expect(opcode::S_ITEMLIST).await;
-        client.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
+        // The bag, an extra pocket if there is one, and what is worn.
+        let mut lists = 0;
+        while field_u16(&client.read().await, 2).unwrap() != opcode::S_USER_ITEMLEVEL_INFO {
+            lists += 1;
+        }
+        assert!((2..=3).contains(&lists), "{lists}");
         client.skills = client.receive().await;
         client.expect(opcode::S_CLEAR_QUEST_INFO).await;
         client
@@ -279,7 +284,12 @@ impl HeadlessClient {
         client.professions = client.receive().await;
         client.recipes = client.receive().await;
         // The first world entry of a connection announces the server in the system chat.
-        client.expect(opcode::S_CHAT).await;
+        let mut next = client.read().await;
+        if field_u16(&next, 2).unwrap() == opcode::S_CHANGE_POCKET_NAME {
+            client.pocket_names = S_CHANGE_POCKET_NAME::decode(&next).unwrap().Names;
+            next = client.read().await;
+        }
+        assert_eq!(field_u16(&next, 2).unwrap(), opcode::S_CHAT);
     }
 
     pub async fn send(&mut self, packet: impl Packet) {

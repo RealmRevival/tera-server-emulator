@@ -95,6 +95,41 @@ packet S_INVEN_USERDATA {
     int32 BoughtInventoryExpansions = 0;
 }
 
+struct GearSetItem {
+    # As worn: 1 weapon, 3 to 13, 19 belt, 20 brooch, 22 and 23.
+    int32 Slot;
+    # 0 for a slot that stays empty.
+    int64 DbId;
+    # Which of two sets of options is chosen.
+    int32 Options;
+}
+
+struct GearSetCrystal {
+    int32 Slot;
+    int32 Crystal;
+}
+
+# A gear set, which the client keeps itself, is put on.
+packet C_CHANGE_EQUIP_PRESET {
+    array<GearSetItem> Items;
+    array<GearSetCrystal> Crystals;
+    uint64 GameId;
+}
+
+packet C_CHANGE_POCKET_NAME {
+    string Name;
+    int32 Pocket;
+}
+
+struct PocketName {
+    string Name;
+    int32 Pocket;
+}
+
+packet S_CHANGE_POCKET_NAME {
+    array<PocketName> Names;
+}
+
 packet C_USE_ITEM {
     stamp Stamp;
     uint64 OwnerId;

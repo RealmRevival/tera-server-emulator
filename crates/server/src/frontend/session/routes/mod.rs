@@ -470,6 +470,7 @@ async fn world_visit(
         if v.first_entry {
             replies.push(gathering::on_login(db.clone(), v).await?);
             replies.extend(crate::handlers::crafting::lists(db.clone(), catalog, v).await?);
+            replies.extend(inventory::known_pocket_names(db.clone(), v.character().Id).await?);
         }
         // Author attribution that NOTICE.md (AGPL-3.0 section 7(b)) requires every version to keep
         // displaying, once per connection.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The exchange that ends a trade between two players: one transaction over both characters.
 
-use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, Result, Row, Transaction, TransactionBehavior, params};
 
 use super::{
     Container, ItemCondition, ItemState,
@@ -92,9 +92,151 @@ impl Store {
                 return Ok(TradeOutcome::BagFull(recipient));
             }
         }
+        note(&tx, offers)?;
         tx.commit()?;
         Ok(TradeOutcome::Done)
     }
+
+    /// A page of the trades in which `owner` took part, the newest first, and how many pages
+    /// there are, at least one. Pages count from 1.
+    pub fn trade_log(&self, owner: i32, page: i32, rows: i32) -> Result<(Vec<PastTrade>, i32)> {
+        let count: i32 = self
+            .connection
+            .prepare_cached("SELECT COUNT(*) FROM trades WHERE requester=?1 OR recipient=?1")?
+            .query_row([owner], |row| row.get(0))?;
+        let pages = (count - 1).max(0) / rows + 1;
+        let first = (page.clamp(1, pages) - 1) * rows;
+        let trades = self
+            .connection
+            .prepare_cached(&format!(
+                "SELECT {PAST} FROM trades WHERE requester=?1 OR recipient=?1
+                 ORDER BY id DESC LIMIT ?2 OFFSET ?3"
+            ))?
+            .query_map([owner, rows, first], read_past)?
+            .collect::<Result<_>>()?;
+        Ok((trades, pages))
+    }
+
+    /// One of the trades in which `owner` took part, and what changed hands.
+    pub fn past_trade(&self, owner: i32, id: i32) -> Result<Option<(PastTrade, Vec<PastItem>)>> {
+        let trade = self
+            .connection
+            .prepare_cached(&format!(
+                "SELECT {PAST} FROM trades WHERE id=?2 AND (requester=?1 OR recipient=?1)"
+            ))?
+            .query_row([owner, id], read_past)
+            .optional()?;
+        let Some(trade) = trade else {
+            return Ok(None);
+        };
+        let items = self
+            .connection
+            .prepare_cached(
+                "SELECT from_requester,item_id,instance,amount,enchant,masterwork,unidentified
+                 FROM trade_items WHERE trade=?1 ORDER BY place",
+            )?
+            .query_map([id], |row| {
+                Ok(PastItem {
+                    from_requester: row.get(0)?,
+                    template: row.get(1)?,
+                    instance: row.get(2)?,
+                    amount: row.get(3)?,
+                    enchant: row.get(4)?,
+                    masterwork: row.get(5)?,
+                    unidentified: row.get(6)?,
+                })
+            })?
+            .collect::<Result<_>>()?;
+        Ok(Some((trade, items)))
+    }
+}
+
+/// How long a trade can be looked at (emulator choice), in seconds.
+const KEPT: i64 = 90 * 86_400;
+const PAST: &str = "id,requester_name,recipient_name,requester_money,recipient_money,traded_at";
+
+/// A trade of the past.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PastTrade {
+    pub id: i32,
+    /// Who asked for it, and who agreed.
+    pub names: [String; 2],
+    /// What each of them gave.
+    pub money: [i64; 2],
+    /// Unix seconds.
+    pub at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PastItem {
+    pub from_requester: bool,
+    pub template: u32,
+    pub instance: i64,
+    pub amount: u32,
+    pub enchant: u32,
+    pub masterwork: bool,
+    pub unidentified: u32,
+}
+
+fn read_past(row: &Row<'_>) -> Result<PastTrade> {
+    Ok(PastTrade {
+        id: row.get(0)?,
+        names: [row.get(1)?, row.get(2)?],
+        money: [row.get(3)?, row.get(4)?],
+        at: row.get(5)?,
+    })
+}
+
+/// Writes a trade down and forgets the oldest.
+fn note(tx: &Transaction<'_>, offers: &[TradeOffer; 2]) -> Result<()> {
+    tx.prepare_cached("DELETE FROM trades WHERE traded_at<server_time()-?1")?
+        .execute([KEPT])?;
+    let [requester, recipient] = offers;
+    tx.execute(
+        "INSERT INTO trades(requester,requester_name,recipient,recipient_name,requester_money,
+                            recipient_money,traded_at)
+         VALUES (?1,(SELECT name FROM characters WHERE id=?1),
+                 ?2,(SELECT name FROM characters WHERE id=?2),?3,?4,server_time())",
+        params![
+            requester.owner,
+            recipient.owner,
+            requester.money,
+            recipient.money
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    let given = offers.iter().zip([true, false]);
+    let given = given.flat_map(|(offer, first)| offer.items.iter().map(move |item| (first, item)));
+    for (place, (first, item)) in given.enumerate() {
+        let traits = &item.state.traits;
+        tx.execute(
+            "INSERT INTO trade_items VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![
+                id,
+                place as i64,
+                first,
+                item.template,
+                item.db_id,
+                item.amount,
+                item.condition.enchant,
+                traits.masterwork.is_some(),
+                traits.unidentified
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// A deleted character looks at no trades any more; the other side still does.
+pub(crate) fn forget_character(tx: &Transaction<'_>, character: i32) -> Result<()> {
+    for side in ["requester", "recipient"] {
+        tx.execute(
+            &format!("UPDATE trades SET {side}=0 WHERE {side}=?1"),
+            [character],
+        )?;
+    }
+    tx.execute("DELETE FROM trades WHERE requester=0 AND recipient=0", [])?;
+    Ok(())
 }
 
 /// Takes the offered amount out of the owner's bag; `None` when the stack is not what was

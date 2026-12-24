@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Trade requests: contract 3 and the trade window. The trade itself lives in
+//! Trade requests: contract 3 and the trade window, and the log of past trades. The trade itself lives in
 //! `state/trade.rs`, the exchange in `Store::settle_trade`.
 
 use std::{io, sync::Arc};
 use tokio::time::Instant;
 
-use tera_database::{Container, TradeItem};
+use tera_database::{Container, PastTrade, TradeItem};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
@@ -74,9 +74,76 @@ pub async fn dispatch(
             let request = C_TRADE_BAG_CLOSE::decode(packet)?;
             players.lock().close_trade(player, request.Contract)?;
         }
+        opcode::C_SHOW_TRADE_LOG => {
+            let page = C_SHOW_TRADE_LOG::decode(packet)?.Page;
+            return past_trades(db, player, page).await.map(Some);
+        }
+        opcode::C_SHOW_TRADE_ITEM => {
+            let id = C_SHOW_TRADE_ITEM::decode(packet)?.Id;
+            return past_trade(db, player, id).await.map(Some);
+        }
         _ => return Ok(None),
     }
     Ok(Some(Vec::new()))
+}
+
+/// Trades on a page of the log.
+const LOG_ROWS: i32 = 17;
+
+async fn past_trades(db: Database, player: i32, page: i32) -> io::Result<Vec<Vec<u8>>> {
+    let (trades, pages) = with_database(db, move |db| {
+        db.trade_log(player, page, LOG_ROWS)
+            .map_err(io::Error::other)
+    })
+    .await?;
+    let entry = |PastTrade { id, names, at, .. }: PastTrade| {
+        let [requester, recipient] = names;
+        TradeLogEntry {
+            Requester: requester,
+            Recipient: recipient,
+            Id: id,
+            Time: at,
+        }
+    };
+    let log = S_SHOW_TRADE_LOG {
+        Trades: trades.into_iter().map(entry).collect(),
+        Pages: pages,
+        Page: page.clamp(1, pages),
+    };
+    Ok(vec![log.encode()?])
+}
+
+async fn past_trade(db: Database, player: i32, id: i32) -> io::Result<Vec<Vec<u8>>> {
+    let known = with_database(db, move |db| {
+        db.past_trade(player, id).map_err(io::Error::other)
+    });
+    let Some((trade, items)) = known.await? else {
+        return Ok(Vec::new());
+    };
+    let given = |by_requester: bool| {
+        let items = items
+            .iter()
+            .filter(move |item| item.from_requester == by_requester);
+        let items = items.map(|item| TradeLogItem {
+            Item: item.template,
+            DbId: item.instance,
+            Amount: item.amount as i32,
+            Masterwork: item.masterwork,
+            Enchant: item.enchant as i32,
+            Unidentified: item.unidentified as i32,
+            ..Default::default()
+        });
+        items.collect()
+    };
+    let shown = S_SHOW_TRADE_ITEM {
+        RequesterItems: given(true),
+        RecipientItems: given(false),
+        Details: Vec::new(),
+        Id: id,
+        RequesterMoney: trade.money[0],
+        RecipientMoney: trade.money[1],
+    };
+    Ok(vec![shown.encode()?])
 }
 
 async fn request(

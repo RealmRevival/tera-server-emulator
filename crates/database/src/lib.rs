@@ -64,8 +64,8 @@ pub use inventory::{
     Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput, EndedItems, EtchOutcome,
     Etching, ExpandOutcome, ExpansionCost, Item, ItemCondition, ItemRework, ItemSlot, ItemState,
     ItemTraits, KeptItem, Landed, MoveItem, MoveOutcome, NewOptions, OpenedBox, OptionChange,
-    OptionOutcome, ReworkOutcome, SOCKETS, Tackle, TimedItem, TradeItem, TradeOffer, TradeOutcome,
-    Yield,
+    OptionOutcome, PastItem, PastTrade, ReworkOutcome, SOCKETS, Tackle, TimedItem, TradeItem,
+    TradeOffer, TradeOutcome, Yield,
 };
 pub use journal::{GivenUp, SavedQuest};
 pub use parcels::{
@@ -397,6 +397,7 @@ impl Store {
             )?;
             parcels::forget_character(&tx, id)?;
             broker::forget_character(&tx, id)?;
+            inventory::trade::forget_character(&tx, id)?;
             if let Some(guild) = guild {
                 guilds::settle(&tx, guild)?;
             }

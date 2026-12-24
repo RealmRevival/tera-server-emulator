@@ -65,6 +65,37 @@ impl Store {
             .optional()
     }
 
+    /// Calls an extra pocket of `owner` by `name`, for `cost`. `None` when there is no such pocket,
+    /// `false` without the money.
+    pub fn name_pocket(
+        &mut self,
+        owner: i32,
+        pocket: i32,
+        name: &str,
+        cost: i64,
+    ) -> Result<Option<bool>> {
+        if pocket != 1 || self.pocket_filter(owner)?.is_none() {
+            return Ok(None);
+        }
+        let paid = self.paid_change(owner, cost, |tx| {
+            tx.execute(
+                "INSERT INTO pocket_names VALUES (?1,?2,?3)
+                 ON CONFLICT(owner,pocket) DO UPDATE SET name=excluded.name",
+                params![owner, pocket, name],
+            )?;
+            Ok(true)
+        })?;
+        Ok(Some(paid))
+    }
+
+    /// The pockets that `owner` has named.
+    pub fn pocket_names(&self, owner: i32) -> Result<Vec<(i32, String)>> {
+        self.connection
+            .prepare_cached("SELECT pocket,name FROM pocket_names WHERE owner=?1 ORDER BY pocket")?
+            .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    }
+
     pub fn unlock_pocket(&mut self, owner: i32, cost: i64) -> Result<bool> {
         self.paid_change(owner, cost, |tx| {
             Ok(tx.execute(

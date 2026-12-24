@@ -97,6 +97,7 @@ party_loot_rare_grade	1
 party_loot_rare_method	0
 crafting_ms	10000
 perfect_block_strike_range	200
+pocket_name_price	300000000
 production_points_first	1500
 production_points_growth	15
 production_points_growth_offline_sec	1200

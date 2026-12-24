@@ -13,7 +13,7 @@ pub(crate) mod lifetimes;
 mod options;
 mod rework;
 pub(crate) mod state;
-mod trade;
+pub(crate) mod trade;
 mod upgrading;
 mod vault;
 mod workshop;
@@ -35,7 +35,7 @@ pub use lifetimes::{EndedItems, KeptItem, TimedItem};
 pub use options::{OptionChange, OptionOutcome};
 pub use rework::{ItemRework, ReworkOutcome};
 pub use state::{Crystal, Etching, ItemState, ItemTraits, NewOptions, SOCKETS};
-pub use trade::{TradeItem, TradeOffer, TradeOutcome};
+pub use trade::{PastItem, PastTrade, TradeItem, TradeOffer, TradeOutcome};
 pub use upgrading::ItemCondition;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
