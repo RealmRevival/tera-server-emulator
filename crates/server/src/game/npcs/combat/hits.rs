@@ -476,11 +476,7 @@ pub(super) fn resolve_attack_hit(
         if died {
             target.reaction = None;
         }
-        if applied > 0
-            && let Some(frame) = target.combo.end(Instant::now())
-        {
-            let _ = target.mailbox.try_send(frame);
-        }
+        target.note_blow(&npc.template.name, applied);
         if applied > 0
             && let Some(feats) = &target.feats
             && let Some(frame) = feats.lock().struck_by(target.zone, npc.template.size)

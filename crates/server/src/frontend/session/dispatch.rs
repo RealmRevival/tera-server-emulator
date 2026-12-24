@@ -821,7 +821,8 @@ async fn settle_death(
     }
     // The killing hit is still in the mailbox.
     send_queued(out, active).await?;
-    let mut frames = active.end_abnormalities_on_death()?;
+    let mut frames = vec![active.tell_death()?];
+    frames.extend(active.end_abnormalities_on_death()?);
     frames.extend(handlers::enchanting::end_on_death(active)?);
     frames.extend(handlers::crafting::cancel(active)?);
     frames.extend(handlers::dismantling::end_on_death(active)?);

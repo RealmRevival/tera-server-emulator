@@ -69,6 +69,14 @@ What quests give, by item level; twelve classes get the same, apart from a few l
 - Unknown or missing: the other villagers, chests, traps and barricades of ordinary territories (about 2,700 places), 1,429 of 2,724 numbered event groups that no AI of their dungeon names, `startAggro`, and the scenes of four clear bosses (3030, 9066, 9078, 9080).
 - **Hunts that need more kills than stand in a dungeon** keep their authored number. The monsters come back five seconds after the last of them has died, as often as the hunt needs them, and give nothing but its credit: 47622 asks for 20 of Killian's Hounds, and four stand there. What clears a dungeon or what a Vanguard request asks for does so only where a visit costs nothing and has no limit. So these need two runs each, and the kills are saved with the character in between: 6372, 55034, 55049, 55064, 55079, 55091, 55092, 55125, 55150 and 55151 (9031 and 9032), and 55154 (9809). None belongs to the main story.
 
+## Marks, combos and deaths in fights (2026-12-24)
+
+- 1,104 skills of monsters mark their target at the start of a stage (`S_SKILL_ATTENTION_TARGET`), and the mark of 1,205 blasts follows it (`S_SKILL_CHASE_EFFECT_TARGET`). The stages come from server data, since GF leaves them out; GF has all these skills with the same number of stages (`combat/npc/target_marks.tsv`). Everybody who sees the monster gets one frame per marked stage.
+- Hits in a row (`S_HIT_COMBO`): **Confirmed** by the server rules, a strike that costs somebody HP counts once however many it hits, four seconds without one begin a new count (`hit_combo_ms`), and a blow that costs the player HP ends it, whether of a monster or a rival. **Inferred:** damage over time does not. The server does not tell when the four seconds are over; whether the number on the screen goes by itself is Unknown and needs a look at a desktop.
+- The dead and their party hear who died and by whom (`S_USER_DEATH`). A death without a monster or a rival behind it names nobody.
+- Open: 106 of the blasts are meant for everybody in range. The server lets them strike the main target only, so only that one is marked.
+- Unit tests cover the count and its ends; an encrypted scenario the count, the mark, and a blow that kills two members of a party. Unverified on desktop.
+
 ## Goals and scenes of dungeons (2026-12-24)
 
 - 1,033 steps of dungeon events that were skipped run now (`npcs/events/scenery.rs`): 577 goals with 211 ends in 100 dungeons (`S_DUNGEON_GUIDE_ON`, `S_DUNGEON_GUIDE_OFF`), 178 named scenes of the map in 3034, 9735, 9935 and 9950 (`S_DUNGEON_CONSOLE_EVENT`), poses and bodies of NPCs, backgrounds of 9069, 9739 and 9939, looks at an NPC, and 14 countdowns. 38 groups had nothing else and are new.

@@ -410,6 +410,42 @@ fn npcs_by_zone(table: crate::tables::Table) -> HashSet<(u16, u32)> {
     npcs.collect()
 }
 
+/// How a skill of an NPC shows whom it is about (`combat/npc/target_marks.tsv`).
+#[derive(Clone, Debug, Default)]
+pub struct TargetMarks {
+    /// The stages that mark their target when they begin.
+    pub stages: Vec<u32>,
+    /// A mark follows the target from the start until the blast.
+    pub follows: bool,
+}
+
+pub fn npc_target_marks(
+    hunting_zone_id: u16,
+    template_id: u32,
+    skill_id: u32,
+) -> Option<&'static TargetMarks> {
+    static TABLE: OnceLock<HashMap<(u16, u32, u32), TargetMarks>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let marks = rows(crate::tables::NPC_TARGET_MARKS).flat_map(|row| {
+            let stages = row.text(3).split(',').filter(|stage| !stage.is_empty());
+            let stages = stages.map(|stage| {
+                let stage = stage.parse();
+                stage.unwrap_or_else(|_| panic!("{}:{}: invalid stage", row.name, row.line))
+            });
+            let marks = TargetMarks {
+                stages: stages.collect(),
+                follows: row.text(4) == "1",
+            };
+            let skills = skills_of(&row, 2).into_iter();
+            skills
+                .map(move |skill| (skill, marks.clone()))
+                .collect::<Vec<_>>()
+        });
+        marks.collect()
+    });
+    table.get(&(hunting_zone_id, template_id, skill_id))
+}
+
 /// Whether nobody sees whom a short-term trigger of an NPC picks (`combat/npc/hidden_picks.tsv`).
 pub fn npc_hides_pick(hunting_zone_id: u16, template_id: u32, trigger: u32) -> bool {
     static TABLE: OnceLock<HashSet<(u16, u32, u32)>> = OnceLock::new();

@@ -795,3 +795,29 @@ packet S_NOCTAN_VARIATION_INFO {
 packet S_HIT_COMBO {
     int32 Hits;
 }
+
+# Tells a player or its party that somebody died, and by whom.
+packet S_USER_DEATH {
+    string Name;
+    string Killer;
+    bool Shown = true;
+}
+
+# A monster marks whom a stage of its skill is about. Body picks one of several bodies.
+packet S_SKILL_ATTENTION_TARGET {
+    uint64 Source;
+    uint32 TemplateId;
+    uint64 SkillId;
+    uint32 Stage;
+    uint64 Target;
+    int32 Body = 0;
+}
+
+# The mark of a blast follows its target.
+packet S_SKILL_CHASE_EFFECT_TARGET {
+    uint64 Source;
+    uint32 TemplateId;
+    uint64 SkillId;
+    uint32 Stage;
+    uint64 Target;
+}

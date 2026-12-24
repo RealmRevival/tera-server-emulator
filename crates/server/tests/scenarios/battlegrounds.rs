@@ -167,6 +167,8 @@ async fn kill(winner: &mut TestClient, loser: &mut TestClient, at: [f32; 3]) {
             break;
         }
     }
+    let death = loser.receive_next::<S_USER_DEATH>().await;
+    assert!(!death.Killer.is_empty() && death.Killer != death.Name);
 }
 
 fn credits(world: &World, owner: i32) -> i32 {

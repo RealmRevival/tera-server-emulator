@@ -1161,6 +1161,7 @@ pub(crate) mod testing {
             recent_skills: Default::default(),
             combo: Default::default(),
             feats: None,
+            killer: None,
             duel: None,
             side: None,
         };

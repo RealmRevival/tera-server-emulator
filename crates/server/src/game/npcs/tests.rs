@@ -920,6 +920,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             recent_skills: Default::default(),
             combo: Default::default(),
             feats: None,
+            killer: None,
             duel: None,
             side: None,
         },

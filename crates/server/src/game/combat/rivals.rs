@@ -187,6 +187,7 @@ pub(super) fn strike(
     frames: &mut Vec<Vec<u8>>,
 ) -> io::Result<Option<RivalHit>> {
     let own_id = visit.character().Id;
+    let own_name = visit.character().Name.clone();
     let now = Instant::now();
     let categories = blow
         .skill
@@ -505,6 +506,7 @@ pub(super) fn strike(
     target.hp = (before - damage).max(i64::from(!killed));
     let applied = before - target.hp;
     target.struck(categories, applied);
+    target.note_blow(&own_name, applied);
     // A blocked skill neither pushes nor leaves a debuff, as for monster attacks.
     let mut landed = Vec::new();
     let mut reaction = None;
@@ -773,6 +775,8 @@ fn recoil(
     source: u64,
     damage: i64,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let thrower = crate::online::character_id(source);
+    let thrower = thrower.and_then(|by| Some(online.players.get(&by)?.name.clone()));
     let Some(player) = online.players.get_mut(&id).filter(|player| player.hp > 0) else {
         return Ok(Vec::new());
     };
@@ -787,6 +791,9 @@ fn recoil(
     let killed = damage >= before && player.side.is_some();
     player.hp = (before - damage).max(i64::from(!killed));
     player.suffer(before - player.hp);
+    if killed {
+        player.killer = thrower;
+    }
     let frame = S_CREATURE_CHANGE_HP {
         CurHp: player.hp,
         MaxHp: player.max_hp,

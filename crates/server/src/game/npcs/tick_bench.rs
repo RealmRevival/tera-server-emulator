@@ -85,6 +85,7 @@ pub(crate) fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         recent_skills: Default::default(),
         combo: Default::default(),
         feats: None,
+        killer: None,
         duel: None,
         side: None,
     }

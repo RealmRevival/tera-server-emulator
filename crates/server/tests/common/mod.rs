@@ -484,8 +484,9 @@ impl HeadlessClient {
     }
 
     /// The next frame, which must have this opcode. Frames that timers send may come in
-    /// between, and so may the count of hits, which only shows something. The
-    /// notices of locked skill categories that follow every skill list are kept in `locked`.
+    /// between, and so may the count of hits and the news of a death, which only show something.
+    /// The notices of locked skill categories that follow every skill list are kept in
+    /// `locked`.
     pub async fn expect(&mut self, opcode: u16) -> Vec<u8> {
         let mut timed = self.timed.take_if(|timed| timed.opcode == opcode);
         if let Some(early) = timed.as_mut().and_then(|timed| timed.early.take()) {
@@ -500,7 +501,9 @@ impl HeadlessClient {
                 let notice = S_SKILL_CATEGORY::decode(&packet).unwrap();
                 assert!(!notice.Enabled);
                 self.locked.push(notice.Category);
-            } else if read != S_HIT_COMBO::OPCODE && !self.by_timer(&packet) {
+            } else if ![S_HIT_COMBO::OPCODE, S_USER_DEATH::OPCODE].contains(&read)
+                && !self.by_timer(&packet)
+            {
                 break;
             }
             packet = self.read().await;

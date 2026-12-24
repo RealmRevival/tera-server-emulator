@@ -71,6 +71,7 @@ tables! {
     NPC_HP_CHANGES => "combat/npc/hp_changes.tsv",
     NPC_HP_RECOVERY => "combat/npc/hp_recovery.tsv",
     NPC_HIDDEN_PICKS => "combat/npc/hidden_picks.tsv",
+    NPC_TARGET_MARKS => "combat/npc/target_marks.tsv",
     NPC_KEEPS_WOUNDS => "combat/npc/keeps_wounds.tsv",
     NPC_RETURNS_TO_SPAWN => "combat/npc/returns_to_spawn.tsv",
     NPC_NEAREST_REACH => "combat/npc/nearest_reach.tsv",
