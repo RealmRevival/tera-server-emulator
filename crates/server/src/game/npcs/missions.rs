@@ -33,6 +33,8 @@ const STEP: i32 = WHOLE / 100;
 const LOOK: Duration = Duration::from_millis(500);
 /// From so many seconds before the end on, the map calls a mission nearly over.
 const SOON_S: u64 = 30;
+/// How long the reward of a mission waits for a player whose connection is lost.
+const REWARD_WAITS: Duration = Duration::from_secs(3_600);
 /// Time between two savings of the points of a player.
 const SETTLE: Duration = Duration::from_secs(1);
 
@@ -44,6 +46,18 @@ pub(super) struct Missions {
     turns: Vec<u64>,
     running: Vec<Running>,
     looked_at: Option<Instant>,
+    /// What scenes are about to let go of in the air.
+    pub(super) drops: Vec<super::air::Dropped>,
+    /// The rewards for missions that have ended well, until their players hear of them.
+    owed: Vec<ClearReward>,
+}
+
+/// What `player` gets by mail for its `points` in a mission.
+struct ClearReward {
+    player: i32,
+    reward: u32,
+    points: i64,
+    since: Instant,
 }
 
 struct Running {
@@ -56,11 +70,13 @@ struct Running {
     /// How far steps bring the progress for now.
     limit: i32,
     /// Where the map leads to it, and where the dead get up. Both move on with the scene.
-    start: MissionPlace,
-    revive: Option<MissionPlace>,
+    start: Vec<MissionPlace>,
+    revive: Vec<MissionPlace>,
     guides: BTreeSet<i32>,
     /// The ways to earn points that are on.
     points: BTreeSet<u32>,
+    /// How much what players take in passing counts now.
+    passing: f64,
     /// The progress without the monsters below, and those whose lost health adds to it.
     base: i32,
     watched: Vec<Watched>,
@@ -69,6 +85,10 @@ struct Running {
     /// The health each player has taken from the monsters since the last tick, as it counts for
     /// points.
     damage: HashMap<i32, f64>,
+    /// The points each player has earned in it, whether it is still there or not.
+    earned: HashMap<i32, i64>,
+    /// How many take part, as its events have heard.
+    counted: usize,
     /// Its time is up; the scene stays a little longer.
     over: bool,
     /// The ordinary monsters that have left.
@@ -107,6 +127,13 @@ pub enum MissionRefusal {
 impl Missions {
     fn of(&mut self, mission: usize) -> Option<&mut Running> {
         self.running.iter_mut().find(|it| it.mission == mission)
+    }
+
+    /// How much what players take in passing counts in `mission`; `None` once it is over.
+    pub(super) fn passing_rate(&self, mission: usize) -> Option<f64> {
+        let mut running = self.running.iter();
+        let running = running.find(|it| it.mission == mission && !it.over)?;
+        Some(running.passing)
     }
 
     /// A player has taken `damage` health from a monster of `mission`, which has the share `left`
@@ -178,7 +205,7 @@ impl Running {
         self.members.push(player.id);
         let place = (rules.zone_id, rules.id);
         player.mission = Some(MissionSeat {
-            revive: self.revive,
+            revive: self.revive.clone(),
             ..MissionSeat::new(self.mission, place)
         });
         let enter = S_FIELD_EVENT_ON_ENTER {
@@ -239,7 +266,13 @@ impl NpcRegistry {
             }
         }
         if self.missions.running.is_empty() {
+            self.hand_out_rewards(online, now);
             return;
+        }
+        let layers = self.missions.running.iter();
+        let layers = layers.map(|it| Layer::of_mission(it.space, it.mission));
+        for layer in layers.collect::<Vec<_>>() {
+            self.move_through_the_air(online, catalog, layer, now);
         }
         self.pay_members(online, catalog, now);
         self.follow_health(online, catalog);
@@ -247,6 +280,8 @@ impl NpcRegistry {
         if looks {
             self.missions.looked_at = Some(now);
             self.look_for_members(online, catalog, now);
+            self.count_members(catalog);
+            self.hand_out_rewards(online, now);
             self.balance_monsters(online, catalog, now);
         }
         self.pass_mission_time(online, catalog, now);
@@ -276,14 +311,17 @@ impl NpcRegistry {
             members: Vec::new(),
             progress: 0,
             limit: WHOLE,
-            start: rules.start,
-            revive: rules.revive,
+            start: vec![rules.start],
+            revive: rules.revive.into_iter().collect(),
             guides: BTreeSet::new(),
             points: BTreeSet::new(),
+            passing: 0.0,
             base: 0,
             watched: Vec::new(),
             told: 0,
             damage: HashMap::new(),
+            earned: HashMap::new(),
+            counted: 0,
             over: false,
             aside,
         });
@@ -357,6 +395,7 @@ impl NpcRegistry {
                 let Some(seat) = &mut player.mission else {
                     continue;
                 };
+                let before = seat.points;
                 for mark in seat.marks.drain(..) {
                     let ways = rules.points.iter();
                     let ways = ways.filter(|way| way.abnormality == mark && on(way.id));
@@ -367,6 +406,9 @@ impl NpcRegistry {
                     seat.part += damage * rate * class;
                     seat.points += seat.part as i64;
                     seat.part = seat.part.fract();
+                }
+                if seat.points > before {
+                    *running.earned.entry(*id).or_default() += seat.points - before;
                 }
                 // Whoever strikes all the time has its points saved once a second.
                 let rests = seat.settled.is_some_and(|at| now < at + SETTLE);
@@ -474,11 +516,71 @@ impl NpcRegistry {
         }
     }
 
+    /// Fires what waits for a number of players, for every number on the way to the present one:
+    /// the scenes count on nobody being left out.
+    fn count_members(&mut self, catalog: &RuntimeCatalog) {
+        let events = catalog.combat.dungeon_events();
+        let mut due = Vec::new();
+        for running in &mut self.missions.running {
+            let now = running.members.len();
+            while running.counted != now {
+                running.counted = if running.counted < now {
+                    running.counted + 1
+                } else {
+                    running.counted - 1
+                };
+                let count = running.counted as u32;
+                for (index, event) in events.of_mission(running.mission) {
+                    if let DungeonEventTrigger::MissionMembers { min, max } = event.trigger
+                        && (min..=max).contains(&count)
+                    {
+                        due.push((running.space, running.mission, index));
+                    }
+                }
+            }
+        }
+        for (space, mission, index) in due {
+            let layer = Layer::of_mission(space, mission);
+            self.in_layer(layer, |world| world.queue(space, vec![index]));
+        }
+    }
+
+    /// Points a player has earned with what it took in passing.
+    pub fn earn_in_passing(&mut self, online: &mut Online, player: i32, points: i64) {
+        let player = online.players.get_mut(&player);
+        let Some(player) = player.filter(|_| points > 0) else {
+            return;
+        };
+        let Some(seat) = &mut player.mission else {
+            return;
+        };
+        seat.points += points;
+        if let Some(running) = self.missions.of(seat.mission) {
+            *running.earned.entry(player.id).or_default() += points;
+        }
+    }
+
+    /// Tells players of the rewards for missions that have ended. Whoever has lost its
+    /// connection hears of it once it is back.
+    fn hand_out_rewards(&mut self, online: &Online, now: Instant) {
+        self.missions.owed.retain(|owed| {
+            let told = online.players.get(&owed.player).is_some_and(|player| {
+                let event = WorkEvent::MissionClear {
+                    reward: owed.reward,
+                    points: owed.points,
+                };
+                player.work_mailbox.try_send(event).is_ok()
+            });
+            !told && now < owed.since + REWARD_WAITS
+        });
+    }
+
     /// Fires what the time and the number of players start, and ends missions.
     fn pass_mission_time(&mut self, online: &mut Online, catalog: &RuntimeCatalog, now: Instant) {
         let events = catalog.combat.dungeon_events();
         let mut ended = Vec::new();
         let mut due = Vec::new();
+        let mut owed = Vec::new();
         for running in &mut self.missions.running {
             let rules = &events.missions()[running.mission];
             let left = running.seconds_left(rules, now);
@@ -524,6 +626,19 @@ impl NpcRegistry {
                 if running.progress < WHOLE {
                     let frame = notice("SMT_FIELD_EVENT_FAIL_OVERTIME");
                     send(online, &running.members, frame);
+                } else if rules.clear_reward != 0 {
+                    let earned = running.earned.iter();
+                    owed.extend(earned.map(|(&player, &points)| ClearReward {
+                        player,
+                        reward: rules.clear_reward,
+                        points,
+                        since: now,
+                    }));
+                }
+                for (index, event) in events.of_mission(running.mission) {
+                    if event.trigger == DungeonEventTrigger::MissionEnd {
+                        due.push((Layer::of_mission(running.space, running.mission), index));
+                    }
                 }
             }
             let stays = Duration::from_secs(u64::from(rules.lasts_s + rules.stays_s));
@@ -531,6 +646,7 @@ impl NpcRegistry {
                 ended.push(running.mission);
             }
         }
+        self.missions.owed.append(&mut owed);
         for (layer, index) in due {
             self.events.queue_once(layer, index);
         }
@@ -559,6 +675,7 @@ impl NpcRegistry {
         // Nothing its scene has kept outlives it.
         let layer = Layer::of_mission(running.space, mission);
         self.events.forget_layers(|other| other == layer);
+        self.forget_drops(layer);
         let events = catalog.combat.dungeon_events();
         let tasks = events
             .of_mission(mission)
@@ -611,7 +728,7 @@ impl NpcRegistry {
                 npc.on_orders = (npc.template.is_villager || !fights) && ordered(npc);
                 npc.ai_off |= npc.on_orders;
                 let mut spared = events.missions()[mission].untouchable.iter();
-                npc.untouchable = spared.any(|it| it.key() == npc.template.key);
+                npc.untouchable |= spared.any(|it| it.key() == npc.template.key);
             }
         }
     }
@@ -638,13 +755,23 @@ impl NpcRegistry {
         send(online, &running.members, frame.encode());
     }
 
-    pub(super) fn turn_mission_points(&mut self, mission: usize, id: u32, on: bool) {
+    pub(super) fn turn_mission_points(
+        &mut self,
+        catalog: &RuntimeCatalog,
+        mission: usize,
+        id: u32,
+        on: bool,
+    ) {
+        let rules = &catalog.combat.dungeon_events().missions()[mission];
         if let Some(running) = self.missions.of(mission) {
             if on {
                 running.points.insert(id);
             } else {
                 running.points.remove(&id);
             }
+            let ways = rules.points.iter();
+            let ways = ways.filter(|way| running.points.contains(&way.id));
+            running.passing = ways.map(|way| way.interaction).sum();
         }
     }
 
@@ -655,10 +782,39 @@ impl NpcRegistry {
         mission: usize,
         by: i32,
     ) {
+        let rules = &catalog.combat.dungeon_events().missions()[mission];
         if let Some(running) = self.missions.of(mission) {
+            let by = (f64::from(by) * rules.pace(running.members.len())) as i32;
             let progress = running.progress.saturating_add(by).min(running.limit);
             running.base += progress - running.progress;
             self.set_progress(online, catalog, mission, progress);
+        }
+    }
+
+    /// Brings the progress to where a step wants it, whatever it was.
+    pub(super) fn set_mission_progress(
+        &mut self,
+        online: &Online,
+        catalog: &RuntimeCatalog,
+        mission: usize,
+        progress: i32,
+    ) {
+        if let Some(running) = self.missions.of(mission) {
+            running.base += progress - running.progress;
+            self.set_progress(online, catalog, mission, progress);
+        }
+    }
+
+    /// Notes what the watched NPC `kind` has lost by a step of the scene.
+    pub(super) fn note_health(&mut self, mission: usize, kind: QuestNpc) {
+        let Some(running) = self.missions.of(mission) else {
+            return;
+        };
+        let its = |npc: &&SpawnedNpc| npc.mission == Some(mission) && npc.template.key == kind;
+        let npc = self.npcs.within(running.space).find(its);
+        let mut watched = running.watched.iter_mut();
+        if let Some((npc, watched)) = npc.zip(watched.find(|it| it.npc == kind)) {
+            watched.lost = 1.0 - npc.health_share();
         }
     }
 
@@ -700,9 +856,9 @@ impl NpcRegistry {
         });
     }
 
-    pub(super) fn move_mission_start(&mut self, mission: usize, place: MissionPlace) {
+    pub(super) fn move_mission_start(&mut self, mission: usize, places: Vec<MissionPlace>) {
         if let Some(running) = self.missions.of(mission) {
-            running.start = place;
+            running.start = places;
         }
     }
 
@@ -710,16 +866,16 @@ impl NpcRegistry {
         &mut self,
         online: &mut Online,
         mission: usize,
-        place: MissionPlace,
+        places: &[MissionPlace],
     ) {
         let Some(running) = self.missions.of(mission) else {
             return;
         };
-        running.revive = Some(place);
+        running.revive = places.to_vec();
         for id in &running.members {
             let player = online.players.get_mut(id);
             if let Some(seat) = player.and_then(|player| player.mission.as_mut()) {
-                seat.revive = Some(place);
+                seat.revive = places.to_vec();
             }
         }
     }
@@ -783,7 +939,7 @@ impl NpcRegistry {
 
     /// Where the map leads a player who wants to take part in a mission.
     pub fn way_to_mission(
-        &self,
+        &mut self,
         catalog: &RuntimeCatalog,
         (zone, id): (i32, i32),
         (char_id, level): (i32, i32),
@@ -802,7 +958,10 @@ impl NpcRegistry {
         } else if running.members.len() >= rules.teleport_members as usize {
             Err(MissionRefusal::Full)
         } else {
-            Ok(running.start)
+            let places = running.start.clone();
+            let roll = self.unit_roll() * places.len() as f32;
+            let place = places.get(roll as usize).or(places.first());
+            place.copied().ok_or(MissionRefusal::Gone)
         }
     }
 
@@ -855,4 +1014,4 @@ impl SpawnedNpc {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

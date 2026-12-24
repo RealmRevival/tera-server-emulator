@@ -55,6 +55,25 @@ impl PartyKey {
     }
 }
 
+impl EventRuntime {
+    /// Lets the NPC of `place` come back at a time.
+    pub(in crate::game::npcs) fn bring_back(
+        &mut self,
+        at: Instant,
+        layer: Layer,
+        territory: u32,
+        place: EventTerritoryNpc,
+    ) {
+        self.respawns.push(Respawn {
+            at,
+            layer,
+            territory,
+            place,
+            at_peace: false,
+        });
+    }
+}
+
 impl SpawnedNpc {
     fn body_radius(&self) -> f32 {
         body_radius(&self.template)
@@ -315,7 +334,9 @@ impl NpcRegistry {
         territory: &EventTerritory,
         place: &EventTerritoryNpc,
     ) -> Option<u64> {
-        let (xyz, heading) = if place.random {
+        let (xyz, heading) = if place.random && territory.in_air {
+            self.place_in_the_air(space, territory)
+        } else if place.random {
             self.random_place(space, catalog, territory, place)
         } else if place.formation {
             let shift = self.formation_shift(space, catalog, territory, place);
@@ -339,6 +360,9 @@ impl NpcRegistry {
         npc.event_place = Some(*place);
         npc.event_party = PartyKey::of(npc.layer(), place);
         let id = npc.game_id;
+        if place.interaction != 0 || place.flight != 0 {
+            self.lift(catalog, id, (place, xyz), (Instant::now(), None));
+        }
         // It is there again, so nobody has to bring it back.
         if self.events.encore.is_none()
             && let Some(fallen) = self.events.fallen.get_mut(&space)
@@ -349,6 +373,50 @@ impl NpcRegistry {
             }
         }
         Some(id)
+    }
+
+    /// A place anywhere between the bounds of a territory, with room around it.
+    fn place_in_the_air(
+        &mut self,
+        space: WorldSpace,
+        territory: &EventTerritory,
+    ) -> ([f32; 3], i16) {
+        let there = self.npcs.within(space);
+        let there = there.filter(|npc| npc.alive && npc.event_territory == Some(territory.id));
+        let others: Vec<[f32; 3]> = there.map(|npc| npc.spawn_xyz).collect();
+        let corners = territory.fence.iter();
+        let (low, high) = corners.fold(([f32::MAX; 2], [f32::MIN; 2]), |(low, high), corner| {
+            let least = std::array::from_fn(|axis| low[axis].min(corner[axis]));
+            (
+                least,
+                std::array::from_fn(|axis| high[axis].max(corner[axis])),
+            )
+        });
+        let low = [low[0], low[1], territory.min_z];
+        let high = [high[0], high[1], territory.max_z];
+        let (mut best, mut room) = (low, -1.0);
+        let mut found = 0;
+        for _ in 0..PLACE_TRIES {
+            let xyz =
+                std::array::from_fn(|axis| low[axis] + self.unit_roll() * (high[axis] - low[axis]));
+            if !territory.contains(xyz) || is_underground(space.zone_id(), xyz, territory.max_z) {
+                continue;
+            }
+            let away = |other: &[f32; 3]| {
+                let axes = (0..3).map(|axis| (xyz[axis] - other[axis]).powi(2));
+                axes.sum::<f32>().sqrt()
+            };
+            // The roomiest of a few, where none has all the room it should.
+            let nearest = others.iter().map(away).fold(territory.spacing, f32::min);
+            if nearest > room {
+                (best, room) = (xyz, nearest);
+            }
+            found += 1;
+            if room >= territory.spacing || found >= ROOMY_TRIES {
+                break;
+            }
+        }
+        (best, (self.unit_roll() * 65_536.0) as i32 as u16 as i16)
     }
 
     /// Where a party placed in formation stands, measured from its own places: the same for
@@ -503,6 +571,11 @@ fn starting_point(zone: i32, catalog: &RuntimeCatalog, territory: &EventTerritor
         .or_else(|| nearest(&mut known.iter()).map(|xyz| xyz[2]))
         .unwrap_or((territory.min_z + territory.max_z) / 2.0);
     [x, y, level]
+}
+
+/// Whether the ground is above `xyz`, seen from the height `top`.
+fn is_underground(zone: i32, [x, y, z]: [f32; 3], top: f32) -> bool {
+    terrain::ground_below(zone, [x, y, top]).is_some_and(|ground| ground > z)
 }
 
 /// How far above its shifted height a member of a formation looks for ground.

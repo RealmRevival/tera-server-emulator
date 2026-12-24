@@ -115,7 +115,7 @@ pub struct MissionSeat {
     /// Its map and number.
     pub place: (i32, i32),
     /// Where it lets those who died get up now.
-    pub revive: Option<tera_datacenter::MissionPlace>,
+    pub revive: Vec<tera_datacenter::MissionPlace>,
     /// The abnormalities the scene has given it since the last look.
     pub marks: Vec<u32>,
     /// Points its session has not been told of yet.
@@ -131,7 +131,7 @@ impl MissionSeat {
         Self {
             mission,
             place,
-            revive: None,
+            revive: Vec::new(),
             marks: Vec::new(),
             points: 0,
             part: 0.0,
@@ -541,6 +541,12 @@ pub enum WorkEvent {
     /// The player has earned points in a Guardian Legion mission, given by map and number.
     GuardianPoints {
         mission: (i32, i32),
+        points: i64,
+    },
+    /// A Guardian Legion mission has ended well: the player has earned so many `points` in it,
+    /// for which `reward` may send something by mail.
+    MissionClear {
+        reward: u32,
         points: i64,
     },
     /// A party teammate picked up skill polishing experience for the whole party.

@@ -47,6 +47,7 @@ impl SpawnedNpc {
                 .player_owner
                 .as_ref()
                 .map_or(0, |owner| game_id(owner.char_id)),
+            FlightInteractionType: self.interaction_rule(),
             ..Default::default()
         }
     }
@@ -257,6 +258,7 @@ impl NpcRegistry {
                 on_orders: false,
                 untouchable: false,
                 ordered: None,
+                air: None,
             },
         );
         self.npcs.get_mut(&id)
@@ -325,6 +327,7 @@ impl NpcRegistry {
                 .any(|npc| npc.work_origin.is_some() || npc.player_owner.is_some())
     }
 
+    #[cfg(test)]
     pub fn spawn_near(
         &mut self,
         space: WorldSpace,
@@ -333,6 +336,28 @@ impl NpcRegistry {
         already_visible: &mut HashSet<u64>,
         known: &HashMap<i32, &SavedQuest>,
         who: Applicant,
+    ) -> NpcVisibility {
+        let nothing = HashMap::new();
+        self.spawn_near_but(
+            space,
+            catalog,
+            origin,
+            already_visible,
+            (known, who),
+            &nothing,
+        )
+    }
+
+    /// The same for a player who has taken what some NPCs in the air had for it: those are not
+    /// there for it until the time noted for them.
+    pub fn spawn_near_but(
+        &mut self,
+        space: WorldSpace,
+        catalog: &RuntimeCatalog,
+        origin: [f32; 3],
+        already_visible: &mut HashSet<u64>,
+        (known, who): (&HashMap<i32, &SavedQuest>, Applicant),
+        taken: &HashMap<u64, Instant>,
     ) -> NpcVisibility {
         self.ensure_space(space, catalog);
         let mut result = NpcVisibility::default();
@@ -352,7 +377,8 @@ impl NpcRegistry {
                     Some(result.next_encounter_spawn.map_or(at, |old| old.min(at)));
                 continue;
             }
-            if !viewer.sees(npc) {
+            let taken = taken.get(&npc.game_id).is_some_and(|&until| until > now);
+            if taken || !viewer.sees(npc) {
                 if already_visible.remove(&npc.game_id) {
                     // Quest phases are per viewer. A player leaving a phase must not
                     // interrupt an attack against someone still watching the shared NPC.
@@ -409,6 +435,7 @@ impl NpcRegistry {
                     is_villager: npc.template.is_villager,
                     packet: npc.spawn_packet(),
                     abnormalities: npc.carried(Instant::now(), catalog),
+                    flight: npc.flight_frames(catalog, now),
                 });
             }
         }

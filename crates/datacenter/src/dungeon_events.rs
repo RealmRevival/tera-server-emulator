@@ -20,8 +20,8 @@ const FENCE_DRIFT: f32 = 300.0;
 
 mod missions;
 pub use missions::{
-    FieldMission, GuideChange, MissionGuide, MissionHealth, MissionPlace, MissionPoint,
-    MissionPointToggle, MissionSchedule, NpcSkillOrder,
+    FieldMission, GuideChange, MissionBring, MissionGuide, MissionHealth, MissionPlace,
+    MissionPoint, MissionPointToggle, MissionSchedule, NpcHealthLoss, NpcSkillOrder,
 };
 
 /// One event group of a zone (continent) and the tasks it runs in order.
@@ -109,6 +109,17 @@ pub enum DungeonEventTrigger {
     MissionTimer(u32),
     /// Started when the progress of a mission reaches so many percent (`progress`).
     MissionProgress(u32),
+    /// Started when the number of those who take part in a mission becomes one of
+    /// `min..=max` (`userCountInEvent`).
+    MissionMembers { min: u32, max: u32 },
+    /// Started when the time of a mission is up (`beforeEndEvent`).
+    MissionEnd,
+    /// Started each time a player takes what an NPC of this interaction rule has to give, while
+    /// the flag is set (`npcInteraction`).
+    NpcInteraction { rule: u32, flag: String },
+    /// Started each time players have taken the last that one of these NPCs had to give, while
+    /// the flag is set (`npcDespawn`).
+    NpcGone { npc: EventNpc, flag: String },
     /// Started when a named event gauge comes to satisfy the comparison (`eventGage`).
     EventGauge {
         name: String,
@@ -267,13 +278,23 @@ pub enum DungeonEventAction {
     MissionPoint(MissionPointToggle),
     /// Adds to the progress of a mission, whose whole is 100,000 (`progress`).
     MissionProgress(i32),
+    /// Sets the progress of a mission (`progress` with `change`).
+    MissionProgressTo(i32),
+    /// Takes a share of their HP from the matching NPCs (`changeHp`).
+    LoseHealth(NpcHealthLoss),
+    /// Lets an NPC of the scene let go of another one (`dynamicSpawn`).
+    Bring(MissionBring),
     /// Lets the progress of a mission follow the lost health of an NPC from now on, or leaves it
     /// as it is (`progressType`).
     MissionHealth(MissionHealth),
     /// Where the map leads to a mission from now on (`changePos` of `start`).
     MissionStart(MissionPlace),
+    /// The same with several places, for one at random: x, y, z and the heading.
+    MissionStarts(Vec<[f32; 4]>),
     /// Where the dead of a mission get up from now on (`changePos` of `revive`).
     MissionRevive(MissionPlace),
+    /// The same with several places, for one at random: x, y, z and the heading.
+    MissionRevives(Vec<[f32; 4]>),
     /// Shows those who take part in a mission a line of the client's dialogue sheet
     /// (`eventDialog`).
     Dialog(i32),
@@ -505,6 +526,9 @@ pub struct EventTerritory {
     pub spacing: f32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routes: Vec<EventRoute>,
+    /// Its randomly placed NPCs hang at any height within its bounds (`absoluteFenceZ`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub in_air: bool,
 }
 
 /// The way the NPC of a place walks, once and up to its end (`PatrolList` of the type `oneway`).
@@ -622,6 +646,12 @@ pub struct EventTerritoryNpc {
     /// (`randomSpawnProb`); what the chances leave to one is that nobody does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chance: Option<f32>,
+    /// The rule by which players take what it has to give in passing (`interactionRuleId`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub interaction: u32,
+    /// The way it flies (`flyMoveSequenceId`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub flight: u32,
     /// When it comes back after its death; without it, only another spawn step brings it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub respawn: Option<EventRespawn>,

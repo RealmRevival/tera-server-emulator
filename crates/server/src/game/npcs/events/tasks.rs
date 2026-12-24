@@ -191,7 +191,7 @@ impl NpcRegistry {
             }
             DungeonEventAction::MissionPoint(way) => {
                 if let Some(mission) = mission {
-                    self.turn_mission_points(mission, way.id, way.on);
+                    self.turn_mission_points(catalog, mission, way.id, way.on);
                 }
             }
             DungeonEventAction::MissionProgress(by) => {
@@ -199,6 +199,30 @@ impl NpcRegistry {
                     self.advance_mission(online, catalog, mission, *by);
                 }
             }
+            DungeonEventAction::MissionProgressTo(progress) => {
+                if let Some(mission) = mission {
+                    self.set_mission_progress(online, catalog, mission, *progress);
+                }
+            }
+            DungeonEventAction::LoseHealth(loss) => {
+                let mut dead = Vec::new();
+                for npc in self.npcs.within_mut(space) {
+                    if npc.matches(layer, loss.npc) {
+                        let lost = npc.max_hp as f64 * f64::from(loss.percent) / 100.0;
+                        npc.hp -= lost.round() as i64;
+                        if npc.hp <= 0 {
+                            dead.push(npc.game_id);
+                        }
+                    }
+                }
+                if let Some(mission) = mission {
+                    self.note_health(mission, loss.npc.key());
+                }
+                for id in dead {
+                    self.kill_npc(online, id, None, now);
+                }
+            }
+            DungeonEventAction::Bring(step) => self.queue_drop(layer, step, now),
             DungeonEventAction::MissionHealth(step) => {
                 if let Some(mission) = mission {
                     self.watch_health(online, catalog, mission, step);
@@ -206,12 +230,23 @@ impl NpcRegistry {
             }
             DungeonEventAction::MissionStart(place) => {
                 if let Some(mission) = mission {
-                    self.move_mission_start(mission, *place);
+                    self.move_mission_start(mission, vec![*place]);
                 }
             }
             DungeonEventAction::MissionRevive(place) => {
                 if let Some(mission) = mission {
-                    self.move_mission_revive(online, mission, *place);
+                    self.move_mission_revive(online, mission, &[*place]);
+                }
+            }
+            DungeonEventAction::MissionStarts(places) => {
+                if let Some(mission) = mission {
+                    self.move_mission_start(mission, places.iter().map(place_of).collect());
+                }
+            }
+            DungeonEventAction::MissionRevives(places) => {
+                if let Some(mission) = mission {
+                    let places: Vec<_> = places.iter().map(place_of).collect();
+                    self.move_mission_revive(online, mission, &places);
                 }
             }
             DungeonEventAction::Dialog(id) => {
@@ -387,6 +422,15 @@ impl SpawnedNpc {
             self.drop_attack();
             self.next_attack_at = None;
         }
+    }
+}
+
+fn place_of(&[x, y, z, heading]: &[f32; 4]) -> tera_datacenter::MissionPlace {
+    tera_datacenter::MissionPlace {
+        x,
+        y,
+        z,
+        heading: heading as i16,
     }
 }
 

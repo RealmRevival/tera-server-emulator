@@ -46,6 +46,7 @@ pub use cache::{
 };
 pub use cache::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recipients};
 pub use cache::{Conversion, Cube, Cubes, Refiner};
+pub use cache::{FlightMove, FlightNeed, FlightPosition, NpcFlight, NpcInteraction};
 pub use cache::{Material, Recipe};
 
 pub use cache::{EpEffect, EpLevel, EpOwner, EpPage, EpPerk, EpPerkLevel, EpSystem};
@@ -76,8 +77,8 @@ pub use dungeon_events::{
     GaugeCompare, NpcHpTrigger, QuestStep, gauge_key,
 };
 pub use dungeon_events::{
-    FieldMission, GuideChange, MissionGuide, MissionHealth, MissionPlace, MissionPoint,
-    MissionPointToggle, MissionSchedule, NpcSkillOrder,
+    FieldMission, GuideChange, MissionBring, MissionGuide, MissionHealth, MissionPlace,
+    MissionPoint, MissionPointToggle, MissionSchedule, NpcHealthLoss, NpcSkillOrder,
 };
 pub use dynamic_geo::{DynamicGeo, GeoDoor, GeoShuttle, ShuttleStop};
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};

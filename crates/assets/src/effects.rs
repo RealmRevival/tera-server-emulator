@@ -61,6 +61,8 @@ pub enum AbnormalityEffectType {
     QuestGold = 41,
     /// Reputation points, but not those of battlegrounds.
     Reputation = 42,
+    /// How fast its holder flies, as a multiple of what its mount does.
+    FlightSpeed = 44,
     /// Lowers attack speed through the same stat as 24.
     AttackSpeedCut = 45,
     /// Skill polishing experience. The client data repeats it once for each source.
@@ -185,6 +187,8 @@ pub enum AbnormalityEffectType {
     SkillCooldownReset = 261,
     /// Class resource when it ends.
     StaminaOnEnd = 262,
+    /// Falls cost its holder nothing.
+    FallImmunity = 278,
     /// Brings the abnormality named by its value along with this one.
     Companion = 264,
     /// Class resource the holder gets when it begins.
@@ -282,6 +286,7 @@ impl AbnormalityEffectType {
         Self::MonsterGold,
         Self::QuestGold,
         Self::Reputation,
+        Self::FlightSpeed,
         Self::AttackSpeedCut,
         Self::PolishingExp,
         Self::PeriodicHpChange,
@@ -342,6 +347,7 @@ impl AbnormalityEffectType {
         Self::SkillCooldownReset,
         Self::StaminaOnEnd,
         Self::Companion,
+        Self::FallImmunity,
         Self::StaminaGain,
         Self::FreeNoctenium,
         Self::BlocksWithSkills,
@@ -406,6 +412,7 @@ impl AbnormalityEffectType {
             40 => Some(Self::MonsterGold),
             41 => Some(Self::QuestGold),
             42 => Some(Self::Reputation),
+            44 => Some(Self::FlightSpeed),
             45 => Some(Self::AttackSpeedCut),
             47 => Some(Self::PolishingExp),
             51 => Some(Self::PeriodicHpChange),
@@ -466,6 +473,7 @@ impl AbnormalityEffectType {
             261 => Some(Self::SkillCooldownReset),
             262 => Some(Self::StaminaOnEnd),
             264 => Some(Self::Companion),
+            278 => Some(Self::FallImmunity),
             280 => Some(Self::StaminaGain),
             282 => Some(Self::FreeNoctenium),
             283 => Some(Self::BlocksWithSkills),
@@ -536,6 +544,7 @@ impl AbnormalityEffectType {
             Self::MonsterGold => "MonsterGold",
             Self::QuestGold => "QuestGold",
             Self::Reputation => "Reputation",
+            Self::FlightSpeed => "FlightSpeed",
             Self::AttackSpeedCut => "AttackSpeedCut",
             Self::PolishingExp => "PolishingExp",
             Self::PeriodicHpChange => "PeriodicHpChange",
@@ -596,6 +605,7 @@ impl AbnormalityEffectType {
             Self::SkillCooldownReset => "SkillCooldownReset",
             Self::StaminaOnEnd => "StaminaOnEnd",
             Self::Companion => "Companion",
+            Self::FallImmunity => "FallImmunity",
             Self::StaminaGain => "StaminaGain",
             Self::FreeNoctenium => "FreeNoctenium",
             Self::BlocksWithSkills => "BlocksWithSkills",
@@ -649,6 +659,8 @@ impl AbnormalityEffectType {
                 | Self::MonsterCritPower
                 | Self::Threat
                 | Self::AttackSpeed
+                | Self::FlightSpeed
+                | Self::FallImmunity
                 | Self::AttackSpeedCut
                 | Self::DamageTaken
                 | Self::HealReceived

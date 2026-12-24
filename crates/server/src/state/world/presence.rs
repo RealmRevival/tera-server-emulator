@@ -137,12 +137,16 @@ impl Visit {
         WorldSpace::for_player(&self.online.lock(), self.state.zone, self.character().Id)
     }
 
-    /// The map and place where the Guardian Legion mission it takes part in lets it get up.
+    /// The map and place where the Guardian Legion mission it takes part in lets it get up: one
+    /// of several at random.
     pub(crate) fn mission_revive(&self) -> Option<(i32, tera_datacenter::MissionPlace)> {
         let online = self.online.lock();
         let player = online.players.get(&self.character().Id)?;
         let seat = player.mission.as_ref()?;
-        Some((seat.place.0, seat.revive?))
+        let last = seat.revive.len().checked_sub(1)?;
+        let mut dice = crate::damage::SplitMix(getrandom::u64().unwrap_or_default());
+        let place = seat.revive[crate::damage::Roll::between(&mut dice, 0, last as i32) as usize];
+        Some((seat.place.0, place))
     }
 
     /// Whether the character is in the copy of a dungeon that belongs to its matched party.

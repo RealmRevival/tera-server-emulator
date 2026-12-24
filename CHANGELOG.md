@@ -93,6 +93,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - After an option scroll you can take the draw back once, until you store, trade or send the item.
 - Neophyte Resuscitation: whoever dies in one of 88 dungeons can get up on the spot for gold, with all HP and MP, a battle elixir and five seconds of invincibility.
 - Monsters come into Shore Hold: defeating the pirate and the Seashore Turtle brings your team 400 and 800 points and an effect. Whoever gets up at the base is protected for 15 seconds.
+- Fly for the Guardian Legion: in "The Rhapsody of Wind and Fire" up to 50 riders on winged mounts collect eggs in the air, shoot ghosts with their colour and chase the sky whales. Enough points bring a mail at the end.
+- Food and effects that make mounts fly faster work, and nobody is disconnected for the speed; whoever is protected from falls takes no harm.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

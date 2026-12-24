@@ -189,6 +189,16 @@ impl RuntimeCatalog {
             vanguard: read_json(&directory.join("vanguard.json"))?,
             adventure_coins: read_json(&directory.join("adventure_coins.json"))?,
             reputations: read_json(&directory.join("reputations.json"))?,
+            npc_interactions: read_json::<Vec<super::NpcInteraction>>(
+                &directory.join("npc_interactions.json"),
+            )?
+            .into_iter()
+            .map(|rule| (rule.id, rule))
+            .collect(),
+            npc_flights: read_json::<Vec<super::NpcFlight>>(&directory.join("npc_flights.json"))?
+                .into_iter()
+                .map(|flight| (flight.id, flight))
+                .collect(),
             open_requests: Default::default(),
             skills_to_hit_with: Default::default(),
             requested: Default::default(),

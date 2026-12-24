@@ -138,9 +138,11 @@ impl Flying {
         if self.state == State::Soaring(DESCENT) {
             self.spent += (wings.cost - wings.descent_cost) * leg.seconds;
         }
-        let beyond = (leg.way - boosted * wings.speed * TOLERANCE).max(0.0);
+        // Food and scenes make a mount faster than it is, with and without a boost.
+        let share = share.max(1.0);
+        let beyond = (leg.way - boosted * wings.speed * share * TOLERANCE).max(0.0);
         let missing = self.level.take(beyond, holds(pace));
-        let faster = wings.speed - wings.level_speed;
+        let faster = (wings.speed - wings.level_speed) * share;
         if missing > 0.0 && faster > 0.0 {
             self.spent += missing * wings.boost_cost / faster;
         }
@@ -203,11 +205,15 @@ impl Visit {
             .map(|speed| speed + more)
     }
 
-    /// The speed the player may have. What slows the rider on the ground slows it in the air.
-    pub(super) fn pace(&self, in_the_air: bool) -> f32 {
+    /// The speed the player may have. What slows the rider on the ground slows it in the air, and
+    /// some food and scenes make it fly faster.
+    pub(crate) fn pace(&self, in_the_air: bool) -> f32 {
         let run = self.run_speed();
         match self.mount().and_then(|it| Some((it.speed, it.wings?))) {
-            Some((speed, wings)) if in_the_air => wings.speed * run / (speed as f32).max(1.0),
+            Some((speed, wings)) if in_the_air => {
+                let faster = self.stat_sheet().get(Stat::FlightSpeed).max(0.0) as f32;
+                wings.speed * faster * run / (speed as f32).max(1.0)
+            }
             _ => run,
         }
     }
@@ -515,6 +521,23 @@ impl Visit {
         Ok((true, vec![self.energy_left(&wings)?]))
     }
 
+    /// Gives a rider energy, or takes some if it is less than nothing. One whose energy had ended
+    /// flies on.
+    pub(crate) fn feed_wings(&mut self, energy: f32) -> io::Result<Vec<Vec<u8>>> {
+        let Some(wings) = self.wings() else {
+            return Ok(Vec::new());
+        };
+        self.settle_energy();
+        self.flying.spent = (self.flying.spent - energy).max(0.0);
+        self.flying
+            .runs_dry(&wings, self.state.xyz[2], Instant::now());
+        if self.flying.spent < wings.energy {
+            self.flying.empty = None;
+            self.flying.exhausted = false;
+        }
+        Ok(vec![self.energy_left(&wings)?])
+    }
+
     /// Shows the player's flight to everyone near, also to those it only now comes near.
     pub(super) fn show_soaring(&self, flight: Vec<u8>) -> io::Result<()> {
         let id = self.character().Id;
@@ -637,7 +660,7 @@ impl Visit {
         let State::Falling { top, .. } = self.flying.state else {
             return hp;
         };
-        if hp <= 0 {
+        if hp <= 0 || self.carries(tera_assets::effects::AbnormalityEffectType::FallImmunity) {
             return hp;
         }
         (hp - movement::fall_cost(top - self.ground_place()[2], max_hp)).max(1)

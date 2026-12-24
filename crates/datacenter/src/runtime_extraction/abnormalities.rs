@@ -458,6 +458,7 @@ impl Abnormality {
                     | Effect::AttackSpeed
                     | Effect::AttackSpeedCut
                     | Effect::SkillMoveRate
+                    | Effect::FlightSpeed
                     | Effect::MoveSpeed
                     | Effect::CombatMoveSpeed
                     | Effect::MoveSpeedPercent

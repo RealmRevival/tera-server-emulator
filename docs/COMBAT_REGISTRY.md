@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 105/213 | 13434/15151 effect rows | `█████████████████░░░` 88% |
+| Abnormality effects | 107/213 | 13458/15151 effect rows | `█████████████████░░░` 88% |
 | Passivity effects | 130/154 | 24177/24263 passivities | `███████████████████░` 99% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **107** / 213 total authored types (120 catalogued in `AbnormalityEffectType`).
+Implemented: **109** / 213 total authored types (122 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -48,6 +48,7 @@ Implemented: **107** / 213 total authored types (120 catalogued in `AbnormalityE
 | `40` | `MonsterGold` | Implemented |
 | `41` | `QuestGold` | Implemented |
 | `42` | `Reputation` | Implemented |
+| `44` | `FlightSpeed` | Implemented |
 | `45` | `AttackSpeedCut` | Implemented |
 | `47` | `PolishingExp` | Implemented |
 | `51` | `PeriodicHpChange` | Implemented |
@@ -108,6 +109,7 @@ Implemented: **107** / 213 total authored types (120 catalogued in `AbnormalityE
 | `261` | `SkillCooldownReset` | Implemented |
 | `262` | `StaminaOnEnd` | Implemented |
 | `264` | `Companion` | Implemented |
+| `278` | `FallImmunity` | Implemented |
 | `280` | `StaminaGain` | Implemented |
 | `282` | `FreeNoctenium` | Implemented |
 | `283` | `BlocksWithSkills` | Implemented |

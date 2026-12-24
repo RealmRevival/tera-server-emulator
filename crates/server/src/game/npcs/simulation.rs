@@ -149,6 +149,10 @@ impl NpcRegistry {
         let mut refreshed = HashSet::new();
         let mut shares = Vec::new();
         for npc in npcs.awake_mut() {
+            // Its scene moves it.
+            if npc.is_airborne() {
+                continue;
+            }
             if let Some(act) = npc.last_act {
                 let runs = if act == LastAct::Runs {
                     npc.advance_attack(

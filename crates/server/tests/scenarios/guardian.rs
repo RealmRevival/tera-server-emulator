@@ -374,3 +374,191 @@ async fn the_map_leads_to_a_running_mission_but_not_out_of_a_dungeon() {
     drop((alice, boris));
     world.end().await;
 }
+
+/// Five green eggs hang in a row in the air, and a red ghost behind them. The points count four
+/// times, so that they are enough for the mail.
+fn sky() -> Setup {
+    let [x, y, z] = MIDDLE;
+    let egg = |place: u8| {
+        let (x, z) = (x + 150.0 * f32::from(place), z + 300.0);
+        format!(
+            r#"{{"npc":{{"huntingZoneId":630,"templateId":2000}},"x":{x:?},"y":{y:?},"z":{z:?},
+                "interaction":100}}"#
+        )
+    };
+    let eggs: Vec<String> = (1..=5).map(egg).collect();
+    let (ghost, high) = (x + 900.0, z + 300.0);
+    let content = format!(
+        r#"{{"fieldMissions":[{{"zoneId":5,"id":2,"kind":1,"area":70,"minLevel":65,"maxLevel":70,
+            "members":50,"teleportMembers":40,"lastsS":60,"staysS":30,"clearReward":70030201,
+            "schedule":{{"group":1,"place":0,"places":1,"everyS":990,"firstS":31536000}},
+            "start":{{"x":{x:?},"y":{y:?},"z":{z:?}}},
+            "points":[{{"id":1,"interaction":4.0}}],
+            "events":[
+                {{"zoneId":5,"trigger":"initialize","tasks":[
+                    {{"action":{{"missionPoint":{{"id":1,"on":true}}}}}},
+                    {{"action":{{"spawn":71}}}}]}},
+                {{"zoneId":5,"trigger":{{"npcGone":{{"npc":{{"huntingZoneId":630,"templateId":2104}},
+                    "flag":""}}}},"tasks":[{{"action":{{"missionProgress":100000}}}}]}}],
+            "territories":[
+                {{"id":70,"fence":[[{:?},{:?}],[{:?},{:?}],[{:?},{:?}],[{:?},{:?}]],
+                    "minZ":-9000.0,"maxZ":9000.0,"eventOnly":true}},
+                {{"id":71,"eventOnly":true,"npcs":[{},
+                    {{"npc":{{"huntingZoneId":630,"templateId":2104}},"x":{ghost:?},"y":{y:?},
+                        "z":{high:?},"interaction":201,"flight":63}}]}}]}}]}}"#,
+        x - 2_000.0,
+        y - 2_000.0,
+        x + 2_000.0,
+        y - 2_000.0,
+        x + 2_000.0,
+        y + 2_000.0,
+        x - 2_000.0,
+        y + 2_000.0,
+        eggs.join(",")
+    );
+    Setup::new()
+        .level(65)
+        .file("item_use.json", riding::books(1_000_000.0))
+        .file(
+            "abnormalities.json",
+            format!(
+                r#"[{{"Id":{},"DurationMs":2147483647,"IsBuff":true,"Kind":48010,"Infinite":true}},
+                {{"Id":630400,"DurationMs":60000,"IsBuff":true,"Kind":999,"Level":1,
+                    "StackTriggers":[{{"AbnormalityId":630410,"Threshold":5,"Method":0}}]}},
+                {{"Id":630410,"DurationMs":60000,"IsBuff":true,"Kind":1001,"Level":1}},
+                {{"Id":630515,"DurationMs":100,"IsBuff":true,"Kind":1001,"Level":99}}]"#,
+                riding::SOARING
+            ),
+        )
+        .file(
+            "npc_interactions.json",
+            r#"[{"Id":100,"Points":1250,"Distance":100.0,"IntervalMs":10000,"InMission":true,"Flight":"Moving"},
+                {"Id":201,"Points":10000,"Distance":500.0,"IntervalMs":1000,"Needs":630410,"InMission":true,"Flight":"Flying"}]"#,
+        )
+        .file(
+            "npc_flights.json",
+            r#"[{"Id":63,"Repeats":true,"Moves":[{"Accel":[0.0,0.0,0.0],"Limit":[0.0,0.0,0.0],"Seconds":30.0}]}]"#,
+        )
+        .file(
+            "npcs.tsv",
+            "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n\
+             630\t2000\t6310001\t59\t5\t2\t0\tEgg\n\
+             630\t2104\t6300002\t59\t1000000000\t10\t0\tGhost\n\
+             5\t7\t51\t60\t4000\t1\t1\tNeighbour\n",
+        )
+        .file(
+            "spawns.tsv",
+            "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+             5\t5\t7\t18780\t1253\t-4410\n",
+        )
+        .file("content.json", content)
+}
+
+/// The NPCs of a kind that the client has been told of.
+fn sights(frames: &[Vec<u8>], template: u32) -> Vec<S_SPAWN_NPC> {
+    let mut there = all::<S_SPAWN_NPC>(frames);
+    there.retain(|npc| npc.TemplateId == template);
+    there.sort_by(|a, b| a.X.total_cmp(&b.X));
+    there
+}
+
+async fn pass(client: &mut TestClient, npc: &S_SPAWN_NPC, [x, y, z]: [f32; 3]) -> Vec<Vec<u8>> {
+    let request = C_TRY_NPC_INTERACTION {
+        Npc: npc.GameId,
+        X: x,
+        Y: y,
+        Z: z,
+    };
+    ask(client, request).await
+}
+
+#[tokio::test]
+async fn riders_collect_eggs_in_the_air_and_shoot_a_ghost_with_their_colour() {
+    let world = sky().host(2).await;
+    let book = (riding::WINGS_BOOK, 1);
+    world.db.lock().exchange(1, &[book], 0).unwrap().unwrap();
+    let (mut alice, _) = enter(&world, 1).await;
+    let (mut boris, _) = enter(&world, 2).await;
+    riding::read(&mut alice, riding::WINGS_BOOK).await;
+    go(&mut alice, 5, MIDDLE).await;
+    go(&mut boris, 5, MIDDLE).await;
+    let frames = play(&mut alice, 3).await;
+    assert_eq!(all::<S_FIELD_EVENT_ON_ENTER>(&frames)[0].Kind, 1);
+    let (eggs, ghosts) = (sights(&frames, 2_000), sights(&frames, 2_104));
+    assert_eq!((eggs.len(), ghosts.len()), (5, 1));
+    assert!(eggs.iter().all(|egg| egg.FlightInteractionType == 100));
+    let flights = all::<S_SET_FLY_MOVE_INFO>(&frames);
+    assert_eq!((flights.len(), flights[0].Npc), (1, ghosts[0].GameId));
+    assert_eq!((flights[0].Flight, flights[0].Starts.len()), (63, 1));
+    let asked = C_REQUEST_FLY_MOVE_INFO {
+        Npc: ghosts[0].GameId,
+    };
+    let now = all::<S_CURR_FLY_MOVE_INFO>(&ask(&mut alice, asked).await);
+    assert_eq!((now[0].Npc, now[0].X), (ghosts[0].GameId, ghosts[0].X));
+    boris.frames_so_far().await;
+
+    // Without wings nobody takes anything.
+    let result = |frames: &[Vec<u8>]| {
+        let results = all::<S_INTERACTION_RESULT>(frames);
+        (results[0].Taken, results[0].Result)
+    };
+    assert_eq!(
+        result(&pass(&mut boris, &eggs[0], MIDDLE).await),
+        (false, 3)
+    );
+
+    riding::ride(&mut alice, riding::WINGS).await;
+    riding::until(&mut alice, opcode::S_MOUNT_VEHICLE).await;
+    let [x, y, z] = MIDDLE;
+    let mut at = [x, y, z + 300.0];
+    riding::fly_to(&mut alice, MIDDLE, at).await;
+    alice.frames_so_far().await;
+    assert_eq!(result(&pass(&mut alice, &ghosts[0], at).await), (false, 5));
+    for (count, egg) in (1..).zip(&eggs) {
+        let to = [egg.X, egg.Y, egg.Z];
+        riding::fly_to(&mut alice, at, to).await;
+        at = to;
+        let mut frames = pass(&mut alice, egg, at).await;
+        assert_eq!(result(&frames), (true, 0));
+        let row = &all::<S_NPC_INTERACTION_COMBO_INFO>(&frames)[0];
+        let extra = 125 * (i64::from(count) - 1);
+        assert_eq!((row.Count, row.Points, row.Extra), (count, 1_250, extra));
+        assert_eq!(all::<S_PLAYER_CHANGE_FLIGHT_ENERGY>(&frames).len(), 1);
+        // The same egg is gone for her until it is back.
+        frames.extend(pass(&mut alice, egg, at).await);
+        assert_eq!(all::<S_INTERACTION_RESULT>(&frames)[1].Result, 6);
+    }
+    let to = [at[0] + 50.0, at[1], at[2]];
+    riding::fly_to(&mut alice, at, to).await;
+    let frames = alice.frames_so_far().await;
+    let gone = all::<S_DESPAWN_NPC>(&frames);
+    assert!(gone.iter().any(|npc| npc.GameId == eggs[4].GameId));
+
+    let frames = pass(&mut alice, &ghosts[0], to).await;
+    assert_eq!(result(&frames), (true, 0));
+    let begun = all::<S_ABNORMALITY_BEGIN>(&frames);
+    assert!(begun.iter().any(|it| it.Id == 630_515));
+    let ended = all::<S_ABNORMALITY_END>(&frames);
+    assert!(ended.iter().any(|it| it.Id == 630_410));
+    let frames = frames_within(&mut alice, Duration::from_secs(3)).await;
+    // Five eggs with 1,250 for the row, and the ghost.
+    assert_eq!(last(&frames).0, 4 * (5 * 1_250 + 1_250 + 10_000));
+    assert!(says(&frames, "SMT_FIELD_EVENT_COMPLETE"));
+
+    // Whoever only watched sees the eggs all the time, but the ghost is gone for everybody.
+    let frames = boris.frames_so_far().await;
+    let gone = all::<S_DESPAWN_NPC>(&frames);
+    assert!(gone.iter().any(|npc| npc.GameId == ghosts[0].GameId));
+    assert!(
+        gone.iter()
+            .all(|npc| eggs.iter().all(|egg| egg.GameId != npc.GameId))
+    );
+
+    // At the end she finds something in her mail, and he does not.
+    let frames = frames_within(&mut alice, Duration::from_secs(60)).await;
+    assert!(says(&frames, "SMT_FIELD_EVENT_CLEAR_REWARD_SENT"));
+    let mails = |id| world.db.lock().list_parcels(id).unwrap().len();
+    assert_eq!((mails(1), mails(2)), (1, 0));
+    drop((alice, boris));
+    world.end().await;
+}

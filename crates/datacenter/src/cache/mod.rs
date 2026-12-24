@@ -43,6 +43,7 @@ mod companions;
 mod conversions;
 mod crests;
 mod cubes;
+mod flights;
 mod quests;
 mod reach;
 mod recipes;
@@ -75,6 +76,7 @@ pub use dungeon_matching::{
     ClassRole, Composition, DungeonMatching, MatchRole, MatchedDungeon, RoleCounts,
 };
 pub use ep::{EpEffect, EpLevel, EpOwner, EpPage, EpPerk, EpPerkLevel, EpSystem};
+pub use flights::{FlightMove, FlightNeed, FlightPosition, NpcFlight, NpcInteraction};
 pub(crate) use gear::{
     EnchantEffect, EnchantProfile, EquipmentSet, GearStat, PassivityPool, SetEffect, StatRate,
 };
@@ -404,6 +406,8 @@ pub struct RuntimeCatalog {
     vanguard: VanguardRules,
     pub adventure_coins: AdventureCoins,
     reputations: Vec<Reputation>,
+    npc_interactions: HashMap<u32, NpcInteraction>,
+    npc_flights: HashMap<u32, NpcFlight>,
     /// See [`RuntimeCatalog::open_requests`], by place; worked out on first use.
     open_requests: std::sync::OnceLock<Vec<usize>>,
     /// The skills that tasks ask to hit somebody with.

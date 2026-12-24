@@ -4,10 +4,10 @@
 use super::*;
 
 const HORSE_BOOK: u32 = 70;
-const WINGS_BOOK: u32 = 71_002;
+pub const WINGS_BOOK: u32 = 71_002;
 const HORSE: u32 = 111_110;
-const WINGS: u32 = 117_003;
-const SOARING: u32 = 3_000_012;
+pub const WINGS: u32 = 117_003;
+pub const SOARING: u32 = 3_000_012;
 
 /// A world with both books and one villager far off, and with the movement checks players have.
 /// The winged mount has energy for a second and a half.
@@ -16,7 +16,7 @@ async fn stable(dir: &tempfile::TempDir, level: i32) -> (Database, std::net::Soc
 }
 
 /// Both books. The winged mount has so much energy.
-fn books(energy: f32) -> String {
+pub fn books(energy: f32) -> String {
     format!(
         r#"[{{"TemplateId":{HORSE_BOOK},"Category":"skillbook","LinkSkillId":{HORSE},"VehicleId":1,
             "Mount":{{"Speed":250}},"RequiredLevel":11}},
@@ -66,7 +66,7 @@ async fn stable_with(
 }
 
 /// Flies at 500 a second to `to`, away from `from`, with ten reports a second.
-async fn fly_to(client: &mut TestClient, from: [f32; 3], to: [f32; 3]) {
+pub async fn fly_to(client: &mut TestClient, from: [f32; 3], to: [f32; 3]) {
     let way = (0..3).map(|axis| (to[axis] - from[axis]).powi(2));
     let steps = (way.sum::<f32>().sqrt() / 50.0).ceil();
     for step in 1..=steps as i32 {
@@ -93,7 +93,7 @@ async fn riders(dir: &tempfile::TempDir, level: i32) -> (Database, TestClient, T
     (db, alice, boris)
 }
 
-async fn read(client: &mut TestClient, book: u32) {
+pub async fn read(client: &mut TestClient, book: u32) {
     client
         .send(C_USE_ITEM {
             OwnerId: player_game_id(1),
@@ -104,7 +104,7 @@ async fn read(client: &mut TestClient, book: u32) {
         .await;
 }
 
-async fn ride(client: &mut TestClient, skill: u32) {
+pub async fn ride(client: &mut TestClient, skill: u32) {
     client
         .send(C_START_SKILL {
             SkillId: (1 << 28) | u64::from(skill),
@@ -113,7 +113,7 @@ async fn ride(client: &mut TestClient, skill: u32) {
         .await;
 }
 
-async fn until(client: &mut TestClient, code: u16) {
+pub async fn until(client: &mut TestClient, code: u16) {
     while field_u16(&client.read().await, 2).unwrap() != code {}
 }
 
@@ -262,7 +262,8 @@ async fn who_leaves_the_saddle_in_the_air_falls_and_a_journey_ends_the_flight() 
 #[tokio::test]
 async fn whoever_comes_near_sees_the_mount_and_the_flight() {
     let dir = tempfile::tempdir().unwrap();
-    let (_db, address) = stable(&dir, 11).await;
+    // So much energy that she still flies when Boris is there, however long that takes.
+    let (_db, address) = stable_with(&dir, 11, 100_000.0).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let [x, y, z] = [alice.entry.X, alice.entry.Y, alice.entry.Z];
     read(&mut alice, WINGS_BOOK).await;

@@ -499,7 +499,8 @@ impl Visit {
     pub(super) fn pay_fall(&mut self, height: f32) -> io::Result<Vec<Vec<u8>>> {
         let mut vitals = self.vitals();
         let damage = fall_cost(height, vitals.max_hp);
-        if damage <= 0 || vitals.hp <= 0 {
+        let spared = self.carries(tera_assets::effects::AbnormalityEffectType::FallImmunity);
+        if damage <= 0 || vitals.hp <= 0 || spared {
             return Ok(Vec::new());
         }
         let softer = self

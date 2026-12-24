@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 31, manifest.service_tables.len())?;
+    count("service tables", 33, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("inventory_expansion", "inventory_expansion.json", "Id"),
         ("flight_paths", "flight_paths.json", "Id"),
@@ -171,6 +171,25 @@ pub(super) fn check(
     let mut keys = Keys::new();
     for reputation in &known {
         reputations.unique(&mut keys, id(reputation.id))?;
+    }
+    let flights = service(directory, manifest, "npc_flights", "npc_flights.json")?;
+    let known: Vec<crate::NpcFlight> = read_json(directory, flights.name)?;
+    flights.count(known.len())?;
+    let mut keys = Keys::new();
+    for flight in &known {
+        flights.unique(&mut keys, id(flight.id))?;
+    }
+    let interactions = service(
+        directory,
+        manifest,
+        "npc_interactions",
+        "npc_interactions.json",
+    )?;
+    let known: Vec<crate::NpcInteraction> = read_json(directory, interactions.name)?;
+    interactions.count(known.len())?;
+    let mut keys = Keys::new();
+    for rule in &known {
+        interactions.unique(&mut keys, id(rule.id))?;
     }
     let vanguard = service(directory, manifest, "vanguard", "vanguard.json")?;
     let known: crate::VanguardRules = read_json(directory, vanguard.name)?;
