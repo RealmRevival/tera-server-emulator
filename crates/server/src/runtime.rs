@@ -332,6 +332,12 @@ async fn run(
         players.clone(),
         closing.subscribe(),
     ));
+    let guild_task = tokio::spawn(handlers::guild::quests::sweep(
+        db.clone(),
+        players.clone(),
+        catalog.clone(),
+        closing.subscribe(),
+    ));
     let mut sessions = JoinSet::new();
     let mut outcome = Ok(());
     let mut accepted = 0;
@@ -414,6 +420,7 @@ async fn run(
         tracing::warn!(?report, "Session shutdown incomplete");
     }
     let _ = report_task.await;
+    let _ = guild_task.await;
     let _ = mail_task.await;
     let _ = broker_task.await;
     if let Some(path) = fallback_path {

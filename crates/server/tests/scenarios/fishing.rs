@@ -304,6 +304,32 @@ async fn a_fish_is_caught_without_the_player() {
 }
 
 #[tokio::test]
+async fn a_fish_counts_for_the_quest_of_the_guild() {
+    let mut scene = scene((0.0, 0.0), false, 2).await;
+    let sql = rusqlite::Connection::open(scene._temp.path().join("test.db")).unwrap();
+    sql.execute_batch(
+        "INSERT INTO guilds(id, name, name_key, leader_id, founded) VALUES (7, 'Fishers', 'fishers', 1, 5);
+         INSERT INTO guild_ranks(guild_id, id, name) VALUES (7, 1, 'Master');
+         INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES (1, 7, 1);",
+    )
+    .unwrap();
+    // The session learns of its guild at the login.
+    drop(scene.alice);
+    scene.alice = TestClient::connect(scene.address, "first", 1).await;
+    let now = scene.db.lock().clock().now();
+    let accepted = scene.db.lock().accept_guild_quest(1, 10_004, |_| 0, now);
+    assert_eq!(accepted.unwrap(), Ok(7));
+    scene.cast().await;
+    let status = scene
+        .alice
+        .receive_next::<S_UPDATE_GUILD_QUEST_STATUS>()
+        .await;
+    assert_eq!((status.QuestId, status.Status), (10_004, 1));
+    assert_eq!((status.Goals[0].Value, status.Goals[0].Goal), (1, 50));
+    scene.end().await;
+}
+
+#[tokio::test]
 async fn the_minigame_decides_and_nobody_wins_it_at_once() {
     let mut scene = scene((0.0, 1.0), false, 1).await;
     // Before the bite there is nothing to play for.

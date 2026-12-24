@@ -6,7 +6,7 @@
 mod founding;
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeSet, HashMap, VecDeque},
     io,
     sync::{
         Arc,
@@ -36,6 +36,10 @@ const WAITING_LIMIT: usize = 1_024;
 /// on the way (an emulator choice).
 const PICTURE_PAUSE: Duration = Duration::from_millis(50);
 const PICTURES_AT_ONCE: u32 = 100;
+/// The time between two changes to guild quests of a player (an emulator choice).
+const QUEST_PAUSE: Duration = Duration::from_millis(500);
+/// Monsters remembered whose death has counted.
+const COUNTED: usize = 256;
 
 /// A logged-in character. It stays through travel, when the player is in no zone.
 struct Session {
@@ -52,6 +56,10 @@ struct Session {
     search: GuildSearch,
     /// When its last search was answered.
     searched: Option<tokio::time::Instant>,
+    /// Guild quests it does not want to see beside the map.
+    hidden: BTreeSet<i32>,
+    /// When it last changed something about the quests.
+    acted: Option<Instant>,
     /// The skills of its guild are others now, or the guild itself; the session looks at it.
     perks_changed: Arc<AtomicBool>,
     /// Up to when the pictures it asked for would have kept a client busy.
@@ -85,6 +93,9 @@ impl Session {
 pub struct Guilds {
     sessions: HashMap<i32, Session>,
     foundings: founding::Foundings,
+    /// The last monsters whose death counted for guild quests: a scripted death is told to
+    /// everybody who fought.
+    counted: VecDeque<u64>,
 }
 
 impl Guilds {
@@ -108,6 +119,8 @@ impl Guilds {
                 search: GuildSearch::default(),
                 searched: None,
                 pictures: Instant::now(),
+                hidden: BTreeSet::new(),
+                acted: None,
                 perks_changed: perks_changed.clone(),
             },
         );
@@ -151,6 +164,46 @@ impl Guilds {
         if let Some(session) = self.sessions.get_mut(&id) {
             session.searched = Some(tokio::time::Instant::now());
         }
+    }
+
+    /// Whether the character may change something about the quests of its guild again.
+    pub(crate) fn may_act(&mut self, id: i32) -> bool {
+        let Some(session) = self.sessions.get_mut(&id) else {
+            return false;
+        };
+        let now = Instant::now();
+        let may = session.acted.is_none_or(|last| now >= last + QUEST_PAUSE);
+        if may {
+            session.acted = Some(now);
+        }
+        may
+    }
+
+    pub(crate) fn watch_quest(&mut self, id: i32, quest: i32, shown: bool) {
+        if let Some(session) = self.sessions.get_mut(&id) {
+            if shown {
+                session.hidden.remove(&quest);
+            } else {
+                session.hidden.insert(quest);
+            }
+        }
+    }
+
+    pub(crate) fn hidden_quests(&self, id: i32) -> BTreeSet<i32> {
+        let session = self.sessions.get(&id);
+        session.map_or_else(BTreeSet::new, |session| session.hidden.clone())
+    }
+
+    /// Whether the death of `npc` has not counted for guild quests yet.
+    pub(crate) fn first_death(&mut self, npc: u64) -> bool {
+        if self.counted.contains(&npc) {
+            return false;
+        }
+        if self.counted.len() == COUNTED {
+            self.counted.pop_front();
+        }
+        self.counted.push_back(npc);
+        true
     }
 
     /// Counts a picture the character asks for; `false` when it asked for more than a client does.

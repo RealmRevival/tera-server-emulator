@@ -263,6 +263,16 @@ pub(crate) async fn on_monster_killed(
 ) -> io::Result<Vec<Vec<u8>>> {
     visit.note_party_kill();
     let base_exp = npc_key_exp(template);
+    if visit.online().lock().guilds.first_death(npc_id) {
+        let mut who = vec![visit.character().Id];
+        who.extend(hitters.iter().filter(|&&id| id != visit.character().Id));
+        let deed = match template.is_boss {
+            true => tera_assets::GuildDeed::Boss,
+            false => tera_assets::GuildDeed::Monster,
+        };
+        crate::handlers::guild::quests::deed(db.clone(), visit.online(), &catalog, who, deed)
+            .await?;
+    }
     let reach = tera_assets::constant("loot_distribution_distance") as f32;
     let anywhere = scene.space.is_dungeon();
     let shares = |member: &Teammate| {

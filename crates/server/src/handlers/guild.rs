@@ -10,6 +10,7 @@ mod emblem;
 mod frames;
 mod growth;
 mod manage;
+pub(crate) mod quests;
 mod search;
 
 use std::{io, sync::Arc};
@@ -23,7 +24,7 @@ use crate::{
     guild::{Answered, CONTRACT, NAME_UNITS, OFFLINE, ONLINE, Outcome, Proposal, member_update},
     handlers::party::ARBITER_YES,
     online::{Players, WorkEvent, find_player},
-    persistence::with_database,
+    persistence::{Database, with_database},
     session::ServerContext,
     social::system_message,
 };
@@ -42,6 +43,7 @@ const WINDOW_WITHOUT_GUILD: i32 = 1;
 const OWN_GUILD: i32 = 2;
 const OTHER_GUILD: i32 = 3;
 const MEMBERS: i32 = 5;
+const QUESTS: i32 = 6;
 
 /// The store and everyone online, while a request reads or changes a guild.
 struct Hall<'a> {
@@ -55,8 +57,22 @@ async fn in_hall<T: Send + 'static>(
     ctx: &ServerContext,
     action: impl FnOnce(&mut Hall<'_>) -> io::Result<T> + Send + 'static,
 ) -> io::Result<T> {
-    let (players, catalog) = (ctx.players.clone(), Arc::clone(&ctx.catalog));
-    with_database(ctx.db.clone(), move |store| {
+    enter_hall(
+        ctx.db.clone(),
+        ctx.players.clone(),
+        Arc::clone(&ctx.catalog),
+        action,
+    )
+    .await
+}
+
+async fn enter_hall<T: Send + 'static>(
+    db: Database,
+    players: Players,
+    catalog: Arc<RuntimeCatalog>,
+    action: impl FnOnce(&mut Hall<'_>) -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    with_database(db, move |store| {
         action(&mut Hall {
             store,
             players: &players,
@@ -249,6 +265,9 @@ pub async fn login(ctx: &ServerContext, player: i32) -> io::Result<Frames> {
         }
         own.push(hall.info(&guild, player, CHANGED)?);
         own.push(hall.application_count(guild.id, player)?);
+        if hall.has_quests(guild.id, player)? {
+            own.push(hall.board(&guild, player)?);
+        }
         if !guild.announcement.is_empty() {
             own.push(
                 S_GUILD_ANNOUNCE {
@@ -327,6 +346,11 @@ pub async fn dispatch(
             })
             .await
         }
+        opcode::C_REQUEST_START_GUILD_QUEST
+        | opcode::C_REQUEST_CANCEL_GUILD_QUEST
+        | opcode::C_REQUEST_FINISH_GUILD_QUEST
+        | opcode::C_GET_GUILD_QUEST_WEEKLY_REWARD
+        | opcode::C_SHOW_GUILD_QUEST_LIST => quests::dispatch(ctx, player, code, packet).await,
         opcode::C_REQUEST_GUILD_PERK_LIST => {
             in_hall(ctx, move |hall| {
                 let guild = hall.own_guild(player)?;
@@ -546,6 +570,7 @@ impl Hall<'_> {
         match (kind, guild.member(player).is_some()) {
             (OWN_GUILD, true) | (OTHER_GUILD, false) => Ok(vec![self.info(&guild, player, kind)?]),
             (MEMBERS, true) => self.members(&guild, true),
+            (QUESTS, true) => Ok(vec![self.board(&guild, player)?]),
             _ => Ok(Vec::new()),
         }
     }

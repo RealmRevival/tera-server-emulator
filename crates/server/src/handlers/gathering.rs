@@ -972,6 +972,9 @@ async fn award_gather_exp(
     collection_id: i32,
     grade: i32,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let who = vec![visit.character().Id];
+    let deed = tera_assets::GuildDeed::Gathering;
+    crate::handlers::guild::quests::deed(db.clone(), visit.online(), &catalog, who, deed).await?;
     let gained_exp = tera_assets::collection_exp(grade, visit.character().Level);
     let source = ("gather", zone_id, i64::from(collection_id));
     award_exp(db, catalog, visit, source, gained_exp).await

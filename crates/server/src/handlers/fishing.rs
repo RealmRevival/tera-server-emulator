@@ -635,6 +635,9 @@ async fn land(
             return Ok(frames);
         }
     };
+    let deed = tera_assets::GuildDeed::Fish;
+    crate::handlers::guild::quests::deed(db.clone(), visit.online(), &catalog, vec![owner], deed)
+        .await?;
     let caught = S_FISHING_CATCH {
         Rod: item,
         GameId: visit.game_id(),

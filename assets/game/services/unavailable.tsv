@@ -15,7 +15,6 @@ C_USER_REPORT	-	nobody receives reports
 C_CHAT_REPORT	-	nobody receives reports
 C_PARCEL_REPORT	-	nobody receives reports
 C_CHECK_TO_DECLARE_GUILD_WAR	-	wars between guilds are missing
-C_REQUEST_START_GUILD_QUEST	-	guild quests are missing
 C_REQUEST_GUILD_INCENTIVE	-	guilds pay nothing to their members
 C_REQUEST_GUILD_COOP_DUNGEON_INFO	-	the dungeon for whole guilds is missing
 C_INVITE_FRIEND_CODE	-	codes that invite friends are missing

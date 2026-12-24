@@ -6,10 +6,15 @@ mod adverts;
 mod applications;
 mod emblems;
 pub(crate) mod growth;
+mod quests;
 
 pub use adverts::{Advert, Adverts, Wish};
 pub use applications::{Application, Applied};
 pub use growth::{GuildGrowth, PerkRefusal, PerkTerms};
+pub use quests::{
+    AUTHORITY_QUESTS, QuestBoard, QuestProgress, QuestRefusal, REWARD_STEPS, RunningQuest,
+    weekly_tokens,
+};
 
 use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, params};
 
@@ -372,10 +377,14 @@ fn member_ids(db: &Connection, guild: i32) -> Result<Vec<i32>> {
     .collect()
 }
 
-fn enroll(db: &Connection, character: i32, guild: i32, rank: i32) -> Result<()> {
+fn enroll(db: &Connection, character: i32, guild: i32, rank: i32, now: i64) -> Result<()> {
     db.execute(
         "INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES (?1, ?2, ?3)",
         params![character, guild, rank],
+    )?;
+    db.execute(
+        "INSERT INTO guild_joined(character_id, joined) VALUES (?1, ?2)",
+        params![character, now],
     )?;
     for ended in ["guild_invitations", "guild_applications", "guild_adverts"] {
         db.execute(
@@ -413,7 +422,7 @@ fn admit(
     if let Some(until) = wait(db, character, limits.rejoin_seconds, now)? {
         return Ok(Err(GuildRefusal::TooSoon(until)));
     }
-    enroll(db, character, guild, MEMBER_RANK)?;
+    enroll(db, character, guild, MEMBER_RANK, now)?;
     Ok(Ok(()))
 }
 
@@ -769,8 +778,8 @@ impl Store {
                 params![guild, rank, name],
             )?;
         }
-        enroll(&tx, founder, guild, LEADER_RANK)?;
-        enroll(&tx, other, guild, MEMBER_RANK)?;
+        enroll(&tx, founder, guild, LEADER_RANK, now)?;
+        enroll(&tx, other, guild, MEMBER_RANK, now)?;
         tx.commit()?;
         Ok(Ok(guild))
     }

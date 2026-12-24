@@ -656,6 +656,33 @@ CREATE TABLE IF NOT EXISTS guild_contributions (
     week INTEGER NOT NULL,
     weekly INTEGER NOT NULL
 );
+-- When a member joined; members from before this table have been there for long.
+CREATE TABLE IF NOT EXISTS guild_joined (
+    character_id INTEGER PRIMARY KEY REFERENCES guild_members(character_id) ON DELETE CASCADE,
+    joined INTEGER NOT NULL
+);
+-- The guild quests that run, and how far they are.
+CREATE TABLE IF NOT EXISTS guild_quests (
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    quest_id INTEGER NOT NULL,
+    value INTEGER NOT NULL,
+    accepted INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, quest_id)
+);
+CREATE INDEX IF NOT EXISTS idx_guild_quests ON guild_quests(quest_id, accepted);
+-- The tokens from quests in the last week that brought any.
+CREATE TABLE IF NOT EXISTS guild_tokens (
+    guild_id INTEGER PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+    week INTEGER NOT NULL,
+    tokens INTEGER NOT NULL
+);
+-- The week in which a character last took each weekly reward, in whatever guild.
+CREATE TABLE IF NOT EXISTS guild_rewards (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    step INTEGER NOT NULL,
+    week INTEGER NOT NULL,
+    PRIMARY KEY (character_id, step)
+);
 -- The skills a guild learned, and the points each of them took.
 CREATE TABLE IF NOT EXISTS guild_perks (
     guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,

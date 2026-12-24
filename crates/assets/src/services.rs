@@ -825,6 +825,112 @@ pub fn guild_member_levels() -> &'static [GuildMemberLevel] {
     })
 }
 
+/// What members do for a guild quest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuildDeed {
+    /// Any monster but bosses.
+    Monster,
+    Boss,
+    /// One gathering, however much it brings.
+    Gathering,
+    Fish,
+}
+
+impl GuildDeed {
+    /// The number the client knows the kind of quest by.
+    pub fn client_kind(self) -> i32 {
+        match self {
+            Self::Monster | Self::Boss => 0,
+            Self::Gathering => 2,
+            Self::Fish => 5,
+        }
+    }
+}
+
+/// A guild quest (`quest/guild_quests.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuildQuest {
+    pub id: i32,
+    pub deed: GuildDeed,
+    pub goal: i32,
+    /// The time to reach the goal.
+    pub minutes: i32,
+    pub tokens: i64,
+    /// What each deed counts for whoever did it.
+    pub contribution: i64,
+    pub funds: i64,
+    pub exp: i64,
+    pub sort_type: i32,
+    pub sort_number: i32,
+}
+
+impl GuildQuest {
+    pub fn seconds(&self) -> i64 {
+        i64::from(self.minutes) * 60
+    }
+}
+
+pub fn guild_quests() -> &'static [GuildQuest] {
+    static TABLE: OnceLock<Vec<GuildQuest>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::GUILD_QUESTS)
+            .map(|row| GuildQuest {
+                id: row.get(0),
+                deed: match row.get::<String>(1).as_str() {
+                    "monster" => GuildDeed::Monster,
+                    "boss" => GuildDeed::Boss,
+                    "gathering" => GuildDeed::Gathering,
+                    "fish" => GuildDeed::Fish,
+                    other => panic!("quest/guild_quests.tsv: unknown deed {other}"),
+                },
+                goal: row.get(2),
+                minutes: row.get(3),
+                tokens: row.get(4),
+                contribution: row.get(5),
+                funds: row.get(6),
+                exp: row.get(7),
+                sort_type: row.get(8),
+                sort_number: row.get(9),
+            })
+            .collect()
+    })
+}
+
+pub fn guild_quest(id: i32) -> Option<&'static GuildQuest> {
+    guild_quests().iter().find(|quest| quest.id == id)
+}
+
+/// What a member gets once a week when its guild has so many tokens (`quest/guild_rewards.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuildReward {
+    pub size: i32,
+    pub step: i32,
+    pub tokens: i64,
+    pub item: u32,
+    pub amount: u32,
+}
+
+/// Reward `step`, from 0 on, for a guild of `size`; the largest guilds get those of large ones.
+pub fn guild_weekly_reward(size: i32, step: i32) -> Option<GuildReward> {
+    static TABLE: OnceLock<Vec<GuildReward>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::GUILD_REWARDS)
+            .map(|row| GuildReward {
+                size: row.get(0),
+                step: row.get(1),
+                tokens: row.get(2),
+                item: row.get(3),
+                amount: row.get(4),
+            })
+            .collect()
+    });
+    let size = size.clamp(0, 2);
+    let mut known = table.iter();
+    known
+        .find(|reward| reward.size == size && reward.step == step)
+        .copied()
+}
+
 /// Whether the world NPC offers to found a guild (`services/guild_managers.tsv`).
 pub fn founds_guilds(hunting_zone_id: u16, template_id: u32) -> bool {
     static TABLE: OnceLock<Vec<(u16, u32)>> = OnceLock::new();

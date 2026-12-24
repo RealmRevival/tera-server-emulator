@@ -43,6 +43,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Partners go on adventures for some hours, also while you are offline, and bring items. Three partners of an account can be away at once, and a Partner Adventure Ticket brings one back at once.
 - Raids of up to 30 players can be formed and sorted into groups, whole parties can join, and leaders can let members invite.
 - A party agrees on a new looting rule before it counts, and sees what its members receive.
+- Guilds accept quests for hunting, bosses, gathering and fishing. All members work on them together; they bring the guild funds and experience, and every member a box for the tokens of the week.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

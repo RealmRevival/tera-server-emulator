@@ -545,6 +545,40 @@ async fn a_party_shares_the_kills_and_each_member_is_paid_for_its_own_request() 
     world.server.await.unwrap();
 }
 
+/// Members of one guild strike the same monsters: each death counts once for its quest, and both
+/// of them contributed.
+#[tokio::test]
+async fn a_monster_counts_once_for_the_quest_of_a_guild() {
+    let world = World::with_hp([20, 22], &[16280.0, 16290.0], 2, HP).await;
+    rusqlite::Connection::open(world._temp.path().join("test.db"))
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO guilds(id, name, name_key, leader_id, founded)
+                 VALUES (7, 'Hunters', 'hunters', 1, 5);
+             INSERT INTO guild_ranks(guild_id, id, name) VALUES (7, 1, 'Master');
+             INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES (1, 7, 1), (2, 7, 1);",
+        )
+        .unwrap();
+    let now = world.db.lock().clock().now();
+    let accepted = world.db.lock().accept_guild_quest(1, 10_002, |_| 0, now);
+    assert_eq!(accepted.unwrap(), Ok(7));
+    let (mut alice, _) = world.alice().await;
+    let (mut boris, _) = world.enter("second", 2).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    swing(&mut boris, 16280.0).await;
+    boris.frames_so_far().await;
+    slay(&mut alice).await;
+    until_ready(&mut boris).await;
+    let guild = world.db.lock().guild(7).unwrap().unwrap();
+    let given: Vec<i64> = guild.members.iter().map(|one| one.contribution).collect();
+    assert_eq!(given, [448, 448]);
+    let board = world.db.lock().guild_quest_board(7, 1, now).unwrap();
+    assert_eq!(board.running[0].value, 2);
+    drop(alice);
+    drop(boris);
+    world.server.await.unwrap();
+}
+
 /// What a party member does while the other one kills the monsters.
 #[derive(Clone, Copy, Debug)]
 enum Member {
