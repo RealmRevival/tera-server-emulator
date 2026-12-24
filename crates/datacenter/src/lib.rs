@@ -53,9 +53,9 @@ pub use combat::{
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, FriendlyArea, FriendlySide,
     FriendlyStrike, GivenAbnormality, HitCylinder, LAST_STAGE_HOLD_MS, LootRule, NpcAggroRule,
     NpcAttackFallbacks, NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcGift, NpcLaunch,
-    NpcLootBag, NpcLootItem, NpcProjectile, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate, OwnSide,
-    OwnSideChange, PUSHED_MOTION, PassiveTarget, PlayerSkill, ProjectileSpec, Push,
-    SelfAbnormality, SkillAnimSeq, SkillArea, SkillConnection, SkillDash, SkillDefence,
+    NpcLootBag, NpcLootItem, NpcProjectile, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate,
+    Overcharge, OwnSide, OwnSideChange, PUSHED_MOTION, PassiveTarget, PlayerSkill, ProjectileSpec,
+    Push, SelfAbnormality, SkillAnimSeq, SkillArea, SkillConnection, SkillDash, SkillDefence,
     SkillImpact, SkillLaunch, SkillPlacement, Spread, StaminaDrain, SummonCommand,
     TargetAbnormality, TargetingCost, TypeFactors,
 };

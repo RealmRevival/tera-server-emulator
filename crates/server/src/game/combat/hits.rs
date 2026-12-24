@@ -206,7 +206,11 @@ pub(super) async fn resolve_skill_hits(
     let skill_info = catalog.combat.player_skill(template_id, raw_skill_id);
     let effects = skill_info.map_or(&[][..], |skill| skill.self_abnormalities.as_slice());
     // The Edge of this moment counts for every target of the strike.
-    let strong = spec.landing(&catalog, visit, skill_info);
+    let mut strong = spec.landing(&catalog, visit, skill_info);
+    let (shot, gain) = visit.combat.overcharged_shot;
+    if cast == Some(shot) {
+        strong.power *= 1.0 + gain;
+    }
     // Debuffs this targeting puts on the enemies it strikes.
     let mut debuffs: Vec<TargetAbnormality> = skill_info
         .map_or(&[][..], |skill| skill.target_abnormalities.as_slice())

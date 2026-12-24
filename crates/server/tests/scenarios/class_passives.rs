@@ -302,3 +302,40 @@ async fn a_perfect_block_and_a_wound_are_answered() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_passivity_halves_the_damage_of_a_fall() {
+    let world = Setup::new()
+        .sql("UPDATE characters SET hp=1000000")
+        .file(
+            "passivities.json",
+            r#"[{"Id":19302,"Type":223,"Method":3,"Value":0.5,"Condition":0}]"#,
+        )
+        .host(1)
+        .await;
+    let mut alice = world.alice().await;
+    let report = |z: f32, kind: i32| C_PLAYER_LOCATION {
+        X: 16_260.0,
+        Y: 1_253.0,
+        Z: z,
+        DestX: 16_260.0,
+        DestY: 1_253.0,
+        DestZ: z,
+        MoveType: kind,
+        ..Default::default()
+    };
+    let mut lost = Vec::new();
+    for step in ["/@passive_off 19302", "/@passive_on 19302"] {
+        alice.send(console(step)).await;
+        alice.send(report(-3_800.0, 2)).await;
+        alice.send(report(-4_400.0, 7)).await;
+        let fall = alice.receive_next::<S_CREATURE_CHANGE_HP>().await;
+        lost.push(-fall.Diff);
+    }
+    assert!(
+        lost[1] > 0 && (lost[0] - 2 * lost[1]).abs() <= 1,
+        "{lost:?}"
+    );
+    drop(alice);
+    world.end().await;
+}

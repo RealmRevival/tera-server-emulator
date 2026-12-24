@@ -151,6 +151,10 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Attacks during Ragnarok and Godsfall no longer fill the meter for the next one.
 - Passive skills of the Reaper, the Gunner and the Brawler save you from a deadly hit of a monster, once an hour.
 - Regression of the Mystic and Plague of Exhaustion of the Priest take buffs off monsters and duelists.
+- Holding a charge beyond its last level costs HP and makes the shot stronger, for example for Thunder Strike, Cyclone and Radiant Arrow.
+- Charges cost MP with each level they reach, and reach it at the time the game shows.
+- Unsheathe and Jump Smash of the Slayer and Gust Arrow of the Archer fire the shot of the level they have reached.
+- Valkyries take half the damage from falls.
 
 ## [0.6.0-alpha] - 2026-12-23
 

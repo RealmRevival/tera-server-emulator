@@ -462,17 +462,20 @@ pub(super) fn charge_limit_ms(doc: &Document, skill: Element<'_>, rate: f32) -> 
     Ok((stages_ms + crate::combat::LAST_STAGE_HOLD_MS).min(30_000))
 }
 
-/// The stages of a charge, each with its part of the MP.
+/// The stages of a charge, each with its shot and its part of the MP. What the skill costs when
+/// it starts is a part of the whole: a stage costs only what it has not paid yet (Inferred).
 pub(super) fn charge_stages(
     doc: &Document,
     skill: Element<'_>,
     rate: f32,
+    started_with: i32,
 ) -> io::Result<Vec<crate::combat::ChargeStage>> {
     let mut stages = Vec::new();
     let Some(list) = first_child(doc, Some(skill), "ChargingStageList")? else {
         return Ok(stages);
     };
-    let total = fields(doc, Some(list))?.float_or_text("costTotalMp");
+    let total = finite(fields(doc, Some(list))?.float_or_text("costTotalMp"), 0.0).max(0.0);
+    let (mut due, mut paid) = (0.0, started_with);
     for child in doc.children(list)? {
         if doc.name(child)? != "ChargeStage" {
             continue;
@@ -480,12 +483,52 @@ pub(super) fn charge_stages(
         let stage = fields(doc, Some(child))?;
         let duration = finite(stage.float_or_text("duration"), 0.0).max(0.0);
         let share = finite(stage.float_or_text("costMpRate"), 0.0).max(0.0);
+        due += total * share;
+        let mp = (due.round() as i32 - paid).max(0);
+        paid += mp;
         stages.push(crate::combat::ChargeStage {
             duration_ms: round_ms(duration / rate).clamp(0, 30_000),
-            mp: (finite(total, 0.0).max(0.0) * share) as i32,
+            mp,
+            shot: stage.number("shotSkillId"),
         });
     }
     Ok(stages)
+}
+
+/// The steps in which a charge goes on in its last stage. The first interval ends the first step.
+pub(super) fn overcharge(
+    doc: &Document,
+    skill: Element<'_>,
+    rate: f32,
+) -> io::Result<Option<crate::combat::Overcharge>> {
+    let Some(list) = first_child(doc, Some(skill), "ChargingStageList")? else {
+        return Ok(None);
+    };
+    let Some(interval) = first_child(doc, Some(list), "Interval")? else {
+        return Ok(None);
+    };
+    let mut last = 0.0;
+    for child in doc.children(list)? {
+        if doc.name(child)? == "ChargeStage" {
+            let duration = fields(doc, Some(child))?.float_or_text("duration");
+            last = finite(duration, 0.0).max(0.0);
+        }
+    }
+    let (total, each) = (fields(doc, Some(list))?, fields(doc, Some(interval))?);
+    let time = finite(each.float_or_text("time"), 0.0);
+    if time < 1.0 || last <= time {
+        return Ok(None);
+    }
+    let of = |total: f32, share: &str| {
+        finite(total, 0.0).max(0.0) * finite(each.float_or_text(share), 0.0).max(0.0)
+    };
+    Ok(Some(crate::combat::Overcharge {
+        interval_ms: round_ms(time / rate).max(1),
+        steps: (last / time).ceil() as u32 - 1,
+        hp_share: of(total.float_or_text("costTotalHpRate"), "costHpRate"),
+        hp: of(total.float_or_text("costTotalHp"), "costHpRate") as i32,
+        mp: of(total.float_or_text("costTotalMp"), "costMpRate") as i32,
+    }))
 }
 
 /// The zone in which a block shelters allies: the first area of its first `Targeting`, unless

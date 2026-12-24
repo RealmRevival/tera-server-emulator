@@ -1233,6 +1233,10 @@ pub(in crate::game::combat) async fn play_skill(
     );
     visit.combat.next_action_id = visit.combat.next_action_id.wrapping_add(1).max(1);
     let action_id = visit.combat.next_action_id;
+    let gain = std::mem::take(&mut visit.combat.next_shot_gain);
+    if gain > 0.0 {
+        visit.combat.overcharged_shot = (action_id, gain);
+    }
     if let Some(mut debt) = debt {
         debt.action_id = action_id;
         visit.combat.debts.push(debt);
@@ -1494,9 +1498,19 @@ pub(in crate::game::combat) async fn play_skill(
         if !cast.held_input {
             support::schedule(visit, skill, action, now_stage, speed);
         } else if !skill.charge_stages.is_empty() {
-            costs::schedule_stages(visit, skill, action_id, now_stage, speed, free_mp);
+            let passivities = visit.active_passivity_ids();
+            let hp_scale = catalog
+                .passive_skill_costs(&passivities, &skill.categories)
+                .hp;
+            let price = (free_mp, hp_scale);
+            costs::schedule_stages(visit, skill, action_id, now_stage, speed, price);
             frames.extend(costs::tick(visit, now_stage)?);
-            support::schedule_stages(visit, skill, action, now_stage, speed);
+            let helps = |area: &tera_datacenter::FriendlyArea| {
+                area.side != tera_datacenter::FriendlySide::Caster
+            };
+            if skill.friendly.iter().any(helps) {
+                support::schedule_stages(visit, skill, action, now_stage, speed);
+            }
         }
     }
     let only_holds = cast.held_input && !skill_info.as_ref().is_some_and(strikes_while_held);

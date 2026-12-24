@@ -1235,6 +1235,16 @@ impl RuntimeCatalog {
             .sum()
     }
 
+    /// Multiplier of what overcharging adds to a skill with `categories` (type 222).
+    pub fn passive_overcharge_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        self.summed_shares(222, Some(0), passivities, categories)
+    }
+
+    /// Multiplier on the damage of a fall (type 223).
+    pub fn passive_fall_damage(&self, passivities: &[i32]) -> f64 {
+        self.summed_shares(223, Some(0), passivities, &[])
+    }
+
     /// Multiplier of the MP that skills give (type 166).
     pub fn passive_skill_mp_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
         self.summed_shares(166, Some(25), passivities, categories)

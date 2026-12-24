@@ -849,9 +849,61 @@ fn the_stages_of_a_charge_share_its_mp() {
         "costMpRate",
     ];
     let doc = document(elements, attributes, &names, "");
-    let stages = charge_stages(&doc, doc.root().unwrap(), 1.0).unwrap();
-    let stages: Vec<_> = stages.iter().map(|it| (it.duration_ms, it.mp)).collect();
-    assert_eq!(stages, [(900, 300), (3_200, 450)]);
+    let read = |started_with| -> Vec<_> {
+        let stages = charge_stages(&doc, doc.root().unwrap(), 1.0, started_with).unwrap();
+        stages.iter().map(|it| (it.duration_ms, it.mp)).collect()
+    };
+    assert_eq!(read(0), [(900, 300), (3_200, 450)]);
+    // What the start has cost counts for the first stages.
+    assert_eq!(read(300), [(900, 0), (3_200, 450)]);
+    assert_eq!(read(1_500), [(900, 0), (3_200, 0)]);
+}
+
+#[test]
+fn the_last_stage_of_a_charge_is_overcharged_in_steps() {
+    // Cyclone: five steps of 365 ms fit into 2,000 ms, each for a fifth of 5% of the HP.
+    let read = |last: f32, rate: f32| {
+        let attribute = |name: u32, kind: u32, value: u32| [name | kind << 16, value, 0];
+        let elements = vec![
+            element(1, 0, 0, 1, 1),
+            element(2, 0, 2, 2, 3),
+            element(3, 2, 1, 0, 0),
+            element(3, 3, 1, 0, 0),
+            element(4, 4, 2, 0, 0),
+        ];
+        let attributes = vec![
+            attribute(5, 2, 0.05_f32.to_bits()),
+            attribute(6, 1, 300),
+            attribute(7, 2, 650.0_f32.to_bits()),
+            attribute(7, 2, last.to_bits()),
+            attribute(8, 1, 365),
+            attribute(9, 2, 0.2_f32.to_bits()),
+        ];
+        let names = [
+            "Skill",
+            "ChargingStageList",
+            "ChargeStage",
+            "Interval",
+            "costTotalHpRate",
+            "costTotalMp",
+            "duration",
+            "time",
+            "costHpRate",
+        ];
+        let doc = document(elements, attributes, &names, "");
+        overcharge(&doc, doc.root().unwrap(), rate).unwrap()
+    };
+    let cyclone = read(2_000.0, 1.0).unwrap();
+    assert_eq!((cyclone.interval_ms, cyclone.steps), (365, 5));
+    assert!((cyclone.hp_share - 0.01).abs() < 1e-6);
+    assert_eq!((cyclone.hp, cyclone.mp), (0, 0));
+    // A faster charge has shorter steps, but no more of them.
+    let faster = read(2_000.0, 1.25).unwrap();
+    assert_eq!((faster.interval_ms, faster.steps), (292, 5));
+    assert!(
+        read(365.0, 1.0).is_none(),
+        "no whole interval before its end"
+    );
 }
 
 #[test]

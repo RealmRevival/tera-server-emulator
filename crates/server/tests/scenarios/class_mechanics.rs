@@ -1298,3 +1298,76 @@ async fn regression_takes_buffs_off_a_duelist_but_not_the_strong_ones() {
     drop((alice, boris));
     world.end().await;
 }
+
+/// Holds the charge `skill` for `held` and lets go: the HP it has cost, and the shot with its
+/// hits.
+async fn charge(client: &mut TestClient, skill: u32, held: u64) -> (i64, u64, Vec<i64>) {
+    let key = |down: bool| C_PRESS_SKILL {
+        SkillId: action(skill),
+        Press: down,
+        X: 16_260.0,
+        Y: 1_253.0,
+        Z: -4_410.0,
+        Heading: 0,
+    };
+    client.send(key(true)).await;
+    let during = frames_within(client, Duration::from_millis(held)).await;
+    client.send(key(false)).await;
+    let after = frames_within(client, Duration::from_millis(1_500)).await;
+    let own = player_game_id(1);
+    let changes = all::<S_CREATURE_CHANGE_HP>(&during).into_iter();
+    let cost = changes.filter(|it| it.Target == own && it.Diff < 0);
+    let cost = -cost.map(|it| it.Diff).sum::<i64>();
+    let stages = all::<S_ACTION_STAGE>(&after).into_iter();
+    let shot = stages.map(|it| it.SkillId).find(|&it| it != action(skill));
+    let hits = all::<S_EACH_SKILL_RESULT>(&after).into_iter();
+    let hits = hits.filter(|hit| hit.Source == own && hit.Value > 0);
+    (cost, shot.unwrap(), hits.map(|hit| hit.Value).collect())
+}
+
+#[tokio::test]
+async fn overcharging_costs_hp_and_makes_the_shot_stronger() {
+    const BERSERKER: i32 = 3;
+    const CYCLONE: u32 = 101_100;
+    // The second stage has a shot with a number of its own.
+    const FULL: u32 = 101_190;
+    let shot = |id: u32| {
+        format!(
+            r#"{{"TemplateId":10104,"SkillId":{id},"StageDurationsMs":[300],"PhysicalFactor":1.0,
+                "MagicalFactor":1.0,"CriticalChanceBasisPoints":0,"TotalAtk":1000.0,
+                "Impacts":[{{"DelayMs":30,"Power":1000.0,"TargetingId":1,"TargetingIndex":0,
+                             "Areas":[{{"Radius":300.0,"Atk":1.0}}]}}]}}"#
+        )
+    };
+    let skills = format!(
+        r#"[{{"TemplateId":10104,"SkillId":{CYCLONE},"IsHeld":true,"HitOnRelease":true,
+             "MaxChargeMs":9000,"Categories":[4010],
+             "ChargeStages":[{{"DurationMs":600,"Shot":101110}},
+                             {{"DurationMs":2000,"Shot":{FULL}}}],
+             "Overcharge":{{"IntervalMs":365,"Steps":5,"HpShare":0.01}}}},{},{}]"#,
+        shot(101_110),
+        shot(FULL)
+    );
+    let files = [
+        ("player_skills.json", skills),
+        learned(BERSERKER, &[CYCLONE]),
+    ];
+    let (_temp, mut client, _, server) = before_a_target(BERSERKER, &files).await;
+    let (cost, first, _) = charge(&mut client, CYCLONE, 300).await;
+    assert_eq!((cost, first), (0, action(101_110)));
+    let (cost, full, plain) = charge(&mut client, CYCLONE, 700).await;
+    assert_eq!((cost, full), (0, action(FULL)));
+    // Two steps, and no more than five however long it is held.
+    let (two, _, stronger) = charge(&mut client, CYCLONE, 600 + 2 * 365 + 100).await;
+    let (five, _, strongest) = charge(&mut client, CYCLONE, 4_000).await;
+    assert!(
+        two > 0 && (five * 2 - two * 5).abs() <= 5,
+        "{two} and {five}"
+    );
+    let (plain, stronger, strongest) = (plain[0] as f64, stronger[0] as f64, strongest[0] as f64);
+    let close = |ratio: f64, expected: f64| (ratio - expected).abs() < 0.12;
+    assert!(close(stronger / plain, 1.45), "{plain} {stronger}");
+    assert!(close(strongest / plain, 2.125), "{plain} {strongest}");
+    drop(client);
+    server.await.unwrap();
+}

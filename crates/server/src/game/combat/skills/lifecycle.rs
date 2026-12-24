@@ -42,8 +42,7 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
         .as_ref()
         .filter(|s| s.hit_on_release && !s.is_non_damaging)
     {
-        // Charge skills (e.g. Berserker Thunder Strike 30100 -> 30110..30113, Lethal Strike 100100 -> 100110)
-        // chain into their +10 (+ overcharge tier) release swing skill when present in the catalog.
+        // A charge goes over into the shot of the stage it is in, or else of one before it.
         let held = tokio::time::Instant::now().saturating_duration_since(finished.started_at);
         // A faster charge has come farther in the same time. The client was told its speed.
         let held_ms = (held.as_millis() as f32 * finished.speed.max(0.0)) as u32;
@@ -52,9 +51,13 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
         } else {
             visit.combat.paid_stages.saturating_sub(1)
         };
+        let shot_of = |tier: u32| match info.charge_stages.get(tier as usize) {
+            Some(stage) if stage.shot != 0 => stage.shot,
+            _ => player_skill_id + 10 + tier,
+        };
         let release_skill_id = (0..=max_tier)
             .rev()
-            .map(|tier| player_skill_id + 10 + tier)
+            .map(shot_of)
             .find(|&id| catalog.combat.player_skill(template_id, id).is_some());
         if let Some(release_id) = release_skill_id {
             let full = info.max_charge_ms.saturating_sub(LAST_STAGE_HOLD_MS);
@@ -74,6 +77,11 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
             visit.broadcast_space_except(&cancel_charge);
             frames.push(cancel_charge);
             frames.extend(visit.skill_ended(player_skill_id)?);
+            let passivities = visit.active_passivity_ids();
+            let scale = catalog.passive_overcharge_scale(&passivities, &info.categories);
+            let steps = f64::from(std::mem::take(&mut visit.combat.overcharge_steps));
+            visit.combat.next_shot_gain =
+                steps * scale * tera_assets::overcharge_gain(template_id, player_skill_id);
             frames.extend(
                 play_skill(
                     db,

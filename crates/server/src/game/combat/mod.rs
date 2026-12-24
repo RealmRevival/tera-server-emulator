@@ -104,6 +104,12 @@ pub struct CombatState {
     lock_mp: i32,
     /// Stages the last charge with [`tera_datacenter::PlayerSkill::charge_stages`] has begun.
     paid_stages: u32,
+    /// Steps of overcharging that the last charge has paid.
+    overcharge_steps: u32,
+    /// The share that overcharging adds to the shot that starts next.
+    next_shot_gain: f64,
+    /// The action that is such a shot, and its share.
+    overcharged_shot: (u32, f64),
     runemarks: runemarks::Runemarks,
     /// The weak side that Find Weakness has opened on a monster.
     weak_direction: Option<weak_direction::WeakDirection>,

@@ -352,6 +352,22 @@ pub fn aggro_reset(template_id: u32, skill_id: u32) -> Option<&'static (i32, Vec
         .get(&key_of(template_id, skill_id))
 }
 
+/// What each step of overcharging the charge `skill_id` adds to the damage of its shot, as a share
+/// (`combat/skills/overcharges.tsv`).
+pub fn overcharge_gain(template_id: u32, skill_id: u32) -> f64 {
+    static TABLE: OnceLock<Vec<(i32, u32, u32, f64)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::SKILL_OVERCHARGES)
+            .map(|row| (row.get(0), row.get(1), row.get(2), row.get(3)))
+            .collect()
+    });
+    let (class, skill) = key_of(template_id, skill_id);
+    let found = table
+        .iter()
+        .find(|&&(of, first, last, _)| of == class && (first..=last).contains(&skill));
+    found.map_or(0.0, |&(.., gain)| gain)
+}
+
 /// When `skill_id` offers the party a teleport to its caster, from its start in milliseconds
 /// (`combat/skills/party_summons.tsv`).
 pub fn party_summon(template_id: u32, skill_id: u32) -> Option<u32> {

@@ -6,8 +6,9 @@
 //! A lock-on skill pays for the targets it picked when it goes over into its shot: once, however
 //! many they are, and nothing without any.
 //!
-//! A charge that helps while it is held pays each stage as it begins. Without the MP for one the
-//! charge goes on, but gets no further.
+//! A charge pays each stage as it begins. Without the MP for one the charge goes on, but gets no
+//! further. In its last stage it is overcharged: each step costs HP or MP and makes the shot
+//! stronger, and is skipped by who cannot pay it.
 
 use super::*;
 use tera_datacenter::{PlayerSkill, TargetingCost};
@@ -22,8 +23,17 @@ pub(super) struct PendingCost {
     mp: i32,
     /// Pause until it is due again, and when it no longer is.
     again: Option<(Duration, Option<tokio::time::Instant>)>,
-    /// It is the price of a stage of a charge.
-    stage: bool,
+    kind: Kind,
+}
+
+/// What a cost is for.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Targeting,
+    /// A stage of a charge.
+    Stage,
+    /// A step of overcharging, which costs this HP too.
+    Step(i64),
 }
 
 /// Puts the stages of a charge that starts at `now` on their time, `free` ones without a cost.
@@ -33,9 +43,10 @@ pub(super) fn schedule_stages(
     action_id: u32,
     now: tokio::time::Instant,
     speed: f32,
-    free: bool,
+    (free, hp_scale): (bool, f64),
 ) {
     visit.combat.paid_stages = 0;
+    visit.combat.overcharge_steps = 0;
     let mut begins = 0;
     for stage in &skill.charge_stages {
         visit.combat.pending_costs.push(PendingCost {
@@ -43,14 +54,33 @@ pub(super) fn schedule_stages(
             action_id,
             mp: if free { 0 } else { stage.mp },
             again: None,
-            stage: true,
+            kind: Kind::Stage,
         });
         begins += stage.duration_ms;
     }
+    let last = skill.charge_stages.last().map_or(0, |it| it.duration_ms);
+    let Some(over) = skill.overcharge else {
+        return;
+    };
+    let hp = if over.hp_share > 0.0 {
+        visit.vitals().max_hp as f64 * f64::from(over.hp_share)
+    } else {
+        f64::from(over.hp)
+    };
+    for step in 1..=over.steps as i32 {
+        let due = begins - last + step * over.interval_ms;
+        visit.combat.pending_costs.push(PendingCost {
+            due_at: now + Duration::from_millis(scale_ms(due, speed).max(0) as u64),
+            action_id,
+            mp: if free { 0 } else { over.mp },
+            again: None,
+            kind: Kind::Step((hp * hp_scale) as i64),
+        });
+    }
 }
 
-/// Begins the stages due by `now`. The first that cannot be paid ends the row, and what would
-/// follow it does not work.
+/// Begins the stages due by `now` and takes the steps of overcharging. The first stage that
+/// cannot be paid ends the row, and what would follow it does not work.
 fn begin_stages(visit: &mut Visit, now: tokio::time::Instant) -> io::Result<Vec<Vec<u8>>> {
     let running = visit
         .combat
@@ -59,22 +89,39 @@ fn begin_stages(visit: &mut Visit, now: tokio::time::Instant) -> io::Result<Vec<
         .map(|active| active.action_id);
     let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut visit.combat.pending_costs)
         .into_iter()
-        .partition(|pending| pending.stage && pending.due_at <= now);
+        .partition(|pending| pending.kind != Kind::Targeting && pending.due_at <= now);
     visit.combat.pending_costs = waiting;
     let mut frames = Vec::new();
     for stage in due
         .into_iter()
         .filter(|stage| running == Some(stage.action_id))
     {
+        let hp = match stage.kind {
+            Kind::Step(hp) => hp,
+            _ => 0,
+        };
         let mut short = false;
-        let paid = visit.change_vitals(|vitals| {
-            short = stage.mp > vitals.mp;
-            if !short {
-                vitals.mp -= stage.mp;
-            }
-        })?;
+        let paid = if stage.mp == 0 && hp == 0 {
+            None
+        } else {
+            visit.change_vitals(|vitals| {
+                short = stage.mp > vitals.mp || hp >= vitals.hp;
+                if !short {
+                    vitals.mp -= stage.mp;
+                    vitals.hp -= hp;
+                }
+            })?
+        };
+        if let Kind::Step(_) = stage.kind {
+            visit.combat.overcharge_steps += u32::from(!short);
+            frames.extend(paid.into_iter().flatten());
+            continue;
+        }
         if short {
-            visit.combat.pending_costs.retain(|pending| !pending.stage);
+            visit
+                .combat
+                .pending_costs
+                .retain(|pending| pending.kind == Kind::Targeting);
             visit
                 .combat
                 .pending_support
@@ -107,7 +154,7 @@ pub(super) fn schedule(
                 until,
             )
         }),
-        stage: false,
+        kind: Kind::Targeting,
     };
     visit
         .combat
