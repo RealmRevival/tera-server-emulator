@@ -9,8 +9,7 @@
 //!
 //! `cargo test -p tera-server --test scenarios attack_skills_reach -- --ignored --nocapture`
 //!
-//! A full run takes about twelve minutes, most of it waiting for skills to end; a few single skills
-//! take one or two. `TERA_TEST_CATALOG` names the catalog (default: `data/game_data`),
+//! `TERA_TEST_CATALOG` names the catalog (default: `data/game_data`),
 //! `TERA_AUDIT_OUTPUT` the table to write, `TERA_AUDIT_SIZE` the size of the monster (0 small, 1
 //! medium, 2 large, which nothing pushes), and `TERA_AUDIT_SKILLS` single skills as
 //! `class:skill,...`.
@@ -40,8 +39,8 @@ const DISTANCES: [f32; 8] = [75.0, 130.0, 200.0, 260.0, 330.0, 400.0, 480.0, 40.
 /// How close the bodies of the monster and the player can come.
 const BODIES: f32 = 55.0;
 const MONSTER_AT: [f32; 3] = [16_600.0, 1_253.0, -4_410.0];
-/// Characters that work side by side, shared out by the number of casts of their class.
-const WORKERS: usize = 480;
+/// Characters that work side by side, each on a thread with a simulated time of its own, shared out by the number of casts of their class.
+const WORKERS: usize = 64;
 /// The buffs that open a locked skill category.
 const OPENED_BY: [(i32, &[u32]); 4] = [
     (143, &[600_200]),
@@ -396,6 +395,10 @@ impl Caster {
                 })
                 .await;
         }
+        // A follow-up may still begin a while after the attack that leads to it. No try may
+        // profit from the one before it.
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        self.sync().await;
         for command in [
             "clearbuff",
             "add_hp 9999999",
@@ -709,9 +712,9 @@ fn character(catalog: &RuntimeCatalog, class: i32, number: usize, path: &Path) -
     Arc::new(Mutex::new(store))
 }
 
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "requires a locally generated GF 115.02 catalog and some minutes"]
-async fn attack_skills_reach_the_monster_in_front() {
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn attack_skills_reach_the_monster_in_front() {
     let temp = tempfile::tempdir().unwrap();
     let catalog = audit_catalog(temp.path());
     let only: Option<HashSet<(i32, u32)>> = std::env::var("TERA_AUDIT_SKILLS").ok().map(|list| {
@@ -735,7 +738,7 @@ async fn attack_skills_reach_the_monster_in_front() {
         .iter()
         .map(|(.., queue)| queue.lock().jobs.len())
         .sum();
-    let mut workers = tokio::task::JoinSet::new();
+    let mut workers = Vec::new();
     for (class, number, queue) in &queues {
         let (class, number, jobs) = (*class, *number, queue.lock().jobs.len());
         for worker in 0..(WORKERS * jobs).div_ceil(total).min(jobs) {
@@ -743,7 +746,7 @@ async fn attack_skills_reach_the_monster_in_front() {
             let db = character(&catalog, class, number, &path);
             let (catalog, queue) = (catalog.clone(), queue.clone());
             let template = classes[class as usize].0;
-            workers.spawn(async move {
+            let work = async move {
                 let (address, server) = host_test_world(db, catalog.clone(), None, 1).await;
                 let mut caster = Caster::enter(address, catalog).await;
                 loop {
@@ -755,11 +758,15 @@ async fn attack_skills_reach_the_monster_in_front() {
                 }
                 drop(caster);
                 server.await.unwrap();
-            });
+            };
+            workers.push(std::thread::spawn(|| {
+                let mut runtime = tokio::runtime::Builder::new_current_thread();
+                runtime.enable_all().build().unwrap().block_on(work);
+            }));
         }
     }
-    while let Some(worker) = workers.join_next().await {
-        worker.unwrap();
+    for worker in workers {
+        worker.join().unwrap();
     }
     let mut table = "class\tskill\twith\tlearned\ttotal_atk\tdistance\tstopped\trefused\tstages\t\
                      hits\tdamage\n"
