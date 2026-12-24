@@ -44,6 +44,21 @@ struct World {
     clock: u64,
 }
 
+/// The local GF catalog, read once for all tests that need it.
+fn gf_catalog() -> Arc<RuntimeCatalog> {
+    static CATALOG: std::sync::OnceLock<Arc<RuntimeCatalog>> = std::sync::OnceLock::new();
+    let load = || {
+        let path = std::env::var_os("TERA_TEST_CATALOG").map_or_else(
+            || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data"),
+            std::path::PathBuf::from,
+        );
+        let mut catalog = RuntimeCatalog::from_cache(&path).unwrap();
+        catalog.load_embedded_world_content().unwrap();
+        Arc::new(catalog)
+    };
+    CATALOG.get_or_init(load).clone()
+}
+
 impl World {
     fn new() -> Self {
         Self::with(catalog_with(MISSION))
@@ -344,6 +359,87 @@ fn points_follow_a_players_own_damage_however_many_take_part() {
     );
 }
 
+/// Two missions of one map call a flag, a timer and a counter alike. Only the second waits for
+/// them, and only the first ever sets them off. The map waits for the flag as well.
+#[test]
+fn missions_and_their_map_keep_their_flags_timers_and_counters_apart() {
+    let mission = |id: i32, area: u32, events: &str| {
+        format!(
+            r#"{{"zoneId": 9088, "id": {id}, "area": {area}, "minLevel": 5, "maxLevel": 9,
+            "members": 9, "teleportMembers": 5, "lastsS": 60, "staysS": 5,
+            "schedule": {{"group": {id}, "place": 0, "places": 1, "everyS": 900, "firstS": 1}},
+            "start": {{"x": 60.0, "y": 0.0, "z": 0.0}}, "events": [{events}],
+            "territories": [{{"id": {area}, "fence": [[-500, -500], [500, -500], [500, 500],
+                [-500, 500]], "minZ": -100, "maxZ": 100, "eventOnly": true}}]}}"#
+        )
+    };
+    let count = r#"{"killCount": {"name": "k", "start": true}}"#;
+    let sets = format!(
+        r#"{{"zoneId": 9088, "trigger": "initialize", "tasks": [{{"action": {count}}},
+            {{"action": {{"timer": {{"name": "t", "action": "start", "forward": true, "value": 0,
+                "hidden": true}}}}}},
+            {{"action": {{"spawn": 71}}, "waitMs": 1000}},
+            {{"action": {{"flag": {{"name": "f", "value": 1}}}}}},
+            {{"action": {{"killNpc": {{"huntingZoneId": 88, "templateId": 6000}}}}}}]}}"#
+    );
+    let waits = |dialog: i32| {
+        let on = [
+            r#"{"flag": "f"}"#,
+            r#"{"timer": {"name": "t", "value": 2}}"#,
+            r#"{"killCount": {"name": "k", "value": 1}}"#,
+        ];
+        let events = on.map(|trigger| {
+            format!(
+                r#"{{"zoneId": 9088, "trigger": {trigger}, "tasks": [
+                    {{"action": {{"dialog": {dialog}}}}}]}}"#
+            )
+        });
+        events.join(",")
+    };
+    let content = format!(
+        r#"{{"fieldMissions": [{}, {}], "dungeonEvents": [{}], "eventTerritories": [
+            {{"id": 71, "npcs": [{{"npc": {{"huntingZoneId": 88, "templateId": 6000}},
+                "x": 120.0, "y": 0.0, "z": 0.0}}], "eventOnly": true}}]}}"#,
+        mission(2, 70, &format!("{sets},{}", waits(1))),
+        mission(3, 72, &waits(2)),
+        waits(3),
+    );
+    let mut world = World::with(catalog_with(&content));
+    let _alice = world.join(1, 5, 60.0);
+    world.until(8);
+    let events = world.registry.catalog.clone().unwrap();
+    let events = events.combat.dungeon_events();
+    let space = WorldSpace::Shared(ZONE);
+    let fired = |layer: Layer, index: usize| world.registry.events.has_run(layer, index);
+    let ran = |mission: usize| {
+        let layer = Layer::of_mission(space, mission);
+        let all = events.of_mission(mission);
+        all.filter(|(index, _)| fired(layer, *index)).count()
+    };
+    assert_eq!((ran(0), ran(1)), (4, 0));
+    let of_map = events.in_zone(ZONE);
+    assert!(
+        !of_map
+            .into_iter()
+            .any(|(index, _)| fired(space.into(), index))
+    );
+    // The missions are over after 66 seconds, and nothing of them is left.
+    world.until(70);
+    assert!(world.registry.events.is_idle());
+}
+
+#[test]
+fn what_nobody_can_strike_gives_no_points() {
+    let safe = r#""untouchable": [{"huntingZoneId": 88, "templateId": 6000}], "points""#;
+    let hunt = HUNT.replacen(r#""points""#, safe, 1);
+    let mut world = World::with(crate::game::npcs::events::tests::catalog_of(&hunt, BALANCE));
+    let mut alice = world.join(1, 5, 60.0);
+    world.until(3);
+    assert_eq!(world.strike(1, DEVICE, 100), 0);
+    world.until(5);
+    assert!(alice.points().is_empty() && world.percent() == 0);
+}
+
 #[test]
 fn its_monsters_leave_those_alone_who_only_pass_by() {
     let mut world = World::with(crate::game::npcs::events::tests::catalog_of(HUNT, BALANCE));
@@ -377,27 +473,40 @@ fn a_monster_that_was_dead_before_comes_back_no_sooner() {
 #[test]
 #[ignore = "requires a local GF catalog"]
 fn gf_eyes_wide_open_can_be_won_and_pays_by_damage() {
-    play_hunt((7003, 1), 62_600_018, 142_560);
+    play_hunt((7003, 1), 62_600_018, &[1, 5], 142_560);
 }
 
 #[test]
 #[ignore = "requires a local GF catalog"]
 fn gf_the_crustacean_can_be_cracked_and_pays_by_damage() {
-    play_hunt((7014, 2), 62_100_020, 86_130);
+    play_hunt((7014, 2), 62_100_020, &[1, 5], 86_130);
 }
 
-/// A hunt as GF's catalog has it, for one player and for five, who strike whatever can be struck.
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn gf_a_bad_day_at_bleakrock_ends_with_its_boss() {
+    play_hunt((7012, 1), 62_700_022, &[2], 105_837);
+}
+
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn gf_the_shadow_of_the_gutrends_can_be_won() {
+    play_hunt((7011, 1), 62_200_016, &[2], 353_565);
+}
+
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn gf_the_escape_from_balders_refuge_can_be_won() {
+    play_hunt((7015, 1), 62_000_007, &[2], 374_220);
+}
+
+/// A hunt as GF's catalog has it, for as many players as `parties` says, who strike whatever can be struck.
 /// All together they get `most` points for each of them, however many they are. The scene waits
 /// for them at `arena`.
-fn play_hunt(place: (i32, i32), arena: u32, most: i64) {
-    let path = std::env::var_os("TERA_TEST_CATALOG").map_or_else(
-        || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data"),
-        std::path::PathBuf::from,
-    );
-    let mut catalog = RuntimeCatalog::from_cache(&path).unwrap();
-    catalog.load_embedded_world_content().unwrap();
-    let catalog = Arc::new(catalog);
-    for players in [1, 5] {
+fn play_hunt(place: (i32, i32), arena: u32, parties: &[i32], most: i64) {
+    let catalog = gf_catalog();
+    let blow = if most > 200_000 { 2_000_000 } else { 500_000 };
+    for &players in parties {
         let missions = catalog.combat.dungeon_events().missions();
         let wanted = |it: &&FieldMission| (it.zone_id, it.id) == place;
         let mission = missions.iter().find(wanted).unwrap().clone();
@@ -429,7 +538,8 @@ fn play_hunt(place: (i32, i32), arena: u32, most: i64) {
         let usage = crate::fallbacks::Usage::default();
         let mut points = vec![0_i64; players as usize];
         let (mut won, mut bosses) = (None, BTreeSet::new());
-        for tick in 0..3_700_u64 {
+        let long = u64::from(mission.lasts_s + mission.stays_s) * 10;
+        for tick in 0..long + 100 {
             {
                 let seen: std::collections::HashSet<u64> =
                     world.registry.npcs.keys().copied().collect();
@@ -444,13 +554,18 @@ fn play_hunt(place: (i32, i32), arena: u32, most: i64) {
             // One blow a second.
             let standing = world.registry.npcs.within(space).find(|npc| {
                 let struck = npc.alive && npc.mission.is_some() && npc.can_be_attacked();
-                struck && !npc.template.is_villager && npc.template.elite
+                struck && !npc.untouchable && !npc.on_orders
             });
-            if let Some((id, key)) = standing.map(|npc| (npc.game_id, npc.template.key)) {
+            let standing = standing.map(|npc| (npc.game_id, npc.template.key, npc.xyz));
+            if let Some((id, key, xyz)) = standing {
                 bosses.insert((key.hunting_zone_id, key.template_id));
+                // They go where the fight is; a monster left alone goes home and heals.
+                for one in world.players.lock().players.values_mut() {
+                    [one.x, one.y, one.z] = xyz;
+                }
                 if tick % 10 == 0 {
                     for player in 1..=players {
-                        world.registry.apply_damage(space, id, player, 500_000);
+                        world.registry.apply_damage(space, id, player, blow);
                     }
                 }
             }
@@ -475,8 +590,15 @@ fn play_hunt(place: (i32, i32), arena: u32, most: i64) {
         assert!(won.is_some(), "{place:?}");
         let sum: i64 = points.iter().sum();
         let whole = most * i64::from(players);
+        // Where waves come, some monsters are struck beyond those that are needed.
+        let more = if place.0 == 7011 || place.0 == 7012 {
+            whole / 5
+        } else {
+            10
+        };
+        // The second medium mission raises its rate only some seconds after its boss has come.
         assert!(
-            (whole - whole / 50..=whole).contains(&sum),
+            (whole - whole / 20..=whole + more).contains(&sum),
             "{sum} of {whole}"
         );
     }
@@ -487,13 +609,7 @@ fn play_hunt(place: (i32, i32), arena: u32, most: i64) {
 #[test]
 #[ignore = "requires a local GF catalog"]
 fn gf_a_flawless_training_gives_the_points_of_its_table() {
-    let path = std::env::var_os("TERA_TEST_CATALOG").map_or_else(
-        || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data"),
-        std::path::PathBuf::from,
-    );
-    let mut catalog = RuntimeCatalog::from_cache(&path).unwrap();
-    catalog.load_embedded_world_content().unwrap();
-    let catalog = Arc::new(catalog);
+    let catalog = gf_catalog();
     let mut missions = catalog.combat.dungeon_events().missions().iter();
     let training = missions.find(|it| (it.zone_id, it.id) == (7001, 2));
     let mission = training.unwrap().clone();

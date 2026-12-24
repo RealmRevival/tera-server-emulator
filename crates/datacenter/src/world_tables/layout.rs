@@ -18,10 +18,22 @@ const TABLES: &[(&str, &str)] = &[
     ("fieldMissions_clears", "events/missions/cleared_npcs.tsv"),
     ("fieldMissions_events", "events/missions/events.tsv"),
     ("fieldMissions_events_tasks", "events/missions/tasks.tsv"),
+    (
+        "fieldMissions_events_tasks_action_killCount_npcs",
+        "events/missions/counted_npcs.tsv",
+    ),
     ("fieldMissions_points", "events/missions/points.tsv"),
+    (
+        "fieldMissions_untouchable",
+        "events/missions/untouchable_npcs.tsv",
+    ),
     (
         "fieldMissions_territories",
         "events/missions/territories.tsv",
+    ),
+    (
+        "fieldMissions_territories_routes",
+        "events/missions/routes.tsv",
     ),
     (
         "fieldMissions_territories_npcs",

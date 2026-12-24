@@ -32,6 +32,7 @@ impl SpawnedNpc {
         Layer {
             space: self.space,
             encore: self.encore,
+            mission: self.mission,
         }
     }
 

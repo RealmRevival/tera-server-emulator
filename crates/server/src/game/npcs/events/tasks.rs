@@ -8,11 +8,12 @@ impl NpcRegistry {
         &mut self,
         online: &mut Online,
         catalog: &RuntimeCatalog,
-        (space, mission): (WorldSpace, Option<usize>),
+        space: WorldSpace,
         action: &DungeonEventAction,
         now: Instant,
     ) {
         let layer = self.events.layer(space);
+        let mission = layer.mission;
         if layer.encore.is_some() && belongs_to_dungeon(action) {
             return;
         }
@@ -201,6 +202,16 @@ impl NpcRegistry {
             DungeonEventAction::MissionHealth(step) => {
                 if let Some(mission) = mission {
                     self.watch_health(online, catalog, mission, step);
+                }
+            }
+            DungeonEventAction::MissionStart(place) => {
+                if let Some(mission) = mission {
+                    self.move_mission_start(mission, *place);
+                }
+            }
+            DungeonEventAction::MissionRevive(place) => {
+                if let Some(mission) = mission {
+                    self.move_mission_revive(online, mission, *place);
                 }
             }
             DungeonEventAction::Dialog(id) => {

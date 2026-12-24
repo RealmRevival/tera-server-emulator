@@ -166,10 +166,10 @@ impl NpcRegistry {
             }
         }
         for (layer, name, before, timer) in moved {
-            self.events.encore = layer.encore;
+            self.events.enter(layer);
             self.timer_moved(layer.space, &name, before, timer);
         }
-        self.events.encore = None;
+        self.events.leave();
         self.show_timers(online);
     }
 }

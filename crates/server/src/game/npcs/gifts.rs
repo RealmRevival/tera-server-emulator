@@ -214,7 +214,7 @@ impl NpcRegistry {
         if !npc.alive && npc.last_act.is_none() {
             return;
         };
-        let (space, encore) = (npc.space, npc.encore);
+        let (space, layer) = (npc.space, npc.layer());
         let key = npc.template.key;
         let strength = tera_assets::npc_reaction_stats(key.hunting_zone_id, key.template_id)
             .abnormality_strength;
@@ -242,7 +242,7 @@ impl NpcRegistry {
                 due.reached.lock().extend(due.once(receiver));
                 for &(zone, group) in &due.gift.events {
                     if zone == space.zone_id() {
-                        self.in_encore(encore, |world| world.queue_group(space, group));
+                        self.in_layer(layer, |world| world.queue_group(space, group));
                     }
                 }
                 for removal in due.removals {

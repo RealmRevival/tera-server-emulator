@@ -134,7 +134,7 @@ impl NpcRegistry {
     ) -> Option<DamageResult> {
         let attacker_char_id = source.char_id;
         let npc = self.npcs.get_mut(&npc_id)?;
-        if npc.space != space || !npc.alive || !npc.can_be_attacked() {
+        if npc.space != space || !npc.alive || !npc.can_be_attacked() || npc.untouchable {
             return None;
         }
         let now = Instant::now();

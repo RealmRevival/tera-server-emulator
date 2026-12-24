@@ -162,6 +162,7 @@ impl NpcRegistry {
             self.queue_matching(space, |trigger| match trigger {
                 DungeonEventTrigger::EnterTerritory {
                     territory: watched,
+                    npc: None,
                     quest,
                 } => {
                     *watched == territory
@@ -214,12 +215,12 @@ impl NpcRegistry {
         party: Option<super::events::PartyKey>,
     ) {
         let npc = self.npcs.get(&npc_id);
-        let (back, encore) = npc.map_or((false, None), |npc| (npc.back, npc.encore));
+        let (back, layer) = npc.map_or((false, space.into()), |npc| (npc.back, npc.layer()));
         if back {
             // The scripts have counted the first one.
             return;
         }
-        self.in_encore(encore, |world| {
+        self.in_layer(layer, |world| {
             world.count_death(space, key, event_territory, party);
         });
     }
@@ -420,11 +421,11 @@ impl NpcRegistry {
                 NpcStatus::Caution => EventNpcState::Caution,
                 _ => continue,
             };
-            entered.push(((npc.space, npc.encore), npc.template.key, state));
+            entered.push((npc.layer(), npc.template.key, state));
         }
-        for ((space, encore), key, state) in entered {
-            self.in_encore(encore, |world| {
-                world.queue_matching(space, |trigger| {
+        for (layer, key, state) in entered {
+            self.in_layer(layer, |world| {
+                world.queue_matching(layer.space, |trigger| {
                     matches!(trigger, DungeonEventTrigger::NpcState { npc, state: wanted }
                         if npc.key() == key && *wanted == state)
                 });

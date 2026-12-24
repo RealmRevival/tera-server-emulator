@@ -305,6 +305,8 @@ impl NpcRegistry {
                             fallback_usage,
                         );
                     }
+                } else if npc.active_attack.is_none() && npc.has_way_to_go() {
+                    npc.idle(&online, now);
                 }
                 continue;
             }
@@ -553,7 +555,7 @@ impl NpcRegistry {
             self.forget_if_scripted(id);
         }
         for (layer, group) in groups {
-            self.in_encore(layer.encore, |world| world.queue_group(layer.space, group));
+            self.in_layer(layer, |world| world.queue_group(layer.space, group));
         }
         for (summoner, group) in summons {
             self.queue_summons(&online, summoner, group, now);
@@ -564,7 +566,7 @@ impl NpcRegistry {
             self.revive_party(party, now);
         }
         for (layer, key) in resets {
-            self.in_encore(layer.encore, |world| {
+            self.in_layer(layer, |world| {
                 world.queue_npc_reset(layer.space, key);
             });
         }

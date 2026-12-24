@@ -32,6 +32,9 @@ pub struct FieldMission {
     /// Ordinary monsters that leave its area while it runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clears: Vec<EventNpc>,
+    /// Those of its scene that nobody can strike (`invincible`): flags, whirlwinds, helpers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untouchable: Vec<EventNpc>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<MissionPoint>,
     /// What the monster whose health is the progress carries, by the number of those who take
@@ -109,8 +112,9 @@ fn is_no_rate(value: &f64) -> bool {
     *value == 0.0
 }
 
-/// The progress goes up by `by` until `npc` has lost all of its health; 0 is all that is missing.
-/// Without an NPC it stays where it is.
+/// The progress goes up by `by` until `npc` has lost all of its health, beside others whose health
+/// counts already; 0 is all that is missing. Without an NPC, none of theirs counts from now on,
+/// and other steps bring it up by `by` at most.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MissionHealth {
@@ -189,13 +193,6 @@ impl DungeonEvents {
     pub fn of_mission(&self, mission: usize) -> impl Iterator<Item = (usize, &DungeonEvent)> {
         let events = self.by_mission.get(mission).cloned().unwrap_or_default();
         events.map(|index| (index, &self.events[index]))
-    }
-
-    /// The mission an event belongs to.
-    pub fn mission_of(&self, event: usize) -> Option<usize> {
-        self.by_mission
-            .iter()
-            .position(|events| events.contains(&event))
     }
 }
 

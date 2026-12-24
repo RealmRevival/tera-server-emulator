@@ -106,6 +106,8 @@ pub struct MissionSeat {
     pub mission: usize,
     /// Its map and number.
     pub place: (i32, i32),
+    /// Where it lets those who died get up now.
+    pub revive: Option<tera_datacenter::MissionPlace>,
     /// The abnormalities the scene has given it since the last look.
     pub marks: Vec<u32>,
     /// Points its session has not been told of yet.
@@ -121,6 +123,7 @@ impl MissionSeat {
         Self {
             mission,
             place,
+            revive: None,
             marks: Vec::new(),
             points: 0,
             part: 0.0,

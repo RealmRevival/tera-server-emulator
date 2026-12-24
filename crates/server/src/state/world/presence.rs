@@ -160,7 +160,8 @@ impl Visit {
     pub(crate) fn mission_revive(&self) -> Option<(i32, tera_datacenter::MissionPlace)> {
         let online = self.online.lock();
         let player = online.players.get(&self.character().Id)?;
-        crate::npcs::NpcRegistry::revive_place(&self.catalog, player)
+        let seat = player.mission.as_ref()?;
+        Some((seat.place.0, seat.revive?))
     }
 
     /// Whether the character is in the copy of a dungeon that belongs to its matched party.

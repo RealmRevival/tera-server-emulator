@@ -47,13 +47,33 @@ const MAX_STARTS_PER_TICK: usize = 64;
 /// Radius covering every player of a space for player abnormalities.
 const WHOLE_SPACE: f32 = 1.0e6;
 
-/// Where the scripts of a space keep what they do: in the state of the space itself, or, for the
-/// fight of somebody who is back for a quest, in one of its own above that (see [`encore`]).
+/// Where the scripts of a space keep what they do: in the state of the space itself, or in one of
+/// its own above that, for the fight of somebody who is back for a quest (see [`encore`]) and for
+/// each Guardian Legion mission (see [`super::missions`]).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct Layer {
     pub(super) space: WorldSpace,
     /// The kind of the one that is back.
     pub(super) encore: Option<QuestNpc>,
+    /// The mission, by its index.
+    pub(super) mission: Option<usize>,
+}
+
+impl Layer {
+    pub(super) fn of_mission(space: WorldSpace, mission: usize) -> Self {
+        Self {
+            mission: Some(mission),
+            ..space.into()
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn of_encore(space: WorldSpace, encore: Option<QuestNpc>) -> Self {
+        Self {
+            encore,
+            ..space.into()
+        }
+    }
 }
 
 impl From<WorldSpace> for Layer {
@@ -61,6 +81,7 @@ impl From<WorldSpace> for Layer {
         Self {
             space,
             encore: None,
+            mission: None,
         }
     }
 }
@@ -69,6 +90,8 @@ impl From<WorldSpace> for Layer {
 pub(super) struct EventRuntime {
     /// The kind of the one who is back for a quest and to whose fight what happens now belongs.
     encore: Option<QuestNpc>,
+    /// The mission to which what happens now belongs.
+    mission: Option<usize>,
     encores: HashMap<Layer, encore::Encore>,
     running: Vec<RunningEvent>,
     /// Non-repeating events that already ran in a space.
@@ -125,16 +148,31 @@ impl EventRuntime {
         self.encore
     }
 
+    pub(super) fn current_mission(&self) -> Option<usize> {
+        self.mission
+    }
+
+    /// What happens from now on belongs to `layer`.
+    fn enter(&mut self, layer: Layer) {
+        (self.encore, self.mission) = (layer.encore, layer.mission);
+    }
+
+    /// What happens from now on belongs to the spaces themselves again.
+    fn leave(&mut self) {
+        (self.encore, self.mission) = (None, None);
+    }
+
     /// The layer of `space` in which things happen now.
     pub(super) fn layer(&self, space: WorldSpace) -> Layer {
         Layer {
             space,
             encore: self.encore,
+            mission: self.mission,
         }
     }
 
     /// Forgets what the scripts of these layers keep.
-    fn forget_layers(&mut self, gone: impl Fn(Layer) -> bool) {
+    pub(super) fn forget_layers(&mut self, gone: impl Fn(Layer) -> bool) {
         self.running.retain(|run| !gone(run.layer));
         self.fired.retain(|(layer, _)| !gone(*layer));
         self.flags.retain(|(layer, _), _| !gone(*layer));
@@ -160,29 +198,17 @@ impl EventRuntime {
         self.triggers.forget_space(gone);
     }
 
-    /// Forgets the events in `space` that `own` names, whatever they are at, and their flags.
-    pub(super) fn forget_events(
-        &mut self,
-        space: WorldSpace,
-        own: impl Fn(usize) -> bool,
-        flags: impl Fn(&str) -> bool,
-    ) {
-        let layer = Layer::from(space);
-        self.running
-            .retain(|run| run.layer != layer || !own(run.event));
-        self.pending
-            .retain(|&(at, index)| at != layer || !own(index));
-        self.fired.retain(|&(at, index)| at != layer || !own(index));
-        self.flags
-            .retain(|(at, name), _| *at != layer || !flags(name));
-    }
-
     /// Queues an event that runs once, unless it has.
-    pub(super) fn queue_once(&mut self, space: WorldSpace, index: usize) {
-        let known = (Layer::from(space), index);
+    pub(super) fn queue_once(&mut self, layer: Layer, index: usize) {
+        let known = (layer, index);
         if !self.fired.contains(&known) && !self.pending.contains(&known) {
             self.pending.push(known);
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_run(&self, layer: Layer, index: usize) -> bool {
+        self.fired.contains(&(layer, index))
     }
 
     #[cfg(test)]
@@ -249,7 +275,7 @@ impl NpcRegistry {
             pending.retain(|&(at, index)| at != layer || by_wounds(index).is_none());
             let npcs = self.npcs.within(space).filter(|npc| {
                 npc.ai_switched
-                    && npc.encore == layer.encore
+                    && npc.layer() == layer
                     && npc.template.key == key
                     && !npc.in_fight
                     && npc.heals()
@@ -278,7 +304,8 @@ impl NpcRegistry {
         self.queue(space, waiting);
     }
 
-    /// The events of `space` whose trigger matches.
+    /// The events of `space` whose trigger matches: those of the mission to which what happens
+    /// now belongs, or those of the map.
     fn matching(
         &self,
         space: WorldSpace,
@@ -286,9 +313,7 @@ impl NpcRegistry {
     ) -> Vec<usize> {
         let events = self.catalog.as_ref().into_iter().flat_map(|catalog| {
             let events = catalog.combat.dungeon_events();
-            let missions = self.missions.in_space(space);
-            let of_missions = missions.flat_map(|mission| events.of_mission(mission));
-            events.in_zone(space.zone_id()).chain(of_missions)
+            of_layer(events, self.events.layer(space))
         });
         let waiting = events.filter(|(_, event)| matches(&event.trigger));
         waiting.map(|(index, _)| index).collect()
@@ -317,7 +342,7 @@ impl NpcRegistry {
         } else {
             0.0
         };
-        for (index, event) in catalog.combat.dungeon_events().in_zone(npc.space.zone_id()) {
+        for (index, event) in of_layer(catalog.combat.dungeon_events(), npc.layer()) {
             if let DungeonEventTrigger::NpcHp(trigger) = event.trigger
                 && trigger.npc.key() == npc.template.key
                 && percent <= f64::from(trigger.percent)
@@ -355,7 +380,7 @@ impl NpcRegistry {
                 let Some(event) = events.get(index) else {
                     continue;
                 };
-                self.events.encore = layer.encore;
+                self.events.enter(layer);
                 if let DungeonEventTrigger::Group(id) = event.trigger
                     && self.events.groups.get(&(layer, id)) == Some(&false)
                 {
@@ -388,8 +413,7 @@ impl NpcRegistry {
                 let Some(event) = events.get(run.event) else {
                     return false;
                 };
-                let mission = events.mission_of(run.event);
-                self.events.encore = run.layer.encore;
+                self.events.enter(run.layer);
                 let space = run.layer.space;
                 run.waits_for.retain(|(id, _)| self.is_held(run.layer, *id));
                 while run.resume_at <= now && run.waits_for.is_empty() {
@@ -400,7 +424,7 @@ impl NpcRegistry {
                     if task.choice != run.choice {
                         continue;
                     }
-                    self.run_task(online, &catalog, (space, mission), &task.action, now);
+                    self.run_task(online, &catalog, space, &task.action, now);
                     if task.wait_ms > 0 {
                         run.resume_at = now + Duration::from_millis(u64::from(task.wait_ms));
                     }
@@ -408,7 +432,7 @@ impl NpcRegistry {
                 }
                 run.next_task < event.tasks.len()
             });
-            self.events.encore = None;
+            self.events.leave();
             // Events started during this pass (flags, kills) run in the next loop.
             running.append(&mut self.events.running);
             self.events.running = running;
@@ -416,6 +440,17 @@ impl NpcRegistry {
                 break;
             }
         }
+    }
+}
+
+/// The events that belong to `layer`, with their stable indices.
+fn of_layer(
+    events: &tera_datacenter::DungeonEvents,
+    layer: Layer,
+) -> Box<dyn Iterator<Item = (usize, &tera_datacenter::DungeonEvent)> + '_> {
+    match layer.mission {
+        Some(mission) => Box::new(events.of_mission(mission)),
+        None => Box::new(events.in_zone(layer.space.zone_id())),
     }
 }
 
