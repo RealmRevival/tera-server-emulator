@@ -394,7 +394,6 @@ impl NpcRegistry {
                 continue;
             }
 
-            let leash_sq = npc.leash_sq();
             // A decoy holds the monster while it lives; then the monster returns to its player.
             if let Some(decoy) = npc.decoy {
                 if npc_index
@@ -420,7 +419,7 @@ impl NpcRegistry {
                     }
                     continue;
                 };
-                let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
+                let within_leash = !npc.has_strayed();
                 let Some(target_xyz) = npc_index
                     .get(&other)
                     .filter(|target| {
@@ -471,7 +470,7 @@ impl NpcRegistry {
             // `returnDistance` / leash limits how far the NPC itself
             // strays from its spawn; measuring the target instead made an NPC at home drop a
             // player standing at the edge of its view radius in the same tick it engaged.
-            let within_leash = dist_sq_3d(npc.spawn_xyz, npc.xyz) <= leash_sq;
+            let within_leash = !npc.has_strayed();
             let Some(target_xyz) = target_pos.filter(|_| within_leash) else {
                 npc.drop_attack();
                 npc.next_attack_at = None;

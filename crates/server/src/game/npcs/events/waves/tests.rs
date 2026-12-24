@@ -574,6 +574,9 @@ fn wounded(key: QuestNpc) -> (Scene, u64) {
     see(scene.players.lock().players.get_mut(&1).unwrap());
     let npc = scene.registry.npcs.get_mut(&id).unwrap();
     npc.template.key = key;
+    // Its fight has led it there.
+    npc.leave_peace();
+    npc.state = NpcStatus::Combat;
     npc.xyz[0] += 300.0;
     (scene, id)
 }

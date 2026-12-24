@@ -393,27 +393,39 @@ pub fn npc_skill_keeps_pace(hunting_zone_id: u16, template_id: u32, skill_id: u3
         .contains(&(hunting_zone_id, template_id, skill_id))
 }
 
+/// The NPCs of a table with a hunting zone and its template IDs in each row.
+fn npcs_by_zone(table: crate::tables::Table) -> HashSet<(u16, u32)> {
+    let npcs = rows(table).flat_map(|row| {
+        let zone = row.get(0);
+        let templates = row.text(1).split(',').map(|template| {
+            let template = template.parse();
+            let place = (row.name, row.line);
+            (
+                zone,
+                template.unwrap_or_else(|_| panic!("{place:?}: invalid NPC")),
+            )
+        });
+        templates.collect::<Vec<_>>()
+    });
+    npcs.collect()
+}
+
 /// Whether an NPC keeps the HP it has lost when a fight is over
 /// (`combat/npc/keeps_wounds.tsv`); all others are whole again at once.
 pub fn npc_keeps_wounds(hunting_zone_id: u16, template_id: u32) -> bool {
     static TABLE: OnceLock<HashSet<(u16, u32)>> = OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        let zones = rows(crate::tables::NPC_KEEPS_WOUNDS);
-        let npcs = zones.flat_map(|row| {
-            let zone = row.get(0);
-            let templates = row.text(1).split(',').map(|template| {
-                let template = template.parse();
-                let place = (row.name, row.line);
-                (
-                    zone,
-                    template.unwrap_or_else(|_| panic!("{place:?}: invalid NPC")),
-                )
-            });
-            templates.collect::<Vec<_>>()
-        });
-        npcs.collect()
-    });
-    table.contains(&(hunting_zone_id, template_id))
+    TABLE
+        .get_or_init(|| npcs_by_zone(crate::tables::NPC_KEEPS_WOUNDS))
+        .contains(&(hunting_zone_id, template_id))
+}
+
+/// Whether an NPC goes back to where it came into the world when a fight is over
+/// (`combat/npc/returns_to_spawn.tsv`); all others go back to where the fight began.
+pub fn npc_returns_to_spawn(hunting_zone_id: u16, template_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(u16, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| npcs_by_zone(crate::tables::NPC_RETURNS_TO_SPAWN))
+        .contains(&(hunting_zone_id, template_id))
 }
 
 /// The share of its HP an NPC gains, or loses, every so many seconds, in a fight and out of it

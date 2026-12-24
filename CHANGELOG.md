@@ -118,6 +118,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - A dungeon run paid before a restart of the server no longer gives another one for nothing on a later day.
 - "Reset all instances" begins your dungeons anew, in a party after a vote. It no longer gives back the entries of the day.
 - In dungeons without a price and a daily limit, a boss killed too early comes back for the quest that asks for it.
+- Monsters follow equally far wherever a fight begins, and go back to that place. Before, those on patrol gave up early when they were struck far from their post.
 
 ## [0.6.0-alpha] - 2026-12-23
 

@@ -220,6 +220,7 @@ fn abnormality_rules_the_client_data_lacks() {
     // Bahaar and the Argon Predator keep their wounds, an ordinary monster does not.
     assert!(npc_keeps_wounds(444, 2000) && npc_keeps_wounds(828, 5000));
     assert!(!npc_keeps_wounds(2, 1));
+    assert!(npc_returns_to_spawn(3010, 1000) && !npc_returns_to_spawn(2, 1));
     assert_eq!(npc_hp_recovery(19, 7000), Some((0.0015, 1)));
     assert_eq!(npc_hp_recovery(828, 5000), None);
     // An attack its AI does not use on a target beside it.

@@ -244,6 +244,8 @@ pub struct SpawnedNpc {
     pub attack_skills: Vec<NpcAttackSkill>,
     pub spawn_xyz: [f32; 3],
     pub spawn_heading: i16,
+    /// Where it stood when it last left its peace.
+    fought_from: Option<[f32; 3]>,
     pub xyz: [f32; 3],
     pub heading: i16,
     pub hp: i64,
@@ -448,9 +450,39 @@ impl SpawnedNpc {
         if self.state == status {
             return;
         }
+        self.leave_peace();
         self.state = status;
         self.in_fight |= status == NpcStatus::Combat;
         self.show_state(online, target);
+    }
+
+    /// Remembers where it stands if its peace is about to end. The summon of a player keeps to
+    /// its owner instead.
+    fn leave_peace(&mut self) {
+        if self.state == NpcStatus::Peace && self.player_owner.is_none() {
+            self.fought_from = Some(self.xyz);
+        }
+    }
+
+    /// The place from which counts how far it may stray in a fight: where it left its peace.
+    fn home(&self) -> [f32; 3] {
+        self.fought_from.unwrap_or(self.spawn_xyz)
+    }
+
+    /// Where it goes when its fight is over.
+    fn way_back(&self) -> [f32; 3] {
+        let key = self.template.key;
+        if tera_assets::npc_returns_to_spawn(key.hunting_zone_id, key.template_id) {
+            self.spawn_xyz
+        } else {
+            self.home()
+        }
+    }
+
+    /// Whether it is so far from where its fight began that it gives up. The height does not
+    /// count.
+    fn has_strayed(&self) -> bool {
+        dist_sq_2d(self.home(), self.xyz) > self.leash_sq()
     }
 
     /// Tells the viewers its state and whether it rages.
@@ -526,7 +558,7 @@ impl SpawnedNpc {
             // The next fight begins with the first pattern.
             self.combat_ai.forget_pattern();
         }
-        if dist_sq_3d(self.xyz, self.spawn_xyz) > 4.0 {
+        if dist_sq_3d(self.xyz, self.way_back()) > 4.0 {
             self.returning = true;
             self.set_state(online, NpcStatus::Return, 0);
         } else {

@@ -179,15 +179,15 @@ impl SpawnedNpc {
     }
 
     /// The nearest living hostile NPC inside the ally's view radius. The ally only
-    /// takes targets inside its leash around its spawn; otherwise it would chase past the
-    /// leash, walk home, see the same monster and start over.
+    /// takes targets inside its leash around where it stands; otherwise it would chase past the
+    /// leash, walk back, see the same monster and start over.
     pub(super) fn find_npc_target(&self, index: &NpcIndex) -> Option<u64> {
         let radius = self.template.behavior.aggro_radius;
         let leash_sq = self.leash_sq();
         index
             .around(self.side())
             .filter(|(_, other)| other.hostile && !other.returning)
-            .filter(|(_, other)| super::dist_sq_3d(self.spawn_xyz, other.xyz) <= leash_sq)
+            .filter(|(_, other)| super::dist_sq_2d(self.xyz, other.xyz) <= leash_sq)
             .map(|(id, other)| (id, dist_sq_2d(self.xyz, other.xyz)))
             .filter(|&(_, d2)| d2 <= radius * radius)
             .min_by(|a, b| a.1.total_cmp(&b.1))
