@@ -762,3 +762,41 @@ async fn a_parcel_nobody_could_empty_is_not_sent() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn deadly_damage_of_a_gm_is_a_kill_for_quests_and_loot() {
+    let hunt = r#"[{"QuestId":7001,"IsMission":true,"Tasks":[{"Id":1,"Kind":2,
+        "Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":92}],"RequiredCount":5}]}]}]"#;
+    let setup = Setup::new().file("quests.json", hunt).file(
+        "npcs.tsv",
+        "header\n9\t92\t31\t1\t1000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t[]\n",
+    );
+    let world = setup.host(1).await;
+    let start = tera_database::QuestStart {
+        id: 7001,
+        step: 1,
+        target_count: 5,
+    };
+    assert!(world.db.lock().accept_quest(1, start).unwrap());
+    let progress = || world.db.lock().quest_journal(1).unwrap()[0].progress;
+    let mut alice = world.alice().await;
+    run(&mut alice, "/@spawnnpc 9:92 2").await;
+    // Everybody sees what a blow leaves, and a wound is no kill.
+    alice.frames_so_far().await;
+    kit::console(&mut alice, "/@damage 500 400").await;
+    for _ in 0..2 {
+        let wound = alice.receive_next::<S_CREATURE_CHANGE_HP>().await;
+        assert_eq!((wound.CurHp, wound.Diff), (600, -400));
+    }
+    assert_eq!(progress(), 0);
+
+    let (_, message) = run(&mut alice, "/@damage 500 600").await;
+    assert!(message.contains("to 2 NPC"), "{message}");
+    alice.frames_so_far().await;
+    assert_eq!(progress(), 2);
+    // The dead are struck no more.
+    let (_, message) = run(&mut alice, "/@damage 500 600").await;
+    assert!(message.contains("to 0 NPC"), "{message}");
+    drop(alice);
+    world.end().await;
+}

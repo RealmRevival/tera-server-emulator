@@ -182,6 +182,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The second use of Soul Reversal lets the Reaper switch places with the target of the cable, or appear behind a boss or a large monster.
 - A monster belongs to the party that strikes it first, and nobody can steal a kill with the last blow. Experience and loot go by the share of the damage.
 - Kylos, Ptakum, Nedra, RK-9 and Ventarun use their whole pattern: Kylos has twice as many different attacks.
+- A monster that dies of the GM command for damage counts for quests, experience and loot.
 
 ## [0.6.0-alpha] - 2026-12-23
 
