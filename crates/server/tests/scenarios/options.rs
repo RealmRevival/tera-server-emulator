@@ -810,6 +810,94 @@ async fn tokens_draw_the_sword_and_its_options_and_pay_for_locks() {
 }
 
 #[tokio::test]
+async fn the_last_draw_is_taken_back_once() {
+    const NEXT: u32 = 299302;
+    let temp = tempfile::tempdir().unwrap();
+    let (db, address, server) = world(&temp, 1, "").await;
+    let old = [vec![1, 3, 5, 7], vec![2, 4, 6, 7]];
+    let sword = {
+        let mut store = db.lock();
+        for (item, amount) in [(SWORD, 1), (700, 1), (701, 3)] {
+            store.grant_loot(1, item, amount, 0).unwrap().unwrap();
+        }
+        let id = store.items(1, Container::Inventory).unwrap()[0].db_id;
+        let mut state = store.item(1, id).unwrap().unwrap().state;
+        state.options = old.clone();
+        assert!(store.set_item_state(1, id, &state).unwrap());
+        id
+    };
+    let now = || {
+        let item = db.lock().item(1, sword).unwrap().unwrap();
+        (item.template, item.state.options)
+    };
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let ask = async |client: &mut TestClient, frame: Vec<u8>| {
+        client.write(frame).await;
+        client.frames_so_far().await
+    };
+    let back = |contract: i32| {
+        C_RANDOM_OPTION_CHANGE_RESET {
+            ContractId: contract,
+        }
+        .encode()
+        .unwrap()
+    };
+    let shown = |frames: &[Vec<u8>]| -> Vec<Vec<u32>> {
+        let offers = all::<S_RANDOM_OPTION_CHANGE_VIEW_REVERT_INFO>(frames).into_iter();
+        let lines = offers.map(|offer| {
+            assert!(offer.Possible && offer.DbId == sword as u64);
+            offer.Options.iter().map(|line| line.Id).collect()
+        });
+        lines.collect()
+    };
+    let frames = ask(&mut alice, reroll(sword, 700).encode().unwrap()).await;
+    let contract = all::<S_REQUEST_CONTRACT>(&frames)[0].Id;
+    assert!(shown(&frames).is_empty(), "nothing to take back yet");
+    let frames = ask(&mut alice, back(contract)).await;
+    assert!(!all::<S_RANDOM_OPTION_CHANGE_RESET>(&frames)[0].Success);
+
+    // The draw makes another sword of it, and the window shows the two options it had.
+    let frames = ask(&mut alice, uses(contract, sword, 700, &[])).await;
+    assert_eq!((now().0, shown(&frames)), (NEXT, vec![vec![1, 3]]));
+    // A wrong contract does nothing, the right one brings the sword back, and that once.
+    assert!(ask(&mut alice, back(contract + 1)).await.is_empty());
+    let frames = ask(&mut alice, back(contract)).await;
+    assert!(all::<S_RANDOM_OPTION_CHANGE_RESET>(&frames)[0].Success);
+    assert_eq!(now(), (SWORD, old.clone()));
+    assert_eq!(
+        db.lock().amount_in_bag(1, 700).unwrap(),
+        0,
+        "the token stays spent"
+    );
+    let frames = ask(&mut alice, back(contract)).await;
+    assert!(kit::says(&frames, "SMT_ITEM_RESET_CANT"));
+    assert_eq!(now(), (SWORD, old));
+
+    // The offer is still there after the window was closed.
+    rusqlite::Connection::open(temp.path().join("test.db"))
+        .unwrap()
+        .execute(
+            "UPDATE inventory_items SET soulbound=1,item_id=?2 WHERE db_id=?1",
+            [sword, i64::from(NEXT)],
+        )
+        .unwrap();
+    let before = now().1[0].clone();
+    let frames = ask(&mut alice, reroll(sword, 701).encode().unwrap()).await;
+    let contract = all::<S_REQUEST_CONTRACT>(&frames)[0].Id;
+    ask(&mut alice, uses(contract, sword, 701, &[])).await;
+    let close = frame(
+        opcode::C_RANDOM_OPTION_CHANGE_CANCEL,
+        &contract.to_le_bytes(),
+    );
+    ask(&mut alice, close.unwrap()).await;
+    let frames = ask(&mut alice, reroll(sword, 701).encode().unwrap()).await;
+    let lines: Vec<u32> = before.iter().take(3).map(|&id| id as u32).collect();
+    assert_eq!(shown(&frames), [lines]);
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn a_bought_sword_draws_once_shows_its_options_and_grants_them() {
     let temp = tempfile::tempdir().unwrap();
     let (db, address, server) = world(&temp, 4, "").await;

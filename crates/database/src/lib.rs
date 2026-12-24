@@ -65,7 +65,7 @@ pub use guilds::{
 };
 pub use inventory::{
     BANK_TAB, BankAction, BankAnswer, BankEntry, BankMove, BankRefusal, Combined, Container,
-    Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput, Dye, DyeOutcome,
+    Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput, Drawn, Dye, DyeOutcome,
     EndedItems, EtchOutcome, Etching, ExpandOutcome, ExpansionCost, Fitting, Fusing, Item,
     ItemCondition, ItemRework, ItemSlot, ItemState, ItemTraits, KeptItem, Landed, MoveItem,
     MoveOutcome, NewOptions, OpenedBox, OptionChange, OptionOutcome, PastItem, PastTrade,

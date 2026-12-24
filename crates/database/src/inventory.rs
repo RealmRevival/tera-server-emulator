@@ -36,7 +36,7 @@ pub use fishing::{Landed, Tackle};
 pub use fusing::Fusing;
 pub use guild_bank::{BANK_TAB, BankAction, BankAnswer, BankEntry, BankMove, BankRefusal};
 pub use lifetimes::{EndedItems, KeptItem, TimedItem};
-pub use options::{OptionChange, OptionOutcome};
+pub use options::{Drawn, OptionChange, OptionOutcome};
 pub use rework::{ItemRework, ReworkOutcome};
 pub use state::{Crystal, Dye, Etching, Fitting, ItemState, ItemTraits, NewOptions, SOCKETS};
 pub use trade::{PastItem, PastTrade, TradeItem, TradeOffer, TradeOutcome};

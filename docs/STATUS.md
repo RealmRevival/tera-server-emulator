@@ -1117,6 +1117,12 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - 17 recipes can fail, and 13 items start one; nobody can get these items yet.
 - A unit test covers the transaction, encrypted scenarios a success, a failure, early and repeated requests, breaking off, a mail that holds the material, a quest item, the wrong place, and what may happen while the bar runs: a trade, death, the bank, another map and a logout. The test that looks for free gold follows all recipes.
 
+## Taking back a drawn option (2026-12-24)
+
+- Whoever used an option scroll or token can take that draw back in the same window, or in the next one, once. The gear is then what it was before, with its old kind, options and second set; scrolls and locks stay spent. **Confirmed** by the client's text: "You can perform one reset before storing, trading or transferring", and it names no price. **Inferred:** each draw can be taken back once, not each piece of gear.
+- A new table keeps the gear as it was before the draw and as the draw made it, so taking back works only while nothing else has changed it: a conversion, an evolution or a choice of the player settles it. A trigger settles it when the item goes to a bank, a mail, a trade or another owner, whichever way. Wearing it does not. Databases keep working and get the table.
+- A store test covers each of these ways, an encrypted scenario the offer, a repeated and a wrong request, and the offer after the window was closed. Unverified on desktop.
+
 ## Enchantment scrolls (2026-12-24)
 
 A scroll dropped on gear raises its enchantment (contract 94, `handlers/enchant_scrolls.rs`). Catalog format 162 adds the scrolls and their rows to the item table. Headless only.

@@ -3,9 +3,10 @@
 //! also draws how many options the item has, spares the locked ones, or adds to those it has.
 //! Enchant effects never change. The window stays open for the next use.
 //!
-//! The client also has a button that takes the last draw back. What that costs and how long it
-//! is possible is unknown, so the server never offers it.
+//! The last draw can be taken back once, until the item is stored, traded or sent: the client
+//! says so and names no price. What was used for the draw stays spent.
 
+use tera_database::Drawn;
 use tera_datacenter::{OptionToken, TokenGroup, TokenKind};
 use tera_protocol::wire::{Cursor, Record};
 
@@ -62,14 +63,77 @@ pub(super) async fn open(
         return system_message(refusal, &[]);
     }
     let (owner, kind) = (visit.character().Id, token.item);
-    let held = with_database(db, move |store| {
-        store.amount_in_bag(owner, kind).map_err(io::Error::other)
+    let id = item.db_id;
+    let (held, before) = with_database(db, move |store| {
+        let held = store.amount_in_bag(owner, kind);
+        let before = store.draw_to_take_back(owner, id);
+        Ok((
+            held.map_err(io::Error::other)?,
+            before.map_err(io::Error::other)?,
+        ))
     })
     .await?;
     if held < u64::from(token.amount) {
         return system_message("SMT_NOT_ENOUGH_MATERIAL", &[]);
     }
-    super::open(visit, (CONTRACT, token.item), &item, data)
+    let mut frames = super::open(visit, (CONTRACT, token.item), &item, data)?;
+    if let Some(before) = before {
+        frames.push(offer(&catalog, id, before)?);
+    }
+    Ok(frames)
+}
+
+fn lines(catalog: &RuntimeCatalog, template: u32, options: &[i32]) -> Vec<ItemPassivityEntry> {
+    let own = options.iter().take(catalog.option_count(template));
+    own.map(|&id| ItemPassivityEntry { Id: id as u32 })
+        .collect()
+}
+
+/// Shows what taking the last draw back would bring.
+fn offer(catalog: &RuntimeCatalog, id: i64, (template, options): Drawn) -> io::Result<Vec<u8>> {
+    S_RANDOM_OPTION_CHANGE_VIEW_REVERT_INFO {
+        Options: lines(catalog, template, &options[0]),
+        DbId: id as u64,
+        Possible: true,
+    }
+    .encode()
+}
+
+/// Takes the last draw of the item in the window back. The window stays open.
+pub(super) async fn take_back(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    id: i32,
+) -> io::Result<Vec<Vec<u8>>> {
+    let named = |open: &OptionContract| (open.kind, open.id) == (CONTRACT, id);
+    let Some(contract) = visit.contracts.options.filter(named) else {
+        return Ok(Vec::new());
+    };
+    let answer = |success| S_RANDOM_OPTION_CHANGE_RESET { Success: success }.encode();
+    if visit.combat.in_combat() || !may_work(visit) {
+        let mut frames = system_message(FIGHTING, &[])?;
+        frames.push(answer(false)?);
+        return Ok(frames);
+    }
+    let owner = visit.character().Id;
+    let taken = with_database(db.clone(), move |store| {
+        let taken = store.take_back_draw(owner, contract.item);
+        taken.map_err(io::Error::other)
+    });
+    let Some((template, _)) = taken.await? else {
+        let mut frames = system_message("SMT_ITEM_RESET_CANT", &[])?;
+        frames.push(answer(false)?);
+        return Ok(frames);
+    };
+    visit.contracts.options = Some(OptionContract {
+        template,
+        ..contract
+    });
+    // The window reads the item from the bag, so the new list comes first.
+    let mut frames = inventory::initial(db, catalog, visit).await?;
+    frames.push(answer(true)?);
+    Ok(frames)
 }
 
 /// What a use makes of an item.
@@ -197,39 +261,39 @@ pub(super) async fn r#use(
             template: redrawn.template,
             options: redrawn.options.clone(),
             costs: &costs,
+            returnable: true,
         };
+        let before = (item.template, item.state.options.clone());
         let outcome = store
             .change_options(owner, &change)
             .map_err(io::Error::other)?;
         Ok(match outcome {
-            OptionOutcome::Changed => Ok(redrawn),
+            OptionOutcome::Changed => Ok((redrawn, before)),
             OptionOutcome::BadItem => Err("SMT_ITEM_RESET_CANT"),
             OptionOutcome::MissingCost => Err("SMT_NOT_ENOUGH_MATERIAL"),
         })
     })
     .await?;
-    let redrawn = match result {
-        Ok(redrawn) => redrawn,
+    let (redrawn, before) = match result {
+        Ok(done) => done,
         Err(refusal) => return refused(visit, refusal),
     };
     visit.contracts.options = Some(OptionContract {
         template: redrawn.template,
         ..contract
     });
-    let options = catalog.option_count(redrawn.template);
+    let options = lines(&catalog, redrawn.template, &redrawn.options[0]);
+    let offer = offer(&catalog, contract.item, before)?;
     // The window reads the item from the bag, so the new list comes first.
     let mut frames = inventory::initial(db, catalog, visit).await?;
     let result = S_RANDOM_OPTION_CHANGE_USE_TOKEN {
-        Options: redrawn.options[0]
-            .iter()
-            .take(options)
-            .map(|&id| ItemPassivityEntry { Id: id as u32 })
-            .collect(),
+        Options: options,
         Success: true,
         ItemId: redrawn.template as i32,
         DbId: contract.item as u64,
     };
     frames.push(result.encode()?);
+    frames.push(offer);
     Ok(frames)
 }
 

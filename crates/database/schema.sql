@@ -100,6 +100,22 @@ CREATE TABLE IF NOT EXISTS item_options (
     passivity INTEGER NOT NULL,
     PRIMARY KEY(instance,set_index,line)
 );
+-- What gear was before its last draw of options, and what the draw made of it: a player may take
+-- it back once, as long as nothing else has changed the gear. Options are a list for each set.
+CREATE TABLE IF NOT EXISTS item_last_draws (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    old_item INTEGER NOT NULL CHECK(old_item > 0),
+    old_options TEXT NOT NULL,
+    new_item INTEGER NOT NULL CHECK(new_item > 0),
+    new_options TEXT NOT NULL
+);
+-- Storing, trading or sending the gear settles the draw. Bag, pocket and worn gear do not.
+CREATE TRIGGER IF NOT EXISTS moved_gear_settles_its_draw
+AFTER UPDATE OF character_id, container ON inventory_items
+WHEN NEW.character_id <> OLD.character_id OR NEW.container NOT IN (0, 14, 101)
+BEGIN
+    DELETE FROM item_last_draws WHERE instance = NEW.db_id;
+END;
 CREATE TABLE IF NOT EXISTS item_traits (
     instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
     active_set INTEGER NOT NULL DEFAULT 0 CHECK(active_set BETWEEN 0 AND 1),
