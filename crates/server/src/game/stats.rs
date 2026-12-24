@@ -207,8 +207,12 @@ pub(crate) struct IncomingStats {
     pub block_damage_reduction: i64,
     /// Abnormalities that scale the block value (effect 113).
     pub block_scales: Vec<BlockScale>,
+    /// What saves the player from a fatal hit of a monster (242).
+    pub rescues: Vec<Rescue>,
     /// Until when monsters do not notice the player (effect 216).
     pub unnoticed: Vec<tokio::time::Instant>,
+    /// Until when no damage kills it at once (effect 328).
+    pub postponed: Vec<tokio::time::Instant>,
     /// Until when no ordinary blow kills it (effect 275).
     pub last_stands: Vec<tokio::time::Instant>,
 }
@@ -222,6 +226,14 @@ pub(crate) struct Protector {
     pub radius: f32,
     /// When the protection runs out.
     pub until: tokio::time::Instant,
+}
+
+/// A passivity that saves its holder once from a fatal hit, when it has rested.
+#[derive(Clone, Copy)]
+pub(crate) struct Rescue {
+    pub from: tokio::time::Instant,
+    pub passivity: i32,
+    pub abnormality: u32,
 }
 
 /// One abnormality's change of the block value.

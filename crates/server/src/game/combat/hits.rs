@@ -475,7 +475,8 @@ pub(super) async fn resolve_skill_hits(
                 .get(crate::stat_sheet::Stat::Threat)
                 .max(0.0)
                 * catalog.passive_skill_threat_scale(&active_passivities, skill_categories)
-                * infused.aggro;
+                * infused.aggro
+                * visit.hatred_factor(skill_categories);
             // Mana Volley names one that lasts no time: it does nothing to its targets.
             let size = npcs.lock().attack_context(space, target_id, xyz, char_id);
             let size = size.map(|context| context.size);
@@ -779,7 +780,8 @@ pub(super) async fn resolve_skill_hits(
         };
         let threat_scale = sheet.get(crate::stat_sheet::Stat::Threat).max(0.0)
             * catalog.passive_skill_threat_scale(&active_passivities, skill_categories)
-            * infused.aggro;
+            * infused.aggro
+            * visit.hatred_factor(skill_categories);
         let (outcome, air_reaction, applied) = {
             let mut registry = npcs.lock();
             let Some(outcome) = registry.apply_attack_damage(
@@ -1221,6 +1223,11 @@ pub(super) async fn resolve_skill_hits(
     if landed {
         frames.extend(visit.restore_on_hit(&restores, &struck_ids, &blows, cast)?);
         frames.extend(visit.restore_by_use(skill_categories, true, cast)?);
+        let change = visit.resource_on_hit(skill_categories);
+        if change != 0 {
+            let pool = visit.class_resource();
+            frames.extend(visit.combat.change_stamina(pool, change)?);
+        }
         frames.extend(visit.hp_on_hit(&catalog, skill_categories, &struck_ids, cast)?);
         for cut in &cooldown_cuts {
             // Every struck target counts, unless the passivity has to rest or works once per use.

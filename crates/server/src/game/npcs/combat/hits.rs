@@ -352,6 +352,7 @@ pub(super) fn resolve_attack_hit(
         let unharmed = damage > 0 && immunity.blocks_hit_damage();
         let damage = if unharmed { 0 } else { damage - absorbed };
         let damage = target.limit_damage(damage);
+        let damage = target.rescued_from(damage);
         target.hp = (target.hp - damage).max(0);
         target.struck(&attack.categories, before_hp - target.hp);
         // The first hit since the stance ended wakes the session to start combat, after the

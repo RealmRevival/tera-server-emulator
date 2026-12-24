@@ -95,6 +95,22 @@ pub enum AbnormalityEffectType {
     CritChance = 167,
     /// Ends the cooldown of the skills in category `value`, for another skill of a glyph.
     LinkedCooldownReset = 169,
+    /// Each hit of the holder changes its class resource: `method` 3 by a share of the maximum,
+    /// where 0 takes all.
+    ResourceOnHit = 153,
+    /// The holder is larger by this share, and so is what its skills reach.
+    BodyScale = 259,
+    /// Changes the cooldowns that run in the skill categories of the abnormality by `value`
+    /// milliseconds (`method` 2), once when it begins.
+    CooldownCut = 318,
+    /// The holder does not die, but owes what would have killed it until this ends.
+    PostponedDeath = 328,
+    /// Takes hits up to `value`, and the one that uses it up as a whole.
+    GreatShield = 337,
+    /// Factor on the hatred that attacks of the holder draw, less one: 3 trebles it.
+    HatredFactor = 171,
+    /// A hit that the holder blocks gives it abnormality `value`.
+    OnBlock = 182,
     /// Runemarks that a strike adds besides its own. With 0 a strike without any still takes
     /// along those its Valkyrie holds.
     RunemarkGain = 172,
@@ -283,6 +299,13 @@ impl AbnormalityEffectType {
         Self::HealingGiven,
         Self::CritChance,
         Self::LinkedCooldownReset,
+        Self::ResourceOnHit,
+        Self::BodyScale,
+        Self::CooldownCut,
+        Self::PostponedDeath,
+        Self::GreatShield,
+        Self::HatredFactor,
+        Self::OnBlock,
         Self::RunemarkGain,
         Self::Unnoticed,
         Self::LastStand,
@@ -400,7 +423,14 @@ impl AbnormalityEffectType {
             164 => Some(Self::HealingGiven),
             167 => Some(Self::CritChance),
             169 => Some(Self::LinkedCooldownReset),
+            153 => Some(Self::ResourceOnHit),
+            259 => Some(Self::BodyScale),
+            318 => Some(Self::CooldownCut),
+            328 => Some(Self::PostponedDeath),
+            337 => Some(Self::GreatShield),
+            171 => Some(Self::HatredFactor),
             172 => Some(Self::RunemarkGain),
+            182 => Some(Self::OnBlock),
             216 => Some(Self::Unnoticed),
             275 => Some(Self::LastStand),
             181 => Some(Self::StaminaAtOnce),
@@ -523,6 +553,13 @@ impl AbnormalityEffectType {
             Self::HealingGiven => "HealingGiven",
             Self::CritChance => "CritChance",
             Self::LinkedCooldownReset => "LinkedCooldownReset",
+            Self::HatredFactor => "HatredFactor",
+            Self::OnBlock => "OnBlock",
+            Self::ResourceOnHit => "ResourceOnHit",
+            Self::BodyScale => "BodyScale",
+            Self::GreatShield => "GreatShield",
+            Self::CooldownCut => "CooldownCut",
+            Self::PostponedDeath => "PostponedDeath",
             Self::RunemarkGain => "RunemarkGain",
             Self::Unnoticed => "Unnoticed",
             Self::LastStand => "LastStand",

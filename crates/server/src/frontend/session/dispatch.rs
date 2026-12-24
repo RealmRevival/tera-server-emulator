@@ -322,6 +322,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 hit @ (online::WorkEvent::PveDamaged
                                 | online::WorkEvent::BlockedHit
                                 | online::WorkEvent::ShieldBroken
+                                | online::WorkEvent::GreatShieldBroken
+                                | online::WorkEvent::Rescued { .. }
                                 | online::WorkEvent::BarrierBroken
                                 | online::WorkEvent::WoreOff
                                 | online::WorkEvent::Struck(_)
@@ -331,6 +333,12 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     // first so what the hit causes follows it.
                                     send_queued(&mut session.out, active).await?;
                                     match hit {
+                                        online::WorkEvent::GreatShieldBroken => {
+                                            active.great_shield_broken()?
+                                        }
+                                        online::WorkEvent::Rescued { passivity, abnormality } => {
+                                            active.rescued(passivity, abnormality)?
+                                        }
                                         online::WorkEvent::ShieldBroken => active.shield_broken()?,
                                         online::WorkEvent::BarrierBroken => active.barrier_broken()?,
                                         online::WorkEvent::WoreOff => active.wear_off()?,
@@ -423,14 +431,14 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     send_queued(&mut session.out, active).await?;
                                     crate::handlers::matching::battlegrounds::answer(&ctx, active, call).await?
                                 }
-                                online::WorkEvent::Answers { triggers, perfect, strike_back, from } => {
+                                online::WorkEvent::Answers { triggers, perfect, strike_back, from, gifts } => {
                                     // The frames of the hit were queued first here too.
                                     send_queued(&mut session.out, active).await?;
                                     if let Some(back) = strike_back {
                                         combat::strike_back(&ctx.catalog, active, back);
                                     }
                                     let marks: Vec<u32> = triggers.iter().map(|it| it.abnormality).collect();
-                                    let frames = active.answer_blow(triggers, perfect)?;
+                                    let frames = active.answer_blow(triggers, perfect, &gifts)?;
                                     session.out.send_all(frames).await?;
                                     for mark in marks {
                                         if !active.held_abnormalities().contains(&mark) {

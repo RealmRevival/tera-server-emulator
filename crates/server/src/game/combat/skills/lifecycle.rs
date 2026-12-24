@@ -97,7 +97,7 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
             );
             return Ok(frames);
         }
-        let reached = catalog.passive_skill_reach(&visit.active_passivity_ids(), &info.categories);
+        let reached = visit.skill_reach(&info.categories);
         let range = reached.of(if info.attack_range > 0.0 {
             info.attack_range
         } else {

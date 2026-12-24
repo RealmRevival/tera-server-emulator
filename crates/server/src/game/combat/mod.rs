@@ -254,6 +254,12 @@ impl CombatState {
         true
     }
 
+    /// From when on passivity `id` may work again.
+    pub(crate) fn rested_at(&self, id: i32) -> Instant {
+        let rests = self.resting.get(&id).filter(|_| !self.no_cooldown);
+        rests.copied().unwrap_or_else(Instant::now)
+    }
+
     /// The number of the last skill or item motion.
     pub(crate) fn last_action(&self) -> u32 {
         self.next_action_id

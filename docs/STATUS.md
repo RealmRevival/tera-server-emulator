@@ -491,6 +491,19 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - **Open:** frightened players. The server tells their client nothing, so only the abnormality shows.
 - Encrypted scenarios cover three kinds of lost control, a debuff that takes none, and a flight from its first run to its end. Unverified on desktop.
 
+## Buffs of the tanks and of the great skills (2026-12-24)
+
+- **What waits for a block** (effect 182, **Confirmed**): each hit that the holder blocks gives it the abnormality in the value. RE that the same abnormality brings (181) comes with the block and not when it begins. Line Held, Cross Parry and two buffs of the Berserker have it.
+- **Hatred** (171, **Confirmed**): a factor on the hatred of the holder's attacks, 3 for Intimidation and 0.75 for the Fusion skills. Several add up what they have above or below 1 (Inferred).
+- **Divine Protection** (337, **Confirmed**): absorbs up to its value before every other shield, and the blow that uses it up as a whole. Its buff ends with it (cancel condition 37).
+- **Unleash** (328, **Confirmed**, also by its text): what would kill leaves 1 HP and is owed. The debt is due when the buff ends, less what the holder was healed by.
+- **Size** (259, **Confirmed**, also by the text of Ragnarok): the holder grows by the share, and its skills reach as much farther; `S_ABNORMALITY_SCALE_UP` shows it. Projectiles keep their range (Unknown). The second in which it grows is an emulator choice.
+- **Resource on hit** (153, **Confirmed**): each hit during Ragnarok and Godsfall empties the meter.
+- **Cooldowns** (318, **Confirmed**): when the abnormality begins, it takes its value off the running cooldowns of its skill category, half a second of Shield Counter for instance.
+- **A passivity that saves its holder** (242, **Confirmed**): a deadly hit of a monster leaves 1 HP and brings an abnormality, once an hour: Veil of Shadows for the Reaper, others for the Gunner and the Brawler. What heals then is effect 260 of that abnormality. Some attacks do not let it work; which ones, GF does not say.
+- Nothing to do: effect 288 keeps monsters from shoving players with their bodies, which they do not do here. **Unknown:** effects 32 and 184.
+- Scenarios: a shield over two bites, a death that waits, a rescue that works once, a strike that only reaches with more size, a strike with treble hatred, and a block that pays out. Unverified on desktop.
+
 ## Skills that save their caster or call the party (2026-12-24)
 
 - **No hatred** (effect 216, **Confirmed**): monsters neither notice nor hate the holder more, whatever it does; a taunt does nothing either. Hatred from before stays. Feign Death, Shrouded Escape, Stone Skin and Divine Prayer end that one: every living monster that hates the caster forgets it, unless its level is above the limit of the skill rank (`combat/skills/aggro_resets.tsv`, 10 to 75). A monster finishes the attack it has begun (emulator choice). Whom a monster sees again afterwards is a matter of its eyes, as before. Not modelled: some monsters see through it (effect 256).

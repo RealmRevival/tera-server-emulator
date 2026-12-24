@@ -42,6 +42,10 @@ pub struct Player {
     pub abnormalities: HashMap<u32, tokio::time::Instant>,
     /// Damage the running shield abnormality still absorbs; a newer one overwrites it.
     pub shield: i64,
+    /// What a great shield (effect 337) still takes.
+    pub great_shield: i64,
+    /// Damage it still has to take when what keeps it alive (effect 328) ends.
+    pub owed_damage: i64,
     /// What the running mana barrier still absorbs once the shield is gone, for MP.
     pub barrier: tera_datacenter::Barrier,
     /// HP lost since each running abnormality began that ends after a certain loss.
@@ -436,6 +440,13 @@ pub enum WorkEvent {
     RefreshNpcs,
     /// Damage used up the player's shield: end its abnormality.
     ShieldBroken,
+    /// A hit used up the great shield: end its abnormality.
+    GreatShieldBroken,
+    /// A passivity has saved the player from a fatal hit and brings this abnormality.
+    Rescued {
+        passivity: i32,
+        abnormality: u32,
+    },
     /// The same for its mana barrier.
     BarrierBroken,
     /// The player lost as much HP as some of its abnormalities last: end them.
@@ -462,6 +473,8 @@ pub enum WorkEvent {
         strike_back: Option<StrikeBack>,
         /// The monster that struck.
         from: Option<tera_datacenter::QuestNpc>,
+        /// Abnormalities that waited for a block, and what each gives.
+        gifts: Vec<(u32, u32)>,
     },
     /// A blocked hit cost stamina or ended the block: book [`Player::block_toll`].
     BlockedHit,
@@ -654,6 +667,14 @@ impl Player {
     /// Takes `damage` from the shield first, then from the mana barrier; returns the absorbed
     /// amount. The player's session ends the abnormality of one that is used up.
     pub fn absorb(&mut self, damage: i64) -> i64 {
+        // A great shield comes before all others, and lets nothing of its last hit through.
+        if self.great_shield > 0 && damage > 0 {
+            self.great_shield = (self.great_shield - damage).max(0);
+            if self.great_shield == 0 {
+                let _ = self.work_mailbox.try_send(WorkEvent::GreatShieldBroken);
+            }
+            return damage;
+        }
         let (shielded, broken) = crate::abnormality_rules::absorb(&mut self.shield, damage);
         let before = self.mp;
         let (paid_for, dry) = crate::abnormality_rules::absorb_for_mp(
@@ -683,6 +704,25 @@ impl Player {
             }
         }
         shielded + paid_for
+    }
+
+    /// Lets a passivity turn `damage` of a monster that would kill into one that leaves 1 HP. It
+    /// rests afterwards, which the player's session sees to.
+    pub fn rescued_from(&mut self, damage: i64) -> i64 {
+        if self.hp <= 0 || damage < self.hp {
+            return damage;
+        }
+        let now = tokio::time::Instant::now();
+        let rescues = &mut self.incoming_stats.rescues;
+        let Some(index) = rescues.iter().position(|rescue| rescue.from <= now) else {
+            return damage;
+        };
+        let rescue = rescues.swap_remove(index);
+        let _ = self.work_mailbox.try_send(WorkEvent::Rescued {
+            passivity: rescue.passivity,
+            abnormality: rescue.abnormality,
+        });
+        self.hp - 1
     }
 
     /// The abnormalities it carries now.
@@ -809,9 +849,22 @@ impl Player {
     }
 
     /// What is left of `damage` to its HP after what keeps it alive.
-    pub fn limit_damage(&self, damage: i64) -> i64 {
+    pub fn limit_damage(&mut self, damage: i64) -> i64 {
         let damage = self.damage_guard.limit(damage, self.hp);
-        self.incoming_stats.survived(damage, self.hp, self.max_hp)
+        self.spare(damage, self.hp)
+    }
+
+    /// The part of [`Self::limit_damage`] that abnormalities do, with `hp` left. What one only
+    /// postpones is owed.
+    pub fn spare(&mut self, damage: i64, hp: i64) -> i64 {
+        let damage = self.incoming_stats.survived(damage, hp, self.max_hp);
+        let now = tokio::time::Instant::now();
+        let postponed = &self.incoming_stats.postponed;
+        if hp <= 0 || damage < hp || !postponed.iter().any(|&until| until > now) {
+            return damage;
+        }
+        self.owed_damage = self.owed_damage.saturating_add(damage - (hp - 1));
+        hp - 1
     }
 
     pub fn template_id(&self) -> u32 {

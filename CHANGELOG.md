@@ -143,6 +143,13 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Unbreakable of the Berserker keeps you at 1 HP, unless one blow does more than your maximum HP.
 - Summon: Group of the Priest and the Mystic offers party members on the same map a teleport.
 - Reclamation of the Valkyrie takes the Runemarks back from a living enemy, and the next strike passes them on.
+- Line Held of the Lancer waits for a block and then pays out its RE. The Warrior and the Berserker also get what their blocks bring.
+- Divine Protection of the Lancer absorbs the blow that breaks it as a whole.
+- Unleash of the Berserker keeps you at 1 HP and gives you the damage when it ends.
+- Intimidation of the Berserker draws three times the aggro, the Fusion skills of the Sorcerer a quarter less.
+- Ragnarok, Godsfall and Growing Fury make you larger, and your skills reach as much farther.
+- Attacks during Ragnarok and Godsfall no longer fill the meter for the next one.
+- Passive skills of the Reaper, the Gunner and the Brawler save you from a deadly hit of a monster, once an hour.
 
 ## [0.6.0-alpha] - 2026-12-23
 

@@ -61,6 +61,8 @@ pub(crate) fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         pending_despawns: Vec::new(),
         visible_npcs: visible,
         shield: 0,
+        great_shield: 0,
+        owed_damage: 0,
         barrier: Default::default(),
         abnormality_damage: Default::default(),
         damage_guard: Default::default(),

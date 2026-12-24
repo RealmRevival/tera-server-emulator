@@ -142,9 +142,13 @@ impl Visit {
         self.publish_party_buffs()?;
         frames.push(frame);
         frames.extend(self.switch_changed(id, true)?);
-        let stamina = catalog.abnormality_stamina_on_begin(id, self.stamina().1);
-        frames.extend(self.change_stamina(stamina)?);
+        frames.extend(self.show_body_scale(id)?);
+        if !self.waits_for_block(id) {
+            let stamina = catalog.abnormality_stamina_on_begin(id, self.stamina().1);
+            frames.extend(self.change_stamina(stamina)?);
+        }
         frames.extend(self.act_at_once(id)?);
+        frames.extend(self.cut_cooldowns(id)?);
         frames.extend(self.start_linked_abnormalities(id, true, depth)?);
         if self.abnormalities.active.contains_key(&id) && self.abnormality_changes_stats(id) {
             frames.extend(self.refresh_stats()?);
@@ -228,10 +232,13 @@ impl Visit {
         self.fill_shield(id);
         self.note_mp_cost(id);
         let mut frames = self.start_linked_abnormalities(id, false, depth)?;
-        let most = self.stamina().1;
-        let stamina = self.catalog.abnormality_stamina_on_begin(id, most);
-        frames.extend(self.change_stamina(stamina)?);
+        if !self.waits_for_block(id) {
+            let most = self.stamina().1;
+            let stamina = self.catalog.abnormality_stamina_on_begin(id, most);
+            frames.extend(self.change_stamina(stamina)?);
+        }
         frames.extend(self.act_at_once(id)?);
+        frames.extend(self.cut_cooldowns(id)?);
         frames.extend(self.change_cooldowns(id, |change| {
             change.when == CooldownMoment::Begun && !change.starts
         })?);
@@ -250,6 +257,7 @@ impl Visit {
         };
         frames.push(self.abnormality_refresh(id, until)?);
         frames.extend(self.switch_changed(id, true)?);
+        frames.extend(self.show_body_scale(id)?);
         self.publish_party_buffs()?;
         if self.abnormality_changes_stats(id) {
             if linked || changed || self.abnormality_stacks(id) != before {
@@ -443,7 +451,16 @@ impl Visit {
         let stats = self.catalog.abnormality_stats(id);
         let passivities = self.active_passivity_ids();
         let strength = self.catalog.passive_received_strength(&passivities, id);
+        let great = tera_assets::effects::AbnormalityEffectType::GreatShield.id() as u32;
+        let values = self.catalog.abnormality_tooltip_values(id).iter();
+        let great = values
+            .filter(|value| value.effect_type == great)
+            .map(|value| value.value);
+        let great = great.map(|value| value as i64).max();
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
+            if let Some(great) = great {
+                player.great_shield = great;
+            }
             if stats.shield > 0 {
                 player.shield = crate::stats::scaled(stats.shield, strength);
             }
@@ -464,6 +481,35 @@ impl Visit {
             let count = crate::online::DamageCount { taken: 0, max_hp };
             player.abnormality_damage.insert(id, count);
         }
+    }
+
+    /// Gives what running abnormalities hold ready for a blocked hit. The stamina of one that
+    /// waits for a block comes now as well, once.
+    pub(super) fn receive_for_block(&mut self, gifts: &[(u32, u32)]) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = Vec::new();
+        let mut paid = Vec::new();
+        for &(waiting, given) in gifts {
+            if self.vitals().hp <= 0 || !self.held_abnormalities().contains(&waiting) {
+                continue;
+            }
+            let most = self.stamina().1;
+            let stamina = self.catalog.abnormality_stamina_on_begin(waiting, most);
+            if stamina != 0 && !paid.contains(&waiting) {
+                paid.push(waiting);
+                let pool = self.class_resource();
+                frames.extend(self.combat.change_stamina(pool, stamina)?);
+            }
+            if let Some(duration) = self.catalog.abnormality_duration(given) {
+                frames.extend(self.apply_abnormality(given, duration)?);
+            }
+        }
+        Ok(frames)
+    }
+
+    /// Whether abnormality `id` waits for a blocked hit.
+    fn waits_for_block(&self, id: u32) -> bool {
+        let effect = tera_assets::effects::AbnormalityEffectType::OnBlock;
+        self.catalog.abnormality_has_effect(id, effect)
     }
 
     /// Counts HP the character lost by itself, as [`crate::online::Player::suffer`] does for
@@ -512,7 +558,7 @@ impl Visit {
             })
             .transpose()?;
         let damage = self.damage_guard.limit(damage - absorbed, hp);
-        let damage = player.incoming_stats.survived(damage, hp, player.max_hp);
+        let damage = player.spare(damage, hp);
         let damage = damage.min(most);
         Ok((damage, frame))
     }
@@ -763,6 +809,22 @@ impl Visit {
     /// again.
     pub(crate) fn shield_broken(&mut self) -> io::Result<Vec<Vec<u8>>> {
         self.pool_empty(CancelCondition::ShieldEmpty, |player| player.shield)
+    }
+
+    /// The same for a great shield.
+    pub(crate) fn great_shield_broken(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        self.pool_empty(CancelCondition::GreatShieldEmpty, |player| {
+            player.great_shield
+        })
+    }
+
+    /// Lets the passivity rest that has saved the character, and brings what comes with it.
+    pub(crate) fn rescued(&mut self, passivity: i32, abnormality: u32) -> io::Result<Vec<Vec<u8>>> {
+        self.combat.passivity_works(passivity);
+        let Some(duration) = self.catalog.abnormality_duration(abnormality) else {
+            return Ok(Vec::new());
+        };
+        self.apply_abnormality(abnormality, duration)
     }
 
     /// The same for a mana barrier.
@@ -1081,6 +1143,9 @@ impl Visit {
                 if stats.shield > 0 {
                     player.shield = 0;
                 }
+                if catalog.abnormality_has_effect(*id, AbnormalityEffectType::GreatShield) {
+                    player.great_shield = 0;
+                }
                 if stats.barrier.is_some() {
                     player.barrier = Default::default();
                 }
@@ -1109,6 +1174,7 @@ impl Visit {
             self.broadcast_space_except(&frame);
             frames.push(frame);
             frames.extend(self.switch_changed(*id, false)?);
+            frames.extend(self.show_body_scale(*id)?);
         }
         self.publish_party_buffs()?;
         if ended
@@ -1142,6 +1208,38 @@ impl Visit {
             .filter_map(|ended| Some((catalog.abnormality_hp_on_end(ended.id)?, ended.stacks)))
             .collect();
         frames.extend(self.change_hp(&changes)?);
+        let postponed = AbnormalityEffectType::PostponedDeath;
+        if ended
+            .iter()
+            .any(|ended| catalog.abnormality_has_effect(ended.id, postponed))
+        {
+            frames.extend(self.pay_owed_damage()?);
+        }
+        Ok(frames)
+    }
+
+    /// Takes the damage whose deadly part was only postponed (effect 328); healing since then
+    /// counts against it. A duel never kills.
+    fn pay_owed_damage(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let (owed, least) = {
+            let mut online = self.online.lock();
+            let Some(player) = online.players.get_mut(&self.character().Id) else {
+                return Ok(Vec::new());
+            };
+            let owed = std::mem::take(&mut player.owed_damage);
+            (owed, i64::from(player.duel.is_some()))
+        };
+        let mut vitals = self.vitals();
+        let before = vitals.hp;
+        if owed <= 0 || before <= 0 {
+            return Ok(Vec::new());
+        }
+        vitals.hp = (before - owed).max(least);
+        let mut frames = self.apply_vitals(vitals)?;
+        self.suffer(before - vitals.hp);
+        if vitals.hp <= 0 {
+            frames.extend(self.show_death()?);
+        }
         Ok(frames)
     }
 

@@ -1028,3 +1028,51 @@ async fn a_block_during_a_strike_opens_shield_counter() {
     drop(alice);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_block_pays_what_has_waited_for_it() {
+    const STAND_FAST: u32 = 20_200;
+    const WAITS: u32 = 201_700;
+    const HELD_LINE: u32 = 201_701;
+    let files = [
+        (
+            "player_skills.json",
+            format!(
+                r#"[{{"TemplateId":10102,"SkillId":{STAND_FAST},"Defence":{{}},
+                     "StartAbnormalities":[{{"DelayMs":0,"AbnormalityId":{WAITS}}}]}}]"#
+            ),
+        ),
+        (
+            "abnormalities.json",
+            format!(
+                r#"[{{"Id":{WAITS},"DurationMs":30000,"IsBuff":true,"StaminaOnBegin":50,
+                     "TooltipValues":[{{"EffectType":181,"Value":50.0}},
+                       {{"EffectType":182,"Value":{HELD_LINE}.0}}]}},
+                    {{"Id":{HELD_LINE},"DurationMs":50000,"IsBuff":true}}]"#
+            ),
+        ),
+    ];
+    let temp = tempfile::tempdir().unwrap();
+    let (address, server) = pack_with(&temp, 1, (30, ""), 1_000_000, 1, &files).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    raise(&mut client, STAND_FAST).await;
+    // Raising the shield brings nothing yet, the first blocked bite does.
+    let mut before = Vec::new();
+    let blocked = loop {
+        let packet = client.read().await;
+        if field_u16(&packet, 2).unwrap() == S_DEFEND_SUCCESS::OPCODE {
+            break S_DEFEND_SUCCESS::decode(&packet).unwrap();
+        }
+        before.push(packet);
+    };
+    assert!(blocked.Stamina < 1_000);
+    let begun = |frames: &[Vec<u8>], id| {
+        let begun = all::<S_ABNORMALITY_BEGIN>(frames);
+        begun.iter().filter(|begun| begun.Id == id).count()
+    };
+    assert_eq!(begun(&before, HELD_LINE), 0);
+    let after = client.frames_so_far().await;
+    assert_eq!(begun(&after, HELD_LINE), 1);
+    drop(client);
+    server.await.unwrap();
+}

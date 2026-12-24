@@ -242,7 +242,6 @@ pub(super) fn tick(
             Step::Strike(index, place) => {
                 let area = &skill.friendly[index];
                 let struck = struck(
-                    catalog,
                     npcs,
                     visit,
                     (skill, pending.action_id),
@@ -295,14 +294,13 @@ fn follow_up(
 
 /// Where the enemies stand that `strike` finds around `own`.
 fn struck(
-    catalog: &RuntimeCatalog,
     npcs: &WorldNpcs,
     visit: &Visit,
     (skill, action_id): (&PlayerSkill, u32),
     strike: &FriendlyStrike,
     own: Center,
 ) -> Vec<Center> {
-    let reached = catalog.passive_skill_reach(&visit.active_passivity_ids(), &skill.categories);
+    let reached = visit.skill_reach(&skill.categories);
     let found = if strike.locked {
         locked_enemies(
             npcs,

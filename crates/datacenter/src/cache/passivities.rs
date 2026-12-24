@@ -589,6 +589,15 @@ impl RuntimeCatalog {
             .collect()
     }
 
+    /// The passivities among `passivities` that rescue from a fatal hit of a monster (242), each
+    /// with the abnormality it brings.
+    pub fn passive_rescues(&self, passivities: &[i32]) -> Vec<(i32, u32)> {
+        self.matching(passivities, &[])
+            .filter(|effect| effect.r#type == 242 && effect.value > 0.0)
+            .map(|effect| (effect.id, effect.value as u32))
+            .collect()
+    }
+
     /// The passivities among `passivities` that give HP or MP back at intervals (51, 52).
     pub fn passive_regeneration(&self, passivities: &[i32]) -> Vec<PassiveRegeneration> {
         self.matching(passivities, &[])

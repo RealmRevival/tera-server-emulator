@@ -503,8 +503,10 @@ impl Visit {
             return Ok(Vec::new());
         }
         let damage = self.damage_guard.limit(damage, vitals.hp);
-        let stats = self.incoming_stats();
-        let damage = stats.survived(damage, vitals.hp, vitals.max_hp);
+        let damage = match self.online.lock().players.get_mut(&self.character().Id) {
+            Some(player) => player.spare(damage, vitals.hp),
+            None => damage,
+        };
         if damage <= 0 {
             return Ok(Vec::new());
         }

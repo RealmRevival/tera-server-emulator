@@ -14,7 +14,7 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 ## Abnormality effect types
 
-Implemented: **107** / 213 total authored types (113 catalogued in `AbnormalityEffectType`).
+Implemented: **107** / 213 total authored types (120 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -65,6 +65,13 @@ Implemented: **107** / 213 total authored types (113 catalogued in `AbnormalityE
 | `164` | `HealingGiven` | Implemented |
 | `167` | `CritChance` | Implemented |
 | `169` | `LinkedCooldownReset` | Implemented |
+| `153` | `ResourceOnHit` | Missing |
+| `259` | `BodyScale` | Missing |
+| `318` | `CooldownCut` | Missing |
+| `328` | `PostponedDeath` | Missing |
+| `337` | `GreatShield` | Missing |
+| `171` | `HatredFactor` | Missing |
+| `182` | `OnBlock` | Missing |
 | `172` | `RunemarkGain` | Missing |
 | `216` | `Unnoticed` | Missing |
 | `275` | `LastStand` | Missing |

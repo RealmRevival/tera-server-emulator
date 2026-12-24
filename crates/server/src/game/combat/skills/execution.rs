@@ -382,7 +382,6 @@ fn block_stance(
 /// Builds the filtered list of authored impacts (with scaled delays and per-area reach) and
 /// returns `(base_mult, impacts)`.
 fn build_cast_impacts(
-    catalog: &RuntimeCatalog,
     visit: &Visit,
     template_id: u32,
     player_skill_id: u32,
@@ -390,13 +389,7 @@ fn build_cast_impacts(
     speed: f32,
 ) -> (f32, Vec<CastImpact>) {
     // Only the outer radius grows; offsets, inner radii and heights stay.
-    let reached =
-        skill_info
-            .filter(|s| !s.categories.is_empty())
-            .map_or_else(Default::default, |s| {
-                let passivities = visit.active_passivity_ids();
-                catalog.passive_skill_reach(&passivities, &s.categories)
-            });
+    let reached = skill_info.map_or_else(Default::default, |s| visit.skill_reach(&s.categories));
     let range = reached.of(skill_info.map_or(240.0, |s| {
         if s.attack_range > 0.0 {
             s.attack_range
@@ -1518,7 +1511,6 @@ pub(in crate::game::combat) async fn play_skill(
         self_buff_only || only_holds || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
     if !non_damaging {
         let (base_mult, mut impacts) = build_cast_impacts(
-            &catalog,
             visit,
             template_id,
             player_skill_id,

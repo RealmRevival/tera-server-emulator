@@ -896,6 +896,8 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             pending_despawns: Vec::new(),
             visible_npcs: registry.npcs.keys().copied().collect(),
             shield: 0,
+            great_shield: 0,
+            owed_damage: 0,
             barrier: Default::default(),
             abnormality_damage: Default::default(),
             damage_guard: Default::default(),

@@ -18,4 +18,5 @@ mod placed;
 mod power;
 mod pulls;
 mod resources;
+mod tanks;
 mod targeting;

@@ -279,7 +279,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Places that do not fit the geometry (`geometry_report`): 127 monsters that cannot leave their spawn, revive point on 156, scroll point on 7011, arrivals on 13, 3, 7021, 2000 and 9507.
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
 - [x] Blocks by skills that strike (`Defence@superArmor`), and perfect blocks that strike back.
-- [ ] What abnormalities do when their holder blocks (effects 181 to 184), and the animation of a broken Shield Wall.
+- [ ] What effect 184 does when its holder blocks, and the animation of a broken Shield Wall.
 - [ ] Debuffs that skills name for players alone (`AbnormalityOnPvp`).
 - [ ] Overcharge of charged skills, and the passive skills that strengthen it (14081, 16026).
 - [ ] A free line before every attack of a monster, not only of those that shoot: whether walls shelter from the others too.

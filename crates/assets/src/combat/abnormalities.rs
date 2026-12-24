@@ -47,6 +47,8 @@ pub enum CancelCondition {
     LoggedIn = 32,
     /// The holder's runemarks are gone.
     RunemarksGone = 33,
+    /// The holder's great shield (effect 337) is used up.
+    GreatShieldEmpty = 37,
 }
 
 /// Sorts of [`CancelCondition::Reaction`]. A stun is one too, but nothing asks for it alone.
