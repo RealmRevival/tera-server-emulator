@@ -913,6 +913,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             block_toll: Default::default(),
             in_combat: false,
             pve_damaged_at: None,
+            rivals_until: None,
             pve_cleared_at: None,
             resurrection: None,
             getting_up: false,

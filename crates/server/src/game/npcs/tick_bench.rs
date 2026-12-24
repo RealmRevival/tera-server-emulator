@@ -78,6 +78,7 @@ pub(crate) fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         block_toll: Default::default(),
         in_combat: false,
         pve_damaged_at: None,
+        rivals_until: None,
         pve_cleared_at: None,
         resurrection: None,
         getting_up: false,

@@ -745,6 +745,8 @@ pub struct LootDrop {
     pub source: u64,
     pub reserved_until: Instant,
     pub expires_at: Instant,
+    /// Whether it binds to whoever picks it up.
+    pub binds: bool,
 }
 
 impl LootDrop {
@@ -755,8 +757,9 @@ impl LootDrop {
             players,
             party: None,
         };
-        self.reserved_until = now + Duration::from_secs_f64(constant("loot_ownership_sec"));
-        self.expires_at = now + Duration::from_secs_f64(constant("loot_despawn_sec"));
+        let (lies, reserved) = tera_assets::drop_times(self.item_id, self.binds);
+        self.reserved_until = now + Duration::from_secs_f64(reserved);
+        self.expires_at = now + Duration::from_secs_f64(lies);
     }
 
     /// Whether `player` is close enough to receive a share of the drop.

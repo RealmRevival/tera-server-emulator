@@ -420,6 +420,7 @@ mod tests {
             source: 0,
             reserved_until: now,
             expires_at: now,
+            binds: false,
         }
     }
 

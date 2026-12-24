@@ -1017,6 +1017,7 @@ impl Visit {
                 block_toll: Default::default(),
                 in_combat: self.combat.in_combat(),
                 pve_damaged_at: None,
+                rivals_until: None,
                 pve_cleared_at: None,
                 resurrection: None,
                 getting_up: false,
@@ -1063,6 +1064,21 @@ impl Visit {
         } else {
             player.pve_damaged_at
         }
+    }
+
+    /// Whether a blow from or against another player still keeps the combat stance. Forgets one
+    /// that does not, or that `clear` ends.
+    pub(crate) fn fights_rivals(&self, clear: bool) -> bool {
+        let mut online = self.online.lock();
+        let Some(player) = online.players.get_mut(&self.state.character.Id) else {
+            return false;
+        };
+        let until = player.rivals_until;
+        let fights = !clear && player.hp > 0 && until.is_some_and(|until| Instant::now() < until);
+        if !fights {
+            player.rivals_until = None;
+        }
+        fights
     }
 
     /// Shares this player's latest PvE damage time with party members in the same zone.

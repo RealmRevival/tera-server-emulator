@@ -644,8 +644,24 @@ impl Online {
         players.is_some_and(|(own, other)| is_other_side(own, other))
     }
 
-    /// Remembers who has hurt `victim`.
+    /// Remembers who has hurt `victim`, and that both are fighting.
     pub(crate) fn note_rival_hit(&mut self, victim: i32, by: i32) {
+        // Matches and wars let go sooner than duels.
+        let duel = !self.can_kill(by, victim);
+        let rest = tera_assets::constant(if duel {
+            "combat_timeout_pvp_ms"
+        } else {
+            "combat_timeout_rivals_ms"
+        });
+        let until = Instant::now() + Duration::from_millis(rest as u64);
+        for id in [victim, by] {
+            let Some(player) = self.players.get_mut(&id).filter(|player| player.hp > 0) else {
+                continue;
+            };
+            if player.rivals_until.replace(until).is_none() {
+                let _ = player.work_mailbox.try_send(WorkEvent::PveDamaged);
+            }
+        }
         let victim = self.players.get_mut(&victim);
         if let Some(side) = victim.and_then(|player| player.side.as_mut()) {
             side.hurt_by.retain(|&(id, _)| id != by);

@@ -86,6 +86,8 @@ pub struct Player {
     /// When an NPC last damaged this player (PvE damage-taken time); it
     /// starts and holds the combat stance. Cleared when the stance ends.
     pub pve_damaged_at: Option<tokio::time::Instant>,
+    /// How long the last blow from or against another player keeps the combat stance.
+    pub rivals_until: Option<tokio::time::Instant>,
     /// When the player's combat stance last ended; older shared party damage cannot restart
     /// it.
     pub pve_cleared_at: Option<tokio::time::Instant>,

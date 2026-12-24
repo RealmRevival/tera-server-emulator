@@ -213,6 +213,27 @@ async fn a_duel_lets_two_players_fight_until_one_is_beaten() {
 }
 
 #[tokio::test]
+async fn a_struck_duelist_stays_in_the_fight_for_twenty_seconds() {
+    let (mut alice, mut boris, server, _temp) = duelists().await;
+    begin(&mut alice, &mut boris).await;
+    alice.send(swing(JAB)).await;
+    let hit = boris.receive_next::<S_EACH_SKILL_RESULT>().await;
+    let struck = tokio::time::Instant::now();
+    for fights in [1, 0] {
+        loop {
+            let status = boris.receive_next::<S_USER_STATUS>().await;
+            if (status.GameId, status.Status) == (hit.Target, fights) {
+                break;
+            }
+        }
+    }
+    let rest = struck.elapsed().as_secs_f32();
+    assert!((19.0..25.0).contains(&rest), "{rest}");
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn edge_builds_on_a_duelist_and_explodes_once() {
     let (mut alice, mut boris, server, _temp) = duelists().await;
     begin(&mut alice, &mut boris).await;

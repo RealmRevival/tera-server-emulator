@@ -476,6 +476,7 @@ mod tests {
             source: 0,
             reserved_until: Instant::now() + std::time::Duration::from_secs(60),
             expires_at: Instant::now(),
+            binds: false,
         };
         let taken = parties.pick_up(&online, &items(), 1, drop).unwrap();
         assert!(matches!(taken, Pickup::Take(_)), "the finder gets it too");
@@ -518,6 +519,7 @@ mod tests {
             source: 0,
             reserved_until: Instant::now() + std::time::Duration::from_secs(45),
             expires_at: Instant::now(),
+            binds: false,
         };
         let mut taken = |item| parties.pick_up(&online, items, 2, drop(item)).unwrap();
         assert!(matches!(taken(8_008), Pickup::Take(_)));

@@ -47,6 +47,24 @@ pub struct TalkReach {
     pub offset: [f32; 3],
 }
 
+/// How many seconds `item` lies on the ground, and how long only those who may have it can take
+/// it. What binds to its finder lies longer and stays theirs (`services/drop_times.tsv`).
+pub fn drop_times(item: u32, binds: bool) -> (f64, f64) {
+    static TABLE: OnceLock<HashMap<u32, f64>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::DROP_TIMES);
+        rows.map(|row| (row.get(0), row.get(1))).collect()
+    });
+    let (usual, reserved) = if binds {
+        ("loot_despawn_bound_sec", "loot_ownership_bound_sec")
+    } else {
+        ("loot_despawn_sec", "loot_ownership_sec")
+    };
+    let lies = table.get(&item).copied();
+    let lies = lies.unwrap_or_else(|| crate::constant(usual));
+    (lies, crate::constant(reserved))
+}
+
 /// The reach of an NPC (`services/talk_reach.tsv`), which few have of their own.
 pub fn talk_reach(hunting_zone: u16, template: u32) -> TalkReach {
     static TABLE: OnceLock<HashMap<(u16, u32), TalkReach>> = OnceLock::new();

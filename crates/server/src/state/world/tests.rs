@@ -189,6 +189,16 @@ fn falls(visit: &Visit, npcs: &crate::npcs::WorldNpcs, x: f32) -> u64 {
     S_SPAWN_DROPITEM::decode(&shown.unwrap()).unwrap().GameId
 }
 
+#[test]
+fn what_binds_and_what_is_rare_lies_longer_on_the_ground() {
+    assert_eq!(tera_assets::drop_times(30_000, false), (60.0, 45.0));
+    // It stays the finder's as long as it lies there.
+    assert_eq!(tera_assets::drop_times(30_000, true), (300.0, 400.0));
+    // Kumas Rock Candy, and a healing mote.
+    assert_eq!(tera_assets::drop_times(45_411, false).0, 900.0);
+    assert_eq!(tera_assets::drop_times(8_008, true).0, 180.0);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_pet_brings_only_what_its_owner_could_get_and_no_heap_hides_the_rest() {
     use crate::game::terrain::WALL;

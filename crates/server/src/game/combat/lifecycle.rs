@@ -427,7 +427,8 @@ pub async fn tick(
 /// User combat status update. In peace, PvE damage dealt or taken within
 /// `timeoutOnPve` starts the stance. In combat, once the stance has rested for the grace
 /// period, it ends when no living enemy holds aggro on the player, or when one does but no PvE
-/// damage was dealt or taken for `timeoutOnPve`; ending forgets the damage times.
+/// damage was dealt or taken for `timeoutOnPve`; ending forgets the damage times. Blows between
+/// players start it too and keep it for a time of their own.
 pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     if visit.flying() {
         return Ok(Vec::new());
@@ -441,8 +442,9 @@ pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<
         .pve_dealt_at
         .max(damaged_at)
         .is_some_and(|at| now < at + timeout);
+    let rivals = visit.fights_rivals(false);
     if !visit.combat.in_combat {
-        if !recent || visit.vitals().hp <= 0 {
+        if !(recent || rivals) || visit.vitals().hp <= 0 {
             return Ok(Vec::new());
         }
         visit.combat.last_combat_at = Some(now);
@@ -456,7 +458,7 @@ pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<
     if !rested {
         return Ok(Vec::new());
     }
-    if recent && npcs.lock().has_aggro_on(visit.character().Id) {
+    if rivals || recent && npcs.lock().has_aggro_on(visit.character().Id) {
         visit.combat.last_combat_at = Some(now);
         return Ok(Vec::new());
     }
@@ -477,6 +479,7 @@ pub(crate) fn leave_fight(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     visit.combat.last_combat_at = None;
     visit.combat.pve_dealt_at = None;
     visit.take_pve_damaged_at(true);
+    visit.fights_rivals(true);
     let mut frames = Vec::new();
     if edge_lost || visit.run_speed_bonus() != speed_before {
         frames.push(visit.build_stat_update().encode()?);

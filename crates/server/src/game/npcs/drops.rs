@@ -115,6 +115,9 @@ impl NpcRegistry {
             return Err(io::ErrorKind::InvalidInput.into());
         };
         let now = Instant::now();
+        let items = self.catalog.as_ref().map(|catalog| &catalog.items);
+        let binds = items.is_some_and(|items| items.binds_on_pickup(item_id));
+        let (lies, reserved) = tera_assets::drop_times(item_id, binds);
         let drop = LootDrop {
             game_id: NEXT_DROP_ID.fetch_add(1, Ordering::Relaxed),
             space,
@@ -125,8 +128,9 @@ impl NpcRegistry {
             owner_name: owner_name.to_string(),
             owner_game_id: game_id(owner),
             source,
-            reserved_until: now + Duration::from_secs_f64(constant("loot_ownership_sec")),
-            expires_at: now + Duration::from_secs_f64(constant("loot_despawn_sec")),
+            reserved_until: now + Duration::from_secs_f64(reserved),
+            expires_at: now + Duration::from_secs_f64(lies),
+            binds,
         };
         let frame = drop.spawn_packet(now, true).encode();
         self.drops.insert(drop.game_id, drop);

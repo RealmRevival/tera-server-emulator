@@ -17,6 +17,7 @@ block_ally_damage_share	0.3
 card_season_weeks	1
 combat_timeout_pve_ms	15000
 combat_timeout_pvp_ms	20000
+combat_timeout_rivals_ms	8000
 companion_abilities	6
 companion_adventure_great_chance	0.01
 companion_adventures	3
@@ -81,9 +82,11 @@ interact_work_object_distance	100
 least_gathering_sec	2
 loot_class_priority	0.00801
 loot_despawn_sec	60
+loot_despawn_bound_sec	300
 loot_distance	90
 loot_distribution_distance	3000
 loot_ownership_sec	45
+loot_ownership_bound_sec	400
 loot_roll_sec	60
 lost_connection_hold_sec	300
 matching_answer_sec	300

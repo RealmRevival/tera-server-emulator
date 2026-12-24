@@ -310,6 +310,7 @@ pub(crate) mod tests {
             block_toll: Default::default(),
             in_combat: false,
             pve_damaged_at: None,
+            rivals_until: None,
             pve_cleared_at: None,
             resurrection: None,
             getting_up: false,

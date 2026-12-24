@@ -228,6 +228,7 @@ tables! {
     MEGAPHONES => "services/megaphones.tsv",
     POCKET_FILTERS => "services/pocket_filters.tsv",
     POCKET_TICKETS => "services/pocket_tickets.tsv",
+    DROP_TIMES => "services/drop_times.tsv",
     TALK_REACH => "services/talk_reach.tsv",
     DUNGEON_PLACES => "services/dungeon_places.tsv",
     RAID_DUNGEONS => "services/raid_dungeons.tsv",
