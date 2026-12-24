@@ -197,7 +197,7 @@ mod tests {
     /// Whoever stands in the world and offers a journey leads somewhere, and whoever has skills to
     /// teach offers them.
     #[test]
-    #[ignore = "reads the runtime catalog of the client"]
+    #[ignore = "requires a local GF catalog"]
     fn every_journey_in_the_world_leads_somewhere() {
         use tera_assets::TravelMenu;
         let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
@@ -256,7 +256,7 @@ mod tests {
 
     /// Every merchant that stands in the world offers its goods in its menu.
     #[test]
-    #[ignore = "reads the runtime catalog of the client"]
+    #[ignore = "requires a local GF catalog"]
     fn every_merchant_in_the_world_sells_its_goods() {
         let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
         let path = path.unwrap_or_else(|| "../../data/game_data".into());
