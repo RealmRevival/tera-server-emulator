@@ -5,7 +5,10 @@
 use tokio::time::Instant;
 
 use tera_datacenter::{NpcSpawn, QuestNpc, RuntimeCatalog};
-use tera_protocol::{packets::S_DESPAWN_NPC, wire::Packet};
+use tera_protocol::{
+    packets::{S_CREATURE_CHANGE_HP, S_DESPAWN_NPC},
+    wire::Packet,
+};
 
 use super::{NpcRegistry, WorldSpace, dist_sq_2d};
 use crate::online::{Online, WorkEvent};
@@ -112,15 +115,17 @@ impl NpcRegistry {
     }
 
     /// Deals `damage` to every attackable NPC of `space` within `range` (`damage`); returns
-    /// how many it hit.
+    /// how many it hit. Whoever dies of it counts as a kill of `attacker`.
     pub fn gm_damage(
         &mut self,
+        online: &Online,
         space: WorldSpace,
         origin: [f32; 3],
         range: f32,
         ((attacker, party), damage): ((i32, Option<u64>), i64),
     ) -> usize {
         self.void_attempt(space);
+        let now = Instant::now();
         let ids: Vec<u64> = self
             .npcs
             .within(space)
@@ -137,12 +142,42 @@ impl NpcRegistry {
             scale: 1.0,
             effect: None,
         };
-        ids.iter()
-            .filter(|&&id| {
-                self.apply_attack_damage(space, id, &source, damage)
-                    .is_some()
-            })
-            .count()
+        let catalog = self.catalog.clone();
+        let mut struck = 0;
+        for id in ids {
+            // The death of one may take others along.
+            let Some(npc) = self.npcs.get_mut(&id).filter(|npc| npc.alive) else {
+                continue;
+            };
+            let dies = catalog.as_deref().map_or(damage >= npc.hp, |catalog| {
+                let immunity = npc.immunity(now, catalog);
+                !immunity.ignores_attacks()
+                    && !immunity.blocks_hit_damage()
+                    && npc.damage_taken(damage, &[], now, catalog) >= npc.hp
+            });
+            if dies {
+                npc.tally.strike(attacker, party, npc.hp);
+                self.finish_npc(online, id, [Some(attacker), None], now);
+                struck += 1;
+                continue;
+            }
+            let Some(result) = self.apply_attack_damage(space, id, &source, damage) else {
+                continue;
+            };
+            struck += 1;
+            let change = S_CREATURE_CHANGE_HP {
+                CurHp: result.hp,
+                MaxHp: result.max_hp,
+                Diff: -result.applied_damage,
+                Target: id,
+                Source: super::game_id(attacker),
+                ..Default::default()
+            };
+            if let (Some(npc), Ok(frame)) = (self.npcs.get(&id), change.encode()) {
+                npc.tell(online, attacker, &frame);
+            }
+        }
+        struck
     }
 
     /// Removes every NPC of `space` (`despawnallnpc`); `spawnallnpc` places the zone's spawns

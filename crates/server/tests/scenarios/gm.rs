@@ -149,8 +149,8 @@ async fn saved_positions_teleport_players() {
         })
         .await;
     assert_eq!(
-        alice.receive_next::<S_CHAT>().await.Message,
-        "<FONT>The teleport list is full.</FONT>"
+        alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        tera_protocol::sysmsg::format("SMT_TELEPORT_NO_MORE_TELEPORT_POSITION", &[])
     );
 
     alice.send(C_TELEPORT_TO_POS { Index: 0 }).await;
@@ -365,11 +365,9 @@ async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
     }
     reset(&mut alice, DONE).await;
     enter_dungeon(&mut alice).await;
-    let refused = alice.receive_next::<S_CHAT>().await;
-    assert!(
-        refused.Message.contains("No entries left"),
-        "{}",
-        refused.Message
+    assert_eq!(
+        alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        tera_protocol::sysmsg::format("SMT_CANT_ENTER_DUNGEON_COUNT_LIMIT", &[])
     );
     // In front of the dungeon.
     assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, 7031);
@@ -398,16 +396,20 @@ async fn dungeons_turn_away_characters_below_their_level_or_item_level() {
         client
             .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
             .await;
-        let refused = client.receive_next::<S_CHAT>().await.Message;
+        let refused = client.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
         assert_eq!(client.receive_next::<S_LOAD_TOPO>().await.Zone, 7031);
         client
             .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
             .await;
         refused
     };
-    assert!(try_enter(&mut alice).await.contains("level 70"));
+    let told = tera_protocol::sysmsg::format;
+    let reason = told("SMT_ENTER_FAILED_REASON_LEVEL_OVER", &[("level", "70")]);
+    assert_eq!(try_enter(&mut alice).await, reason);
     run(&mut alice, "/@level 70").await;
-    assert!(try_enter(&mut alice).await.contains("item level 484"));
+    let need = [("itemLevel", "484")];
+    let reason = told("SMT_ENTER_FAILED_REASON_ITEMLEVEL_OVER", &need);
+    assert_eq!(try_enter(&mut alice).await, reason);
     drop(alice);
     server.await.unwrap();
 }
@@ -525,6 +527,16 @@ async fn gm_party_and_location_commands_form_parties_and_move_the_gm() {
 
     let (_, message) = run(&mut alice, "/@set_pc_loc").await;
     assert!(message.contains("Saved location"), "{message}");
+    // Coordinates may be pasted with their decimals, words may not.
+    let (_, message) = run(&mut alice, "/@teleport 5 16260.75 -1253.5 x.5").await;
+    assert!(message.contains("z must be a whole number"), "{message}");
+    let (seen, message) = run(&mut alice, "/@teleport 5 16260.75 1253.5 -4410.0").await;
+    assert!(message.contains("(16260, 1253, -4410)"), "{message}");
+    assert!(seen.contains(&opcode::S_LOAD_TOPO));
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    alice.receive_next::<S_SPAWN_ME>().await;
     run(&mut alice, "/@spawnnpc 9:92").await;
     let (seen, message) = run(&mut alice, "/@jumpto 9 92").await;
     assert!(seen.contains(&opcode::S_LOAD_TOPO), "{message}");
@@ -759,4 +771,42 @@ async fn a_parcel_nobody_could_empty_is_not_sent() {
     assert!(message.contains("Received 1"), "{message}");
     drop(client);
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn deadly_damage_of_a_gm_is_a_kill_for_quests_and_loot() {
+    let hunt = r#"[{"QuestId":7001,"IsMission":true,"Tasks":[{"Id":1,"Kind":2,
+        "Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":92}],"RequiredCount":5}]}]}]"#;
+    let setup = Setup::new().file("quests.json", hunt).file(
+        "npcs.tsv",
+        "header\n9\t92\t31\t1\t1000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t[]\n",
+    );
+    let world = setup.host(1).await;
+    let start = tera_database::QuestStart {
+        id: 7001,
+        step: 1,
+        target_count: 5,
+    };
+    assert!(world.db.lock().accept_quest(1, start).unwrap());
+    let progress = || world.db.lock().quest_journal(1).unwrap()[0].progress;
+    let mut alice = world.alice().await;
+    run(&mut alice, "/@spawnnpc 9:92 2").await;
+    // Everybody sees what a blow leaves, and a wound is no kill.
+    alice.frames_so_far().await;
+    kit::console(&mut alice, "/@damage 500 400").await;
+    for _ in 0..2 {
+        let wound = alice.receive_next::<S_CREATURE_CHANGE_HP>().await;
+        assert_eq!((wound.CurHp, wound.Diff), (600, -400));
+    }
+    assert_eq!(progress(), 0);
+
+    let (_, message) = run(&mut alice, "/@damage 500 600").await;
+    assert!(message.contains("to 2 NPC"), "{message}");
+    alice.frames_so_far().await;
+    assert_eq!(progress(), 2);
+    // The dead are struck no more.
+    let (_, message) = run(&mut alice, "/@damage 500 600").await;
+    assert!(message.contains("to 0 NPC"), "{message}");
+    drop(alice);
+    world.end().await;
 }

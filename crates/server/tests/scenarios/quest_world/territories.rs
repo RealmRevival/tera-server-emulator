@@ -317,8 +317,11 @@ async fn an_escort_returns_after_a_map_change_without_getting_its_time_back() {
     assert!(started.elapsed() < LIMIT - Duration::from_millis(500));
 
     // The limit still counts from the first start.
-    let late = client.receive_next::<S_CHAT>().await;
-    assert!(late.Message.contains("took too long"), "{}", late.Message);
+    let quest = [("QuestName", "@quest:7001001")];
+    assert_eq!(
+        client.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        tera_protocol::sysmsg::format("SMT_FAILED_QUEST", &quest)
+    );
     let elapsed = started.elapsed();
     assert!(elapsed < LIMIT + WALK, "{elapsed:?}");
     drop(client);
@@ -388,12 +391,18 @@ async fn a_timed_task_loses_its_progress_when_the_time_runs_out() {
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
-    let started = client.receive_next::<S_CHAT>().await;
-    assert!(started.Message.contains("1 minutes"), "{}", started.Message);
+    // The client shows the time that is left.
+    let timer = client.receive_next::<S_CONTENTS_TIMER>().await;
+    assert_eq!((timer.Shown, timer.Total, timer.Direction), (true, 2, 2));
     assert_eq!(db.lock().quest_journal(1).unwrap()[0].progress, 1);
 
-    let late = client.receive_next::<S_CHAT>().await;
-    assert!(late.Message.contains("Time ran out"), "{}", late.Message);
+    let again = client.receive_next::<S_CONTENTS_TIMER>().await;
+    assert_eq!((again.Shown, again.Total, again.Seconds), (true, 2, 2));
+    let quest = [("QuestName", "@quest:7001001")];
+    assert_eq!(
+        client.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        tera_protocol::sysmsg::format("SMT_FAILED_QUEST", &quest)
+    );
     let row = next_quest_snapshot(&mut client).await.Quests.remove(0);
     assert_eq!((row.Id, row.Step, row.Goals[0].Count), (7001, 1, 0));
     assert_eq!(db.lock().quest_journal(1).unwrap()[0].progress, 0);

@@ -73,15 +73,12 @@ async fn fight(client: &mut TestClient, times: usize) -> (bool, Option<String>) 
             .await;
         tokio::time::sleep(Duration::from_secs(1)).await;
         let frames = client.frames_so_far().await;
-        let lines: Vec<String> = all::<S_CHAT>(&frames)
-            .into_iter()
-            .map(|line| line.Message)
-            .collect();
-        if lines.iter().any(|line| line.contains("Dungeon cleared")) {
-            let time = lines
-                .into_iter()
-                .find(|line| line.contains("against the bosses"));
-            return (true, time);
+        let mut told = all::<S_DUNGEON_EVENT_MESSAGE>(&frames).into_iter();
+        if told.any(|told| told.Message == "@dungeon:3032300") {
+            let time = format!("{}\u{b}", message_id("SMT_SHOW_ELAPSED_TIME"));
+            let lines = all::<S_SYSTEM_MESSAGE>(&frames).into_iter();
+            let mut lines = lines.map(|line| line.Message);
+            return (true, lines.find(|line| line.starts_with(&time)));
         }
     }
     (false, None)
@@ -136,7 +133,7 @@ async fn a_clear_brings_a_time_into_the_ranking_and_a_cleared_dungeon_none() {
     let (cleared, time) = fight(&mut alice, 200).await;
     assert!(cleared);
     let line = time.expect("a time");
-    assert!(line.contains("best time of the season"), "{line}");
+    assert!(line.contains("\u{b}time\u{b}"), "{line}");
 
     let list = ranking(&mut alice, 1, HALL, ALL).await;
     assert_eq!(list.Places.len(), 1);

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+use tera_protocol::sysmsg;
+
 use super::*;
 
 #[tokio::test]
@@ -43,11 +45,8 @@ async fn party_quest_offer_requires_a_matching_reply_from_a_current_member() {
 
     alice.send(C_REQUEST_SHARE_QUEST { QuestId: QUEST }).await;
     assert!(
-        alice
-            .receive_next::<S_CHAT>()
-            .await
-            .Message
-            .contains("No party member")
+        alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message
+            == sysmsg::format("SMT_QUEST_SHARE_MESSAGE4", &[])
     );
     alice
         .send(C_REQUEST_CONTRACT {
@@ -68,15 +67,17 @@ async fn party_quest_offer_requires_a_matching_reply_from_a_current_member() {
 
     async fn offer(alice: &mut TestClient, boris: &mut TestClient) {
         alice.send(C_REQUEST_SHARE_QUEST { QuestId: QUEST }).await;
-        assert!(
-            alice
-                .receive_next::<S_CHAT>()
-                .await
-                .Message
-                .contains("offer sent to 1")
-        );
-        let prompt = boris.receive_next::<S_CHAT>().await.Message;
-        assert!(prompt.contains("Alice wants to share Shared patrol"));
+        // The client names the quest itself, in its own language.
+        for (client, text, name) in [
+            (alice, "SMT_QUEST_SHARE_MESSAGE2", "Boris"),
+            (boris, "SMT_QUEST_SHARE_MESSAGE1", "Alice"),
+        ] {
+            let told = client.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+            assert!(told.starts_with(&sysmsg::format(text, &[])), "{told}");
+            for (key, value) in [("QuestName", "@quest:825201001"), ("UserName", name)] {
+                assert!(told.contains(&format!("\u{b}{key}\u{b}{value}")), "{told}");
+            }
+        }
     }
 
     async fn answer(client: &mut TestClient, accept: bool) {
@@ -265,7 +266,11 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
     assert!(!active[0].ShowTracker);
     let abandoned = alice.receive::<S_DELETE_QUEST>().await;
     assert_eq!((abandoned.Id, abandoned.Cancelled), (825003, true));
-    assert!(alice.receive::<S_CHAT>().await.Message.contains("825003"));
+    let quest = [("QuestName", "@quest:825003001")];
+    assert_eq!(
+        alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        sysmsg::format("SMT_CANCEL_QUEST", &quest)
+    );
     // A reconnect must restore the hidden tracker state from SQLite.
     // The second character's preferences remain independent.
     alice
@@ -322,7 +327,7 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
     alice.expect(opcode::S_COMPLETED_MISSION_INFO).await;
     assert!(alice.receive::<S_QUEST_INFO>().await.Quests.is_empty());
     alice.expect(opcode::S_DELETE_QUEST).await;
-    alice.expect(opcode::S_CHAT).await;
+    alice.expect(opcode::S_SYSTEM_MESSAGE).await;
 
     // The world session remains healthy after the tracker round trips.
     drop(alice);

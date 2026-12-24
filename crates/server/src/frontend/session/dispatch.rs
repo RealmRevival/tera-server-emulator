@@ -108,12 +108,11 @@ impl Outbound {
         }
     }
 
-    /// Tells the client why its session ends, unless it is gone. The client has no text of its
-    /// own for this.
+    /// Tells the client why its session ends, unless it is gone.
     async fn farewell(&mut self) {
         self.takeover = None;
-        let text = "This character is played from another connection now.";
-        if let Ok(frame) = social::system_chat_frame(text) {
+        let text = social::system_message("SMT_LOBBY_CANNOT_CONNECT_ALREADY_LOGIN", &[]);
+        for frame in text.into_iter().flatten() {
             let _ = tokio::time::timeout(Duration::from_secs(1), self.send(frame)).await;
         }
     }

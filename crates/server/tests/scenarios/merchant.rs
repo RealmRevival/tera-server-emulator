@@ -212,12 +212,9 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
         .await;
     alice.expect(opcode::S_ITEMLIST).await;
     alice.send(commit.clone()).await;
-    assert!(
-        alice
-            .receive::<S_CHAT>()
-            .await
-            .Message
-            .contains("Trade failed")
+    assert_eq!(
+        alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        tera_protocol::sysmsg::format("SMT_TRADE_CANCEL", &[])
     );
     assert_eq!(alice.receive::<S_STORE_BASKET>().await, empty);
     alice
@@ -228,12 +225,9 @@ async fn storefront_checks_range_and_settles_mixed_baskets_atomically() {
         .await;
     alice.expect(opcode::S_STORE_BASKET).await;
     alice.send(commit.clone()).await;
-    assert!(
-        alice
-            .receive::<S_CHAT>()
-            .await
-            .Message
-            .contains("Trade failed")
+    assert_eq!(
+        alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        tera_protocol::sysmsg::format("SMT_MERCHANT_CANNOT_TRADE_LOW_MONEY", &[])
     );
     assert_eq!(alice.receive::<S_STORE_BASKET>().await, empty);
 
@@ -458,8 +452,11 @@ async fn granted_items_take_a_slot_per_full_stack_and_need_room_for_all() {
     let money = store.lock().money(1).unwrap();
     alice.send(buy.clone()).await;
     alice.send(commit.clone()).await;
-    let refusal = alice.receive_next::<S_CHAT>().await.Message;
-    assert!(refusal.contains("Check inventory space"), "{refusal}");
+    let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+    assert_eq!(
+        refusal,
+        tera_protocol::sysmsg::format("SMT_INVEN_FULL", &[])
+    );
     assert_eq!(store.lock().money(1).unwrap(), money);
     // 15 do.
     alice

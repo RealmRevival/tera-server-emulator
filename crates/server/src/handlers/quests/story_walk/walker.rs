@@ -599,9 +599,9 @@ impl Walker {
     /// Hits an NPC of the world for a part of its life.
     pub(super) fn strike(&mut self, xyz: [f32; 3], damage: i64) -> usize {
         let space = self.visit.world_space();
-        self.npcs
-            .lock()
-            .gm_damage(space, xyz, 1.0, ((1, None), damage))
+        let players = self.visit.online().clone();
+        let mut npcs = self.npcs.lock();
+        npcs.gm_damage(&players.lock(), space, xyz, 1.0, ((1, None), damage))
     }
 
     /// Walks a scripted map: enters every watched territory and fights what is hostile, round

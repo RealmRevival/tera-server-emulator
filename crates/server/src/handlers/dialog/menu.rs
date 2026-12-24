@@ -29,8 +29,8 @@ pub(super) fn build_choices(
                 .as_deref()
                 .filter(|text| !text.trim().is_empty())
                 .map_or_else(
-                    || format!("{}: Option {}", safe_title(&quest.title, row.id), index + 1),
-                    |text| safe_title(text, row.id),
+                    || format!("{{{}}} ({})", quest_name(row.id), index + 1),
+                    one_line,
                 );
             choices.push(Choice::Branch {
                 quest: row.id,
@@ -47,36 +47,23 @@ pub(super) fn build_choices(
         }) && choices.len() < 5
         {
             choices.push(Choice::TurnIn(row.id));
-            let (title, kind) = catalog.quest(row.id).map_or_else(
-                || (format!("Quest {}", row.id), OPTION_BUTTON),
-                |quest| {
-                    (
-                        safe_title(&quest.title, row.id),
-                        quest_button(quest, QuestButton::TurnIn),
-                    )
-                },
-            );
-            buttons.push(button(
-                &format!("Complete {title}"),
-                choices.len() as u32,
-                kind,
-            ));
+            let kind = catalog.quest(row.id).map_or(OPTION_BUTTON, |quest| {
+                quest_button(quest, QuestButton::TurnIn)
+            });
+            buttons.push(button(&quest_name(row.id), choices.len() as u32, kind));
         }
     }
     for quest in catalog.quests_for_npc(contact) {
         if choices.len() >= 5 || !can_offer(quest, &existing, who) {
             continue;
         }
-        let title = safe_title(&quest.title, quest.quest_id);
-        let label = if quest.offer_text_id > 0 {
-            choices.push(Choice::ViewOffer(quest.quest_id));
-            title
+        choices.push(if quest.offer_text_id > 0 {
+            Choice::ViewOffer(quest.quest_id)
         } else {
-            choices.push(Choice::Accept(quest.quest_id));
-            format!("Accept {title}")
-        };
+            Choice::Accept(quest.quest_id)
+        });
         buttons.push(button(
-            &label,
+            &quest_name(quest.quest_id),
             choices.len() as u32,
             quest_button(quest, QuestButton::Available),
         ));
@@ -92,12 +79,26 @@ pub(super) fn can_offer(
     quest.is_offered(who, |id| existing.get(&id).map(|row| row.completed))
 }
 
-pub(super) fn safe_title(title: &str, quest_id: i32) -> String {
-    let title = title.trim();
-    if title.is_empty() {
-        return format!("Quest {quest_id}");
-    }
-    title
+/// Labels of the client for buttons, each in its own language: the services of NPCs in
+/// `StrSheet_Npc`, by the number that `S_NPC_MENU_SELECT` has for them, too, and general ones.
+pub(super) mod labels {
+    pub const SHOP: &str = "@npc:3";
+    pub const BANK: &str = "@npc:4";
+    pub const FOUND_GUILD: &str = "@npc:5";
+    pub const LEARN_SKILLS: &str = "@npc:6";
+    pub const BROKER: &str = "@npc:9";
+    pub const PEGASUS: &str = "@npc:12";
+    pub const TELEPORT: &str = "@npc:19";
+    pub const CAMP: &str = "@npc:23";
+    pub const GUILD_BANK: &str = "@npc:35";
+    pub const NEXT: &str = "@npc:1002";
+    pub const ACCEPT: &str = "@quest:1";
+}
+
+/// A label without what the client would read as something else.
+pub(super) fn one_line(label: &str) -> String {
+    label
+        .trim()
         .chars()
         .map(|character| match character {
             '#' | '\t' | '\r' | '\n' => ' ',

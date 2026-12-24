@@ -141,10 +141,7 @@ impl Market {
 async fn open(client: &mut TestClient, npc: u64) -> i32 {
     client.send(C_NPC_CONTACT { GameId: npc }).await;
     let menu = client.receive_next::<S_DIALOG>().await;
-    let button = menu
-        .Buttons
-        .iter()
-        .find(|entry| entry.Text == "Trade Broker");
+    let button = menu.Buttons.iter().find(|entry| entry.Text == "@npc:9");
     client
         .send(C_DIALOG {
             Id: menu.Id,

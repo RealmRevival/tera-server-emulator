@@ -284,7 +284,7 @@ async fn ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_w
     client.send(C_NPC_CONTACT { GameId: guide_id }).await;
     let dialog = client.receive::<S_DIALOG>().await;
     assert_eq!(dialog.GameId, guide_id);
-    assert!(dialog.Buttons.iter().any(|b| b.Text.contains("Meet Guide")));
+    assert!(dialog.Buttons.iter().any(|b| b.Text.starts_with("@quest:")));
 
     // Held skill (C_PRESS_SKILL Press=true -> hold 300ms > 200ms stage -> Press=false resolves hit & ends).
     client

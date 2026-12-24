@@ -140,6 +140,13 @@ impl World {
     }
 }
 
+/// Whether the client's message `name` is among the frames.
+fn is_told(frames: &[Vec<u8>], name: &str) -> bool {
+    let text = tera_protocol::sysmsg::format(name, &[]);
+    let told: Vec<S_SYSTEM_MESSAGE> = all(frames);
+    told.into_iter().any(|message| message.Message == text)
+}
+
 fn chats(frames: &[Vec<u8>]) -> Vec<String> {
     let said: Vec<S_CHAT> = all(frames);
     said.into_iter().map(|chat| chat.Message).collect()
@@ -347,12 +354,7 @@ async fn only_known_glyphs_within_the_points_and_outside_a_fight_are_switched() 
 
     // Twice the same counts once, and what it does not know is left out.
     let frames = choose(&mut alice, &[SECOND, SECOND, FIRST, BETTER, LANCER]).await;
-    let told = chats(&frames);
-    assert!(
-        told.iter()
-            .any(|text| text.contains("2 glyphs of this set")),
-        "{told:?}"
-    );
+    assert!(is_told(&frames, "SMT_SKILL_CREST_RECOMMEND_FAIL"));
     let both = vec![(FIRST, true), (SECOND, true)];
     assert_eq!(listed(&frames), (both.clone(), 12, 7));
     consume(&mut alice, item(OWN)).await;
@@ -409,13 +411,9 @@ fn alice_power(frames: &[Vec<u8>]) -> i32 {
 async fn saved_glyphs_that_break_the_rules_go_off_once_and_the_player_is_told() {
     // Two it does not know, one of another class, and one that costs too much for anybody.
     let world = world(22, &[SECOND, BETTER, LATE, LANCER, RETIRED], 2).await;
-    let told = |frames: &[Vec<u8>]| {
-        let chats = chats(frames);
-        let told = chats.into_iter().find(|text| text.contains("glyphs"));
-        told.map(|text| text.contains("4 of your"))
-    };
+    let told = |frames: &[Vec<u8>]| is_told(frames, "SMT_SKILL_CREST_PRESET_RESET_FORCEFULLY");
     let (alice, frames) = world.enter().await;
-    assert_eq!(told(&frames), Some(true));
+    assert!(told(&frames));
     assert_eq!(
         listed(&frames),
         (vec![(FIRST, false), (SECOND, true)], 12, 3)
@@ -424,7 +422,7 @@ async fn saved_glyphs_that_break_the_rules_go_off_once_and_the_player_is_told() 
     drop(alice);
     tokio::time::sleep(Duration::from_millis(500)).await;
     let (alice, frames) = world.enter().await;
-    assert_eq!(told(&frames), None);
+    assert!(!told(&frames));
     assert_eq!(listed(&frames).2, 3);
     drop(alice);
     world.server.await.unwrap();

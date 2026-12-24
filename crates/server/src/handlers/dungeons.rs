@@ -30,7 +30,7 @@ use crate::{
     party::CopyKind,
     persistence::{Database, with_database},
     services::safe_village,
-    social::{system_chat, system_message},
+    social::system_message,
     world::Visit,
 };
 
@@ -103,9 +103,29 @@ fn terms_for(catalog: &RuntimeCatalog, visit: &Visit, place: (i32, u64)) -> Opti
 /// What to tell a player who cannot begin a run.
 fn told(bar: RunBar) -> io::Result<Vec<Vec<u8>>> {
     match bar {
-        RunBar::NoEntries => system_chat("No entries left for this dungeon today."),
+        RunBar::NoEntries => system_message("SMT_CANT_ENTER_DUNGEON_COUNT_LIMIT", &[]),
         RunBar::LacksCoins => Ok(vec![S_PLAYER_LACK_OF_ACTPOINT {}.encode()?]),
     }
+}
+
+/// What to tell a player whose level or gear is not enough for the dungeon `zone`.
+fn too_low(visit: &Visit, zone: i32) -> io::Result<Option<Vec<Vec<u8>>>> {
+    let Some(rule) = tera_assets::dungeon_rule(zone) else {
+        return Ok(None);
+    };
+    let (reason, parameter, least) = if visit.character().Level < rule.min_level {
+        (
+            "SMT_ENTER_FAILED_REASON_LEVEL_OVER",
+            "level",
+            rule.min_level,
+        )
+    } else if visit.item_level() < rule.min_item_level as f32 {
+        let reason = "SMT_ENTER_FAILED_REASON_ITEMLEVEL_OVER";
+        (reason, "itemLevel", rule.min_item_level)
+    } else {
+        return Ok(None);
+    };
+    system_message(reason, &[(parameter, &least.to_string())]).map(Some)
 }
 
 /// What to tell the player when it could neither begin a run in the dungeon `zone` nor go on with
@@ -121,6 +141,12 @@ pub(crate) async fn refusal(
     }
     if let Some(reason) = visit.raid_refusal(zone) {
         return system_message(reason, &[]).map(Some);
+    }
+    // Whoever has been matched is asked with its party.
+    let copy = visit.copy_in(zone);
+    let matched = copy.is_some_and(|(copy, _)| copy.kind == CopyKind::Matched);
+    if !matched && let Some(told) = too_low(visit, zone)? {
+        return Ok(Some(told));
     }
     if visit.finds_full(zone) {
         return system_message(FULL, &[]).map(Some);
@@ -188,16 +214,8 @@ pub async fn on_arrival(
         }
     } else if let Some(reason) = visit.raid_refusal(zone).filter(|_| arrived) {
         return refuse(db, visit, system_message(reason, &[])?).await;
-    } else if let Some(rule) = tera_assets::dungeon_rule(zone).filter(|_| arrived) {
-        let level = visit.character().Level;
-        if level < rule.min_level {
-            let reason = format!("This dungeon needs level {}.", rule.min_level);
-            return refuse(db, visit, system_chat(&reason)?).await;
-        }
-        if visit.item_level() < rule.min_item_level as f32 {
-            let reason = format!("This dungeon needs item level {}.", rule.min_item_level);
-            return refuse(db, visit, system_chat(&reason)?).await;
-        }
+    } else if arrived && let Some(told) = too_low(visit, zone)? {
+        return refuse(db, visit, told).await;
     }
     if arrived && visit.finds_full(zone) {
         return refuse(db, visit, system_message(FULL, &[])?).await;
@@ -506,18 +524,30 @@ pub async fn on_kill(
     visit.note_cleared(copy);
     let ace = super::ace::finish(npcs, visit);
     let pay = ace.as_ref().and_then(|ace| ace.pay(catalog));
-    let (clears, paid) = with_database(db.clone(), move |store| {
+    let (_, paid) = with_database(db.clone(), move |store| {
         store
             .clear_dungeon(owner, zone, copy, pay)
             .map_err(io::Error::other)
     })
     .await?;
-    let mut frames = system_chat(&format!("Dungeon cleared ({clears} in all)."))?;
+    let mut frames = vec![cleared_message()?];
     if let (Some(ace), Some(paid)) = (ace, &paid) {
         frames.extend(ace.show(catalog, visit, paid)?);
     }
     frames.extend(super::rankings::on_clear(db, npcs, visit, zone).await?);
     Ok(frames)
+}
+
+/// What players read when their dungeon is cleared: that it is, and how to reset it. The client
+/// has this text for one dungeon, but it names none.
+fn cleared_message() -> io::Result<Vec<u8>> {
+    S_DUNGEON_EVENT_MESSAGE {
+        Message: "@dungeon:3032300".to_owned(),
+        Type: 71,
+        Chat: false,
+        Channel: 0,
+    }
+    .encode()
 }
 
 /// `C_DUNGEON_CLEAR_COUNT_LIST`: the clears of the named online player for every dungeon with

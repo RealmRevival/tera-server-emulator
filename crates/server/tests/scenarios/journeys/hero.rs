@@ -687,7 +687,7 @@ impl Hero {
         let id = *known.expect("the merchant").0;
         self.client.send(C_NPC_CONTACT { GameId: id }).await;
         let menu = self.client.receive_next::<S_DIALOG>().await;
-        let shop = menu.Buttons.iter().find(|it| it.Text == "Open Shop");
+        let shop = menu.Buttons.iter().find(|it| it.Text == "@npc:3");
         let choice = C_DIALOG {
             Id: menu.Id,
             Index: shop.expect("a shop").Index,

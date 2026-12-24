@@ -31,7 +31,12 @@ impl Args {
             values.push(match (word, &param.kind) {
                 (None, _) => None,
                 (Some(word), ParamKind::Integer { min, max }) => {
-                    let value: i64 = word
+                    // Coordinates are often copied with their decimals.
+                    let whole = word.split_once('.').map_or(&word[..], |(whole, part)| {
+                        let decimals = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+                        if decimals { whole } else { &word }
+                    });
+                    let value: i64 = whole
                         .parse()
                         .map_err(|_| format!("{} must be a whole number.", param.name))?;
                     if !(*min..=*max).contains(&value) {

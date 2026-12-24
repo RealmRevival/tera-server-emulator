@@ -56,7 +56,7 @@ async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
     let menu = client.receive::<S_DIALOG>().await;
     assert_eq!(
         (menu.Type, menu.Buttons[0].Text.as_str()),
-        (1, "Quest 4016")
+        (1, "@quest:4016001")
     );
     let pick = |id| C_DIALOG {
         Id: id,

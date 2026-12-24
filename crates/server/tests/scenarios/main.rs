@@ -579,12 +579,9 @@ async fn a_new_login_takes_the_character_over_from_an_old_session() {
     assert_eq!(gone.PlayerId, 1);
     let party = new.receive_next::<S_PARTY_MEMBER_LIST>().await.Members;
     assert!(party.len() == 2 && party.iter().all(|member| member.Online));
-    while !old
-        .receive_next::<S_CHAT>()
-        .await
-        .Message
-        .contains("another connection")
-    {}
+    let taken = "SMT_LOBBY_CANNOT_CONNECT_ALREADY_LOGIN";
+    let taken = tera_protocol::sysmsg::format(taken, &[]);
+    while old.receive_next::<S_SYSTEM_MESSAGE>().await.Message != taken {}
     let mut rest = [0; 64];
     let end = tokio::io::AsyncReadExt::read(&mut old.stream, &mut rest).await;
     assert!(end.is_err() || end.is_ok_and(|read| read == 0));

@@ -106,10 +106,6 @@ pub async fn dispatch(
             let Choice::Story { quest, .. } = story else {
                 continue;
             };
-            let title = catalog.quest(quest).map_or_else(
-                || format!("Quest {quest}"),
-                |journal| safe_title(&journal.title, quest),
-            );
             let state = catalog
                 .quest(quest)
                 .zip(match story {
@@ -128,7 +124,7 @@ pub async fn dispatch(
                 .quest(quest)
                 .map_or(OPTION_BUTTON, |journal| quest_button(journal, state));
             choices.push(story);
-            buttons.push(button(&title, choices.len() as u32, kind));
+            buttons.push(button(&quest_name(quest), choices.len() as u32, kind));
         }
         // A quest with a conversation here is turned in, or branches, inside that conversation.
         for (choice, mut entry) in offers.into_iter().zip(offer_buttons) {

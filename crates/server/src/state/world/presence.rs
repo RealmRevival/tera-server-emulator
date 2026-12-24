@@ -571,10 +571,10 @@ impl Visit {
         }
     }
 
-    pub fn share_quest(&self, quest_id: i32, title: &str) -> io::Result<usize> {
+    pub fn share_quest(&self, quest_id: i32) -> io::Result<Vec<String>> {
         self.parties
             .lock()
-            .offer_quest(&self.online.lock(), self.character().Id, quest_id, title)
+            .offer_quest(&self.online.lock(), self.character().Id, quest_id)
     }
 
     /// Lets the looting rule of the party the drop fell to decide who receives it.

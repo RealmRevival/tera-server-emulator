@@ -142,7 +142,7 @@ async fn talk(alice: &mut TestClient, merchant: u64) {
     let entries: Vec<_> = menu
         .Buttons
         .iter()
-        .filter(|button| button.Text == "Open Shop")
+        .filter(|button| button.Text == "@npc:3")
         .collect();
     assert_eq!(entries.len(), 1);
     alice

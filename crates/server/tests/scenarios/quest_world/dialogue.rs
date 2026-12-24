@@ -126,9 +126,9 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
         .await;
     let menu = client.receive::<S_DIALOG>().await;
     assert_eq!((menu.Type, menu.Key1), (1, 93));
-    assert_eq!(menu.Buttons[0].Text, "Meet Guide");
-    assert_eq!(menu.Buttons[1].Text, "Open Bank");
-    assert_eq!(menu.Buttons[2].Text, "Tactics & Skills");
+    assert_eq!(menu.Buttons[0].Text, "@quest:2001001");
+    assert_eq!(menu.Buttons[1].Text, "@npc:4");
+    assert_eq!(menu.Buttons[2].Text, "@npc:6");
     assert!(menu.QuestRewards.is_empty());
     client
         .send(C_DIALOG {
@@ -143,7 +143,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     assert_eq!(offer.Buttons.len(), 1);
     assert_eq!(
         (offer.Buttons[0].Text.as_str(), offer.Buttons[0].Type),
-        ("Accept", 5)
+        ("@quest:1", 5)
     );
     assert_eq!(offer.QuestRewards.len(), 1);
     assert_eq!(
@@ -189,7 +189,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
             scout_menu.Buttons[0].Text.as_str(),
             scout_menu.Buttons[0].Type
         ),
-        ("Meet Guide", 16)
+        ("@quest:2001001", 16)
     );
     // Quest entries carry the quest ID as their button ID; an answer naming it is accepted.
     assert_eq!(scout_menu.Buttons[0].Id, 2001);
@@ -244,7 +244,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
             .iter()
             .map(|button| button.Text.as_str())
             .collect::<Vec<_>>(),
-        ["Meet Guide", "Open Bank", "Tactics & Skills"]
+        ["@quest:2001001", "@npc:4", "@npc:6"]
     );
     client
         .send(C_DIALOG {
@@ -262,7 +262,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
     assert_eq!(turnin.Buttons.len(), 1);
     assert_eq!(
         (turnin.Buttons[0].Text.as_str(), turnin.Buttons[0].Type),
-        ("Complete Meet Guide", 5)
+        ("@quest:1", 5)
     );
     assert_eq!(turnin.QuestRewards.len(), 1);
     assert_eq!(store.quest_journal(1).unwrap()[0].step, 2);
@@ -361,11 +361,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
             .iter()
             .map(|button| (button.Text.as_str(), button.Id))
             .collect::<Vec<_>>(),
-        [
-            ("Follow Up", 2003),
-            ("Open Bank", 2),
-            ("Tactics & Skills", 3)
-        ]
+        [("@quest:2003001", 2003), ("@npc:4", 2), ("@npc:6", 3)]
     );
     assert!(follow_up.QuestRewards.is_empty());
     client

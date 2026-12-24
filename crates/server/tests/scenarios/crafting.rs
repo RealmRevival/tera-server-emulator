@@ -435,7 +435,7 @@ async fn sells_designs(
     let merchant = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
     alice.send(C_NPC_CONTACT { GameId: merchant }).await;
     let menu = alice.receive_next::<S_DIALOG>().await;
-    let entry = menu.Buttons.iter().find(|entry| entry.Text == "Open Shop");
+    let entry = menu.Buttons.iter().find(|entry| entry.Text == "@npc:3");
     let answer = C_DIALOG {
         Id: menu.Id,
         Index: entry.expect("he sells something").Index,

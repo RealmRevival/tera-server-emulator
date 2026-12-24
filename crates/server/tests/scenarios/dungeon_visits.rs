@@ -154,8 +154,6 @@ struct Gate {
     dungeon: i32,
     portal: (u16, u32),
     destination: i32,
-    /// Where the dungeon lets players out.
-    outside: i32,
     level: i32,
     item_level: i32,
 }
@@ -164,13 +162,12 @@ const GATES: [Gate; 1] = [Gate {
     dungeon: 9053,
     portal: (75, 1501),
     destination: 7_515_011,
-    outside: 7013,
     level: 68,
     item_level: 452,
 }];
 
-/// Takes the first way of the teleportal `gate` and loads the map.
-async fn ride(client: &mut TestClient, gate: u64) -> i32 {
+/// Chooses the first way of the teleportal `gate`.
+async fn choose_way(client: &mut TestClient, gate: u64) {
     client.send(C_NPC_CONTACT { GameId: gate }).await;
     // Its menu, then the list of places.
     for _ in 0..2 {
@@ -182,6 +179,11 @@ async fn ride(client: &mut TestClient, gate: u64) -> i32 {
         };
         client.send(answer).await;
     }
+}
+
+/// Takes the first way of the teleportal `gate` and loads the map.
+async fn ride(client: &mut TestClient, gate: u64) -> i32 {
+    choose_way(client, gate).await;
     let zone = client.receive_next::<S_LOAD_TOPO>().await.Zone;
     client
         .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
@@ -198,14 +200,28 @@ async fn a_party_goes_in_without_the_member_that_is_too_low() {
             dungeon,
             portal: (zone, template),
             destination,
-            outside,
             level,
             item_level,
         } = gate;
+        let system = |name, parameter, value: f32| {
+            tera_protocol::sysmsg::format(name, &[(parameter, &value.to_string())])
+        };
         // The sword counts by its enchant here: 115 and five for each step.
         for (low_level, low_enchant, reason) in [
-            (level - 1, 120, format!("needs level {level}")),
-            (level, 1, format!("needs item level {item_level}")),
+            (
+                level - 1,
+                120,
+                system("SMT_ENTER_FAILED_REASON_LEVEL_OVER", "level", level as f32),
+            ),
+            (
+                level,
+                1,
+                system(
+                    "SMT_ENTER_FAILED_REASON_ITEMLEVEL_OVER",
+                    "itemLevel",
+                    item_level as f32,
+                ),
+            ),
         ] {
             let temp = tempfile::tempdir().unwrap();
             let path = temp.path().join("test.db");
@@ -253,10 +269,12 @@ async fn a_party_goes_in_without_the_member_that_is_too_low() {
             assert_eq!(ride(&mut alice, gate).await, dungeon);
             let entered = alice.receive_next::<S_ENTER_DUNGEON>().await.Id;
             assert_eq!(entered as i32, dungeon);
-            assert_eq!(ride(&mut boris, gate).await, dungeon);
-            let told = boris.receive_next::<S_CHAT>().await.Message;
-            assert!(told.contains(&reason), "{dungeon}: {told}");
-            assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, outside);
+            // He hears so at the gate, before any map loads.
+            choose_way(&mut boris, gate).await;
+            let told = boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+            assert_eq!(told, reason, "{dungeon}");
+            let frames = boris.frames_so_far().await;
+            assert!(all::<S_LOAD_TOPO>(&frames).is_empty());
             // She is still in there, and both are still a party.
             let frames = alice.frames_so_far().await;
             let kinds = frames.iter().map(|frame| field_u16(frame, 2).unwrap());

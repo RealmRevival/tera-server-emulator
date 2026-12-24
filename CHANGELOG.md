@@ -123,6 +123,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Places in dungeons and battlegrounds can no longer be saved, and those saved before lead nowhere.
 - Hunts in dungeons that ask for more monsters than stand there can be finished in one visit: the monsters come back until the hunt is done, without loot or experience.
 - A character with goods or money at the trade broker cannot be deleted.
+- Menus, quest titles and messages appear in the language of your client instead of English.
 
 ### Fixed
 - Trainers open the window for learning skills.
@@ -181,6 +182,9 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The second use of Soul Reversal lets the Reaper switch places with the target of the cable, or appear behind a boss or a large monster.
 - A monster belongs to the party that strikes it first, and nobody can steal a kill with the last blow. Experience and loot go by the share of the damage.
 - Kylos, Ptakum, Nedra, RK-9 and Ventarun use their whole pattern: Kylos has twice as many different attacks.
+- A monster that dies of the GM command for damage counts for quests, experience and loot.
+- The bank puts an item onto the stack of its kind instead of into a new slot, and so does the bag when you take it out.
+- Gates of dungeons say at once that your level or item level is too low, instead of after two loading screens.
 
 ## [0.6.0-alpha] - 2026-12-23
 

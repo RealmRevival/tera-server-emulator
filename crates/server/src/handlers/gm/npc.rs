@@ -15,11 +15,12 @@ pub(super) async fn run(
             let range = int(args, 0).clamp(1, 10_000) as f32;
             let damage = int(args, 1).max(1);
             let (space, (_, xyz)) = (visit.world_space(), visit.location());
-            let party = visit.party_id();
-            let hit = ctx
-                .npcs
-                .lock()
-                .gm_damage(space, xyz, range, ((owner, party), damage));
+            let attacker = (owner, visit.party_id());
+            let hit = {
+                let mut npcs = ctx.npcs.lock();
+                let online = ctx.players.lock();
+                npcs.gm_damage(&online, space, xyz, range, (attacker, damage))
+            };
             Ok(Outcome::done(
                 format!("Dealt {damage} damage to {hit} NPC(s)."),
                 Vec::new(),

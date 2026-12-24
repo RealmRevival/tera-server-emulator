@@ -143,7 +143,7 @@ impl Item {
     /// Whether kind and amount say everything about the item. Only such items may join a stack
     /// or be made anew elsewhere.
     pub fn is_plain(&self) -> bool {
-        self.is_common() && self.ends_at.is_none()
+        self.is_common() && !self.soulbound && self.ends_at.is_none()
     }
 
     /// Whether it is neither enchanted nor etched, holds no crystal and has no options, so that
@@ -167,17 +167,18 @@ impl Item {
         self.soulbound && tera_assets::is_starting_item(self.template)
     }
 
-    /// Whether at most an end sets the item apart from others of its kind.
-    fn is_common(&self) -> bool {
-        self.enchant == 0 && !self.soulbound && !self.stateful
+    /// Whether at most a binding and an end set the item apart from others of its kind.
+    pub(super) fn is_common(&self) -> bool {
+        self.enchant == 0 && !self.stateful
     }
 
-    /// Whether a player may put this stack and `other` together. Those that end at different
-    /// times stay apart.
+    /// Whether a player may put this stack and `other` together. Bound ones and those that end at
+    /// different times stay apart from the others.
     pub(super) fn stacks_with(&self, other: &Self) -> bool {
         self.template == other.template
             && self.is_common()
             && other.is_common()
+            && self.soulbound == other.soulbound
             && self.ends_at == other.ends_at
     }
 }

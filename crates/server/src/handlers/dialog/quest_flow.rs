@@ -269,7 +269,7 @@ pub(super) async fn complete_quest(
     match outcome {
         TurnIn::Paid => {}
         TurnIn::Undelivered => {
-            return system_chat("Bring the required items and leave room for the quest reward.");
+            return crate::social::quest_message("SMT_FAILED_QUEST_COMPENSATION", quest_id);
         }
         TurnIn::BagFull => return crate::social::system_message("SMT_INVEN_FULL", &[]),
         TurnIn::Changed => return Ok(Vec::new()),
@@ -455,9 +455,10 @@ pub(super) async fn credit_contact_objectives(
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let rules = catalog.clone();
-    let progress = with_database(db.clone(), move |db| {
+    let (progress, delivering) = with_database(db.clone(), move |db| {
         let lookup = rules.clone();
-        engine::run(db, &rules, owner, class, Scope::default(), |row, task| {
+        let mut delivering = Vec::new();
+        let progress = engine::run(db, &rules, owner, class, Scope::default(), |row, task| {
             let quest_id = row.id;
             let in_scope = match &credit {
                 ContactCredit::Contact { deferred } => !deferred.contains(&quest_id),
@@ -518,14 +519,28 @@ pub(super) async fn credit_contact_objectives(
                     return Ok(None);
                 }
                 // A delivery finishes at once; its credits only select the contact.
+                delivering.push(quest_id);
                 return Ok(Some(Finish::default()));
             }
             Ok(Some(Finish {
                 credits,
                 ..Default::default()
             }))
-        })
+        })?;
+        Ok((progress, delivering))
     })
     .await?;
-    engine::publish(db, catalog, visit, progress).await
+    // Whoever brings too little, or has no room for what it gets, hears so.
+    let refused: Vec<_> = delivering
+        .into_iter()
+        .filter(|quest| !progress.advanced.contains(quest))
+        .collect();
+    let mut frames = engine::publish(db, catalog, visit, progress).await?;
+    for quest in refused {
+        frames.extend(crate::social::quest_message(
+            "SMT_FAILED_QUEST_COMPENSATION",
+            quest,
+        )?);
+    }
+    Ok(frames)
 }

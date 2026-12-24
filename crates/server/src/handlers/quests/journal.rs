@@ -11,7 +11,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 use crate::{
     handlers::vanguard,
     persistence::{Database, with_database},
-    social::system_chat,
+    social::system_message,
     world::Visit,
 };
 
@@ -444,14 +444,19 @@ pub async fn dispatch(
             .filter(|quest| active && quest.has_supported_task())
             .filter(|_| catalog.quest_request(quest_id).is_none())
         else {
-            return system_chat("You can only share a supported quest in progress.");
+            return system_message("SMT_QUEST_SHARE_MESSAGE4", &[]);
         };
-        let count = visit.share_quest(quest_id, &quest.title)?;
-        return if count == 0 {
-            system_chat("No party member in your area can receive the quest offer.")
-        } else {
-            system_chat(&format!("Quest offer sent to {count} party member(s)."))
-        };
+        let members = visit.share_quest(quest.quest_id)?;
+        if members.is_empty() {
+            return system_message("SMT_QUEST_SHARE_MESSAGE4", &[]);
+        }
+        let quest = crate::social::quest_name(quest_id);
+        let mut frames = Vec::new();
+        for member in &members {
+            let names = [("QuestName", quest.as_str()), ("UserName", member)];
+            frames.extend(system_message("SMT_QUEST_SHARE_MESSAGE2", &names)?);
+        }
+        return Ok(frames);
     }
     if code == opcode::C_ANS_QUEST_SHARE {
         // The native answer names no offer: it answers this player's pending one.
@@ -555,7 +560,7 @@ pub async fn dispatch(
             }
             .encode()?,
         );
-        frames.extend(system_chat(&format!("Abandoned Quest #{id}."))?);
+        frames.extend(crate::social::quest_message("SMT_CANCEL_QUEST", id)?);
     }
     Ok(frames)
 }

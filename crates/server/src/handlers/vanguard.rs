@@ -27,7 +27,7 @@ use crate::{
     game::vanguard::{self as rules, Held},
     inventory,
     persistence::{Database, with_database},
-    social::{system_chat, system_message},
+    social::system_message,
     world::Visit,
 };
 
@@ -772,7 +772,7 @@ async fn select(
     };
     track(db, visit, request.quest_id, true).await?;
     if request.kind == RequestKind::Dungeon {
-        return system_chat("This server cannot look for a group yet.");
+        return system_message("SMT_DUNGEONMATCHING_SERVERDOWN", &[]);
     }
     Ok(Vec::new())
 }

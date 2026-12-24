@@ -35,9 +35,9 @@ pub(super) fn entry(catalog: &RuntimeCatalog, contact: QuestNpc) -> Option<(Choi
     let menu = tera_assets::travel_menu(contact.hunting_zone_id, contact.template_id)?;
     let label = match menu {
         TravelMenu::Teleport(list) if destinations(catalog, list).next().is_none() => return None,
-        TravelMenu::Teleport(_) => "Teleport",
-        TravelMenu::Camp(_) => "Travel to a Camp",
-        TravelMenu::Pegasus(_) => "Fly by Pegasus",
+        TravelMenu::Teleport(_) => labels::TELEPORT,
+        TravelMenu::Camp(_) => labels::CAMP,
+        TravelMenu::Pegasus(_) => labels::PEGASUS,
     };
     Some((Choice::Journey(menu), label))
 }
@@ -122,7 +122,7 @@ pub(super) async fn depart(
         return Ok(Vec::new());
     };
     let Some((xyz, heading)) = entry.place else {
-        return system_chat("The way to this destination is not known yet.");
+        return system_message("SMT_CANNOT_USE_SERVICE", &[]);
     };
     // The way out of a matched party's dungeon leads back to where the player came from.
     if visit.in_party_dungeon() && destination.continent != visit.location().0 {

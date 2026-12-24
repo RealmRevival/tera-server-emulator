@@ -28,6 +28,22 @@ pub struct Landed {
 }
 
 impl SpawnedNpc {
+    /// What `damage` becomes with the abnormalities that change the damage this NPC takes.
+    pub(super) fn damage_taken(
+        &self,
+        damage: i64,
+        categories: &[i32],
+        now: Instant,
+        catalog: &RuntimeCatalog,
+    ) -> i64 {
+        let contact = crate::skill_effects::Contact {
+            categories,
+            other: None,
+        };
+        let taken = crate::skill_effects::damage_taken(&self.skill_effects(now, catalog), contact);
+        crate::stats::scaled(damage.max(1), taken)
+    }
+
     /// Strength of the reactions its hits cause.
     pub(super) fn reaction_strength(&self, catalog: &RuntimeCatalog) -> f64 {
         self.stat_sheet(Instant::now(), catalog)
@@ -177,16 +193,9 @@ impl NpcRegistry {
         }
         // Damage-taken abnormalities (vulnerability debuffs, `0` for invulnerability).
         let damage = damage.map(|damage| {
-            let taken = self.catalog.as_deref().map_or(1.0, |catalog| {
-                crate::skill_effects::damage_taken(
-                    &npc.skill_effects(now, catalog),
-                    crate::skill_effects::Contact {
-                        categories: source.skill_categories,
-                        other: None,
-                    },
-                )
-            });
-            crate::stats::scaled(damage.max(1), taken)
+            self.catalog.as_deref().map_or(damage.max(1), |catalog| {
+                npc.damage_taken(damage, source.skill_categories, now, catalog)
+            })
         });
         // An immunity spares the HP, not the shield. Such a hit lands, like one the shield
         // absorbs whole; one without any damage does not.

@@ -262,16 +262,20 @@ async fn a_token_shop_takes_nothing_from_forged_requests() {
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
 
-    // A token that opens nothing says why. A token that is not there does not even do that.
-    for (token, id, reason) in [
-        (89897, 101, "A merchant takes this token"),
-        (4921, 102, "No shop for this token is known"),
-        (EVENT_TOKEN, 103, "its event is over"),
-    ] {
+    // A token that opens nothing says so. A token that is not there does not even do that.
+    for (token, id) in [(89897, 101), (4921, 102)] {
         alice.send(use_token(token, id)).await;
-        let answer = alice.receive::<S_CHAT>().await.Message;
-        assert!(answer.contains(reason), "{token}: {answer}");
+        assert_eq!(
+            alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
+            tera_protocol::sysmsg::format("SMT_CANT_USE_ITEM_NOW", &[])
+        );
     }
+    // The shop of an event that is over.
+    alice.send(use_token(EVENT_TOKEN, 103)).await;
+    assert_eq!(
+        alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
+        tera_protocol::sysmsg::format("SMT_CANNOT_MAKE_CONTRACT", &[])
+    );
     alice.send(use_token(97000, 0)).await;
     alice.send(use_token(XX, 101)).await;
     alice.send(ask_again(983090)).await;

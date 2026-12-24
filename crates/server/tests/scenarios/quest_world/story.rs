@@ -103,13 +103,13 @@ async fn a_new_level_opens_quests_and_begins_those_that_start_by_themselves() {
     let guide = client.receive_next::<S_SPAWN_NPC>().await.GameId;
     assert_eq!(
         offers(&mut client, guide).await,
-        ["Accept Beginners", "Accept One of two"]
+        ["@quest:4001", "@quest:5001"]
     );
     let offered = "a festival has to run first";
     assert!(
         !offers(&mut client, guide)
             .await
-            .contains(&"Accept Festival".into()),
+            .contains(&"@quest:8001".into()),
         "{offered}"
     );
     assert_eq!(active(&db), [20], "nothing begins at level 1");
@@ -125,7 +125,7 @@ async fn a_new_level_opens_quests_and_begins_those_that_start_by_themselves() {
     assert_eq!(begun, 10);
     assert_eq!(
         offers(&mut client, guide).await,
-        ["Accept Later", "Accept One of two"]
+        ["@quest:1001", "@quest:5001"]
     );
     // Not at level 3, no festival runs, one task cannot be done, one was withdrawn.
     assert_eq!(active(&db), [10, 20]);

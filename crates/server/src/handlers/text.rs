@@ -128,6 +128,50 @@ mod tests {
         assert!(unknown.is_empty(), "{unknown:#?}");
     }
 
+    /// Players read the client's own messages, in the language of their client. A line that the
+    /// server writes itself is English for everybody: only the credit line, what a GM or the
+    /// operator writes, and the answers to GM commands are.
+    #[test]
+    fn nobody_but_a_gm_reads_lines_the_server_has_written() {
+        fn search(folder: &std::path::Path, found: &mut Vec<String>) {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    search(&path, found);
+                } else if path.extension().is_some_and(|kind| kind == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let calls = text.matches("system_chat(").count()
+                        + text.matches("system_chat_frame(").count();
+                    let name = path.to_string_lossy().replace('\\', "/");
+                    let name = name.split("/src/").last().unwrap().to_owned();
+                    if calls > 0 && !name.ends_with("handlers/text.rs") {
+                        found.push(format!("{name} {calls}"));
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        search(&source, &mut found);
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                "frontend/http/gm.rs 1",
+                "frontend/http/shop.rs 1",
+                "frontend/session/dispatch.rs 1",
+                "frontend/session/routes/mod.rs 1",
+                "frontend/session/routes/system.rs 1",
+                // The client has no text for whoever has to reset a dungeon first.
+                "handlers/ace.rs 1",
+                "handlers/gm/world.rs 1",
+                // Where both are written.
+                "handlers/social.rs 3",
+            ],
+            "write new lines with `system_message`"
+        );
+    }
+
     #[test]
     fn names_can_be_seen_and_mix_no_scripts() {
         for good in ["Luna", "Mr2", "Ñandú", "すずめ", "鈴木さん", "김철수"] {

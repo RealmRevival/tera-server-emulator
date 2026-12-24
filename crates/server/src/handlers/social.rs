@@ -523,7 +523,7 @@ async fn whisper(
     }
     .encode()?;
     if !self_message && recipient.mailbox.try_send(wire.clone()).is_err() {
-        return system_chat("The message could not be delivered.");
+        return system_message("SMT_OPPONENT_NO_EXIST", &[]);
     }
     Ok(vec![wire])
 }
@@ -599,6 +599,22 @@ pub async fn megaphone(
     let mut frames = vec![wire, cooldown.encode()?];
     frames.extend(inventory::initial(db, catalog, visit).await?);
     Ok(frames)
+}
+
+/// What the client calls a quest in a message or on a button, in its own language: the first
+/// text of the quest in `StrSheet_Quest`.
+pub fn quest_name(quest: i32) -> String {
+    // The one quest whose texts are numbered otherwise.
+    const DIVER: i32 = 18_119;
+    if quest == DIVER {
+        return "@quest:1811901".to_owned();
+    }
+    format!("@quest:{quest}001")
+}
+
+/// A native message about one quest.
+pub fn quest_message(name: &str, quest: i32) -> io::Result<Vec<Vec<u8>>> {
+    system_message(name, &[("QuestName", &quest_name(quest))])
 }
 
 /// A native GF system message (`SMT_*` name with its `{parameter}` values), localized and

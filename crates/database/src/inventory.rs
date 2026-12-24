@@ -376,12 +376,59 @@ impl Store {
         if target.as_ref().is_some_and(|item| item.db_id == source) {
             return Ok(MoveOutcome::Moved(source));
         }
+        // What is taken out without naming a slot joins the stacks in the bag as goods do. Goods
+        // with an end keep a slot of their own, since stacks share the latest of their ends.
+        if from.container == Container::Vault
+            && to == Container::Inventory
+            && destination.is_none()
+            && amount > 0
+            && stack.is_common()
+            && stack.ends_at.is_none()
+            && changes::max_stack(&tx, stack.template)? > 1
+        {
+            let goods = (stack.template, amount);
+            if !changes::remove_from_container(
+                &tx,
+                owner,
+                from.container,
+                source,
+                stack.amount,
+                amount,
+            )? {
+                return Ok(MoveOutcome::Rejected);
+            }
+            if !changes::give_back(&tx, owner, goods, stack.soulbound)? {
+                return Ok(MoveOutcome::Full);
+            }
+            tx.commit()?;
+            return Ok(MoveOutcome::Moved(source));
+        }
+        // GF right-click deposits request slot zero even when occupied. They join a stack of the
+        // same kind, wherever it lies.
+        let fits =
+            |item: &Item| item.stacks_with(&stack) && item.amount <= i32::MAX as u32 - amount;
+        if from.container == Container::Inventory
+            && to == Container::Vault
+            && amount > 0
+            && destination.is_none_or(|slot| slot == 0)
+            && !target.as_ref().is_some_and(fits)
+        {
+            let mut query = tx.prepare_cached(&format!(
+                "SELECT {} FROM inventory_items WHERE character_id=?1 AND container=?2
+                 AND item_id=?3 ORDER BY amount DESC, slot",
+                columns()
+            ))?;
+            let same = query.query_map(params![owner, to as u32, stack.template], row_item)?;
+            let same = same.collect::<Result<Vec<_>>>()?;
+            if let Some(joined) = same.into_iter().find(|item| fits(item)) {
+                target = Some(joined);
+            }
+        }
         let partial = amount > 0 && amount < stack.amount;
         let merge = amount > 0
             && target.as_ref().is_some_and(|item| {
                 item.stacks_with(&stack) && (item.amount > 1 || stack.amount > 1)
             });
-        // GF right-click deposits request slot zero even when occupied.
         // Keep compatible merges, but never withdraw an unrelated item implicitly.
         let auto_deposit = from.container.is_bag()
             && to == Container::Vault
