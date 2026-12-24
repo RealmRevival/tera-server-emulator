@@ -162,6 +162,7 @@ tables! {
     COMPANION_FOODS => "services/companion_foods.tsv",
     COMPANION_GIFTS => "services/companion_gifts.tsv",
     COMPANION_FELLOWSHIP => "services/companion_fellowship.tsv",
+    COMPANION_ADVENTURE_LUCK => "services/companion_adventure_luck.tsv",
     COMPANION_DRAWS => "services/companion_draws.tsv",
     POINT_SHOPS => "services/point_shops.tsv",
     SHOP_NPCS => "services/shop_npcs.tsv",

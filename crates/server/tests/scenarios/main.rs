@@ -38,6 +38,7 @@ mod class_passives;
 mod coins;
 mod combat;
 mod combining;
+mod companion_adventures;
 mod companion_clothes;
 mod companion_growth;
 mod companion_looks;

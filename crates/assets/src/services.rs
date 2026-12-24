@@ -263,6 +263,33 @@ pub fn companion_fellowship(level: i32) -> &'static [(i32, f64)] {
     table.get(&level).map_or(&[], Vec::as_slice)
 }
 
+/// The rows of `services/companion_adventure_luck.tsv` of this kind: from which value on, and what
+/// it gives.
+fn adventure_luck(kind: &str) -> impl Iterator<Item = (i32, f64)> {
+    static TABLE: OnceLock<Vec<(&'static str, i32, f64)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::COMPANION_ADVENTURE_LUCK);
+        rows.map(|row| (row.text(0), row.get(1), row.get(2)))
+            .collect()
+    });
+    let rows = table.iter().filter(move |row| row.0 == kind);
+    rows.map(|row| (row.1, row.2))
+        .collect::<Vec<_>>()
+        .into_iter()
+}
+
+/// How many times as likely this gift of a partner makes a great success of an adventure.
+pub fn companion_adventure_luck(gift: i32) -> f64 {
+    let mut gifts = adventure_luck("gift");
+    gifts.find(|row| row.0 == gift).map_or(1.0, |row| row.1)
+}
+
+/// What fellowship adds to the chance of a great success of an adventure.
+pub fn companion_adventure_bonus(fellowship: i32) -> f64 {
+    let steps = adventure_luck("fellowship").filter(|row| row.0 <= fellowship);
+    steps.map(|row| row.1).fold(0.0, f64::max)
+}
+
 /// The companions of a draw (`partner` or `pet`) with their weights
 /// (`services/companion_draws.tsv`).
 pub fn companion_draws(draw: &str) -> &'static [(i32, f64)] {

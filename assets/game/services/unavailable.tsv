@@ -23,7 +23,6 @@ C_INVITE_FRIEND_CODE	-	codes that invite friends are missing
 C_PRECONFIRM_INVITE_CODE	-	codes that invite friends are missing
 C_RECEIVE_FREE_STYLE_SHOP_ITEMS	-	the dressing room has no gifts
 C_SHOW_PETMANAGER	-	homunculi are missing
-C_REQUEST_SERVANT_LEAVING_FOR_ADVENTURE	-	companions go on no adventures
 C_REQUEST_CONTRACT	13	homunculi are missing
 C_REQUEST_CONTRACT	18	duels between groups are missing
 C_REQUEST_CONTRACT	25	nobody bets on duels

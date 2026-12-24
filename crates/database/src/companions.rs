@@ -2,6 +2,7 @@
 //! Pets and partners a character owns. Each has its own ID, so a character can own two of the
 //! same kind. A time-limited companion counts as gone from its end time on.
 
+mod adventures;
 mod changes;
 
 use rusqlite::{OptionalExtension, Result, Row, Transaction, TransactionBehavior, params};
@@ -12,6 +13,7 @@ use crate::{
     parcels::mail_items,
 };
 
+pub use adventures::{Adventure, Homecoming, SendOff};
 pub use changes::{Change, ChangeOutcome, Newborn, Spent};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +41,8 @@ pub struct Companion {
     pub abilities: Option<Vec<i32>>,
     /// Its gifts, once they were drawn.
     pub gifts: Option<Vec<i32>>,
+    /// It is on an adventure, or waits there with its reward.
+    pub away: bool,
 }
 
 /// A companion that takes the look of another one.
@@ -59,6 +63,8 @@ pub enum LookOutcome {
     Same,
     /// One of them wears something.
     Dressed,
+    /// One of them is on an adventure.
+    Away,
     NoVoucher,
     /// The owner has not both of them.
     Nothing,
@@ -93,6 +99,8 @@ pub enum ReleaseOutcome {
     Released,
     /// It wears something, which would be lost.
     Dressed,
+    /// It is on an adventure.
+    Away,
     /// The owner has no such companion.
     Nothing,
 }
@@ -117,6 +125,8 @@ pub enum MealOutcome {
     /// The companion after the meal.
     Eaten(Companion),
     Full,
+    /// It is on an adventure.
+    Away,
     /// Neither the companion nor the food are there.
     Nothing,
 }
@@ -159,7 +169,8 @@ const COLUMNS: &str = "id,template,name,level,exp,energy,fellowship,expires_at,s
      WHERE companion_id=id),
     COALESCE((SELECT look FROM companion_looks WHERE companion_id=id),0),
     (SELECT list FROM companion_abilities WHERE companion_id=id),
-    (SELECT list FROM companion_gifts WHERE companion_id=id)";
+    (SELECT list FROM companion_gifts WHERE companion_id=id),
+    EXISTS (SELECT 1 FROM companion_adventures WHERE companion_id=id)";
 
 /// The numbers of a list in one column.
 fn numbers(list: &str) -> Vec<i32> {
@@ -204,6 +215,7 @@ fn read(row: &Row<'_>) -> Result<Companion> {
         look: row.get(12)?,
         abilities: row.get::<_, Option<String>>(13)?.map(|list| numbers(&list)),
         gifts: row.get::<_, Option<String>>(14)?.map(|list| numbers(&list)),
+        away: row.get(15)?,
     })
 }
 
@@ -374,6 +386,9 @@ impl Store {
         let Some(mut eater) = owned(&tx, owner, companion, now)? else {
             return Ok(MealOutcome::Nothing);
         };
+        if eater.away {
+            return Ok(MealOutcome::Away);
+        }
         let room = meal.max_energy - eater.energy;
         if room <= 0 {
             return Ok(MealOutcome::Full);
@@ -446,18 +461,20 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let dressed: Option<bool> = tx
+        let state: Option<(bool, bool)> = tx
             .query_row(
-                "SELECT EXISTS (SELECT 1 FROM companion_clothes WHERE companion_id=id)
+                "SELECT EXISTS (SELECT 1 FROM companion_clothes WHERE companion_id=id),
+                        EXISTS (SELECT 1 FROM companion_adventures WHERE companion_id=id)
                  FROM owned_companions WHERE id=?1 AND character_id=?2",
                 params![companion, owner],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        match dressed {
+        match state {
             None => return Ok(ReleaseOutcome::Nothing),
-            Some(true) => return Ok(ReleaseOutcome::Dressed),
-            Some(false) => {}
+            Some((_, true)) => return Ok(ReleaseOutcome::Away),
+            Some((true, _)) => return Ok(ReleaseOutcome::Dressed),
+            Some(_) => {}
         }
         tx.execute("DELETE FROM owned_companions WHERE id=?1", [companion])?;
         tx.commit()?;
@@ -560,6 +577,9 @@ impl Store {
         let (Some(target), Some(material)) = (target, material) else {
             return Ok(LookOutcome::Nothing);
         };
+        if target.away || material.away {
+            return Ok(LookOutcome::Away);
+        }
         let looks_like = |one: &Companion| {
             if one.look == 0 {
                 one.template

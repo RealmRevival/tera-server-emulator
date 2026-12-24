@@ -83,6 +83,9 @@ pub(super) async fn release(
         ReleaseOutcome::Dressed => {
             return system_message("SMT_CANNOT_SERVANT_DELETE_EQUIPSTYLE", &[]);
         }
+        ReleaseOutcome::Away => {
+            return system_message("SMT_CANNOT_TARGET_ADVENTURING_SERVANT", &[]);
+        }
         ReleaseOutcome::Nothing => return Ok(Vec::new()),
     }
     let farewell = S_DELETE_SERVANT {

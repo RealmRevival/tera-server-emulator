@@ -35,9 +35,9 @@ pub use broker::{
 };
 pub use clock::{Clock, ClockStart, computer_time};
 pub use companions::{
-    AdoptOutcome, Change, ChangeOutcome, Clothes, Companion, CompanionCare, DressOutcome,
-    LookOutcome, Meal, MealOutcome, NewCompanion, Newborn, ReleaseOutcome, Remodel, RenameOutcome,
-    Spent, UndressOutcome, grown,
+    AdoptOutcome, Adventure, Change, ChangeOutcome, Clothes, Companion, CompanionCare,
+    DressOutcome, Homecoming, LookOutcome, Meal, MealOutcome, NewCompanion, Newborn,
+    ReleaseOutcome, Remodel, RenameOutcome, SendOff, Spent, UndressOutcome, grown,
 };
 pub use contacts::Contact;
 pub use crafting::{KnownRecipe, Lesson, Work, Worked};
@@ -371,7 +371,9 @@ impl Store {
         }
         let deleted = tx.execute(
             "DELETE FROM characters WHERE account_name=?1 AND id=?2
-               AND NOT EXISTS (SELECT 1 FROM guilds WHERE leader_id=?2)",
+               AND NOT EXISTS (SELECT 1 FROM guilds WHERE leader_id=?2)
+               AND NOT EXISTS (SELECT 1 FROM companion_adventures
+                   JOIN owned_companions ON id=companion_id WHERE character_id=?2)",
             params![account, id],
         )? == 1;
         if deleted {

@@ -95,6 +95,7 @@ async fn change(
         ChangeOutcome::NoItem => item,
         ChangeOutcome::BagFull => "SMT_INVEN_FULL",
         ChangeOutcome::Dressed => "SMT_CANNOT_SERVANT_DELETE_EQUIPSTYLE",
+        ChangeOutcome::Away => "SMT_CANNOT_TARGET_ADVENTURING_SERVANT",
         ChangeOutcome::Nothing => SILENT,
     };
     Ok(Err(refused(refusal)?))

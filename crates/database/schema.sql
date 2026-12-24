@@ -140,6 +140,13 @@ CREATE TABLE IF NOT EXISTS companion_gifts (
     companion_id INTEGER PRIMARY KEY REFERENCES owned_companions(id) ON DELETE CASCADE,
     list TEXT NOT NULL
 );
+-- Partners that are away: where, until when in Unix seconds, and what decides their reward.
+CREATE TABLE IF NOT EXISTS companion_adventures (
+    companion_id INTEGER PRIMARY KEY REFERENCES owned_companions(id) ON DELETE CASCADE,
+    area INTEGER NOT NULL,
+    ends_at INTEGER NOT NULL,
+    seed INTEGER NOT NULL
+);
 -- How many more companions a character can keep than at first.
 CREATE TABLE IF NOT EXISTS companion_places (
     character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,

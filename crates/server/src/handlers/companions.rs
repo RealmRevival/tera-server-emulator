@@ -6,6 +6,7 @@
 //! abilities are switches. One that loots walks to what its owner may take and takes it for the
 //! owner, by the same rules as if the owner had bent down.
 
+mod adventures;
 mod care;
 mod clothes;
 mod growth;
@@ -126,6 +127,10 @@ pub async fn dispatch(
             let request = C_REQUEST_SERVANT_INFO_LIST::decode(packet)?;
             Ok(vec![list(db, &catalog, visit, request.Mode).await?])
         }
+        opcode::C_REQUEST_SERVANT_ADVENTURE_LIST => {
+            let request = C_REQUEST_SERVANT_ADVENTURE_LIST::decode(packet)?;
+            adventures::list(db, visit, request.Login).await
+        }
         opcode::C_REQUEST_SPAWN_SERVANT if visit.entered() => {
             let request = C_REQUEST_SPAWN_SERVANT::decode(packet)?;
             toggle(db, &catalog, visit, request).await
@@ -177,6 +182,26 @@ pub async fn dispatch(
         opcode::C_UNEQUIP_SERVANT_ITEM if visit.entered() => {
             let request = C_UNEQUIP_SERVANT_ITEM::decode(packet)?;
             clothes::unequip(db, catalog, visit, request).await
+        }
+        opcode::C_REQUEST_SERVANT_LEAVING_FOR_ADVENTURE if visit.entered() => {
+            let request = C_REQUEST_SERVANT_LEAVING_FOR_ADVENTURE::decode(packet)?;
+            adventures::leave(db, catalog, visit, request).await
+        }
+        opcode::C_REQUEST_SERVANT_CANCEL_ADVENTURE if visit.entered() => {
+            let request = C_REQUEST_SERVANT_CANCEL_ADVENTURE::decode(packet)?;
+            adventures::cancel(db, visit, request).await
+        }
+        opcode::C_REQUEST_SERVANT_ADVENTURE_REDUCE_TIME if visit.entered() => {
+            let request = C_REQUEST_SERVANT_ADVENTURE_REDUCE_TIME::decode(packet)?;
+            adventures::shorten(db, catalog, visit, request).await
+        }
+        opcode::C_REQUEST_RECEIVE_SERVANT_ADVENTURE_REWARD if visit.entered() => {
+            let request = C_REQUEST_RECEIVE_SERVANT_ADVENTURE_REWARD::decode(packet)?;
+            adventures::fetch(db, catalog, visit, request).await
+        }
+        opcode::C_REQUEST_SERVANT_ADVENTURE_END_TIME_BY_FIELD_ID if visit.entered() => {
+            let request = C_REQUEST_SERVANT_ADVENTURE_END_TIME_BY_FIELD_ID::decode(packet)?;
+            adventures::time(&catalog, request)
         }
         opcode::C_REQUEST_CHANGE_LOOKS_SERVANT if visit.entered() => {
             C_REQUEST_CHANGE_LOOKS_SERVANT::decode(packet)?;
@@ -390,6 +415,9 @@ async fn toggle(
         Ok(named)
     })
     .await?;
+    if companion.as_ref().is_some_and(|companion| companion.away) {
+        return system_message("SMT_CANNOT_TARGET_ADVENTURING_SERVANT", &[]);
+    }
     if let Some(tired) = companion.as_ref().filter(|companion| companion.energy <= 0) {
         let template = catalog.companions.get(tired.template);
         let partner = template.is_some_and(|template| template.partner);
@@ -837,6 +865,7 @@ async fn feed(
     let eater = match outcome {
         MealOutcome::Eaten(eater) => eater,
         MealOutcome::Full => return system_message(full, &[]),
+        MealOutcome::Away => return system_message("SMT_CANNOT_TARGET_ADVENTURING_SERVANT", &[]),
         MealOutcome::Nothing => return Ok(Vec::new()),
     };
     let name = shown_name(&eater, template);

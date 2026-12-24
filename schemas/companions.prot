@@ -357,6 +357,97 @@ packet S_INCREASE_SERVANT_STORAGE_COUNT {
     int32 Storage;
 }
 
+# Adventures. The client asks at login (1) and with its window (0). Requests have no stamp.
+packet C_REQUEST_SERVANT_ADVENTURE_LIST {
+    byte Login;
+}
+
+# Seconds are what is left, 0 for a partner that waits with its reward.
+struct ServantAdventure {
+    uint64 CompanionId;
+    int32 Area;
+    int64 Seconds;
+}
+
+# -1 is no limit. Count is that of the account.
+packet S_RESPONSE_SERVANT_ADVENTURE_LIST {
+    array<ServantAdventure> Adventures;
+    byte Login;
+    int32 MostOfCharacter;
+    int32 MostOfAccount;
+    int32 Count;
+}
+
+packet C_REQUEST_SERVANT_ADVENTURE_END_TIME_BY_FIELD_ID {
+    int32 Area;
+    int32 ServantId;
+    uint64 CompanionId;
+}
+
+packet S_RESPONSE_SERVANT_ADVENTURE_END_TIME_BY_FIELD_ID {
+    int32 Area;
+    int32 ServantId;
+    uint64 CompanionId;
+    int64 Seconds;
+}
+
+packet C_REQUEST_SERVANT_LEAVING_FOR_ADVENTURE {
+    uint64 CompanionId;
+    int32 Area;
+}
+
+# At any error but 0 the client says that it did not work.
+packet S_RESPONSE_SERVANT_LEAVING_FOR_ADVENTURE {
+    int32 Error;
+    uint64 CompanionId;
+    int32 Area;
+    int64 Seconds;
+    int32 Count;
+}
+
+packet C_REQUEST_SERVANT_CANCEL_ADVENTURE {
+    uint64 CompanionId;
+}
+
+packet S_RESPONSE_SERVANT_CANCEL_ADVENTURE {
+    int32 Error;
+    uint64 CompanionId;
+    int32 Count;
+}
+
+packet C_REQUEST_SERVANT_ADVENTURE_REDUCE_TIME {
+    uint64 CompanionId;
+    int32 Item;
+    int32 Amount;
+}
+
+packet S_RESPONSE_SERVANT_ADVENTURE_REDUCE_TIME {
+    int32 Error;
+    uint64 CompanionId;
+    int32 Item;
+    int32 Amount;
+    int64 Seconds;
+}
+
+packet C_REQUEST_RECEIVE_SERVANT_ADVENTURE_REWARD {
+    uint64 CompanionId;
+}
+
+struct AdventureItem {
+    int32 Item;
+    int32 Amount;
+}
+
+# Grade 1 to 4 chooses the words of the partner; 4 is a great success.
+packet S_RESPONSE_RECEIVE_SERVANT_ADVENTURE_REWARD {
+    array<AdventureItem> Items;
+    int32 Error;
+    uint64 CompanionId;
+    int32 Area;
+    int32 Grade;
+    int32 Count;
+}
+
 # The windows for automatic food and automatic potions. The first place is food for pets or a
 # potion for HP, the second a present for partners or a potion for MP; each with the percentage
 # below which it is used. 0 is an empty place. The settings belong to the character.

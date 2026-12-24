@@ -195,7 +195,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Clothes of partners: put a piece on a partner that is out by a right click and by dragging it into the window, agree to the question, look at it from a second client, and take it off again.
 - [ ] The look of companions: use a Companion Appearance Change Voucher, choose two companions, and look at the result in the list, beside the player and from a second client.
 - [ ] Growth of companions: feed items to a pet in the growth window, evolve one at level 10, combine two, promote a partner, move an ability and remove it, and change a gifted skill; see whether each window shows its result and can be used again after a refusal.
-- [ ] Companions beyond that: special storage, potions, eating by themselves, gathering and big fish, names, deleting, sorting and more storage; then bond skills, the effects of gifted skills, and adventures.
+- [ ] Adventures: send a partner to an area, look at the time that is left after a new login, use a ticket, take the reward, and call one back.
+- [ ] Companions beyond that: special storage, potions, eating by themselves, gathering and big fish, names, deleting, sorting and more storage; then bond skills and the effects of gifted skills.
 - [ ] Changing the bank page (`C_VIEW_WARE` has no send counter, unlike `C_PUT_WARE_ITEM` and `C_GET_WARE_ITEM`).
 - [ ] Put an ephemeral and a lasting etching on worn and on other gear: does the client ask first, and what do the tooltip and its time say?
 - [ ] Combine 20 Dark Shard Weapon Feedstock with a Honed Dark Shard Cohesion Arcane: does the bar run, and does the client ask first?

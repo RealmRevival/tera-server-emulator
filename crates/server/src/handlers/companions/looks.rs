@@ -86,6 +86,7 @@ pub(super) async fn change(
         }
         LookOutcome::Same => "SMT_CANNOT_CHANGE_LOOKS_SERVANT_SAME_LOOK",
         LookOutcome::Dressed => "SMT_CANNOT_SERVANT_DELETE_EQUIPSTYLE",
+        LookOutcome::Away => "SMT_CANNOT_TARGET_ADVENTURING_SERVANT",
         LookOutcome::NoVoucher => "SMT_CANT_USE_ITEM_NOW",
         LookOutcome::Nothing => return Ok(Vec::new()),
     };

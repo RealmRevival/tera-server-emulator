@@ -60,6 +60,8 @@ pub enum ChangeOutcome<R> {
     BagFull,
     /// One that would be gone wears something.
     Dressed,
+    /// One of them is on an adventure.
+    Away,
 }
 
 /// A list of numbers in one column.
@@ -150,6 +152,9 @@ impl Store {
                 Some(companion) => companions.push(companion),
                 None => return Ok(ChangeOutcome::Nothing),
             }
+        }
+        if companions.iter().any(|one| one.away) {
+            return Ok(ChangeOutcome::Away);
         }
         let change = match decide(&companions) {
             Ok(change) => change,

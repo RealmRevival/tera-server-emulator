@@ -118,6 +118,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/companion_foods.tsv` | The experience a food gives a pet, as its text in GF tells. Food that is not listed gives none |
 | `services/companion_gifts.tsv` | The gifts a partner can have, the level it comes with, and whether it can be taught. `source`: `text`, the text of its license in GF names them; `inferred`, it has no license and gets those of the partner most like it |
 | `services/companion_fellowship.tsv` | How much fellowship a promotion gives, by the level of the partner that is used up, each with its chance. The range is that of GF's texts. The chances are `inferred`, or `chosen` where nothing fits the range |
+| `services/companion_adventure_luck.tsv` | What makes a great success of an adventure more likely: a gift multiplies the chance (`text`, GF's texts give the percentage), fellowship from a value on adds to it |
 | `services/companion_draws.tsv` | Which partners come of an evolution or a combination, and which pets of a combination, with their weights. GF names the partners, not the weights |
 | `fishing/rods.tsv` | The grades of fish each rod catches and the abnormality with its bonuses. A lucky draw gives one grade more, which GF's texts count |
 | `fishing/areas.tsv` | Water with fish: its height, its shore and its rewards. Confirmed by the sections where GF allows bait; the exact shore is Inferred |

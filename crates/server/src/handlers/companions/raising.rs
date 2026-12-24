@@ -305,6 +305,7 @@ pub(super) async fn consume(
     let refusal = match outcome {
         ChangeOutcome::Done(_) => None,
         ChangeOutcome::NoItem => Some("SMT_PET_LEVELUP_NOT_EXIST_ITEM"),
+        ChangeOutcome::Away => Some("SMT_CANNOT_TARGET_ADVENTURING_SERVANT"),
         _ => Some("SMT_CANNOT_CONTINUE_CONTRACT"),
     };
     if let Some(refusal) = refusal {
