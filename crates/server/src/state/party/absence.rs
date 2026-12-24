@@ -104,6 +104,10 @@ impl Directory {
             run.leave(player);
         }
         self.leave_check(id, player)?;
+        self.leave_ballot(id, player)?;
+        if !self.groups.contains_key(&id) {
+            return Ok(());
+        }
         let gone = S_LOGOUT_PARTY_MEMBER {
             PlayerId: player as u32,
             ..Default::default()

@@ -275,6 +275,7 @@ async fn run(
                             let now = tokio::time::Instant::now();
                             let _ = parties.expire_invites(now);
                             let _ = parties.expire_checks(now);
+                            let _ = parties.expire_ballots(now);
                             let _ = parties.end_runs(now);
                             let online = sim_players.lock();
                             let inside = |copy| online.instances.values().any(|&(_, known)| known == copy);

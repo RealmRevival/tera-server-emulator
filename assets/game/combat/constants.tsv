@@ -73,6 +73,8 @@ max_skill_attack_advantage_level	65
 party_absence_sec	300
 party_effect_range	1000
 party_invite_sec	20
+party_kick_after_fight_sec	15
+party_kick_vote_sec	180
 party_loading_sec	180
 party_loot_bound_method	1
 party_loot_fitting_class	1

@@ -110,6 +110,20 @@ impl Trio {
     }
 }
 
+/// Agrees to the kick that `client` is asked about.
+async fn agree(client: &mut TestClient) {
+    let asked = client.receive_next::<S_ASK_BANNING_PARTY_MEMBER>().await;
+    client
+        .send(C_ANSWER_BANNING_PARTY_MEMBER {
+            ServerId: asked.ServerId,
+            PlayerId: asked.PlayerId,
+            Agrees: true,
+            Echo1: asked.Echo1,
+            Echo2: asked.Echo2,
+        })
+        .await;
+}
+
 fn rule(method: i32) -> C_PARTY_LOOTING_METHOD {
     C_PARTY_LOOTING_METHOD {
         MethodLoot: method,
@@ -366,6 +380,7 @@ async fn a_roll_outlasts_dismissals_and_kicks() {
     party.alice.send(C_DISMISS_PARTY {}).await;
     let refusal = "SMT_CANT_PARTYPLAYER_BAN_ON_ITEM_DIVISION";
     message(&mut party.alice, refusal).await;
+    // Clara agrees to the kick.
     party
         .alice
         .send(C_BAN_PARTY_MEMBER {
@@ -373,6 +388,7 @@ async fn a_roll_outlasts_dismissals_and_kicks() {
             ..Default::default()
         })
         .await;
+    agree(&mut party.clara).await;
     message(&mut party.alice, refusal).await;
 
     // Boris wins the roll; then the kick happens and the next roll is for the others.
@@ -389,7 +405,7 @@ async fn a_roll_outlasts_dismissals_and_kicks() {
     let result = party.alice.receive_next::<S_RESULT_ITEM_BIDDING>().await;
     assert_eq!(result.WinnerPlayerId, 3);
 
-    // Without a roll the party ends.
+    // Without a roll the party ends, and two need no vote for that.
     party.alice.send(C_DISMISS_PARTY {}).await;
     party.clara.receive_next::<S_LEAVE_PARTY>().await;
     party.finish().await;
@@ -447,20 +463,6 @@ async fn a_member_who_leaves_ends_their_part_in_the_roll() {
         let waiting = client.receive_next::<S_UPDATE_BIDDING_COUNT>().await;
         assert_eq!(waiting.encode().unwrap()[4..], 1_i32.to_le_bytes());
     }
-    // Nobody is kicked out of a roll; the new leader below does not kick Boris either.
-    party
-        .alice
-        .send(C_BAN_PARTY_MEMBER {
-            PlayerId: 2,
-            ..Default::default()
-        })
-        .await;
-    message(
-        &mut party.alice,
-        "SMT_CANT_PARTYPLAYER_BAN_ON_ITEM_DIVISION",
-    )
-    .await;
-
     // Clara rolls and leaves, Alice passes, a new leader changes nothing: Boris wins.
     party.clara.send(answer(index, 1)).await;
     party
@@ -686,4 +688,74 @@ async fn whoever_loses_the_connection_keeps_the_place_in_the_party() {
     assert_eq!((left.Name.as_str(), left.PlayerId), ("Alice", 1));
     drop((party.boris, party.clara, clara, lobby));
     party.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_party_votes_before_it_kicks_anybody_or_ends() {
+    let mut party = trio().await;
+    // Boris, who does not lead, wants Clara to go. Alice is asked, Clara is not.
+    let kick = C_BAN_PARTY_MEMBER {
+        ServerId: 2800,
+        PlayerId: 3,
+    };
+    party.boris.send(kick.clone()).await;
+    let shown = party.boris.receive_next::<S_ASK_BANNING_PARTY_MEMBER>();
+    assert!(shown.await.Asker);
+    let asked = party.alice.receive_next::<S_ASK_BANNING_PARTY_MEMBER>();
+    let bytes = asked.await.encode().unwrap();
+    let ints = |at| i32_at(&bytes, at);
+    assert_eq!((ints(4), ints(8), ints(14)), (2800, 3, 2));
+    assert_eq!((bytes.len(), bytes[12], bytes[13]), (26, 0, 1));
+    // Nothing else is voted about meanwhile.
+    party.alice.send(C_DISMISS_PARTY {}).await;
+    message(&mut party.alice, "SMT_CANT_PARTY_BALLOT").await;
+    let refusal = C_ANSWER_BANNING_PARTY_MEMBER {
+        ServerId: 2800,
+        PlayerId: 3,
+        Agrees: false,
+        ..Default::default()
+    };
+    party.alice.send(refusal).await;
+    party
+        .boris
+        .receive_next::<S_CANCEL_PARTY_MEMBER_BAN>()
+        .await;
+    let why = message(&mut party.boris, "SMT_REJECT_VOTE_PARTYPLAYER_BAN").await;
+    assert!(why.ends_with("UserName\x0bAlice"));
+    party.boris.send(kick).await;
+    message(&mut party.boris, "SMT_CANNOT_VOTE_WAITING_TIME").await;
+
+    // Silence is a no, and the vote about the end closes for everybody.
+    party.alice.send(C_DISMISS_PARTY {}).await;
+    assert!(
+        party
+            .alice
+            .receive_next::<S_VOTE_DISMISS_PARTY>()
+            .await
+            .Leader
+    );
+    for client in [&mut party.boris, &mut party.clara] {
+        assert!(!client.receive_next::<S_VOTE_DISMISS_PARTY>().await.Leader);
+    }
+    party
+        .boris
+        .send(C_VOTE_DISMISS_PARTY { Agrees: true })
+        .await;
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    let why = message(&mut party.alice, "SMT_REJECT_VOTE_PARTY_DISMISS").await;
+    assert!(why.ends_with("UserName\x0bClara"));
+    let clara = party.clara.receive_next::<S_CANCEL_VOTE_DISMISS_PARTY>();
+    clara.await;
+
+    // With everybody's yes the party ends.
+    party.alice.send(C_DISMISS_PARTY {}).await;
+    for client in [&mut party.boris, &mut party.clara] {
+        client.receive_next::<S_VOTE_DISMISS_PARTY>().await;
+        client.send(C_VOTE_DISMISS_PARTY { Agrees: true }).await;
+    }
+    for client in party.all() {
+        client.receive_next::<S_COMPLETE_VOTE>().await;
+        client.receive_next::<S_LEAVE_PARTY>().await;
+    }
+    party.finish().await;
 }

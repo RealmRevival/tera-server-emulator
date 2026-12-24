@@ -12,6 +12,7 @@ mod queue;
 mod ready;
 mod recruit;
 mod rolls;
+mod votes;
 
 pub use loot::{DropOwners, Pickup};
 pub use matched::Content;
@@ -64,6 +65,12 @@ pub struct Directory {
     rolls: rolls::Rolls,
     /// Kicks of each party that wait for the end of the roll shown to it.
     kicks: HashMap<u64, Vec<i32>>,
+    /// The open vote of each party.
+    ballots: HashMap<u64, votes::Ballot>,
+    /// Until when a player may not ask for another vote of the same kind.
+    last_votes: HashMap<(i32, std::mem::Discriminant<votes::Motion>), Instant>,
+    /// When each party killed its last monster.
+    last_kills: HashMap<u64, Instant>,
     /// The ready checks of each party that ever started one.
     checks: HashMap<u64, ready::ReadyCheck>,
     /// The dungeon each matched party goes to.
@@ -521,31 +528,22 @@ impl Directory {
             return Ok(false);
         };
         if self.groups[&id][0].id != leader
+            || target == leader
             || (kick && self.rolls.takes_part(id, target))
             || !self.groups[&id].iter().any(|member| member.id == target)
         {
             return Ok(false);
         }
-        let (code, body) = if kick {
-            (
-                opcode::C_BAN_PARTY_MEMBER,
-                C_BAN_PARTY_MEMBER {
-                    PlayerId: target as u32,
-                    ..Default::default()
-                }
-                .encode()?,
-            )
+        if kick {
+            // A GM asks nobody.
+            self.kick(id, target)?;
         } else {
-            (
-                opcode::C_CHANGE_PARTY_MANAGER,
-                C_CHANGE_PARTY_MANAGER {
-                    PlayerId: target as u32,
-                    ..Default::default()
-                }
-                .encode()?,
-            )
-        };
-        self.manage(code, leader, &body)?;
+            let lead = C_CHANGE_PARTY_MANAGER {
+                PlayerId: target as u32,
+                ..Default::default()
+            };
+            self.manage(opcode::C_CHANGE_PARTY_MANAGER, leader, &lead.encode()?)?;
+        }
         Ok(true)
     }
 
@@ -556,6 +554,11 @@ impl Directory {
     }
 
     fn leave(&mut self, player: i32) -> io::Result<()> {
+        self.remove(player, false)
+    }
+
+    /// Takes `player` out of its party, `kicked` or by its own will.
+    fn remove(&mut self, player: i32, kicked: bool) -> io::Result<()> {
         self.leave_queue(player, "SMT_DUNGEONMATCHING_CANCEL2")?;
         let Some(id) = self.group(player) else {
             return Ok(());
@@ -571,17 +574,36 @@ impl Directory {
             .position(|member| member.id == player)
             .unwrap();
         let removed = members.remove(position);
-        let left = S_LEAVE_PARTY_MEMBER {
-            Name: removed.name.clone(),
-            PlayerId: removed.id as u32,
-            ..Default::default()
-        }
-        .encode()?;
+        let gone = if kicked {
+            S_BAN_PARTY_MEMBER {
+                Name: removed.name.clone(),
+                PlayerId: removed.id as u32,
+                ..Default::default()
+            }
+            .encode()?
+        } else {
+            S_LEAVE_PARTY_MEMBER {
+                Name: removed.name.clone(),
+                PlayerId: removed.id as u32,
+                ..Default::default()
+            }
+            .encode()?
+        };
         for member in members.iter() {
-            send(member, left.clone());
+            send(member, gone.clone());
         }
-        publish_leave(&removed)?;
+        if kicked {
+            send(&removed, S_BAN_PARTY {}.encode()?);
+            publish_alone(&removed)?;
+        } else {
+            publish_leave(&removed)?;
+        }
         self.absent.remove(&player);
+        self.leave_ballot(id, player)?;
+        if !self.groups.contains_key(&id) {
+            // The vote that waited for this member alone has ended the party.
+            return Ok(());
+        }
         self.leave_check(id, player)?;
         self.leave_run(id, player);
         let left = self.groups[&id].len();
@@ -594,22 +616,12 @@ impl Directory {
         }
     }
 
-    /// Removes `target` from party `id` on behalf of its leader.
+    /// Removes `target` from party `id`, as the party has decided.
     fn kick(&mut self, id: u64, target: i32) -> io::Result<()> {
-        let members = &self.groups[&id];
-        let Some(banned) = members.iter().find(|member| member.id == target) else {
-            return Ok(());
-        };
-        let frame = S_BAN_PARTY_MEMBER {
-            Name: banned.name.clone(),
-            PlayerId: target as u32,
-            ..Default::default()
+        if self.groups[&id].iter().any(|member| member.id == target) {
+            self.remove(target, true)?;
         }
-        .encode()?;
-        for member in members {
-            send(member, frame.clone());
-        }
-        self.leave(target)
+        Ok(())
     }
 
     /// Carries out the kicks that waited for the end of a roll. The kicked members take no
@@ -633,6 +645,7 @@ impl Directory {
         self.looting.remove(&id);
         self.turns.remove(&id);
         self.kicks.remove(&id);
+        self.end_ballot(id)?;
         self.close_rolls(id);
         self.settle_check(id, None, false)?;
         self.checks.remove(&id);
@@ -659,7 +672,7 @@ impl Directory {
         Ok(())
     }
 
-    /// Member management requests (leave, kick, leader change, looting, ready checks,
+    /// Member management requests (leave, kick, votes, leader change, looting, ready checks,
     /// markers).
     pub(crate) fn manage(&mut self, code: u16, player: i32, packet: &[u8]) -> io::Result<()> {
         if code == opcode::C_LEAVE_PARTY {
@@ -669,10 +682,22 @@ impl Directory {
         if code == opcode::C_CHECK_TO_READY_PARTY_ANSWER {
             return self.answer_check(player, packet);
         }
+        if code == opcode::C_ANSWER_BANNING_PARTY_MEMBER {
+            let answer = C_ANSWER_BANNING_PARTY_MEMBER::decode(packet)?;
+            let motion = votes::Motion::Kick(answer.PlayerId as i32);
+            return self.answer_ballot(player, motion, answer.Agrees);
+        }
+        if code == opcode::C_VOTE_DISMISS_PARTY {
+            let agrees = C_VOTE_DISMISS_PARTY::decode(packet)?.Agrees;
+            return self.answer_ballot(player, votes::Motion::Dismiss, agrees);
+        }
         let Some(id) = self.group(player) else {
             return Ok(());
         };
-        let may_kick = self.may_kick(id, player);
+        if code == opcode::C_BAN_PARTY_MEMBER {
+            let target = C_BAN_PARTY_MEMBER::decode(packet)?.PlayerId as i32;
+            return self.ask_kick(id, player, target);
+        }
         let members = &mut self.groups.get_mut(&id).unwrap();
         if members[0].id != player {
             return Ok(());
@@ -687,29 +712,8 @@ impl Directory {
             {
                 rolls::notice(&members[0], "SMT_DUNGEONMATCHING_CANNOT", &[])?;
             }
-            opcode::C_DISMISS_PARTY => self.dissolve(id)?,
+            opcode::C_DISMISS_PARTY => self.ask_dismiss(id)?,
             opcode::C_CHECK_TO_READY_PARTY => self.start_check(id)?,
-            opcode::C_BAN_PARTY_MEMBER => {
-                let target = C_BAN_PARTY_MEMBER::decode(packet)?.PlayerId as i32;
-                if target == player || !members.iter().any(|member| member.id == target) {
-                    return Ok(());
-                }
-                if !may_kick {
-                    return rolls::notice(&members[0], "SMT_CAN_PARTY_BAN_ONLY_IN_DUNGEON", &[]);
-                }
-                if self.rolls.takes_part(id, target) {
-                    // Nobody loses a roll by being kicked: the kick waits for its end.
-                    // Refusing it while any drop waits for a roll would let a silent member
-                    // hold one off for minutes.
-                    refuse_division(&members[0])?;
-                    let kicks = self.kicks.entry(id).or_default();
-                    if !kicks.contains(&target) {
-                        kicks.push(target);
-                    }
-                    return Ok(());
-                }
-                self.kick(id, target)?;
-            }
             opcode::C_PARTY_MARKER => {
                 // The leader's markers reach every member.
                 let frame = S_PARTY_MARKER {
@@ -769,12 +773,10 @@ impl Directory {
         }
         .encode()?;
         members.insert(0, leader);
-        // The new leader decides about kicks that still wait.
-        self.kicks.remove(&id);
         for member in members.iter() {
             send(member, frame.clone());
         }
-        Ok(())
+        self.lead_ballot(id)
     }
 
     /// Sends the roster of party `id` with its looting rule, and every member's state.
@@ -850,9 +852,9 @@ impl Directory {
     }
 }
 
-/// Tells the leader that a drop is being rolled for.
-fn refuse_division(leader: &Player) -> io::Result<()> {
-    rolls::notice(leader, "SMT_CANT_PARTYPLAYER_BAN_ON_ITEM_DIVISION", &[])
+/// Tells `player` that a drop is being rolled for.
+fn refuse_division(player: &Player) -> io::Result<()> {
+    rolls::notice(player, "SMT_CANT_PARTYPLAYER_BAN_ON_ITEM_DIVISION", &[])
 }
 
 fn send(player: &Player, frame: Vec<u8>) -> bool {
@@ -861,6 +863,11 @@ fn send(player: &Player, frame: Vec<u8>) -> bool {
 
 fn publish_leave(player: &Player) -> io::Result<()> {
     send(player, S_LEAVE_PARTY::default().encode()?);
+    publish_alone(player)
+}
+
+/// `player` belongs to no party any more.
+fn publish_alone(player: &Player) -> io::Result<()> {
     send(
         player,
         S_PARTY_INFO {

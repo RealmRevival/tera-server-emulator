@@ -34,6 +34,12 @@ impl Visit {
         }
     }
 
+    /// The player has killed a monster: its party kicks nobody for a moment.
+    pub fn note_party_kill(&self) {
+        let now = tokio::time::Instant::now();
+        self.parties.lock().note_kill(self.character().Id, now);
+    }
+
     /// Whether the player has attacked, or a monster has hurt it or its party, since `moment`.
     pub fn has_fought_since(&self, moment: tokio::time::Instant) -> bool {
         let hurt = self.take_pve_damaged_at(false);

@@ -721,7 +721,10 @@ fn note_mail(active: &mut world::Visit, message: &[u8]) {
         return;
     }
     if field_u16(message, 2).ok() != Some(opcode::S_PARTY_MEMBER_LIST) {
-        if field_u16(message, 2).ok() == Some(opcode::S_LEAVE_PARTY) {
+        if matches!(
+            field_u16(message, 2),
+            Ok(opcode::S_LEAVE_PARTY | opcode::S_BAN_PARTY)
+        ) {
             active.party_size = 0;
             active.left_party = true;
         }

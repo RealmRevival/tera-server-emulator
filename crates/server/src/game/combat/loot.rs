@@ -244,6 +244,7 @@ pub(crate) async fn on_monster_killed(
     hitters: &HashSet<i32>,
     scene: &KillScene,
 ) -> io::Result<Vec<Vec<u8>>> {
+    visit.note_party_kill();
     let base_exp = npc_key_exp(template);
     let reach = tera_assets::constant("loot_distribution_distance") as f32;
     let anywhere = scene.space.is_dungeon();
