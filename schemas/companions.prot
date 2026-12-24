@@ -232,6 +232,222 @@ packet S_CHANGE_LOOKS_SERVANT {
     bool Success;
 }
 
+# Uses up the first partner to promote the second one. The answer closes the task of the client,
+# whatever the error; at 0 it shows level and fellowship.
+packet C_REQUEST_SERVANT_LEVEL_UP {
+    stamp Stamp;
+    uint64 MaterialId;
+    uint64 CompanionId;
+}
+
+packet S_REQUEST_SERVANT_LEVEL_UP {
+    int32 Error;
+    uint64 MaterialId;
+    uint64 CompanionId;
+    int32 Level;
+    int32 OldFellowship;
+    int32 Fellowship;
+}
+
+# A new companion comes with S_REGISTER_SERVANT_RESULT, from an evolution as from a combination.
+packet C_REQUEST_SERVANT_EVOLUTION {
+    stamp Stamp;
+    uint64 CompanionId;
+}
+
+# The client reads nothing of it; it closes the task.
+packet S_REQUEST_SERVANT_EVOLUTION {
+    bool Success;
+}
+
+packet C_REQUEST_SERVANT_COMPOSE {
+    stamp Stamp;
+    uint64 CompanionId;
+    uint64 OtherId;
+}
+
+struct AbilityId {
+    int32 Id;
+}
+
+# The first companion learns abilities of the second one, which loses them.
+packet C_REQUEST_ABILITY_TRANSFER {
+    stamp Stamp;
+    array<AbilityId> Abilities;
+    uint64 CompanionId;
+    uint64 SourceId;
+}
+
+packet S_REQUEST_ABILITY_TRANSFER {
+    bool Success;
+}
+
+packet C_DELETE_SERVANT_ABILITY {
+    stamp Stamp;
+    uint64 CompanionId;
+    int32 Ability;
+}
+
+# Gift is the one that goes, and in the answer the one that comes for it.
+packet C_CHANGE_SERVANT_CONDITIONAL_SKILL {
+    stamp Stamp;
+    uint64 CompanionId;
+    int32 Gift;
+}
+
+packet S_CHANGE_SERVANT_CONDITIONAL_SKILL {
+    uint64 CompanionId;
+    int32 Gift;
+}
+
+# The window in which items give a pet experience, contract 99. Its data is the ID of the pet.
+packet C_PET_LEVEL_UP_ITEM_ADD_TO_LIST {
+    stamp Stamp;
+    uint64 GameId;
+    int32 ContractId;
+    int32 Item;
+    int32 Amount;
+    int32 Pocket;
+    uint32 Slot;
+}
+
+packet C_PET_LEVEL_UP_ITEM_REMOVE_FROM_LIST {
+    stamp Stamp;
+    uint64 GameId;
+    int32 ContractId;
+    int32 Item;
+    int32 Amount;
+    uint64 DbId;
+}
+
+struct PetLevelUpItem {
+    uint64 DbId;
+    int32 Item;
+    int32 Amount;
+}
+
+# The whole list, and what would come of it.
+packet S_CONTRACT_PET_LEVEL_UP_ITEM_LIST_UPDATE {
+    array<PetLevelUpItem> Items;
+    int32 ContractId;
+    uint64 CompanionId;
+    int32 OldLevel;
+    int32 Level;
+    int32 Gained;
+    int32 Exp;
+}
+
+packet C_REQUEST_PET_CONSUME_EXP_ITEM {
+    stamp Stamp;
+    uint64 GameId;
+    int32 ContractId;
+}
+
+packet S_REQUEST_PET_CONSUME_EXP_ITEM {
+    bool Success;
+    uint64 CompanionId;
+    int32 OldLevel;
+    int32 Level;
+    int32 Gained;
+    int32 Exp;
+}
+
+# How many companions the player can keep now.
+packet S_INCREASE_SERVANT_STORAGE_COUNT {
+    int32 Storage;
+}
+
+# Adventures. The client asks at login (1) and with its window (0). Requests have no stamp.
+packet C_REQUEST_SERVANT_ADVENTURE_LIST {
+    byte Login;
+}
+
+# Seconds are what is left, 0 for a partner that waits with its reward.
+struct ServantAdventure {
+    uint64 CompanionId;
+    int32 Area;
+    int64 Seconds;
+}
+
+# -1 is no limit. Count is that of the account.
+packet S_RESPONSE_SERVANT_ADVENTURE_LIST {
+    array<ServantAdventure> Adventures;
+    byte Login;
+    int32 MostOfCharacter;
+    int32 MostOfAccount;
+    int32 Count;
+}
+
+packet C_REQUEST_SERVANT_ADVENTURE_END_TIME_BY_FIELD_ID {
+    int32 Area;
+    int32 ServantId;
+    uint64 CompanionId;
+}
+
+packet S_RESPONSE_SERVANT_ADVENTURE_END_TIME_BY_FIELD_ID {
+    int32 Area;
+    int32 ServantId;
+    uint64 CompanionId;
+    int64 Seconds;
+}
+
+packet C_REQUEST_SERVANT_LEAVING_FOR_ADVENTURE {
+    uint64 CompanionId;
+    int32 Area;
+}
+
+# At any error but 0 the client says that it did not work.
+packet S_RESPONSE_SERVANT_LEAVING_FOR_ADVENTURE {
+    int32 Error;
+    uint64 CompanionId;
+    int32 Area;
+    int64 Seconds;
+    int32 Count;
+}
+
+packet C_REQUEST_SERVANT_CANCEL_ADVENTURE {
+    uint64 CompanionId;
+}
+
+packet S_RESPONSE_SERVANT_CANCEL_ADVENTURE {
+    int32 Error;
+    uint64 CompanionId;
+    int32 Count;
+}
+
+packet C_REQUEST_SERVANT_ADVENTURE_REDUCE_TIME {
+    uint64 CompanionId;
+    int32 Item;
+    int32 Amount;
+}
+
+packet S_RESPONSE_SERVANT_ADVENTURE_REDUCE_TIME {
+    int32 Error;
+    uint64 CompanionId;
+    int32 Item;
+    int32 Amount;
+    int64 Seconds;
+}
+
+packet C_REQUEST_RECEIVE_SERVANT_ADVENTURE_REWARD {
+    uint64 CompanionId;
+}
+
+struct AdventureItem {
+    int32 Item;
+    int32 Amount;
+}
+
+# Grade 1 to 4 chooses the words of the partner; 4 is a great success.
+packet S_RESPONSE_RECEIVE_SERVANT_ADVENTURE_REWARD {
+    array<AdventureItem> Items;
+    int32 Error;
+    uint64 CompanionId;
+    int32 Area;
+    int32 Grade;
+    int32 Count;
+}
+
 # The windows for automatic food and automatic potions. The first place is food for pets or a
 # potion for HP, the second a present for partners or a potion for MP; each with the percentage
 # below which it is used. 0 is an empty place. The settings belong to the character.

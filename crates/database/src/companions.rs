@@ -2,6 +2,9 @@
 //! Pets and partners a character owns. Each has its own ID, so a character can own two of the
 //! same kind. A time-limited companion counts as gone from its end time on.
 
+mod adventures;
+mod changes;
+
 use rusqlite::{OptionalExtension, Result, Row, Transaction, TransactionBehavior, params};
 
 use crate::{
@@ -9,6 +12,9 @@ use crate::{
     inventory::changes::{Arrival, consume_inventory_item, put_in_bag},
     parcels::mail_items,
 };
+
+pub use adventures::{Adventure, Homecoming, SendOff};
+pub use changes::{Change, ChangeOutcome, Newborn, Spent};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Companion {
@@ -31,6 +37,12 @@ pub struct Companion {
     pub clothes: Option<Clothes>,
     /// The kind whose look it has taken; 0 for its own.
     pub look: i32,
+    /// What it can do, once that is not what its kind can do at first.
+    pub abilities: Option<Vec<i32>>,
+    /// Its gifts, once they were drawn.
+    pub gifts: Option<Vec<i32>>,
+    /// It is on an adventure, or waits there with its reward.
+    pub away: bool,
 }
 
 /// A companion that takes the look of another one.
@@ -51,6 +63,8 @@ pub enum LookOutcome {
     Same,
     /// One of them wears something.
     Dressed,
+    /// One of them is on an adventure.
+    Away,
     NoVoucher,
     /// The owner has not both of them.
     Nothing,
@@ -85,6 +99,8 @@ pub enum ReleaseOutcome {
     Released,
     /// It wears something, which would be lost.
     Dressed,
+    /// It is on an adventure.
+    Away,
     /// The owner has no such companion.
     Nothing,
 }
@@ -109,6 +125,8 @@ pub enum MealOutcome {
     /// The companion after the meal.
     Eaten(Companion),
     Full,
+    /// It is on an adventure.
+    Away,
     /// Neither the companion nor the food are there.
     Nothing,
 }
@@ -117,6 +135,7 @@ pub enum MealOutcome {
 #[derive(Clone, Copy, Debug)]
 pub struct NewCompanion {
     pub template: i32,
+    pub level: i32,
     pub energy: i32,
     pub expires_at: i64,
 }
@@ -148,7 +167,32 @@ const COLUMNS: &str = "id,template,name,level,exp,energy,fellowship,expires_at,s
     (SELECT instance FROM companion_clothes WHERE companion_id=id),
     (SELECT item_id FROM companion_clothes JOIN inventory_items ON db_id=instance
      WHERE companion_id=id),
-    COALESCE((SELECT look FROM companion_looks WHERE companion_id=id),0)";
+    COALESCE((SELECT look FROM companion_looks WHERE companion_id=id),0),
+    (SELECT list FROM companion_abilities WHERE companion_id=id),
+    (SELECT list FROM companion_gifts WHERE companion_id=id),
+    EXISTS (SELECT 1 FROM companion_adventures WHERE companion_id=id)";
+
+/// The numbers of a list in one column.
+fn numbers(list: &str) -> Vec<i32> {
+    let list = list.split(',');
+    list.filter_map(|number| number.parse().ok()).collect()
+}
+
+/// Level and experience after `gained` more. `levels` is what each level needs, from 1 on; at
+/// `most` nothing is left over.
+pub fn grown(mut level: i32, exp: i32, gained: i64, levels: &[i32], most: i32) -> (i32, i32) {
+    let mut exp = i64::from(exp) + gained;
+    while let Some(&needed) = usize::try_from(level - 1)
+        .ok()
+        .and_then(|level| levels.get(level))
+        .filter(|&&needed| needed > 0 && level < most && exp >= i64::from(needed))
+    {
+        exp -= i64::from(needed);
+        level += 1;
+    }
+    let left = if level >= most { 0 } else { exp };
+    (level, left.try_into().unwrap_or(i32::MAX))
+}
 
 fn read(row: &Row<'_>) -> Result<Companion> {
     Ok(Companion {
@@ -163,15 +207,15 @@ fn read(row: &Row<'_>) -> Result<Companion> {
         slot_order: row.get(8)?,
         switches: row
             .get::<_, Option<String>>(9)?
-            .iter()
-            .flat_map(|list| list.split(','))
-            .filter_map(|ability| ability.parse().ok())
-            .collect(),
+            .map_or_else(Vec::new, |list| numbers(&list)),
         clothes: match (row.get(10)?, row.get(11)?) {
             (Some(db_id), Some(template)) => Some(Clothes { db_id, template }),
             _ => None,
         },
         look: row.get(12)?,
+        abilities: row.get::<_, Option<String>>(13)?.map(|list| numbers(&list)),
+        gifts: row.get::<_, Option<String>>(14)?.map(|list| numbers(&list)),
+        away: row.get(15)?,
     })
 }
 
@@ -273,9 +317,9 @@ impl Store {
             return Ok(AdoptOutcome::StorageFull);
         }
         tx.execute(
-            "INSERT INTO owned_companions (character_id,template,energy,expires_at)
-             VALUES (?1,?2,?3,?4)",
-            params![owner, new.template, new.energy, new.expires_at],
+            "INSERT INTO owned_companions (character_id,template,energy,expires_at,level)
+             VALUES (?1,?2,?3,?4,?5)",
+            params![owner, new.template, new.energy, new.expires_at, new.level],
         )?;
         let id = tx.last_insert_rowid();
         tx.commit()?;
@@ -342,6 +386,9 @@ impl Store {
         let Some(mut eater) = owned(&tx, owner, companion, now)? else {
             return Ok(MealOutcome::Nothing);
         };
+        if eater.away {
+            return Ok(MealOutcome::Away);
+        }
         let room = meal.max_energy - eater.energy;
         if room <= 0 {
             return Ok(MealOutcome::Full);
@@ -360,18 +407,8 @@ impl Store {
         let taken = offered.min(room);
         eater.energy += taken;
         let gained = i64::from(meal.experience) * eaten * i64::from(taken) / i64::from(offered);
-        eater.exp += gained as i32;
-        while let Some(&needed) = usize::try_from(eater.level - 1)
-            .ok()
-            .and_then(|level| meal.levels.get(level))
-            .filter(|&&needed| needed > 0 && eater.level < meal.max_level && eater.exp >= needed)
-        {
-            eater.exp -= needed;
-            eater.level += 1;
-        }
-        if eater.level >= meal.max_level {
-            eater.exp = 0;
-        }
+        (eater.level, eater.exp) =
+            grown(eater.level, eater.exp, gained, meal.levels, meal.max_level);
         tx.execute(
             "UPDATE owned_companions SET energy=?2,exp=?3,level=?4 WHERE id=?1",
             params![companion, eater.energy, eater.exp, eater.level],
@@ -424,18 +461,20 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let dressed: Option<bool> = tx
+        let state: Option<(bool, bool)> = tx
             .query_row(
-                "SELECT EXISTS (SELECT 1 FROM companion_clothes WHERE companion_id=id)
+                "SELECT EXISTS (SELECT 1 FROM companion_clothes WHERE companion_id=id),
+                        EXISTS (SELECT 1 FROM companion_adventures WHERE companion_id=id)
                  FROM owned_companions WHERE id=?1 AND character_id=?2",
                 params![companion, owner],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        match dressed {
+        match state {
             None => return Ok(ReleaseOutcome::Nothing),
-            Some(true) => return Ok(ReleaseOutcome::Dressed),
-            Some(false) => {}
+            Some((_, true)) => return Ok(ReleaseOutcome::Away),
+            Some((true, _)) => return Ok(ReleaseOutcome::Dressed),
+            Some(_) => {}
         }
         tx.execute("DELETE FROM owned_companions WHERE id=?1", [companion])?;
         tx.commit()?;
@@ -538,6 +577,9 @@ impl Store {
         let (Some(target), Some(material)) = (target, material) else {
             return Ok(LookOutcome::Nothing);
         };
+        if target.away || material.away {
+            return Ok(LookOutcome::Away);
+        }
         let looks_like = |one: &Companion| {
             if one.look == 0 {
                 one.template
@@ -631,6 +673,7 @@ mod tests {
     fn pet(expires_at: i64) -> NewCompanion {
         NewCompanion {
             template: 84,
+            level: 1,
             energy: 100,
             expires_at,
         }

@@ -23,10 +23,6 @@ C_INVITE_FRIEND_CODE	-	codes that invite friends are missing
 C_PRECONFIRM_INVITE_CODE	-	codes that invite friends are missing
 C_RECEIVE_FREE_STYLE_SHOP_ITEMS	-	the dressing room has no gifts
 C_SHOW_PETMANAGER	-	homunculi are missing
-C_REQUEST_SERVANT_LEVEL_UP	-	companions do not grow
-C_REQUEST_SERVANT_EVOLUTION	-	companions do not grow
-C_REQUEST_SERVANT_COMPOSE	-	companions cannot be combined
-C_REQUEST_SERVANT_LEAVING_FOR_ADVENTURE	-	companions go on no adventures
 C_REQUEST_CONTRACT	13	homunculi are missing
 C_REQUEST_CONTRACT	18	duels between groups are missing
 C_REQUEST_CONTRACT	25	nobody bets on duels
@@ -37,6 +33,5 @@ C_REQUEST_CONTRACT	84	guilds pay nothing to their members
 C_REQUEST_CONTRACT	85	gear hands on nothing to other gear
 C_REQUEST_CONTRACT	87	gear has no second set of options
 C_REQUEST_CONTRACT	96	this button of the bag belongs to a window that is missing
-C_REQUEST_CONTRACT	99	companions do not grow
 C_REQUEST_CONTRACT	106	this tab of the upgrade window is missing
 C_REQUEST_CONTRACT	113	this tab of the upgrade window is missing

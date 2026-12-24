@@ -9,9 +9,9 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    CareSlot, CompanionAbility, CompanionFood, CompanionTemplate, Companions, Decomposition,
-    Document, Element, EpSystem, FixedOutput, PolishingEffect, PolishingScroll, QuestNpc,
-    SkillPolishing, cache::QuestItemAmount, export::write_json,
+    AbilityTransfer, CareSlot, CompanionAbility, CompanionFood, CompanionTemplate, Companions,
+    Decomposition, Document, Element, EpSystem, FixedOutput, PolishingEffect, PolishingScroll,
+    QuestNpc, SkillPolishing, cache::QuestItemAmount, export::write_json,
 };
 
 use super::{Attributes, class_index, fields, first_child, gear::GearTables, rows, sheets};
@@ -439,6 +439,7 @@ fn companions(doc: &Document) -> io::Result<Companions> {
                 },
                 max_energy: row.integer("maxEnergy", 0).max(0),
                 max_level: row.integer("maxLevel", 1).max(1),
+                grade: row.integer("rareGrade", 0),
                 styles: super::option_changes::item_ids(&row, "wearableStyleId")
                     .into_iter()
                     .filter_map(|style| style.try_into().ok())
@@ -476,9 +477,9 @@ fn companions(doc: &Document) -> io::Result<Companions> {
     for sheet in sheets(doc, "ServantSkill")? {
         let categories = entries(doc, sheet, ["AbilityInfo", "AbilityCategory"])?;
         for row in entries(doc, sheet, ["AbilityInfo", "AbilityData"])? {
-            let category = row.integer("categoryId", 0);
+            let category_id = row.integer("categoryId", 0);
             let mut all = categories.iter();
-            let category = all.find(|entry| entry.integer("id", 0) == category);
+            let category = all.find(|entry| entry.integer("id", 0) == category_id);
             let work = row.integer("type", 0);
             // The values of other abilities mean something else.
             let drinks = matches!(work, 6 | 7);
@@ -493,6 +494,12 @@ fn companions(doc: &Document) -> io::Result<Companions> {
                 work,
                 switch: category.is_some_and(|entry| entry.text("type") == "switch"),
                 kind: category.map_or(0, |entry| entry.integer("kind", 0)),
+                category: category_id,
+                deletable: row.flag("deletable"),
+                transfer: row.flag("transferable").then(|| AbilityTransfer {
+                    ability: row.integer("transferId", 0),
+                    price: i64::from(row.number("transferPrice")),
+                }),
             };
             abilities.insert(ability.id, ability);
         }
@@ -511,6 +518,8 @@ fn companions(doc: &Document) -> io::Result<Companions> {
         slot.items.retain(known);
     }
     Ok(Companions {
+        growth: super::companion_growth::growth(doc)?,
+        adventures: super::companion_growth::adventures(doc)?,
         auto_meals,
         auto_potions,
         storage,

@@ -201,6 +201,110 @@ pub fn companion_food_experience(item: u32) -> i32 {
     table.get(&item).copied().unwrap_or_default()
 }
 
+/// What a partner comes with (`services/companion_gifts.tsv`).
+struct PartnerKind {
+    gifts: Vec<i32>,
+    level: i32,
+    learns: bool,
+}
+
+fn partner_kind(companion: i32) -> Option<&'static PartnerKind> {
+    static TABLE: OnceLock<HashMap<i32, PartnerKind>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::COMPANION_GIFTS)
+            .map(|row| {
+                let gifts = row.text(1).split(',').map(|id| {
+                    let id = id.parse().ok();
+                    id.unwrap_or_else(|| panic!("companion {}: invalid gift", row.text(0)))
+                });
+                let kind = PartnerKind {
+                    gifts: gifts.collect(),
+                    level: row.get(2),
+                    learns: row.text(3) == "1",
+                };
+                (row.get(0), kind)
+            })
+            .collect()
+    });
+    table.get(&companion)
+}
+
+/// The gifts a partner of this kind can have; none for a pet.
+pub fn companion_gifts(companion: i32) -> &'static [i32] {
+    partner_kind(companion).map_or(&[], |kind| kind.gifts.as_slice())
+}
+
+/// The level a companion of this kind comes with.
+pub fn companion_level(companion: i32) -> i32 {
+    partner_kind(companion).map_or(1, |kind| kind.level)
+}
+
+/// Whether abilities can be moved to a companion of this kind.
+pub fn companion_learns(companion: i32) -> bool {
+    partner_kind(companion).is_some_and(|kind| kind.learns)
+}
+
+/// How much fellowship a promotion gives, each with its chance, by the level of the partner that
+/// is used up (`services/companion_fellowship.tsv`).
+pub fn companion_fellowship(level: i32) -> &'static [(i32, f64)] {
+    static TABLE: OnceLock<HashMap<i32, Vec<(i32, f64)>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::COMPANION_FELLOWSHIP)
+            .map(|row| {
+                let gains = row.text(1).split(',').map(|gain| {
+                    let gain = gain.split_once(':');
+                    gain.and_then(|(gain, chance)| Some((gain.parse().ok()?, chance.parse().ok()?)))
+                        .unwrap_or_else(|| panic!("fellowship {}: invalid gain", row.text(0)))
+                });
+                (row.get(0), gains.collect())
+            })
+            .collect()
+    });
+    table.get(&level).map_or(&[], Vec::as_slice)
+}
+
+/// The rows of `services/companion_adventure_luck.tsv` of this kind: from which value on, and what
+/// it gives.
+fn adventure_luck(kind: &str) -> impl Iterator<Item = (i32, f64)> {
+    static TABLE: OnceLock<Vec<(&'static str, i32, f64)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::COMPANION_ADVENTURE_LUCK);
+        rows.map(|row| (row.text(0), row.get(1), row.get(2)))
+            .collect()
+    });
+    let rows = table.iter().filter(move |row| row.0 == kind);
+    rows.map(|row| (row.1, row.2))
+        .collect::<Vec<_>>()
+        .into_iter()
+}
+
+/// How many times as likely this gift of a partner makes a great success of an adventure.
+pub fn companion_adventure_luck(gift: i32) -> f64 {
+    let mut gifts = adventure_luck("gift");
+    gifts.find(|row| row.0 == gift).map_or(1.0, |row| row.1)
+}
+
+/// What fellowship adds to the chance of a great success of an adventure.
+pub fn companion_adventure_bonus(fellowship: i32) -> f64 {
+    let steps = adventure_luck("fellowship").filter(|row| row.0 <= fellowship);
+    steps.map(|row| row.1).fold(0.0, f64::max)
+}
+
+/// The companions of a draw (`partner` or `pet`) with their weights
+/// (`services/companion_draws.tsv`).
+pub fn companion_draws(draw: &str) -> &'static [(i32, f64)] {
+    static TABLE: OnceLock<HashMap<&'static str, Vec<(i32, f64)>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table: HashMap<&'static str, Vec<(i32, f64)>> = HashMap::new();
+        for row in rows(crate::tables::COMPANION_DRAWS) {
+            let draw = table.entry(row.text(0)).or_default();
+            draw.push((row.get(1), row.get(2)));
+        }
+        table
+    });
+    table.get(draw).map_or(&[], Vec::as_slice)
+}
+
 /// Goods of a box that the client data does not ship (`services/box_goods.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoxGood {

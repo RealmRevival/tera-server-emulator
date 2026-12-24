@@ -252,6 +252,7 @@ pub struct Contracts {
     pub(crate) evolution: Option<i32>,
     pub(crate) dismantling: Option<crate::handlers::dismantling::Dismantling>,
     pub(crate) expansion: Option<i32>,
+    pub(crate) raising: Option<crate::companions::raising::Raising>,
     pub(crate) boxes: Option<crate::handlers::boxes::BoxWindow>,
     /// Contract type and ID.
     pub(crate) polishing: Option<(i32, i32)>,
@@ -308,6 +309,7 @@ impl Contracts {
             || self.evolution.is_some()
             || self.dismantling.is_some()
             || self.expansion.is_some()
+            || self.raising.is_some()
             || self.boxes.is_some()
             || self.polishing.is_some()
             || self.ep.is_some()
@@ -342,6 +344,7 @@ impl Contracts {
             || self.options.is_some_and(|open| open.holds(stack))
             || self.boxes.is_some_and(|window| window.takes(stack))
             || self.ep_reset.is_some_and(|open| open.holds(stack))
+            || self.raising.as_ref().is_some_and(|open| open.lists(stack))
             || self
                 .dismantling
                 .as_ref()
