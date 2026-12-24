@@ -1493,7 +1493,7 @@ async fn a_heal_reaches_only_living_allies_in_the_same_place() {
     assert_eq!(hatred, 12_163.0 + 99.0);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_heal_after_a_hit_needs_an_enemy_and_lies_around_it() {
     let after = |offset: f32| {
         format!(
