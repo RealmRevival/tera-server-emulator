@@ -79,6 +79,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The guild window shows the log of the guild: who joined, left or was removed, new ranks and leaders, and changed texts.
 - Guild masters share out guild funds as gold once a week. Every account in the guild gets its part by mail.
 - Enchantment scrolls raise the enchantment of bound gear. There is no way to get one in play yet.
+- Ace dungeons: enter Akasha's Trial, Baracos' Trial or Lilith's Trial alone with one or two tasks, watch your hits, combo and time, and get ace medals by your grade.
+- Hits in a row are counted on the screen.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

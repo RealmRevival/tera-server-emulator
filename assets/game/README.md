@@ -155,6 +155,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `quest/guild_quests.tsv` | Guild quests: the deed and how often, minutes, and what they pay in tokens, contribution, funds and experience |
 | `quest/guild_incentives.tsv` | The least and the most percentage of its funds a guild may share out at once, by its size. GF's values: the client shows the same ones, so other numbers here are refused without a reason the player sees |
 | `quest/guild_rewards.tsv` | The rewards for the tokens of a week, by the size of the guild |
+| `services/ace_dungeons.tsv` | The Ace dungeons (GF `DungeonWorkData`): level, how many tasks a player takes along, and how many percent more random ones pay. Those without a place in `dungeon_places.tsv` are not offered |
+| `services/ace_tasks.tsv` | The grades of each task and their medals. The first row of a task whose `value` is reached counts |
 | `services/leaderboards.tsv` | The rankings of the leaderboard window in the order of GF. `bosses` (`zone:template`) are those whose fights make up the time of a dungeon, the last one clears it; `-` leaves the ranking empty, and `empty` says why. The season is `leaderboard_season` in `combat/constants.tsv`: a higher one begins new rankings and keeps the old ones to look at |
 | `services/login_rewards.tsv` | The present for each day an account logs in, by the count of days; after the last one they begin again. GF ships the window but no presents, so these are an emulator choice: change them freely, or delete all rows to have none. Days go from 1 on without a gap |
 | `services/return_gifts.tsv` | The gift for an account that was away for `return_after_days` (`combat/constants.tsv`), by the level of the character that takes it. Both are GF's |

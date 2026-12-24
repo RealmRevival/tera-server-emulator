@@ -1040,6 +1040,99 @@ pub fn ranked_bosses(continent_id: i32) -> &'static [(u16, u32)] {
         .map_or(&[], |board| &board.bosses)
 }
 
+/// A dungeon that players enter alone with tasks (`services/ace_dungeons.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AceDungeon {
+    pub continent_id: i32,
+    pub min_level: i32,
+    /// How many tasks a player takes along.
+    pub min_tasks: usize,
+    pub max_tasks: usize,
+    /// How many percent more medals random tasks pay.
+    pub random_bonus: i32,
+}
+
+pub fn ace_dungeons() -> &'static [AceDungeon] {
+    static TABLE: OnceLock<Vec<AceDungeon>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let dungeons = rows(crate::tables::ACE_DUNGEONS);
+        dungeons
+            .map(|row| AceDungeon {
+                continent_id: row.get(0),
+                min_level: row.get(1),
+                min_tasks: row.get(2),
+                max_tasks: row.get(3),
+                random_bonus: row.get(4),
+            })
+            .collect()
+    })
+}
+
+pub fn ace_dungeon(continent_id: i32) -> Option<&'static AceDungeon> {
+    let mut dungeons = ace_dungeons().iter();
+    dungeons.find(|dungeon| dungeon.continent_id == continent_id)
+}
+
+/// What a task in an Ace dungeon counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AceTaskKind {
+    /// Hits that large monsters land on the player.
+    Hits,
+    /// Seconds until the clear.
+    Time,
+    /// The longest combo.
+    Combo,
+}
+
+/// A grade of a task: it is reached from `value` on, unless a row before it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AceGrade {
+    pub task: i32,
+    pub kind: AceTaskKind,
+    pub value: i32,
+    pub grade: i32,
+    pub medals: i32,
+}
+
+fn ace_grades() -> &'static [AceGrade] {
+    static TABLE: OnceLock<Vec<AceGrade>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let grades = rows(crate::tables::ACE_TASKS);
+        grades
+            .map(|row| AceGrade {
+                task: row.get(0),
+                kind: match row.text(1) {
+                    "hits" => AceTaskKind::Hits,
+                    "time" => AceTaskKind::Time,
+                    "combo" => AceTaskKind::Combo,
+                    other => panic!("ace_tasks.tsv: unknown kind {other}"),
+                },
+                value: row.get(2),
+                grade: row.get(3),
+                medals: row.get(4),
+            })
+            .collect()
+    })
+}
+
+/// The tasks of the Ace dungeons (`services/ace_tasks.tsv`); all dungeons have the same.
+pub fn ace_tasks() -> impl Iterator<Item = i32> {
+    ace_grades()
+        .chunk_by(|one, next| one.task == next.task)
+        .map(|grades| grades[0].task)
+}
+
+pub fn ace_task_kind(task: i32) -> Option<AceTaskKind> {
+    let mut grades = ace_grades().iter();
+    Some(grades.find(|grade| grade.task == task)?.kind)
+}
+
+/// The grade that `value` brings in a task.
+pub fn ace_grade(task: i32, value: i32) -> Option<&'static AceGrade> {
+    let mut grades = ace_grades().iter();
+    grades.find(|grade| grade.task == task && value >= grade.value)
+}
+
 /// The present of one day of accumulated logins (`services/login_rewards.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoginReward {

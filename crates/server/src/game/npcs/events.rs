@@ -225,7 +225,7 @@ impl NpcRegistry {
 
     /// Sets a flag of `space`; a non-zero value starts the groups waiting for it, those that
     /// wait for several flags once all of them are set.
-    pub(super) fn set_event_flag(&mut self, space: WorldSpace, name: &str, value: i32) {
+    pub(crate) fn set_event_flag(&mut self, space: WorldSpace, name: &str, value: i32) {
         let name = name.trim();
         let layer = self.events.layer(space);
         self.events.flags.insert((layer, name.to_owned()), value);

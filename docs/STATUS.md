@@ -1505,3 +1505,15 @@ The [roadmap](../ROADMAP.md#phase-6--gameplay-fidelity) gives the implementation
 ## Earlier verification
 
 Verification logs from the retired C# implementation (up to 2026-12-03) are kept in git history.
+
+## Ace dungeons (2026-12-24)
+
+- **What works** (`handlers/ace.rs`, `services/ace_dungeons.tsv`, `services/ace_tasks.tsv`; no new catalog, no new table in the database): the tab of the matching window lists 9031, 9032 and 3016 with entries, coins and the player's medals; a player enters with one or two tasks, or with two random ones; the window inside shows hits and the best combo as they come; the clear shows grade and medals and pays them.
+- **Confirmed in the data and texts of GF:** the seven dungeons, their level, one to two tasks, the bounds of the grades, 30, 80, 100, 105 and 110 medals, 30% more for random tasks, and that hits are those of BAMs. Medals are the points of reputation 610. All layouts were read in the client.
+- **Hits** are blows that take HP, by monsters of the size `large`. In all three dungeons these are exactly the bosses. **Confirmed** for skills. Whether damage over time counts is **Unknown**; it does not here.
+- **Time** is that of the dungeon's own timer: in 9031 and 9032 from the place past the door on, once the task has set its flag, in 3016 from the fight with Lilith on. Whoever got past the start of the timer is timed from the arrival (**emulator choice**).
+- **Tasks end** with a logout and in any other dungeon (**Confirmed**), and with a new copy.
+- **No way to farm:** the run is marked as cleared and the medals are paid in one transaction, once per copy and character. A new copy takes another of the two entries of a day. Tasks can only be chosen before the first fight in a copy: who comes back later goes on with the old ones and their count, and who has none is asked to reset (**emulator choice**; otherwise one could take the hits first and choose the task before the last boss).
+- **Missing:** 3040, 3042, 3043 and 3046 (level 70) have no way in and are not listed. The shop for the medals, with 24 goods and prices in GF, still says it is unavailable.
+- **The combo counter** (`combat/combo.rs`) counts every strike that costs somebody HP once; four seconds without one or a blow end it.
+- Unit tests cover bounds, bonus, sizes, forged choices and the store. Encrypted scenarios cover list, both ways in, live counts, two paid copies and the refused third entry, coming back, a relog and the level. Unverified on desktop.

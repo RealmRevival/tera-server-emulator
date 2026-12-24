@@ -71,6 +71,12 @@ impl Timer {
 }
 
 impl NpcRegistry {
+    /// The second a timer of `space` stands at, once it has started.
+    pub(crate) fn timer_seconds(&self, space: WorldSpace, name: &str) -> Option<u32> {
+        let timer = self.events.timers.get(&(space.into(), name.to_owned()))?;
+        Some(timer.seconds)
+    }
+
     pub(super) fn set_timer(
         &mut self,
         online: &Online,
@@ -186,6 +192,67 @@ mod tests {
             total: seconds,
             hidden: false,
             counted,
+        }
+    }
+
+    /// Lets some ticks pass; returns the second of the timer.
+    async fn pass(
+        registry: &mut NpcRegistry,
+        players: &crate::online::Players,
+        space: WorldSpace,
+        ticks: usize,
+    ) -> Option<u32> {
+        let usage = crate::fallbacks::Usage::default();
+        for _ in 0..ticks {
+            tokio::time::advance(Duration::from_millis(200)).await;
+            registry.tick(players, &usage, None);
+        }
+        registry.timer_seconds(space, "dwTimer")
+    }
+
+    /// The scripts of these dungeons start their timer behind the door, but only for a player whose
+    /// task counts the time.
+    #[tokio::test(start_paused = true)]
+    async fn the_task_of_an_ace_dungeon_starts_its_timer() {
+        let mut catalog = tera_datacenter::RuntimeCatalog::default();
+        catalog.load_embedded_world_content().unwrap();
+        let catalog = Arc::new(catalog);
+        let places = [
+            (9031, [66_729.0, 125_720.0, 776.0]),
+            (9032, [17_130.0, 175_921.0, -1_664.0]),
+        ];
+        for (zone, behind) in places {
+            for timed in [false, true] {
+                let space = WorldSpace::Copy(zone, crate::party::CopyId::private(1));
+                let mut registry = NpcRegistry::default();
+                registry.attach_catalog(catalog.clone());
+                registry.ensure_space(space, &catalog);
+                let (mailbox, _inbox) = tokio::sync::mpsc::channel(256);
+                let (work, _work) = tokio::sync::mpsc::channel(256);
+                let mut alice = super::super::tests::player(&registry, mailbox, work);
+                let door = tera_assets::dungeon_place(zone).unwrap().start.unwrap().0;
+                (alice.zone, alice.instance) = (zone, space.copy());
+                [alice.x, alice.y, alice.z] = door;
+                let id = alice.id;
+                let players = crate::online::Players::default();
+                players.lock().players.insert(id, alice);
+                assert_eq!(pass(&mut registry, &players, space, 5).await, None);
+                if timed {
+                    registry.set_event_flag(space, "dwTimer", 1);
+                }
+                assert_eq!(
+                    pass(&mut registry, &players, space, 5).await,
+                    None,
+                    "{zone} at the door"
+                );
+                if let Some(alice) = players.lock().players.get_mut(&id) {
+                    [alice.x, alice.y, alice.z] = behind;
+                }
+                registry.player_moved(space, id, behind, true);
+                let seconds = pass(&mut registry, &players, space, 15).await;
+                assert_eq!(seconds.is_some(), timed, "{zone}");
+                assert!(seconds.is_none_or(|seconds| (1..=3).contains(&seconds)));
+            }
         }
     }
 

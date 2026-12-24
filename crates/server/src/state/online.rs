@@ -88,6 +88,10 @@ pub struct Player {
     /// The skills the player started recently, newest last, for the NPC AI's skill category
     /// selectors.
     pub recent_skills: std::collections::VecDeque<SkillUse>,
+    /// The hits in a row on its screen.
+    pub combo: crate::combat::Combo,
+    /// What it does for the tasks of the Ace dungeon it is in.
+    pub feats: Option<crate::ace::SharedFeats>,
     pub duel: Option<crate::duel::Duel>,
     /// The team it fights for in a battleground.
     pub side: Option<crate::battlegrounds::Side>,

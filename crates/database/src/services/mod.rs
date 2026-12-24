@@ -5,7 +5,7 @@
 use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 
 use crate::{
-    Container, Store,
+    Container, ReputationPaid, ReputationPay, Store,
     inventory::{
         changes::{
             add_drop, add_item, apply_delta, change_balance, consume_inventory_item, remove_from,
@@ -14,6 +14,7 @@ use crate::{
         state::{MERGED, NO_CRYSTALS},
     },
     quest_progress::CharacterProgression,
+    requests::add_reputation,
 };
 
 /// Some of a stack in the bag or the extra pocket that a merchant takes.
@@ -362,14 +363,29 @@ impl Store {
     /// Counts a clear of `continent` and marks the character's run in this `copy` of it; returns
     /// its clears.
     pub fn record_dungeon_clear(&mut self, owner: i32, continent: i32, copy: u64) -> Result<u32> {
+        Ok(self.clear_dungeon(owner, continent, copy, None)?.0)
+    }
+
+    /// [`Self::record_dungeon_clear`] with what the clear pays, once per run.
+    pub fn clear_dungeon(
+        &mut self,
+        owner: i32,
+        continent: i32,
+        copy: u64,
+        pay: Option<ReputationPay>,
+    ) -> Result<(u32, Option<ReputationPaid>)> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute(
+        let first = tx.execute(
             "UPDATE character_dungeon_runs SET cleared=1
-             WHERE character_id=?1 AND continent_id=?2 AND copy=?3",
+             WHERE character_id=?1 AND continent_id=?2 AND copy=?3 AND NOT cleared",
             params![owner, continent, copy as i64],
-        )?;
+        )? > 0;
+        let paid = pay
+            .filter(|_| first)
+            .map(|pay| add_reputation(&tx, owner, pay))
+            .transpose()?;
         let clears = tx.query_row(
             "INSERT INTO character_dungeon_clears (character_id,continent_id,clears)
              VALUES (?1,?2,1)
@@ -379,7 +395,19 @@ impl Store {
             |row| row.get(0),
         )?;
         tx.commit()?;
-        Ok(clears)
+        Ok((clears, paid))
+    }
+
+    /// Whether a character has paid its run in this `copy` of a dungeon, which the first fight
+    /// there does.
+    pub fn has_paid_in(&self, owner: i32, continent: i32, copy: u64) -> Result<bool> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM character_dungeon_runs
+             WHERE character_id=?1 AND continent_id=?2 AND copy=?3 AND copy<>0
+             AND paid_at IS NOT NULL)",
+            params![owner, continent, copy as i64],
+            |row| row.get(0),
+        )
     }
 
     /// Saves where a journey ends and takes the first of `fares` the character can pay, both or

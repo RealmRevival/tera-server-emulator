@@ -507,6 +507,7 @@ async fn world_visit(
         if v.arrived_by_travel || v.first_entry {
             replies.extend(v.label_deserter().await?);
             replies.extend(crate::dungeons::on_arrival(db.clone(), catalog.clone(), v).await?);
+            replies.extend(crate::ace::on_arrival(npcs, v)?);
         }
         if v.entered() {
             replies.extend(crate::handlers::travel::pegasus::begin_stage(catalog, v)?);

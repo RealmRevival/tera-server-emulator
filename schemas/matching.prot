@@ -139,3 +139,64 @@ packet C_ENTER_DUNGEON {
     int32 Id;
     bool FreeRoles = false;
 }
+
+# Rate multiplies the medals of an event, in whole numbers.
+struct DungeonWorkOffer {
+    int32 Task;
+    int32 Rate = 1;
+}
+
+struct DungeonWorkEntry {
+    array<DungeonWorkOffer> Tasks;
+    int32 Dungeon;
+    int32 Entered;
+    int32 Entries;
+    int32 Coins;
+}
+
+# The Ace dungeons of the matching window. The client shows those it hears of.
+packet S_DUNGEON_WORK_LIST {
+    array<DungeonWorkEntry> Dungeons;
+    int32 Medals;
+}
+
+struct DungeonWorkTask {
+    int32 Task;
+}
+
+# Random tasks come without a list.
+packet C_DUNGEON_WORK_ENTER {
+    array<DungeonWorkTask> Tasks;
+    int32 Dungeon;
+    bool Random;
+}
+
+# Opens the window with the tasks inside the dungeon.
+packet S_DUNGEON_WORK_ENTER {
+    array<DungeonWorkTask> Tasks;
+    int32 Dungeon;
+}
+
+packet S_DUNGEON_WORK_UPDATE {
+    int32 Dungeon;
+    int32 Task;
+    int32 Value;
+}
+
+struct DungeonWorkResult {
+    int32 Task;
+    int32 Grade;
+    int32 Value;
+    int32 Medals;
+}
+
+# Without medals the client shows a failure.
+packet S_DUNGEON_WORK_RESULT {
+    array<DungeonWorkResult> Tasks;
+    int32 Dungeon;
+    int32 Medals;
+}
+
+packet S_DUNGEON_WORK_UPDATE_MEDAL_COUNT {
+    int32 Medals;
+}

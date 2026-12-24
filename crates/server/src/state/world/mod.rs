@@ -210,6 +210,8 @@ pub struct Visit {
     pub(crate) left_party: bool,
     /// Kills toward the clear of the dungeon this run is in.
     pub dungeon_run: crate::dungeons::DungeonRun,
+    /// The tasks it has chosen for an Ace dungeon.
+    pub(crate) ace: Option<crate::ace::AceRun>,
     /// What follows from the character's death has been done. Nobody logs in dead: whoever left
     /// without HP comes back with all of it.
     death_settled: bool,
@@ -854,6 +856,7 @@ impl Visit {
                 party_size: 0,
                 left_party: false,
                 dungeon_run: Default::default(),
+                ace: None,
                 departure: Departure::Lost,
                 closed: false,
             };
@@ -974,6 +977,8 @@ impl Visit {
                 getting_up: false,
                 mission: None,
                 recent_skills: Default::default(),
+                combo: Default::default(),
+                feats: None,
                 duel: None,
                 side,
             },
