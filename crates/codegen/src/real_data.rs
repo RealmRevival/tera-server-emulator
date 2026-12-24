@@ -18,7 +18,15 @@ use std::{
 /// The binaries with ignored tests, and those of them that measure and do not test.
 const GROUPS: [(&str, &[&str], &[&str]); 3] = [
     ("datacenter", &["-p", "tera-datacenter", "--lib"], &[]),
-    ("server", &["-p", "tera-server", "--lib"], &["tick_bench"]),
+    (
+        "server",
+        &["-p", "tera-server", "--lib"],
+        &[
+            "tick_bench",
+            "a_report_among_hundreds",
+            "the_cost_of_companions",
+        ],
+    ),
     (
         "scenarios",
         &["-p", "tera-server", "--test", "scenarios"],

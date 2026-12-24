@@ -349,8 +349,15 @@ mod tests {
             let standing = (level, item_level);
             settle(rules, catalog.open_requests(), &state, standing, &[], |_| 0).added
         };
-        // Ten fish, the only request from level 65 on that asks for no gear.
+        // Ten fish: with battlegrounds the only request from level 65 on that asks for no gear.
         const FISH: i32 = 983_501;
+        let battlegrounds: Vec<i32> = rules
+            .requests
+            .iter()
+            .filter(|request| request.kind == RequestKind::Battleground)
+            .map(|request| request.quest_id)
+            .collect();
+        let hunt = |quest: &i32| *quest != FISH && !battlegrounds.contains(quest);
         // Gear of the level: the requests ask for none below level 65.
         for level in 20..=70 {
             for item_level in [0.0, 409.0, 412.0, 439.0, 446.0, 600.0] {
@@ -358,16 +365,17 @@ mod tests {
                     let given = given(level, item_level, full_pay);
                     println!("{level} {item_level} {full_pay}: {given:?}");
                     let least = if level < 65 { 0.0 } else { 410.0 };
-                    let hunts = given.iter().any(|&request| request != FISH);
+                    let hunts = given.iter().any(hunt);
                     assert_eq!(hunts, item_level >= least, "level {level}");
                 }
             }
         }
         // What nobody can finish is not handed out: at level 65 with item level 412 only
-        // Celestial Arena and the fish are left, without Echoes of Aranea.
+        // Celestial Arena, the missions of the Guardian Legion and the fish are left, without
+        // Echoes of Aranea.
         let mut left = given(65, 412.0, true);
         left.sort_unstable();
-        assert_eq!(left, [983_001, FISH]);
+        assert_eq!(left, [983_001, 983_304, FISH]);
         for request in &rules.requests {
             assert!(catalog.quest(request.quest_id).is_some(), "{}", request.id);
             for pay in request.pay.iter().filter(|pay| pay.reputation > 0) {

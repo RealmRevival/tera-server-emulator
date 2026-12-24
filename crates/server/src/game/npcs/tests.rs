@@ -3315,7 +3315,7 @@ fn the_battle_of_shadetree_can_be_fought_again() {
 /// another service is there twice, and no villager placed here stands inside another. The same
 /// one may stand in several places far apart.
 #[test]
-#[ignore = "requires a locally generated GF 115.02 catalog"]
+#[ignore = "requires a local GF catalog"]
 fn nobody_with_a_service_stands_there_twice() {
     // Actors of scenes, with each other or with an object, who stood that close before.
     const CLOSE: [[(u16, u32); 2]; 4] = [

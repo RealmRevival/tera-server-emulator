@@ -280,7 +280,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
   | Class | What is missing | Open question |
   | --- | --- | --- |
-  | Gunner | Bombardment hurts nobody (34) | How the client names the place |
   | Berserker | Intimidation: three times the hatred, no pushes, stacks from blocks (65) | Which pushes still count |
   | Warrior, Lancer | What a block brings (182, 184): Defensive Stance II, Cross Parry, Thorn Shield | Order against perfect blocks |
   | Berserker, Archer | The bonus of an overcharge, with 14081, 16026 and three glyphs | Time and amount |
@@ -288,7 +287,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
   | Valkyrie | Ragnarok and Godsfall: 20% more range (259), effects 32 and 153 (58) | What 32 and 153 do |
   | Lancer | Divine Protection: its shield (337; 65) | Whether it stops lethal skills |
   | Archer, Reaper, Sorcerer | Feign Death, Shrouded Escape and Stone Skin do not end hatred (216) | Whether it returns |
-  | Lancer | Pledge of Protection takes over no damage of allies (233; 56) | Before or after defence |
   | Priest, Mystic | Summon: Group (22, 40) | Which zones refuse it |
   | Reaper, Gunner, Brawler | The rescue from a fatal hit once an hour (passivity 242) | What counts as fatal |
   | Berserker | Unbreakable does not keep one HP (275; 65) | |

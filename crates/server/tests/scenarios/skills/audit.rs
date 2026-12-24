@@ -395,6 +395,10 @@ impl Caster {
                 })
                 .await;
         }
+        // A follow-up may still begin a while after the attack that leads to it. No try may
+        // profit from the one before it.
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        self.sync().await;
         for command in [
             "clearbuff",
             "add_hp 9999999",
