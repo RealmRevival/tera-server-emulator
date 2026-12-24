@@ -37,6 +37,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - A Companion Appearance Change Voucher gives a pet or partner the look of another one, which is used up.
 - More options of gear work: HP when a skill strikes, MP when a skill is used, and jewels that make debuffs likelier or resist them. Amans resist periodic damage, Barakas stuns.
 - Fish Soup and the fish buffets raise healing, and Veil of Shadows of the Reaper heals as it begins.
+- Sickles, picks, extractors and Gatherfaster Scrolls make gathering faster, and so do the talents of High Elves, Amans and Popori.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

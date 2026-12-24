@@ -957,6 +957,12 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - **Few recipes can be started today.** Players can fill about 100 of the 1,158, but can get the start item of only 33, and 19 of those serve only a quest. Those that matter most turn 20 Dark Shard Feedstock into an improved one (98713 for weapons, 98714 for armor; 103 kinds of monsters drop the start items). The rest are dishes, fragments (Legacy Essence, Water Core), the Intelligence Report, the Core Conundrum and the Velika Banquet Souvenir. The others work as soon as their items can be had.
 - 17 recipes can fail, and 13 items start one; nobody can get these items yet.
 - A unit test covers the transaction, encrypted scenarios a success, a failure, early and repeated requests, breaking off, a mail that holds the material, a quest item, the wrong place, and what may happen while the bar runs: a trade, death, the bank, another map and a logout. The test that looks for free gold follows all recipes.
+## Faster gathering (2026-12-24)
+
+- Sickles, picks and extractors take 2 to 8 seconds off the 15 that a node takes, each for its own kind (effect 364), and so do the Speedy Gathering buffs for all three. Then come shares, which add up: High Elves need 15% less for essences, Amans for ore and Popori for plants (passivity 65), accessories up to 5% less (67), the Gatherfaster Scroll 40% and Pickled Verida Plant 20% less (35). At least 2 seconds are left. **Confirmed:** the order, the sum of the shares, the least time, and which tool is for what (`gathering/tools.tsv`; GF does not ship that). Nodes that only quests need are of a kind that tools do not name.
+- **Open:** the chance for the Joy of Gathering (370) and the scroll that raises gathering skills (31).
+- Unit tests cover tools of the right and the wrong kind, a scroll on top, the least time and the talents. Unverified on desktop.
+
 ## Options of gear and effects that work at once (2026-12-24)
 
 - **HP or MP for using skills:** chest and gloves give a share of the maximum HP for each use of a skill that strikes something (passivity 226), however many targets and strikes it has; weapons a share of the maximum MP for each use (232). **Confirmed** by rule and texts. That MP comes as the skill begins is **Inferred** ("when you use a skill").

@@ -1000,6 +1000,21 @@ impl RuntimeCatalog {
         self.summed_shares(169, Some(25), passivities, categories)
     }
 
+    /// The share of its time that gathering with `skill` saves by talents of a race (65) and
+    /// accessories (67): the sum of `1 − value`.
+    pub fn passive_gathering_share(&self, passivities: &[i32], skill: Option<i32>) -> f64 {
+        let known = passivities.iter().filter_map(|id| self.passivities.get(id));
+        let faster = known.filter(|effect| {
+            effect.method == 3
+                && match effect.r#type {
+                    65 => effect.condition == 42 && skill == Some(effect.condition_value as i32),
+                    67 => effect.condition == 0,
+                    _ => false,
+                }
+        });
+        faster.map(|effect| 1.0 - effect.value).sum()
+    }
+
     /// Multiplier of the time that work of `profession` takes (204): `1 + Σ (value − 1)`.
     pub fn passive_crafting_time(&self, passivities: &[i32], profession: i32) -> f64 {
         let kind = tera_assets::effects::PassivityEffectType::CraftingTime.id();
@@ -1259,6 +1274,31 @@ mod tests {
         near(other, 100.0);
         let resist = catalog.passive_stat_effect(19_401, 1).unwrap();
         assert_eq!((resist.kind, resist.method, resist.value), (15, 2, 10.0));
+    }
+
+    #[test]
+    fn talents_save_time_for_their_own_kind_of_node() {
+        let mut catalog = RuntimeCatalog::default();
+        // A Popori's plants, an Aman's ore and an accessory.
+        for (id, kind, value, condition, skill) in [
+            (19_500, 65, 0.85, 42, 1.0),
+            (19_402, 65, 0.85, 42, 2.0),
+            (3_000_455, 67, 0.95, 0, 0.0),
+        ] {
+            let mut effect = passive(id, kind, 3, value, condition, None);
+            effect.condition_value = skill;
+            catalog.passivities.insert(id, effect);
+        }
+        let all = [19_500, 19_402, 3_000_455];
+        let saves = |skill| catalog.passive_gathering_share(&all, skill);
+        for (skill, wanted) in [
+            (Some(1), 0.2),
+            (Some(2), 0.2),
+            (Some(4), 0.05),
+            (None, 0.05),
+        ] {
+            assert!((saves(skill) - wanted).abs() < 1e-6, "{skill:?}");
+        }
     }
 
     #[test]

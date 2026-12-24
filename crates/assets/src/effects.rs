@@ -51,6 +51,8 @@ pub enum AbnormalityEffectType {
     GatheringSkill = 31,
     /// Multiplies the recovery or decay of the class resource; `0` stops it.
     StaminaRecovery = 33,
+    /// Multiplies the time gathering takes.
+    GatheringTime = 35,
     /// Added to the critical power of the holder's hits on monsters.
     MonsterCritPower = 36,
     /// Gold picked up from monsters.
@@ -189,6 +191,8 @@ pub enum AbnormalityEffectType {
     FishingGameLevel = 361,
     /// The bait on the hook.
     Bait = 362,
+    /// Hundredths of a second that a tool takes off gathering (`gathering/tools.tsv`).
+    GatheringTool = 364,
     /// Runs in dungeons cost its holder no adventure coins.
     FreeDungeonEntry = 367,
     AwakeningStat = 335,
@@ -242,6 +246,7 @@ impl AbnormalityEffectType {
         Self::Condition,
         Self::GatheringSkill,
         Self::StaminaRecovery,
+        Self::GatheringTime,
         Self::MonsterCritPower,
         Self::MonsterGold,
         Self::QuestGold,
@@ -309,6 +314,7 @@ impl AbnormalityEffectType {
         Self::BiteWait,
         Self::FishingGameLevel,
         Self::Bait,
+        Self::GatheringTool,
         Self::FreeDungeonEntry,
         Self::AwakeningStat,
         Self::PhysicalAttack,
@@ -350,6 +356,7 @@ impl AbnormalityEffectType {
             30 => Some(Self::Condition),
             31 => Some(Self::GatheringSkill),
             33 => Some(Self::StaminaRecovery),
+            35 => Some(Self::GatheringTime),
             36 => Some(Self::MonsterCritPower),
             40 => Some(Self::MonsterGold),
             41 => Some(Self::QuestGold),
@@ -417,6 +424,7 @@ impl AbnormalityEffectType {
             360 => Some(Self::BiteWait),
             361 => Some(Self::FishingGameLevel),
             362 => Some(Self::Bait),
+            364 => Some(Self::GatheringTool),
             367 => Some(Self::FreeDungeonEntry),
             335 => Some(Self::AwakeningStat),
             1001 => Some(Self::PhysicalAttack),
@@ -464,6 +472,7 @@ impl AbnormalityEffectType {
             Self::Condition => "Condition",
             Self::GatheringSkill => "GatheringSkill",
             Self::StaminaRecovery => "StaminaRecovery",
+            Self::GatheringTime => "GatheringTime",
             Self::MonsterCritPower => "MonsterCritPower",
             Self::MonsterGold => "MonsterGold",
             Self::QuestGold => "QuestGold",
@@ -531,6 +540,7 @@ impl AbnormalityEffectType {
             Self::BiteWait => "BiteWait",
             Self::FishingGameLevel => "FishingGameLevel",
             Self::Bait => "Bait",
+            Self::GatheringTool => "GatheringTool",
             Self::FreeDungeonEntry => "FreeDungeonEntry",
             Self::AwakeningStat => "AwakeningStat",
             Self::PhysicalAttack => "PhysicalAttack",
@@ -651,6 +661,8 @@ impl AbnormalityEffectType {
                 | Self::HeavyStun
                 | Self::HealingGiven
                 | Self::HpAtOnce
+                | Self::GatheringTime
+                | Self::GatheringTool
         )
     }
 }
@@ -697,6 +709,10 @@ pub enum PassivityEffectType {
     HpRegeneration = 51,
     /// MP recovered every few seconds.
     MpRegeneration = 52,
+    /// Multiplies the time gathering takes for the kind of node in its condition value.
+    GatheringTalent = 65,
+    /// Multiplies the time gathering takes.
+    GatheringTime = 67,
     SkillCooldownScale = 71,
     SkillMpCostDelta = 72,
     SkillHpCostScale = 73,
@@ -887,6 +903,8 @@ impl PassivityEffectType {
         Self::MaxStamina,
         Self::HpRegeneration,
         Self::MpRegeneration,
+        Self::GatheringTalent,
+        Self::GatheringTime,
         Self::SkillCooldownScale,
         Self::SkillMpCostDelta,
         Self::SkillHpCostScale,
@@ -1013,6 +1031,8 @@ impl PassivityEffectType {
             26 => Some(Self::MaxStamina),
             51 => Some(Self::HpRegeneration),
             52 => Some(Self::MpRegeneration),
+            65 => Some(Self::GatheringTalent),
+            67 => Some(Self::GatheringTime),
             71 => Some(Self::SkillCooldownScale),
             72 => Some(Self::SkillMpCostDelta),
             73 => Some(Self::SkillHpCostScale),
@@ -1145,6 +1165,8 @@ impl PassivityEffectType {
             Self::MaxStamina => "MaxStamina",
             Self::HpRegeneration => "HpRegeneration",
             Self::MpRegeneration => "MpRegeneration",
+            Self::GatheringTalent => "GatheringTalent",
+            Self::GatheringTime => "GatheringTime",
             Self::SkillCooldownScale => "SkillCooldownScale",
             Self::SkillMpCostDelta => "SkillMpCostDelta",
             Self::SkillHpCostScale => "SkillHpCostScale",
@@ -1370,6 +1392,8 @@ impl PassivityEffectType {
                 | Self::SeveralTargets
                 | Self::PerfectBlockTime
                 | Self::ComboHotkeyTrigger
+                | Self::GatheringTalent
+                | Self::GatheringTime
         )
     }
 }

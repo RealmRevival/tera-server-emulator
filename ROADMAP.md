@@ -92,7 +92,7 @@ Ranked by what players would notice, with who carries them ([registry](docs/COMB
 - [ ] More damage from whoever gave the debuff (231): Mana Burst and the Curse of Kaprima, 16 debuffs of bosses. It needs the giver of a debuff on the player.
 - [ ] Skill damage (22): Bloodshed of the Berserker, Egg Tteokguk, a weapon; the stat is known, what it multiplies is **Unknown**.
 - [ ] Invisibility (254) and the end of a running skill (220): potions, Shrouded Escape, eight bosses. Together with being ignored (216).
-- [ ] Faster gathering: talents of High Elves, Amans and Popori (passivity 65), accessories (67), sickles, picks and scrolls (35, 364, 370).
+- [ ] The chance for the Joy of Gathering (370: five Speedy Gathering buffs) and a scroll for gathering skills (31).
 - [ ] Item experience (339, 25 scrolls): there is no item experience yet.
 - [ ] Overcharge damage of the Berserker and the Archer (passivity 222: two class passives, three glyphs).
 - [ ] Enchanting blessings (291) and stamina that does not fall (207).

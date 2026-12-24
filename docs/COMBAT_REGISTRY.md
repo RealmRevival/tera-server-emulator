@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 99/213 | 13363/15151 effect rows | `█████████████████░░░` 88% |
-| Passivity effects | 119/154 | 23947/24263 passivities | `███████████████████░` 98% |
+| Abnormality effects | 101/213 | 13407/15151 effect rows | `█████████████████░░░` 88% |
+| Passivity effects | 121/154 | 23968/24263 passivities | `███████████████████░` 98% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **101** / 213 total authored types (104 catalogued in `AbnormalityEffectType`).
+Implemented: **103** / 213 total authored types (106 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -43,6 +43,7 @@ Implemented: **101** / 213 total authored types (104 catalogued in `AbnormalityE
 | `30` | `Condition` | Missing |
 | `31` | `GatheringSkill` | Missing |
 | `33` | `StaminaRecovery` | Implemented |
+| `35` | `GatheringTime` | Implemented |
 | `36` | `MonsterCritPower` | Implemented |
 | `40` | `MonsterGold` | Implemented |
 | `41` | `QuestGold` | Implemented |
@@ -110,6 +111,7 @@ Implemented: **101** / 213 total authored types (104 catalogued in `AbnormalityE
 | `360` | `BiteWait` | Implemented |
 | `361` | `FishingGameLevel` | Implemented |
 | `362` | `Bait` | Implemented |
+| `364` | `GatheringTool` | Implemented |
 | `367` | `FreeDungeonEntry` | Implemented |
 | `335` | `AwakeningStat` | Missing |
 | `1001` | `PhysicalAttack` | Implemented |
@@ -125,7 +127,7 @@ Implemented: **101** / 213 total authored types (104 catalogued in `AbnormalityE
 
 ## Passivity effect types
 
-Implemented: **120** / 154 total authored types (122 catalogued in `PassivityEffectType`).
+Implemented: **122** / 154 total authored types (124 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -153,6 +155,8 @@ Implemented: **120** / 154 total authored types (122 catalogued in `PassivityEff
 | `26` | `MaxStamina` | Implemented |
 | `51` | `HpRegeneration` | Implemented |
 | `52` | `MpRegeneration` | Implemented |
+| `65` | `GatheringTalent` | Implemented |
+| `67` | `GatheringTime` | Implemented |
 | `71` | `SkillCooldownScale` | Implemented |
 | `72` | `SkillMpCostDelta` | Implemented |
 | `73` | `SkillHpCostScale` | Implemented |
