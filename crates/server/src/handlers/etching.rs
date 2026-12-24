@@ -103,7 +103,7 @@ mod tests {
 
     /// What shops sell for tokens must do something, and so must every effect of a known etching.
     #[test]
-    #[ignore = "reads the runtime catalog of the client"]
+    #[ignore = "requires a local GF catalog"]
     fn every_etching_on_sale_works() {
         let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
         let path = path.unwrap_or_else(|| "../../data/game_data".into());
