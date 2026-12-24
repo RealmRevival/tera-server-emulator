@@ -773,7 +773,23 @@ pub struct Cleanse {
     pub reactions: bool,
 }
 
-/// Whether no skill takes debuff `id` off, although its level would allow it
+/// What `skill_id` of a player takes off the enemies it strikes (`combat/skills/dispels.tsv`).
+pub fn skill_dispel(template_id: u32, skill_id: u32) -> Option<&'static super::Removal> {
+    static TABLE: OnceLock<HashMap<(i32, u32), super::Removal>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut found = HashMap::new();
+            for row in rows(crate::tables::SKILL_DISPELS) {
+                let (class, level) = (row.get(0), row.get(1));
+                let buffs = super::Removal::Buffs { level };
+                found.extend(ids(&row, 2).map(|skill| ((class, skill), buffs)));
+            }
+            found
+        })
+        .get(&key_of(template_id, skill_id))
+}
+
+/// Whether no skill takes abnormality `id` off, although its level would allow it
 /// (`combat/skills/uncleansable.tsv`).
 pub fn uncleansable(id: u32) -> bool {
     static TABLE: OnceLock<HashSet<u32>> = OnceLock::new();

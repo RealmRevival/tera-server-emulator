@@ -1232,3 +1232,69 @@ async fn a_valkyrie_takes_its_marks_back_and_passes_them_on() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn regression_takes_buffs_off_a_duelist_but_not_the_strong_ones() {
+    const REGRESSION: u32 = 290_100;
+    const GIFT: u32 = 10_100;
+    // An ordinary buff, one of a level too high, one that nothing takes off, and a debuff.
+    let held = [
+        (901, 30, true),
+        (99_001, 31, true),
+        (902, 1, true),
+        (99_002, 1, false),
+    ];
+    let gifts: Vec<_> = held
+        .iter()
+        .map(|(id, ..)| format!(r#"{{"DelayMs":0,"AbnormalityId":{id}}}"#))
+        .collect();
+    let gifts = gifts.join(",") + r#",{"DelayMs":0,"AbnormalityId":99003}"#;
+    let rows: Vec<_> = held
+        .iter()
+        .map(|&(id, level, buff)| {
+            format!(
+                r#"{{"Id":{id},"DurationMs":60000,"Kind":{id},"Level":{level},"IsBuff":{buff}}}"#
+            )
+        })
+        .collect();
+    let world = Setup::new()
+        .level(65)
+        .sql("UPDATE characters SET class=7 WHERE id=1")
+        .file(
+            "player_skills.json",
+            format!(
+                r#"[{{"TemplateId":10108,"SkillId":{REGRESSION},"StageDurationsMs":[500],"Impacts":[
+                     {{"DelayMs":100,"Power":0.0,"TargetingId":-1,
+                       "Areas":[{{"Radius":200.0,"Atk":0.0}}]}}]}},
+                    {{"TemplateId":10101,"SkillId":{GIFT},"StageDurationsMs":[100],
+                     "IsNonDamaging":true,"SelfAbnormalities":[{gifts}]}}]"#
+            ),
+        )
+        .file(
+            "abnormalities.json",
+            format!(
+                r#"[{},{{"Id":99003,"DurationMs":60000,"Kind":99003,"Level":30,"IsBuff":true}}]"#,
+                rows.join(",")
+            ),
+        )
+        .host(2)
+        .await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    super::duels::begin(&mut alice, &mut boris).await;
+    let start = |skill| C_START_SKILL {
+        SkillId: action(skill),
+        X: 16_260.0,
+        Y: 1_253.0,
+        Z: -4_410.0,
+        ..Default::default()
+    };
+    boris.send(start(GIFT)).await;
+    frames_within(&mut boris, Duration::from_millis(300)).await;
+    alice.send(start(REGRESSION)).await;
+    let frames = frames_within(&mut boris, Duration::from_millis(600)).await;
+    let ends = all::<S_ABNORMALITY_END>(&frames).into_iter();
+    let gone: Vec<_> = ends.map(|end| end.Id).collect();
+    assert_eq!(gone, [901, 99_003]);
+    drop((alice, boris));
+    world.end().await;
+}

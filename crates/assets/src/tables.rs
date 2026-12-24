@@ -140,6 +140,7 @@ tables! {
     SKILL_AGGRO_RESETS => "combat/skills/aggro_resets.tsv",
     SKILL_PARTY_SUMMONS => "combat/skills/party_summons.tsv",
     SKILL_RUNEMARK_RETURNS => "combat/skills/runemark_returns.tsv",
+    SKILL_DISPELS => "combat/skills/dispels.tsv",
     SKILL_CAPTURES => "combat/skills/captures.tsv",
     VANISHING_PROJECTILES => "combat/skills/vanishing_projectiles.tsv",
     PLAYER_SUMMONS => "combat/skills/player_summons.tsv",

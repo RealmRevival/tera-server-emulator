@@ -276,6 +276,8 @@ pub(super) async fn resolve_skill_hits(
         || skill_info
             .is_some_and(|skill| skill.impacts.iter().any(|impact| !impact.areas.is_empty()));
     let level = i64::from(visit.character().Level.max(1));
+    let dispel = tera_assets::skill_dispel(template_id, raw_skill_id)
+        .filter(|_| !spec.second_hit && !spec.late && !spec.strikes_back);
     let condition =
         tera_assets::skill_target_condition(template_id, raw_skill_id, spec.targeting_index);
     let struck_before = |target: u64| {
@@ -487,7 +489,7 @@ pub(super) async fn resolve_skill_hits(
                 let area = area_reaction(npcs.lock().hit_body(space, target_id));
                 area.is_some_and(|area| area.works_on(size))
             });
-            let works = afflicts || pushes || brings_late;
+            let works = afflicts || pushes || brings_late || dispel.is_some();
             let Some(outcome) = npcs.lock().apply_attack_threat(
                 space,
                 target_id,
@@ -539,6 +541,7 @@ pub(super) async fn resolve_skill_hits(
             });
             let thrown =
                 push.and_then(|push| npcs.lock().react(space, target_id, &push, false, &mut roll));
+            strip(&npcs, visit, target_id, dispel, &mut frames);
             let mut notices = afflict(
                 &npcs,
                 visit,
@@ -891,6 +894,7 @@ pub(super) async fn resolve_skill_hits(
         });
         let mut notices = Notices::default();
         if struck {
+            strip(&npcs, visit, outcome.npc_id, dispel, &mut frames);
             notices = afflict(
                 &npcs,
                 visit,
@@ -1451,6 +1455,26 @@ impl Notices {
             frames.push(frame);
         }
         frames.extend(self.caster);
+    }
+}
+
+/// Takes off the struck NPC what `dispel` covers, before the debuffs of the strike come.
+fn strip(
+    npcs: &WorldNpcs,
+    visit: &Visit,
+    target: u64,
+    dispel: Option<&tera_assets::Removal>,
+    frames: &mut Vec<Vec<u8>>,
+) {
+    let Some(&removal) = dispel else {
+        return;
+    };
+    let taken = npcs
+        .lock()
+        .strip(visit.world_space(), target, removal, visit.game_id());
+    for frame in taken {
+        visit.broadcast_npc_viewers(target, &frame);
+        frames.push(frame);
     }
 }
 

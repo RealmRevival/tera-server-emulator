@@ -466,6 +466,13 @@ pub(super) fn strike(
         struck.hurt = damage > 0;
     }
     let answers = passive_triggers::answers_of(Some(catalog), target, &struck);
+    let dispel = blow.skill.and_then(|skill| {
+        let own = !blow.spec.second_hit && !blow.spec.late && !blow.spec.strikes_back;
+        tera_assets::skill_dispel(template_id, skill.skill_id).filter(|_| own && !blocks)
+    });
+    if let Some(removal) = dispel {
+        let _ = target.work_mailbox.try_send(WorkEvent::TakeOff(removal));
+    }
     let thrown_back = target.incoming_stats.reflected(None, damage, target.hp);
     let absorbed = target.absorb(damage);
     if absorbed > 0 {

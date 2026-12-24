@@ -491,6 +491,12 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - **Open:** frightened players. The server tells their client nothing, so only the abnormality shows.
 - Encrypted scenarios cover three kinds of lost control, a debuff that takes none, and a flight from its first run to its end. Unverified on desktop.
 
+## Skills that take buffs off their targets (2026-12-24)
+
+- **Regression and Plague of Exhaustion** (**Confirmed**): a hit takes every buff up to level 30 off a monster or a rival, before its own debuffs come. Stances and auras stay (`combat/skills/uncleansable.tsv`), and so do buffs above that level. A blocked hit takes nothing.
+- 215 buffs that only GF has are not known to be stances or not; they go (**Inferred**).
+- Scenario: a duelist with five abnormalities loses two buffs and keeps a stronger one, a stance and a debuff. Unverified on desktop.
+
 ## Buffs of the tanks and of the great skills (2026-12-24)
 
 - **What waits for a block** (effect 182, **Confirmed**): each hit that the holder blocks gives it the abnormality in the value. RE that the same abnormality brings (181) comes with the block and not when it begins. Line Held, Cross Parry and two buffs of the Berserker have it.

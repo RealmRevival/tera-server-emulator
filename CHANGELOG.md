@@ -150,6 +150,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Ragnarok, Godsfall and Growing Fury make you larger, and your skills reach as much farther.
 - Attacks during Ragnarok and Godsfall no longer fill the meter for the next one.
 - Passive skills of the Reaper, the Gunner and the Brawler save you from a deadly hit of a monster, once an hour.
+- Regression of the Mystic and Plague of Exhaustion of the Priest take buffs off monsters and duelists.
 
 ## [0.6.0-alpha] - 2026-12-23
 
