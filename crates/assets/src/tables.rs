@@ -200,6 +200,7 @@ tables! {
     TRADE_BROKER => "services/trade_broker.tsv",
     BATTLEGROUNDS => "services/battlegrounds.tsv",
     BATTLEGROUND_SITE_RULES => "services/battleground_site_rules.tsv",
+    BATTLEGROUND_MONSTERS => "services/battleground_monsters.tsv",
     BATTLEGROUND_SITES => "services/battleground_sites.tsv",
     BATTLEGROUND_RATING => "services/battleground_rating.tsv",
     DUNGEONS => "services/dungeons.tsv",

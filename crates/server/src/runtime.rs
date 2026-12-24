@@ -309,7 +309,7 @@ async fn run(
                                 .expire_rolls(&sim_players.lock(), now)
                                 .unwrap_or_default()
                         };
-                        let (doors, ended_matches) = {
+                        let (doors, arrivals, ended_matches) = {
                             let mut parties = sim_parties.lock();
                             let mut online = sim_players.lock();
                             if online.battlegrounds.is_idle() {
@@ -320,15 +320,17 @@ async fn run(
                                     tracing::warn!("Battlegrounds: {error}");
                                 }
                                 let doors = online.battlegrounds.take_doors();
+                                let arrivals = online.battlegrounds.take_arrivals();
                                 let inside: std::collections::HashSet<party::CopyId> =
                                     online.instances.values().map(|&(_, copy)| copy).collect();
                                 let ended = online.battlegrounds.take_ended(|copy| inside.contains(&copy));
-                                (doors, ended)
+                                (doors, arrivals, ended)
                             }
                         };
-                        if !doors.is_empty() || !ended_matches.is_empty() {
+                        if !doors.is_empty() || !arrivals.is_empty() || !ended_matches.is_empty() {
                             let mut npcs = sim_npcs.lock();
                             npcs.move_doors(&sim_players.lock(), &doors);
+                            npcs.bring_monsters(&sim_players.lock(), &arrivals);
                             ended_matches.into_iter().for_each(|copy| npcs.forget_copy(copy));
                         }
                         if !ended_copies.is_empty() {

@@ -76,6 +76,8 @@ pub struct SiteRules {
     pub capture_points: i32,
     /// Until the dead get up at their base.
     pub revival: Duration,
+    /// The abnormalities that protect whoever has just got up there.
+    pub protection: Vec<u32>,
     /// A change of the lead is announced once both teams have so many points.
     pub lead_counts_from: i32,
     /// Points that are announced.
@@ -120,6 +122,64 @@ pub struct Battleground {
     pub sites: Option<SiteRules>,
 }
 
+/// A monster that comes into matches (`services/battleground_monsters.tsv`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BattlegroundMonster {
+    battleground: i32,
+    pub hunting_zone_id: u16,
+    pub template_id: u32,
+    pub xyz: [f32; 3],
+    pub heading: i16,
+    /// From the opening of the match until it comes.
+    pub first: Duration,
+    /// From its death until it comes again, if it does.
+    pub again: Option<Duration>,
+    /// What defeating it brings the team.
+    pub points: i32,
+    /// The abnormality it gives whoever struck last, or the whole team.
+    pub effect: u32,
+    pub whole_team: bool,
+    /// The abnormality it wears itself.
+    pub carries: u32,
+    /// `StrSheet_MonsterBehavior` text that tells of its coming.
+    pub announcement: Option<i32>,
+}
+
+/// The monsters of matches in `battleground`.
+pub fn battleground_monsters(
+    battleground: i32,
+) -> impl Iterator<Item = &'static BattlegroundMonster> {
+    static TABLE: OnceLock<Vec<BattlegroundMonster>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::BATTLEGROUND_MONSTERS)
+            .map(|row| {
+                let again: u64 = row.get(8);
+                let announcement: i32 = row.get(13);
+                BattlegroundMonster {
+                    battleground: row.get(0),
+                    hunting_zone_id: row.get(1),
+                    template_id: row.get(2),
+                    xyz: [row.get(3), row.get(4), row.get(5)],
+                    heading: heading(row.get(6)),
+                    first: Duration::from_secs(row.get(7)),
+                    again: (again > 0).then(|| Duration::from_secs(again)),
+                    points: row.get(9),
+                    effect: row.get(10),
+                    whole_team: row.get::<u8>(11) != 0,
+                    carries: row.get(12),
+                    announcement: (announcement > 0).then_some(announcement),
+                }
+            })
+            .collect()
+    });
+    let its = move |monster: &&BattlegroundMonster| monster.battleground == battleground;
+    table.iter().filter(its)
+}
+
+fn heading(degrees: f32) -> i16 {
+    (degrees * 65_536.0 / 360.0) as i32 as i16
+}
+
 fn site_rules(battleground: i32) -> Option<SiteRules> {
     let mut known = rows(crate::tables::BATTLEGROUND_SITE_RULES);
     let row = known.find(|row| row.get::<i32>(0) == battleground)?;
@@ -140,6 +200,11 @@ fn site_rules(battleground: i32) -> Option<SiteRules> {
             .split(',')
             .map(|points| points.parse().expect("points of a milestone"))
             .collect(),
+        protection: row
+            .text(11)
+            .split(',')
+            .map(|id| id.parse().expect("an abnormality"))
+            .collect(),
         sites: sites
             .map(|row| BattlegroundSite {
                 id: row.get(1),
@@ -155,10 +220,9 @@ fn site_rules(battleground: i32) -> Option<SiteRules> {
 }
 
 fn base(row: &Row, from: usize) -> TeamBase {
-    let degrees: f32 = row.get(from + 3);
     TeamBase {
         xyz: [row.get(from), row.get(from + 1), row.get(from + 2)],
-        heading: (degrees * 65_536.0 / 360.0) as i32 as i16,
+        heading: heading(row.get(from + 3)),
         door: row.get(from + 4),
     }
 }

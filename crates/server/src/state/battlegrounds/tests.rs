@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use tera_datacenter::MatchRole;
+use tera_datacenter::{MatchRole, QuestNpc};
 use tokio::sync::mpsc;
 
 use super::*;
@@ -232,6 +232,7 @@ fn parties_become_part_of_a_team_and_are_parties_again() {
     assert_eq!((scene.party(1), scene.party(4)), (vec![1, 2], vec![4, 5]));
     assert!(scene.party(3).is_empty() && scene.party(6).is_empty());
     scene.online.battlegrounds.take_ended(|_| false);
+    scene.online.battlegrounds.take_arrivals();
     scene.online.battlegrounds.take_doors();
     assert!(scene.online.battlegrounds.is_idle());
 }
@@ -287,6 +288,81 @@ fn a_kill_at_a_site_counts_for_the_team_and_the_dead_come_back() {
     // Meanwhile the other one takes the site: 25 seconds from one end to the other.
     scene.pass(22);
     assert_eq!(hold(&scene).0, 2);
+}
+
+#[test]
+fn a_monster_brings_its_killers_team_points_and_an_effect() {
+    let mut scene = Scene::new(4);
+    let turtle = QuestNpc {
+        hunting_zone_id: 1_200,
+        template_id: 6_001,
+    };
+    let seer = QuestNpc {
+        template_id: 6_011,
+        ..turtle
+    };
+    for id in 1..=4 {
+        scene.wait_for_sites(&[id]);
+    }
+    scene.pass(1);
+    let came = |scene: &mut Scene| -> Vec<u32> {
+        let arrivals = scene.online.battlegrounds.take_arrivals();
+        arrivals.iter().map(|it| it.monster.template_id).collect()
+    };
+    assert_eq!(came(&mut scene), [6_011]);
+    (1..=4).for_each(|id| scene.enter(id));
+    let site = tera_assets::battleground(SITES)
+        .unwrap()
+        .sites
+        .as_ref()
+        .unwrap()
+        .sites[0]
+        .xyz;
+    (1..=4).for_each(|id| scene.place(id, site));
+    scene.pass(269);
+    assert!(came(&mut scene).is_empty());
+    scene.pass(1);
+    assert_eq!(came(&mut scene), [6_021]);
+    scene.pass(180);
+    assert_eq!(came(&mut scene), [6_001]);
+
+    let team = |scene: &Scene, id: i32| {
+        let members = scene.the_match().members.iter();
+        members
+            .filter(|it| it.team == id)
+            .map(|it| it.id)
+            .collect::<Vec<_>>()
+    };
+    let (own, other) = (team(&scene, 2), team(&scene, 1));
+    let blessed = |scene: &Scene, id: i32| {
+        let mut members = scene.the_match().members.iter();
+        members.find(|it| it.id == id).unwrap().calls.clone()
+    };
+    let now = scene.now;
+    let fell = |scene: &mut Scene, by: i32, npc| {
+        scene
+            .online
+            .battleground_monster_fell(by, (npc, "It"), now)
+            .unwrap();
+    };
+    // The turtle's effect is for the team, the seer's for the killer alone.
+    fell(&mut scene, own[0], turtle);
+    assert!(
+        own.iter()
+            .all(|&id| blessed(&scene, id) == [Call::Bless(2_114)])
+    );
+    assert!(other.iter().all(|&id| blessed(&scene, id).is_empty()));
+    assert_eq!(scene.the_match().hold.as_ref().unwrap().points, [0, 800]);
+    fell(&mut scene, other[0], seer);
+    assert_eq!(blessed(&scene, other[0]), [Call::Bless(2_110)]);
+    assert!(blessed(&scene, other[1]).is_empty());
+    // One death counts once, and only the turtle comes back.
+    fell(&mut scene, own[0], turtle);
+    assert_eq!(scene.the_match().hold.as_ref().unwrap().points, [0, 800]);
+    scene.pass(359);
+    assert!(came(&mut scene).is_empty());
+    scene.pass(1);
+    assert_eq!(came(&mut scene), [6_001]);
 }
 
 #[test]

@@ -278,6 +278,10 @@ pub(crate) async fn answer(ctx: &ServerContext, visit: &mut Visit, call: Call) -
     let (db, catalog) = (ctx.db.clone(), ctx.catalog.clone());
     match call {
         Call::Leave => go_back(db, catalog, visit).await,
+        Call::Bless(effect) => match catalog.abnormality_duration(effect) {
+            Some(duration) if visit.vitals().hp > 0 => visit.apply_abnormality(effect, duration),
+            _ => Ok(Vec::new()),
+        },
         Call::ToBase => {
             let me = visit.character().Id;
             let place = ctx.players.lock().battlegrounds.invited(me);

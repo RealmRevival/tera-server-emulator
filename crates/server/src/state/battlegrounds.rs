@@ -4,6 +4,7 @@
 //! its [`Side`], which says whom it can hurt. The match itself looks once a second who still
 //! stands ([`Online::tick_battlegrounds`]), and whoever leaves its continent leaves the match.
 
+mod monsters;
 pub mod queue;
 mod sites;
 
@@ -23,6 +24,8 @@ use crate::{
     party::{CopyId, Directory},
     social::system_message,
 };
+pub use monsters::Arrival;
+use monsters::Expected;
 use queue::{Patience, Unit};
 use sites::Hold;
 
@@ -67,6 +70,8 @@ pub enum Call {
     /// Get up, if need be, and go back to the base: the next round is about to begin, or the wait
     /// of the dead is over.
     ToBase,
+    /// Take this abnormality, for its whole time.
+    Bless(u32),
     /// The match is over.
     Over(Outcome),
     /// Go back to where you came from.
@@ -124,6 +129,8 @@ struct Member {
     captures: i32,
     /// When it gets up at its base, where the dead need not wait for the next round.
     gets_up_at: Option<Instant>,
+    /// It has got up and is on its way to the base.
+    returns: bool,
     /// Kills in a row, and when the last one was.
     streak: (i32, Option<Instant>),
     /// Where it stood when it last moved.
@@ -154,6 +161,7 @@ impl Member {
             deaths: 0,
             captures: 0,
             gets_up_at: None,
+            returns: false,
             streak: (0, None),
             place: None,
             moved_at: now,
@@ -218,6 +226,7 @@ struct Match {
     parties: Vec<Vec<i32>>,
     /// The sites the teams fight for, if any.
     hold: Option<Hold>,
+    monsters: Vec<Expected>,
 }
 
 impl Match {
@@ -456,6 +465,7 @@ pub struct Battlegrounds {
     /// Parties to put together again, as soon as everybody is back or this time has come.
     reunions: Vec<(Vec<i32>, Instant)>,
     doors: Vec<DoorMove>,
+    arrivals: Vec<Arrival>,
     ended: Vec<CopyId>,
 }
 
@@ -467,6 +477,7 @@ impl Battlegrounds {
             && self.parted.is_empty()
             && self.reunions.is_empty()
             && self.doors.is_empty()
+            && self.arrivals.is_empty()
             && self.ended.is_empty()
     }
 
@@ -564,6 +575,11 @@ impl Battlegrounds {
     /// Doors to move, in their order.
     pub fn take_doors(&mut self) -> Vec<DoorMove> {
         std::mem::take(&mut self.doors)
+    }
+
+    /// Monsters that come into their matches now.
+    pub fn take_arrivals(&mut self) -> Vec<Arrival> {
+        std::mem::take(&mut self.arrivals)
     }
 
     /// Copies whose matches have ended and which nobody is in any more.
@@ -738,6 +754,7 @@ impl Online {
         let preparing = matches!(it.phase, Phase::Preparing { .. });
         let fighting = matches!(it.phase, Phase::Fighting { .. });
         let dead = self.players.get(&id).is_some_and(|player| player.hp <= 0);
+        let hold = it.hold.as_ref().map(|hold| hold.rules);
         let Some(member) = it.member(id) else {
             return Ok(None);
         };
@@ -748,6 +765,14 @@ impl Online {
             member.ask(Call::ToBase);
         }
         member.moved_at = now;
+        // Its client has loaded the map anew.
+        member.place = None;
+        let returns = std::mem::take(&mut member.returns);
+        if let Some(hold) = hold.filter(|_| returns) {
+            for &effect in &hold.protection {
+                member.ask(Call::Bless(effect));
+            }
+        }
         let team = member.team;
         let mut frames = vec![S_BATTLE_FIELD_STATE { State: state }.encode()?];
         if it.hold.is_some() {
@@ -989,6 +1014,7 @@ impl Online {
             made_teams,
             parties: earlier,
             hold: field.sites.as_ref().map(Hold::new),
+            monsters: monsters::expected(field.id, now),
         };
         self.battlegrounds.matches.insert(copy, opened);
         Ok(())
@@ -997,6 +1023,7 @@ impl Online {
     /// One second of a match. False when nothing is left of it.
     fn tick_match(&mut self, it: &mut Match, now: Instant) -> io::Result<bool> {
         it.ticks += 1;
+        self.battlegrounds.arrivals.extend(it.arrivals(now));
         let fell = self.look_at_players(it, now)?;
         // Nobody who has a place comes in any more once a side has only lost it.
         let there = it.count(|member| member.presence != Presence::Gone);
@@ -1078,7 +1105,7 @@ impl Online {
         let running = !matches!(it.phase, Phase::Over { .. });
         let idle = it.field.idle;
         let made = it.made_teams;
-        let (mut fallen, mut lost) = (Vec::new(), Vec::new());
+        let (mut fallen, mut lost, mut arrived) = (Vec::new(), Vec::new(), Vec::new());
         for member in &mut it.members {
             match member.presence {
                 Presence::Away(since) if now >= since + idle => {
@@ -1100,6 +1127,9 @@ impl Online {
             let Some(player) = self.players.get(&member.id) else {
                 continue;
             };
+            if fighting && member.place.is_none() {
+                arrived.push(member.id);
+            }
             let place = [player.x, player.y, player.z];
             if member.place != Some(place) {
                 if member.place.is_some() {
@@ -1137,6 +1167,9 @@ impl Online {
         for id in lost {
             it.part(id);
             self.battlegrounds.deserters.insert(id, it.desertion(id));
+        }
+        for id in arrived {
+            self.show_bars(it, id)?;
         }
         for &victim in &fallen {
             if it.hold.is_some() {
@@ -1253,21 +1286,41 @@ impl Online {
         }
         self.move_doors(it, true);
         self.announce(it, "SMT_BATTLE_FIELD_START", &[])?;
-        for viewer in it.members.iter().filter(|member| member.is_here()) {
-            for rival in it.team(3 - viewer.team) {
-                let Some(rival) = self.players.get(&rival.id) else {
-                    continue;
-                };
-                let bar = S_SHOW_HP {
-                    GameId: rival.game_id(),
-                    CurHp: rival.hp,
-                    MaxHp: rival.max_hp,
-                    Enemy: true,
-                    ..Default::default()
-                };
-                self.tell(viewer.id, &bar.encode()?);
-            }
+        let (first, second): (Vec<_>, Vec<_>) = it.members.iter().partition(|it| it.team == 1);
+        for (viewer, rival) in first
+            .iter()
+            .flat_map(|a| second.iter().map(move |b| (a, b)))
+        {
+            self.show_bar(viewer, rival)?;
+            self.show_bar(rival, viewer)?;
         }
+        Ok(())
+    }
+
+    /// Shows `id` how its rivals are, and them how it is.
+    fn show_bars(&self, it: &Match, id: i32) -> io::Result<()> {
+        let Some(own) = it.members.iter().find(|member| member.id == id) else {
+            return Ok(());
+        };
+        for rival in it.team(3 - own.team) {
+            self.show_bar(own, rival)?;
+            self.show_bar(rival, own)?;
+        }
+        Ok(())
+    }
+
+    fn show_bar(&self, viewer: &Member, rival: &Member) -> io::Result<()> {
+        let Some(rival) = self.players.get(&rival.id).filter(|_| viewer.is_here()) else {
+            return Ok(());
+        };
+        let bar = S_SHOW_HP {
+            GameId: rival.game_id(),
+            CurHp: rival.hp,
+            MaxHp: rival.max_hp,
+            Enemy: true,
+            ..Default::default()
+        };
+        self.tell(viewer.id, &bar.encode()?);
         Ok(())
     }
 
