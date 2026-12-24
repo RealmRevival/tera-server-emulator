@@ -282,7 +282,7 @@ fn follow_up(
     index: usize,
     centers: &[Center],
 ) {
-    let speed = visit.attack_speed_multiplier(&skill.categories);
+    let speed = visit.cast_speed(&skill.categories);
     let delay = scale_ms(skill.friendly[index].delay_ms, speed).max(0) as u64;
     let steps = centers.iter().map(|&center| PendingSupport {
         due_at: first.due_at + Duration::from_millis(delay),
@@ -812,7 +812,7 @@ fn reached(
                     player.hp <= 0
                 } else {
                     player.targetable()
-                }) && !online.are_rivals(own_id, player.id)
+                }) && online.may_help(own_id, player.id)
                     && if itself || player.id == own_id {
                         player.id == own_id && !area.others_only
                     } else {
@@ -917,7 +917,7 @@ impl Visit {
             critical_power: sheet.get(Stat::MagicalCritPower),
             shares: tera_assets::heal_shares(class),
             bonus: self.healing_bonus(categories),
-            given: self.healing_given(),
+            given: self.healing_given() * self.infused_now().healing,
         }
     }
 

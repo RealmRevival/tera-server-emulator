@@ -161,7 +161,8 @@ impl Visit {
             healing: catalog.passive_own_healing(&passivities, categories),
             healer: self.healer(categories).over_time(),
         };
-        let mut time = catalog.passive_applied_duration(&passivities, categories, id);
+        let mut time = catalog.passive_applied_duration(&passivities, categories, id)
+            * self.infused_now().duration;
         if catalog.abnormality_is_buff(id) {
             // Buffs never last less than their time.
             time = time.max(1.0);
@@ -205,7 +206,8 @@ impl Visit {
     ) -> Option<(u64, Vec<crate::stat_sheet::LinkedStat>, Potency)> {
         let catalog = &self.catalog;
         let passivities = self.active_passivity_ids();
-        let mut time = catalog.passive_applied_duration(&passivities, categories, id);
+        let mut time = catalog.passive_applied_duration(&passivities, categories, id)
+            * self.infused_now().duration;
         if catalog.abnormality_is_buff(id) {
             time = time.max(1.0);
         }

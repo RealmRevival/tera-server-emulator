@@ -216,6 +216,13 @@ impl CombatState {
             .is_some_and(|queue| queue.iter().any(|&ready| ready > now))
     }
 
+    /// Every running cooldown ends `sooner`.
+    pub(crate) fn cool_faster(&mut self, sooner: Duration) {
+        for ready in self.skill_cooldowns.values_mut().flatten() {
+            *ready = ready.checked_sub(sooner).unwrap_or(*ready);
+        }
+    }
+
     /// Forgets every running skill cooldown and returns the client skill IDs to reset.
     pub fn reset_cooldowns(&mut self) -> Vec<u64> {
         self.shared_cooldowns.clear();

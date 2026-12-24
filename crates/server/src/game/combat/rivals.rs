@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Hits between players. A player can only hurt its rivals: the opponent of its running duel
-//! (`state/duel.rs`) or the other team of its battleground match (`state/battlegrounds.rs`). The
+//! (`state/duel.rs`), or the other team of its duel between groups (`state/group_duel.rs`) or of
+//! its battleground match (`state/battlegrounds.rs`). The
 //! blow follows the rules of a hit on a monster and of a monster's hit on a player.
 
 use tera_assets::effects::PassivityEffectType as Effect;
@@ -244,6 +245,7 @@ pub(super) fn strike(
         other: None,
     };
     let active_passivities = visit.active_passivity_ids();
+    let infused = visit.infused(blow.cast);
     let fallback = visit.fallback_usage.clone();
     let triggers = catalog.passive_triggers(
         &active_passivities,
@@ -404,7 +406,8 @@ pub(super) fn strike(
         let both = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll)
             * target.damage_while_casting()
             * pvp
-            * blow.share;
+            * blow.share
+            * infused.damage;
         let dealt = both * crate::passive_conditions::outgoing(&passives, &struck, taken);
         (
             crate::stats::scaled(
@@ -541,7 +544,8 @@ pub(super) fn strike(
                 landing::Verdict::Lands(time) => {
                     held |= landing::holds(catalog, id);
                     let scale = time
-                        * catalog.passive_applied_duration(&active_passivities, categories, id);
+                        * catalog.passive_applied_duration(&active_passivities, categories, id)
+                        * infused.duration;
                     let ms = crate::abnormality_rules::stretched(duration_ms, scale);
                     let strength =
                         catalog.passive_applied_strength(&active_passivities, categories, id);
@@ -679,6 +683,7 @@ pub(super) fn strike(
     }
     for id in landed {
         online.note_duel_debuff(opponent_id, id);
+        online.note_group_duel_debuff(opponent_id, id);
     }
     for frame in &seen_by_all {
         for viewer in online.players.values().filter(|viewer| {
@@ -715,7 +720,7 @@ pub(super) fn strike(
         );
     }
     if beaten && !killed {
-        online.lose_duel(opponent_id)?;
+        online.beaten_in_duel(opponent_id)?;
     } else if !beaten && thrown_back > 0 {
         frames.extend(recoil(&mut online, own_id, target_gid, thrown_back)?);
     }
@@ -796,7 +801,7 @@ fn recoil(
         return Ok(vec![frame, life]);
     }
     if damage >= before {
-        online.lose_duel(id)?;
+        online.beaten_in_duel(id)?;
     }
     Ok(vec![frame])
 }

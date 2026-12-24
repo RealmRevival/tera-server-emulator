@@ -171,7 +171,9 @@ fn is_hindered(visit: &Visit) -> bool {
 fn is_busy_with_others(visit: &Visit) -> bool {
     let (me, online) = (visit.character().Id, visit.online().lock());
     let player = online.players.get(&me);
-    online.is_trading(me) || player.is_some_and(|player| player.duel.is_some())
+    online.is_trading(me)
+        || online.bound_by_group_duel(me)
+        || player.is_some_and(|player| player.duel.is_some())
 }
 
 /// One of `all` by its weight.

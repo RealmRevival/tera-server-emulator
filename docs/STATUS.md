@@ -416,6 +416,34 @@ Packs of monsters (2026-12-23). GF's map names a pack by one point, so 2 to 21 m
 
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 
+## Jump gears and campfires (2026-12-24)
+
+- Jump gears throw whoever uses them to another place of the map (`area/jump_gears.tsv`, `state/world/jump.rs`). **Confirmed** by GF's data: the 127 gears, their fences, landings, times and the effects some ask for. The 106 of the open world, nearly all on the floating islands, stood nowhere before; they stand in the middle of their fence, which is **Inferred**. Those of dungeons and battlegrounds wait for the scripts that bring them.
+- The client flies the arc and tells how far it is. The server believes the time alone: it works out the place itself, lets nobody land before nine tenths of the time in the air, and lands everybody on the gear's own spot. A client that says nothing is put there five seconds after its time. Then the account of way goes on from the landing, so a jump neither counts as a run nor pays for one. A gear is in reach from as far as its user runs in a second.
+- In a jump nothing hurts the player, and it does nothing: GF has a message that refuses skills and items meanwhile (**Confirmed**); that nobody can strike it is an **emulator choice**, as on a Pegasus. A jump ends the ride and closes every window, brings the companion along, and whoever leaves the game in the air is found at the landing (**Confirmed**).
+- The Campfire (974) burns for 16 minutes and 40 seconds, not within the reach of another one. **Confirmed** by GF's text and data: skills cool down twice as fast there, 120 effects stand still, 1.5% HP comes back every 3 seconds, and nobody rests while somebody of the group fights. The older kinds of campfire have no reach in GF's data any more, so they are not placed. The client works out cooldowns and effects itself from the kind of fire in its status (2, resting), and the server counts the same way.
+- **Inferred:** the fire looks weak for its second half. **Emulator choice:** the group counts only as far as it is on the same map. **Open:** that companions cool down faster as well, and where GF placed campfires of the kinds that work.
+- Encrypted scenarios cover a jump with the movement checks on, a landing that comes too early or never, leaving in the air, and a campfire with its healing, cooldowns, effects, both ends of its time and a second one beside it. Unseen on desktop.
+
+## Noctenium (2026-12-24)
+
+- An infusion is switched on from the bag and off again the same way, and stays there; every skill it knows takes some of it when it starts (`combat/skills/noctenium.tsv`, `state/world/noctenium.rs`). **Confirmed** by GF's data and texts: 2,900 skills with their cost and bonus, one table for all kinds of infusions; elixirs take nothing, act at 150% and do not go together with an infusion.
+- Damage and aggro, healing, the time of effects and the speed of the skill grow by the rate of the table. The cast decides: a shot in flight keeps its bonus when the last infusion is gone. The effect ends with the last one (**Inferred**), and the skill window shows how many are left.
+- **Inferred:** that an elixir's own 4% to 12% take the place of the damage bonus, which its variation takes away, and that the rates multiply. **Open:** the bonus for charging beyond the full charge (27 skills), which costs nothing as long as it does nothing.
+- Of the effects beside it, 108 and 168 are PvP defence and attack; an infusion gives none of either. They do nothing yet (`ROADMAP.md`).
+- Encrypted scenarios measure an infusion shot by shot until it is used up, and the speed and the end of an elixir. Unseen on desktop: the look of the damage numbers and the count in the skill window.
+
+## Duels between groups (2026-12-24)
+
+- Two teams of up to ten fight each other; the client calls it a deathmatch (`state/group_duel.rs`, `handlers/group_duel.rs`). One player opens it and is its master, others join by its invitation (contract 18) or, where it is open to all, by the name of somebody inside. The master closes slots, moves and sends out players, and its own "ready" starts the countdown of five seconds.
+- **Confirmed:** nobody comes in who is in a party or another duel. The start needs both teams, everybody else ready, alive and within 1,500 units, and as many players as the goal asks for. The fight lasts six minutes at most. Who loses all HP keeps one and is out; so is who gives up. A team wins when the agreed number of the other is out, or all of it, and when time is up the team that lost fewer. In between nobody takes a Pegasus or a teleport, changes the channel, looks for a dungeon, or leaves, ends or changes the party. The client has no ring to stay in, so there is none.
+- For the fight a team is a party, a raid with more than five, which ends with it.
+- A player may strike its `rivals`: the opponent of a duel of two, or the whole other team. Areas, arrows, traps, runemarks and pushes all go by that, up to the number of targets of the skill. `may_help` decides about heals, buffs, auras, shelter behind a block and motes: nobody helps a rival, and nobody from outside helps those who fight in groups.
+- **Emulator choices:** whoever leaves the place or the game counts as out at once and cannot come back, a dungeon entrance or a journey of the server counts as leaving, and jump gears stay shut. The teams hear of each other's HP once a second.
+- **Inferred:** that the two numbers of a slot are level and class, and the relation that turns names hostile, taken from the duel of two.
+- **Open:** bets of gold and items with the leaders that place them, coming back after a disconnect, and the achievements for duels. As in the duel of two, summons fight monsters only.
+- Encrypted scenarios cover the way through the window, a fight of two against two beside an outsider who strikes and heals in vain, a team beaten at once, a disconnect, giving up and a draw. Unseen on desktop.
+
 ## Abnormality stats and immunities (2026-12-22)
 
 - Catalog format 65 separates effects on hits and skills (`SkillEffects`: 104, 105, 162, 167, 230, with target kind and bounds) from stats and keeps the immunity mask of type 245. Percent buffs use the character's own stat as their base. Unit tests cover the formulas; encrypted scenarios cover the stat packet with a percent buff on top of a passivity, MP costs, a locked skill, and immunities to control, damage and attacks. Desktop values are unverified. Landing chances, 338, 103 and 287 are open.

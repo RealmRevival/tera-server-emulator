@@ -20,6 +20,8 @@ macro_rules! tables {
 
 tables! {
     ITEM_SECTIONS => "area/item_sections.tsv",
+    CAMPFIRES => "area/campfires.tsv",
+    JUMP_GEARS => "area/jump_gears.tsv",
     RIDING => "area/riding.tsv",
     REVIVE_POINTS => "area/revive_points.tsv",
     FALL_TELEPORTS => "area/fall_teleport.tsv",
@@ -32,6 +34,7 @@ tables! {
     ABNORMALITY_CATEGORIES => "combat/abnormality_categories.tsv",
     ABNORMALITY_EFFECT_RULES => "combat/abnormality_effect_rules.tsv",
     ABNORMALITY_RANGES => "combat/abnormality_ranges.tsv",
+    ABNORMALITY_RESTS => "combat/abnormality_rests.tsv",
     ABNORMALITY_RULES => "combat/abnormality_rules.tsv",
     SCROLL_POINTS => "area/scroll_points.tsv",
     ABNORMALITY_STACK_TRIGGERS => "combat/abnormality_stack_triggers.tsv",
@@ -49,6 +52,9 @@ tables! {
     LEVEL_ADJUST => "combat/level_adjust.tsv",
     MANA => "combat/resources/mana.tsv",
     MULTI_HIT_LANDING => "combat/multi_hit_landing.tsv",
+    NOCTENIUM => "combat/skills/noctenium.tsv",
+    NOCTENIUM_INFUSIONS => "combat/skills/noctenium_infusions.tsv",
+    NOCTENIUM_VARIATIONS => "combat/skills/noctenium_variations.tsv",
     NPC_ABNORMALITY_LANDING => "combat/npc/abnormality_landing.tsv",
     NPC_AIR_REACTIONS => "combat/npc/air_reactions.tsv",
     NPC_ANGER => "combat/npc/anger.tsv",

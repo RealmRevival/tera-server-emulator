@@ -493,6 +493,11 @@ pub enum WorkEvent {
     },
     /// The player takes this damage in place of somebody it protects.
     SuffersForAnother(i64),
+    /// The player is near this campfire in `space`.
+    Campfire {
+        space: crate::npcs::WorldSpace,
+        fire: &'static tera_assets::Campfire,
+    },
     /// The player has `effect` from `holder` no more.
     AuraGone {
         holder: i32,
@@ -1028,6 +1033,7 @@ pub struct Online {
     pub(crate) presence: HashMap<i32, Presence>,
     pub duels: crate::duel::Requests,
     pub battlegrounds: crate::battlegrounds::Battlegrounds,
+    pub group_duels: crate::group_duel::GroupDuels,
     pub trades: crate::trade::Trades,
     pub(crate) haggling: super::haggling::Haggling,
     /// Items that somebody has linked in the chat.

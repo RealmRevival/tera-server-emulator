@@ -137,6 +137,11 @@ pub(super) async fn consumable(
     let Some(active) = entered(&mut session.visit) else {
         return Ok(Pass);
     };
+    let campfire = crate::handlers::campfires::dispatch(ctx, active, code, packet).await?;
+    if let Some(frames) = campfire {
+        session.out.send_all(frames).await?;
+        return Ok(Handled);
+    }
     let Some(frames) =
         consumables::dispatch(ctx.db.clone(), ctx.catalog.clone(), active, code, packet).await?
     else {

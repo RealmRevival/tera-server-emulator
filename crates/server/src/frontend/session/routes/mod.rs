@@ -46,6 +46,14 @@ pub(super) async fn run(
     if flying && refused_in_flight(handler, code) {
         return Ok(Handled);
     }
+    if let Some(active) = entered(&mut session.visit) {
+        let player = active.character().Id;
+        let refused = crate::handlers::group_duel::refusal(ctx, player, code, packet)?;
+        if let Some(frames) = refused {
+            session.out.send_all(frames).await?;
+            return Ok(Handled);
+        }
+    }
     match handler {
         Handler::SelectUser => select_user(session, ctx, packet).await,
         Handler::WorldVisit => world_visit(session, ctx, code, packet).await,

@@ -223,6 +223,10 @@ pub(super) async fn party(
         session.out.send_all(frames).await?;
         return Ok(Handled);
     }
+    if let Some(frames) = crate::handlers::group_duel::dispatch(ctx, player, code, packet).await? {
+        session.out.send_all(frames).await?;
+        return Ok(Handled);
+    }
     if let Some(frames) = crate::handlers::duel::dispatch(
         ctx.db.clone(),
         &ctx.players,

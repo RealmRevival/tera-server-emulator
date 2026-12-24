@@ -424,7 +424,7 @@ impl Visit {
             })
             .map(|gain| gain.mp)
             .sum();
-        let speed = self.attack_speed_multiplier(&skill.categories);
+        let speed = self.cast_speed(&skill.categories);
         let now = tokio::time::Instant::now();
         let bursts = skill.bursts.iter().filter(|burst| burst.after == after);
         let running = self.combat.active_skill.as_ref();

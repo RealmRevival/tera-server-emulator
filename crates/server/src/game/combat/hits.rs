@@ -75,7 +75,7 @@ fn schedule_second_hits(
     if first.second_hit || starts.is_empty() {
         return;
     }
-    let speed = visit.attack_speed_multiplier(&skill.categories);
+    let speed = visit.cast_speed(&skill.categories);
     for (place, impact) in skill.impacts.iter().enumerate() {
         let harmless = impact.power <= 0.0
             && !skill.target_abnormalities.iter().any(|effect| {
@@ -142,7 +142,7 @@ fn schedule_late_debuffs(
     if times.is_empty() {
         return;
     }
-    let speed = visit.attack_speed_multiplier(&skill.categories);
+    let speed = visit.cast_speed(&skill.categories);
     for delay_ms in times {
         let mut spec = HitSpec::new(Some(skill), 0.0, 0.0, delay_ms);
         (spec.late, spec.harmless) = (true, true);
@@ -248,6 +248,7 @@ pub(super) async fn resolve_skill_hits(
         let mut debuffs = skill.target_abnormalities.iter();
         !spec.late && debuffs.any(|debuff| debuff.after == Some(spec.targeting_id))
     });
+    let infused = visit.infused(cast);
     let active_passivities = visit.active_passivity_ids();
     let held_passives = visit.conditional_passives();
     let skill_effects = visit.skill_effects();
@@ -255,7 +256,8 @@ pub(super) async fn resolve_skill_hits(
     // What the attacker's passivities make of the time and strength of a debuff.
     let potency = |id: u32| {
         (
-            catalog.passive_applied_duration(&active_passivities, skill_categories, id),
+            catalog.passive_applied_duration(&active_passivities, skill_categories, id)
+                * infused.duration,
             catalog.passive_applied_strength(&active_passivities, skill_categories, id),
         )
     };
@@ -470,7 +472,8 @@ pub(super) async fn resolve_skill_hits(
                 .stat_sheet()
                 .get(crate::stat_sheet::Stat::Threat)
                 .max(0.0)
-                * catalog.passive_skill_threat_scale(&active_passivities, skill_categories);
+                * catalog.passive_skill_threat_scale(&active_passivities, skill_categories)
+                * infused.aggro;
             // Mana Volley names one that lasts no time: it does nothing to its targets.
             let size = npcs.lock().attack_context(space, target_id, xyz, char_id);
             let size = size.map(|context| context.size);
@@ -764,7 +767,7 @@ pub(super) async fn resolve_skill_hits(
                 let mut roll =
                     crate::damage::SplitMix((u64::from(hit_id) << 32) ^ target_id ^ skill_id);
                 let dealt = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll);
-                let dealt = dealt * share_of(place, contact);
+                let dealt = dealt * share_of(place, contact) * infused.damage;
                 let damage = crate::stats::scaled(damage, dealt);
                 let scale = crate::passive_conditions::outgoing(&passives, attack, 0.0);
                 ((damage as f64 * scale).round() as i64).max(i64::from(damage > 0))
@@ -773,7 +776,8 @@ pub(super) async fn resolve_skill_hits(
             None => damage,
         };
         let threat_scale = sheet.get(crate::stat_sheet::Stat::Threat).max(0.0)
-            * catalog.passive_skill_threat_scale(&active_passivities, skill_categories);
+            * catalog.passive_skill_threat_scale(&active_passivities, skill_categories)
+            * infused.aggro;
         let (outcome, air_reaction, applied) = {
             let mut registry = npcs.lock();
             let Some(outcome) = registry.apply_attack_damage(

@@ -92,7 +92,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 
 Ranked by what players would notice, with who carries them ([registry](docs/COMBAT_REGISTRY.md)). Counted are abnormalities or passivities that somebody can get.
 
-- [ ] Noctenium infusion (abnormality effects 108, 168, 203, 282, 317; quest and Vanguard rewards, elixirs): its bonus for single skills. The elixir's own 4% to 12% work.
+- [ ] Noctenium: its bonus for charging beyond the full charge. PvP attack and defence as abnormality effects (168 and 108; Exarch's PvP Bolster, Battle Will).
 - [ ] Frightened players (232): three debuffs of bosses, Fearsome Shout in duels. Reversed movement keys (213) and freezing (340) are left to the client, the server checks neither.
 - [ ] Pledge of Protection of the Lancer (233): damage over time and duels, which are not shared yet.
 - [ ] More damage from whoever gave the debuff (231): Mana Burst and the Curse of Kaprima, 16 debuffs of bosses. It needs the giver of a debuff on the player.
@@ -137,6 +137,8 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] The battle of Shadetree (59906): one Argon Predator and one of each ally, also after a new login in the middle of it, and everything once more after giving the quest up inside and taking it again.
 - [ ] "Cultists' Conspiracy" (706, level 21): mix five of the goods and hand them over; the tool is gone afterwards.
 - [ ] The Bay Gelding and the Tulpar of 59911: their speed, and with the Tulpar take off, boost, run out of energy, glide, land, and get off in the air; also a long flight with boosts, a slope, and a fall that ends on a roof.
+- [ ] A duel between groups with four players: the window with its slots, level and class, hostile names, the HP of the other team, and the result.
+- [ ] A jump gear on the floating islands: the key shows, the flight looks right for the jumper and for others, and it walks on from the landing. A campfire: its look, the icon, cooldowns that run twice as fast.
 - [ ] Measure the reports of shuttles and the places that come with a cast like all other ways, and check the height of players on foot.
 - [ ] Hand in 59906 with a full bag: Walgrey stays, also after a new login, and pays once there is room.
 - [ ] Packs of monsters beyond Velika stand around their spot, none in a wall or in the air.
@@ -241,7 +243,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Remaining anger rules: the template abnormalities applied on entering and leaving anger mode and anger on counter-flee. `onChangeAngerMode` and party-death anger are in place.
 - [ ] The remaining AI terms (63 of 90,005 works, 26 of them disabled with a bare `0`): `GetReactionGageRatio`, NPC skill-category selectors and reaction-gauge selectors; abnormality stacks for the `...AbnormalCount` selectors; the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
 - [ ] Remaining AI queries: territory queries. `IsHit` is inferred as "the last attack landed".
-- [ ] Player-vs-player combat. Duels deal damage, with blocks and the `ignoreDefence` flag (3,604 catalog skills). Open-world PK and group duels are missing.
+- [ ] Player-vs-player combat. Duels deal damage, with blocks and the `ignoreDefence` flag (3,604 catalog skills). Duels between groups work without bets. Open-world PK is missing.
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), a roll for air reactions, and glyphs that add a knockdown (passivity 190).
 - [ ] Remaining per-skill abnormality conditions.
@@ -369,7 +371,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] On desktop: the notice board of Highwatch (183:1049), reading, writing and a second message on the same day.
 - [ ] Haggling with two clients: the button in the list of offers, the lines "Negotiate" and "Refuse" in the seller's chat, the question to the buyer, a new price, both yes, and the item and the money at the broker.
 - [ ] With two clients: `/make`, `/chat`, `/password` and `/chatkick`, a private channel through a teleport, busy and offline in the friends window, blocking and unblocking, a megaphone (item 200861), and an application to a listed party that waits longer than 20 seconds.
-- [ ] World objects: jumpgears and statues (no layouts known; doors, shuttles and signs run), special movement (climbing walls from `ClimbingTerritory`, flight limits, fear moves, sticking, position swap, shield push, autopilot), NPC presentation (rotation, scale, mesh, part breaks, effects, sounds, territory steps, gauges), NPC interactions and the topology load progress (no layouts known for the last two).
+- [ ] World objects: statues (no layout known; doors, shuttles, signs and jump gears run), the jump gears that scripts of dungeons bring, special movement (climbing walls from `ClimbingTerritory`, flight limits, fear moves, sticking, position swap, shield push, autopilot), NPC presentation (rotation, scale, mesh, part breaks, effects, sounds, territory steps, gauges), NPC interactions and the topology load progress (no layouts known for the last two).
 
 ## Engineering
 

@@ -24,7 +24,7 @@ const LIMIT: Duration = Duration::from_secs(180);
 /// Time left when the client is warned (`S_DUEL_TIME`).
 const ALERT: Duration = Duration::from_secs(10);
 /// `S_CHANGE_RELATION` value of a duel opponent.
-const RELATION_DUEL: i32 = 5;
+pub(crate) const RELATION_DUEL: i32 = 5;
 pub(crate) const RELATION_NEUTRAL: i32 = 1;
 pub(crate) const RELATION_PARTY: i32 = 2;
 
@@ -98,10 +98,11 @@ impl Online {
         else {
             return Some("SMT_DUEL_NO_TARGET");
         };
-        if own.duel.is_some() || own.side.is_some() || own.hp <= 0 {
+        let elsewhere = |one: &Player| one.side.is_some() || self.in_group_duel(one.id);
+        if own.duel.is_some() || own.hp <= 0 || elsewhere(own) {
             return Some("SMT_DUEL_ME_BUSY");
         }
-        if other.duel.is_some() || other.side.is_some() || other.hp <= 0 {
+        if other.duel.is_some() || other.hp <= 0 || elsewhere(other) {
             return Some("SMT_DUEL_TARGET_BUSY");
         }
         let distance = (own.x - other.x)
@@ -342,6 +343,12 @@ impl Online {
             }
         }
         Ok(())
+    }
+
+    /// The number of a new contract about a duel.
+    pub(crate) fn next_contract(&mut self) -> i32 {
+        self.duels.next_id += 1;
+        self.duels.next_id
     }
 
     /// Whether `id` has asked for a duel or been asked for one.

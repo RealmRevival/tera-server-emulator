@@ -307,7 +307,7 @@ impl Visit {
         };
         party
             .into_iter()
-            .filter(|&id| id != own_id && !online.are_rivals(own_id, id))
+            .filter(|&id| id != own_id && online.may_help(own_id, id))
             .filter_map(|id| online.players.get(&id))
             .filter(|player| player.hp > 0 && space.contains_player(player))
             .filter(|player| {

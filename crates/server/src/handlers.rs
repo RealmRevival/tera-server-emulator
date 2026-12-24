@@ -22,6 +22,7 @@ pub(crate) mod emotes;
 pub(crate) mod enchanting;
 pub(crate) mod ep;
 
+pub(crate) mod campfires;
 pub(crate) mod cubes;
 mod etching;
 pub(crate) mod evolution;
@@ -31,6 +32,7 @@ pub(crate) mod gathering;
 pub(crate) mod gear;
 pub(crate) mod glyphs;
 pub(crate) mod gm;
+pub(crate) mod group_duel;
 pub(crate) mod guardian;
 pub(crate) mod guild;
 pub(crate) mod ingame_store;
@@ -42,6 +44,7 @@ pub(crate) mod mail;
 pub(crate) mod matching;
 pub(crate) mod merchant;
 pub(crate) mod name_cards;
+pub(crate) mod noctenium;
 pub(crate) mod options;
 pub(crate) mod paperdoll;
 pub(crate) mod party;
@@ -494,6 +497,9 @@ impl Registry {
             C_REQUEST_USER_PAPERDOLL_INFO_WITH_GAMEID => C_REQUEST_USER_PAPERDOLL_INFO_WITH_GAMEID => Interactions,
             C_DESPAWN_BUILD_OBJECT => C_DESPAWN_BUILD_OBJECT => Interactions,
             C_GET_OUT_SHUTTLE => C_GET_OUT_SHUTTLE => Interactions,
+            C_USE_JUMPGEAR => C_USE_JUMPGEAR => Interactions,
+            C_JUMPGEAR_LOCATION => C_JUMPGEAR_LOCATION => Interactions,
+            C_ARRIVE_AT_JUMPGEAR_DESTINATION => C_ARRIVE_AT_JUMPGEAR_DESTINATION => Interactions,
             C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,
             C_EVENT_GUIDE => EventGuidePacket => Services,
             C_REQUEST_STACK_ATTENDANCE_EVENT_INFO_UPDATE => LoginRewardInfoPacket => Services,
@@ -621,6 +627,15 @@ impl Registry {
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Party,
             C_DUEL_CANCEL => C_DUEL_CANCEL => Party,
             C_LEAVE_PARTY => C_LEAVE_PARTY => Party,
+            C_CREATE_GROUP_DUEL => C_CREATE_GROUP_DUEL => Party,
+            C_CHANGE_GROUP_DUEL_SETTING => C_CHANGE_GROUP_DUEL_SETTING => Party,
+            C_JOIN_GROUP_DUEL => C_JOIN_GROUP_DUEL => Party,
+            C_LEAVE_GROUP_DUEL => C_LEAVE_GROUP_DUEL => Party,
+            C_BAN_FROM_GROUP_DUEL => C_BAN_FROM_GROUP_DUEL => Party,
+            C_TOGGLE_GROUP_DUEL_READY => C_TOGGLE_GROUP_DUEL_READY => Party,
+            C_TOGGLE_GROUP_DUEL_SLOT => C_TOGGLE_GROUP_DUEL_SLOT => Party,
+            C_MOVE_SLOT_IN_GROUP_DUEL => C_MOVE_SLOT_IN_GROUP_DUEL => Party,
+            C_GROUP_DUEL_RECORD => C_GROUP_DUEL_RECORD => Party,
             C_DISMISS_PARTY => C_DISMISS_PARTY => Party,
             C_BAN_PARTY_MEMBER => C_BAN_PARTY_MEMBER => Party,
             C_ANSWER_BANNING_PARTY_MEMBER => C_ANSWER_BANNING_PARTY_MEMBER => Party,

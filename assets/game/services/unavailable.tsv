@@ -3,7 +3,7 @@ C_VIEW_DUNGEONWORK_STORE	-	the points for this shop cannot be earned
 C_ENTER_SCENARIO_DUNGEON	-	the matching window opens no dungeons of the story
 C_REQUEST_DUNGEON_RESONANCE_RANKING_LIST	-	resonance dungeons are missing
 C_DUNGEON_RANK_SEASON_LIST	-	the dungeons of festivals keep no points
-C_CREATE_GROUP_DUEL	-	duels between groups are missing
+C_GROUP_DUEL_BETTING	-	nobody bets on duels
 C_PETITION_CHECK_CREATABLE	-	nobody receives petitions
 C_PETITION_CREATE	-	nobody receives petitions
 C_USER_REPORT	-	nobody receives reports
@@ -17,7 +17,6 @@ C_PRECONFIRM_INVITE_CODE	-	codes that invite friends are missing
 C_RECEIVE_FREE_STYLE_SHOP_ITEMS	-	the dressing room has no gifts
 C_SHOW_PETMANAGER	-	homunculi are missing
 C_REQUEST_CONTRACT	13	homunculi are missing
-C_REQUEST_CONTRACT	18	duels between groups are missing
 C_REQUEST_CONTRACT	25	nobody bets on duels
 C_REQUEST_CONTRACT	57	friends have no levels of friendship, and only close ones may summon
 C_REQUEST_CONTRACT	81	the shop for members is missing

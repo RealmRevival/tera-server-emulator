@@ -3,6 +3,7 @@
 //! and the camps and Pegasus flights of an NPC. They all end in [`crate::teleports`].
 
 pub(crate) mod camps;
+pub(crate) mod jump_gears;
 pub(crate) mod pegasus;
 pub(crate) mod scrolls;
 mod unstuck;

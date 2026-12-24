@@ -26,7 +26,8 @@ use handlers::{
     work_objects,
 };
 use state::{
-    actors, battlegrounds, duel, followers, guild, matching, online, party, seat, trade, world,
+    actors, battlegrounds, duel, followers, group_duel, guild, matching, online, party, seat,
+    trade, world,
 };
 
 const NPC_TICK_MS: u64 = 200;
