@@ -363,7 +363,7 @@ mod tests {
     /// Every skill of a guild does something and can be reached rank by rank. All together cost a
     /// little more than the points of the highest level, so a guild has to choose.
     #[test]
-    #[ignore = "reads the runtime catalog of the client"]
+    #[ignore = "requires a local GF catalog"]
     fn a_guild_of_the_client_catalog_can_learn_every_skill() {
         let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
         let path = path.unwrap_or_else(|| "../../data/game_data".into());
