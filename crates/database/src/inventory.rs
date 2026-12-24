@@ -283,6 +283,16 @@ impl Store {
         )
     }
 
+    /// Takes `price` from the character. `false`, with nothing taken, when it has less.
+    pub fn take_money(&mut self, owner: i32, price: i64) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let paid = price >= 0 && changes::change_balance(&tx, owner, -price)?.is_some();
+        tx.commit()?;
+        Ok(paid)
+    }
+
     pub fn move_item(&mut self, owner: i32, movement: MoveItem) -> Result<Option<i64>> {
         Ok(match self.move_quantity(owner, movement, 0, 0)? {
             MoveOutcome::Moved(id) => Some(id),

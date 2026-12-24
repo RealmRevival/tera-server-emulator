@@ -724,6 +724,48 @@ pub fn board(hunting_zone_id: u16, template_id: u32) -> Option<(i32, &'static st
     table.get(&(hunting_zone_id, template_id)).copied()
 }
 
+/// What an NPC gives back to a player for money.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Restored {
+    Hp,
+    Mp,
+    Both,
+}
+
+/// What a world NPC restores, and whether it does so for nothing (`services/healers.tsv`).
+pub fn healer(hunting_zone_id: u16, template_id: u32) -> Option<(&'static [Restored], bool)> {
+    type Healers = HashMap<(u16, u32), (Vec<Restored>, bool)>;
+    static TABLE: OnceLock<Healers> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::HEALERS);
+        rows.map(|row| {
+            let restores = row.text(2).split(',').map(|word| match word {
+                "hp" => Restored::Hp,
+                "mp" => Restored::Mp,
+                "both" => Restored::Both,
+                _ => panic!("services/healers.tsv: unknown word {word:?}"),
+            });
+            let free = row.get::<u8>(3) != 0;
+            ((row.get(0), row.get(1)), (restores.collect(), free))
+        })
+        .collect()
+    });
+    let (restores, free) = table.get(&(hunting_zone_id, template_id))?;
+    Some((restores, *free))
+}
+
+/// What healers take from a player of `level`, in copper (`services/healer_fees.tsv`).
+pub fn healer_fee(level: i32, restored: Restored) -> i64 {
+    static TABLE: OnceLock<Vec<(i32, [i64; 3])>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::HEALER_FEES);
+        rows.map(|row| (row.get(0), [row.get(1), row.get(2), row.get(3)]))
+            .collect()
+    });
+    let known = table.iter().rev().find(|(from, _)| *from <= level);
+    known.map_or(0, |(_, fees)| fees[restored as usize])
+}
+
 /// The seconds between two lines with the megaphone `item` (`services/megaphones.tsv`); `None` for
 /// any other item.
 pub fn megaphone(item: u32) -> Option<u64> {

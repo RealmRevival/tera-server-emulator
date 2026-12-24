@@ -185,6 +185,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/pocket_filters.tsv` | Which filter of an extra pocket wants the items of a category (GF `PocketGetFilterInfo`) |
 | `services/pocket_tickets.tsv` | The items that open an extra pocket (GF `ItemData@combatItemType` `INC_POCKET`) |
 | `services/boards.tsv` | The NPCs that are notice boards, which board each of them shows (GF `BoardData`), and its name |
+| `services/healers.tsv` | The NPCs that give back HP, MP or both, and whether they do so for nothing (Inferred) |
+| `services/healer_fees.tsv` | What they take in copper, from which level on (Inferred) |
 | `services/guild_managers.tsv` | World NPCs whose menu founds a guild |
 | `services/skill_trainers.tsv` | World NPCs who teach skills, with a title in the client data or without |
 | `services/travel_menus.tsv` | NPCs that offer a teleport list, a camp list or Pegasus flights, and which one. NPCs whose list is unknown are left out, and so is `72:1450`: the events of its dungeon (9028) wait for monsters that the client data lacks |

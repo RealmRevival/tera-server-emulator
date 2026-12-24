@@ -380,7 +380,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] On desktop: open a pocket with ticket 99207 and see 16 slots; set its filter and pick up a fish; fill the bag and pick something up; wear gear and hand over a quest item out of a pocket; finish quest 2950 and find one more pocket.
 - [ ] On desktop: a gear set in the window of the character, with a full bag too; the name of the pocket; the trade log of the menu and the enchantment of an item in it.
 - [ ] On desktop: delete a character of level 40 or more, see the time that is left, take it back, and delete one below level 40.
-- [ ] NPCs that heal for money (`S_VILLAGER_BUFF_INFO`, `C_BUY_VILLAGER_BUFF`): over 20 stand in the world, at dungeons above all; their prices are missing.
+- [ ] NPCs that heal, on desktop: the entries and the price at the healer of Highwatch (183:2016). Then the meaning of the fields of the client's own window (`S_VILLAGER_BUFF_INFO`).
 - [ ] On desktop: the notice board of Highwatch (183:1049), reading, writing and a second message on the same day.
 - [ ] Haggling with two clients: the button in the list of offers, the lines "Negotiate" and "Refuse" in the seller's chat, the question to the buyer, a new price, both yes, and the item and the money at the broker.
 - [ ] With two clients: `/make`, `/chat`, `/password` and `/chatkick`, a private channel through a teleport, busy and offline in the friends window, blocking and unblocking, a megaphone (item 200861), and an application to a listed party that waits longer than 20 seconds.

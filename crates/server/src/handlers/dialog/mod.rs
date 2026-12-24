@@ -6,6 +6,7 @@ mod conversation;
 pub use conversation::dispatch;
 mod quest_dialog;
 use quest_dialog::{dialog_reward, ends_here, open_offer, open_story, turn_in};
+mod healers;
 mod journeys;
 mod menu;
 use menu::{
@@ -103,6 +104,10 @@ enum Choice {
     /// A notice board with this number.
     Board(i32),
     SkillTrainer,
+    /// What a healer restores; the next page names the price.
+    Heal(tera_assets::Restored),
+    /// The price of a healer.
+    PayHealer(tera_assets::Restored),
     FoundGuild,
     ViewOffer(i32),
     Accept(i32),

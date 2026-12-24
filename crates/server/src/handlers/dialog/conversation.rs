@@ -290,6 +290,13 @@ pub async fn dispatch(
                 Choice::Broker => frames.extend(broker::open(visit)?),
                 Choice::Board(board) => frames.push(crate::handlers::boards::open(visit, board)?),
                 Choice::SkillTrainer => frames.extend(training::open(visit)?),
+                Choice::Heal(restored) => return healers::ask(visit, dialog, restored),
+                Choice::PayHealer(restored) => {
+                    frames.extend(
+                        healers::pay(db.clone(), catalog.clone(), visit, dialog.npc, restored)
+                            .await?,
+                    );
+                }
                 Choice::FoundGuild => {
                     frames.push(
                         S_NPC_MENU_SELECT {

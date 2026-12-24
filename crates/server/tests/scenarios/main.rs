@@ -76,6 +76,7 @@ mod guardian;
 mod guild_wars;
 mod guilds;
 mod haggling;
+mod healers;
 mod healing;
 mod held_monsters;
 mod inventory;

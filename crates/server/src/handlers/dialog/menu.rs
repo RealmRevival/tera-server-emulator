@@ -91,6 +91,9 @@ pub(super) mod labels {
     pub const TELEPORT: &str = "@npc:19";
     pub const CAMP: &str = "@npc:23";
     pub const GUILD_BANK: &str = "@npc:35";
+    pub const HEAL_HP: &str = "@npc:37";
+    pub const HEAL_MP: &str = "@npc:38";
+    pub const HEAL_BOTH: &str = "@npc:39";
     pub const NEXT: &str = "@npc:1002";
     pub const ACCEPT: &str = "@quest:1";
 }

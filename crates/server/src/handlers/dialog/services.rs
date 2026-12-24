@@ -75,6 +75,7 @@ pub(super) fn push_source_entries(
             choices.push(Choice::Board(board));
             buttons.push(button(name, choices.len() as u32, OPTION_BUTTON));
         }
+        healers::push_entries(contact, choices, buttons);
         if tera_assets::teaches_skills(zone, template) && choices.len() < 5 {
             choices.push(Choice::SkillTrainer);
             buttons.push(button(

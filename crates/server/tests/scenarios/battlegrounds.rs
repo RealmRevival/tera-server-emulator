@@ -642,6 +642,11 @@ async fn whoever_stands_still_for_a_whole_round_has_deserted() {
 #[tokio::test]
 async fn small_matches_against_the_same_player_pay_three_times_a_day() {
     let world = setup().host(2).await;
+    // The matches take a quarter of an hour, so none may begin on the next day.
+    {
+        let clock = world.db.lock().clock();
+        clock.set(clock.now() / 86_400 * 86_400 + 43_200);
+    }
     let (mut alice, mut boris) = (world.alice().await, world.boris().await);
     for number in 1..=4 {
         pair_up(&mut alice, &mut boris).await;
