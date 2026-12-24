@@ -329,6 +329,13 @@ impl JournalTask {
             .flatten()
     }
 
+    /// Whether the task is a delivery of `item`. One that names no item asks for all it takes.
+    pub fn demands(&self, item: u32) -> bool {
+        let asks = |id: u32| self.objectives.iter().any(|goal| goal.item_id == id);
+        self.kind() == TaskKind::DeliverItem
+            && (asks(item) || self.objectives.iter().all(|goal| goal.item_id == 0))
+    }
+
     /// Items a hunt-and-deliver task collects before its delivery.
     pub fn collect_target(&self) -> i32 {
         self.objectives

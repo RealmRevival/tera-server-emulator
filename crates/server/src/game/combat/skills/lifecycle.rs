@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
+use tera_datacenter::LAST_STAGE_HOLD_MS;
 
 pub(in crate::game::combat) async fn handle_release_press_skill(
     db: Database,
@@ -56,6 +57,8 @@ pub(in crate::game::combat) async fn handle_release_press_skill(
             .map(|tier| player_skill_id + 10 + tier)
             .find(|&id| catalog.combat.player_skill(template_id, id).is_some());
         if let Some(release_id) = release_skill_id {
+            let full = info.max_charge_ms.saturating_sub(LAST_STAGE_HOLD_MS);
+            visit.combat.charged = (held_ms as f32 / full.max(1) as f32).min(1.0);
             let cancel_charge = S_ACTION_END {
                 GameId: visit.game_id(),
                 X: xyz[0],

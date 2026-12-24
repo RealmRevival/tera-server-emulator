@@ -89,6 +89,17 @@ pub fn pays_on_entry(continent_id: i32) -> bool {
         .contains(&continent_id)
 }
 
+/// The Vanguard requests of festivals, which are not handed out, with the festival their text
+/// names (`services/festival_requests.tsv`).
+pub fn festival_requests() -> &'static HashMap<i32, &'static str> {
+    static TABLE: OnceLock<HashMap<i32, &'static str>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::FESTIVAL_REQUESTS)
+            .map(|row| (row.get(0), row.text(1)))
+            .collect()
+    })
+}
+
 /// The adventure coins an item gives whose use plays the skill `skill`
 /// (`services/adventure_coin_items.tsv`).
 pub fn adventure_coin_skill(skill: i32) -> Option<i32> {

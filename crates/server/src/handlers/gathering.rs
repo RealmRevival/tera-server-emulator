@@ -773,7 +773,9 @@ async fn finish_shared(
         let (sin, cos) = (index as f32 * 1.8).sin_cos();
         let [x, y, z] = node.xyz;
         let at = [x + 24.0 * cos, y + 24.0 * sin, z];
-        let drop = npcs.lock().gm_drop(space, at, (&owners, &name), goods)?;
+        let drop = npcs
+            .lock()
+            .place_drop(space, at, (&owners, &name), goods, 0)?;
         visit.broadcast_space_except(&drop);
         frames.push(drop);
     }

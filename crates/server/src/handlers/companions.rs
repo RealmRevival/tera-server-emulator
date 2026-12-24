@@ -613,6 +613,8 @@ async fn look(
         let refused = &visit.outing.refused;
         let wanted = |drop: &LootDrop| {
             (!gold_only || drop.item_id == GOLD_ITEM_ID)
+                // A mote would work on the owner at once, who may want it later or for a friend.
+                && catalog.items.pickup_effect(drop.item_id).is_none()
                 && refused.iter().all(|&(id, _)| id != drop.game_id)
         };
         let owner = (visit.character().Id, stands, range);

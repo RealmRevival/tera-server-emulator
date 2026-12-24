@@ -1377,6 +1377,8 @@ pub(in crate::game::combat) async fn play_skill(
         }
     }
 
+    motes::schedule(visit, player_skill_id, (action_id, speed), now_stage);
+
     // Traps, rains and other projectiles the skill puts down strike on their own.
     let puts_down = skill_info.as_ref().is_some_and(|skill| {
         !cast.held_input && skill.placements.iter().any(|placement| !placement.at_end)

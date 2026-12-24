@@ -17,6 +17,12 @@ const LATER: i32 = 800031;
 const CLOSED: i32 = 98311;
 /// Asks for ten fish, from level 65 on.
 const FISH: i32 = 98351;
+/// Asks for two plants, another one for plants that grow nowhere, and one of a festival.
+const PLANTS: i32 = 98359;
+const NO_PLANTS: i32 = 98360;
+const FESTIVAL: i32 = 7001;
+const PLANT: i32 = 815;
+const SHELL: u32 = 46_734;
 /// The item level [`HUNT`] asks for. A sword alone gives 115, nothing at all 0.
 const ITEM_LEVEL: f32 = 50.0;
 const SWORD: i32 = 30_000;
@@ -61,6 +67,27 @@ const QUESTS: &str = r#"[
         {"Id":1,"NextId":2,"Kind":25,"Objectives":[{"RequiredCount":10}]},
         {"Id":2,"Kind":1,"Objectives":[
             {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":1}]}]},
+    {"QuestId":98359,"IsMission":false,"Title":"Gathering at Exodor Fishery","Tasks":[
+        {"Id":1,"NextId":2,"Kind":5,"Objectives":[
+            {"RequiredCount":2,"CollectionId":815,"ItemId":46734}],
+            "GrantedItems":[{"ItemId":46734,"Amount":2}]},
+        {"Id":2,"Kind":7,"Objectives":[
+            {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":2,"ItemId":46734}],
+            "ConsumedItems":[{"ItemId":46734,"Amount":2}]}]},
+    {"QuestId":98360,"IsMission":false,"Title":"Collect Taproots","Tasks":[
+        {"Id":1,"NextId":2,"Kind":5,"Objectives":[
+            {"RequiredCount":2,"CollectionId":52,"ItemId":71425}],
+            "GrantedItems":[{"ItemId":71425,"Amount":2}]},
+        {"Id":2,"Kind":7,"Objectives":[
+            {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":2,"ItemId":71425}],
+            "ConsumedItems":[{"ItemId":71425,"Amount":2}]}]},
+    {"QuestId":7001,"IsMission":false,"Title":"Collect Sarberries","Tasks":[
+        {"Id":1,"NextId":2,"Kind":5,"Objectives":[
+            {"RequiredCount":2,"CollectionId":815,"ItemId":46734}],
+            "GrantedItems":[{"ItemId":46734,"Amount":2}]},
+        {"Id":2,"Kind":7,"Objectives":[
+            {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":2,"ItemId":46734}],
+            "ConsumedItems":[{"ItemId":46734,"Amount":2}]}]},
     {"QuestId":800050,"IsMission":false,"Title":"Win in Kumas Royale","Tasks":[
         {"Id":1,"NextId":2,"Kind":0},
         {"Id":2,"Kind":1,"Objectives":[
@@ -96,6 +123,9 @@ fn vanguard() -> String {
         request(800050, 800050, true, [20, 25, 0], less),
         request(CLOSED, CLOSED, true, [20, 25, 0], less),
         request(FISH, FISH, true, [65, 0, 0], less),
+        request(PLANTS, PLANTS, true, [50, 59, 0], less),
+        request(NO_PLANTS, NO_PLANTS, true, [50, 59, 0], less),
+        request(FESTIVAL, FESTIVAL, true, [50, 59, 0], less),
     ]
     .join(",");
     let letter = |title| format!(r#"{{"Sender":"Vanguard Request","Title":"{title}","Body":""}}"#);
@@ -144,6 +174,14 @@ impl World {
             put(&temp, name, text);
         };
         write("quests.json", QUESTS);
+        write(
+            "quest_collections.json",
+            &format!(
+                r#"[{{"TemplateId":{PLANT},"Locations":[
+                    {{"ZoneId":5,"X":16270.0,"Y":1253.0,"Z":-4410.0}},
+                    {{"ZoneId":5,"X":16280.0,"Y":1253.0,"Z":-4410.0}}]}}]"#
+            ),
+        );
         write(
             "reputations.json",
             r#"[{"Id":609,"Group":3,"Grade":6,"MostPoints":20000}]"#,
@@ -561,6 +599,51 @@ async fn a_request_for_fish_is_handed_out() {
     let world = World::new([65, 20], &[], 1).await;
     let (mut alice, _) = world.alice().await;
     assert_eq!(entries(&window(&mut alice).await), [(FISH, 0, 10, false)]);
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+/// The report hands over what was gathered, or what is left of it. Nobody asks for plants that
+/// grow nowhere, nor for those of a festival.
+#[tokio::test]
+async fn a_request_for_plants_takes_them_with_the_report() {
+    let world = World::new([50, 20], &[], 1).await;
+    let (mut alice, frames) = world.alice().await;
+    assert_eq!(entries(&window(&mut alice).await), [(PLANTS, 0, 2, false)]);
+    let plants: Vec<S_SPAWN_COLLECTION> = all(&frames);
+    assert_eq!(plants.len(), 2);
+    for (picked, plant) in (1..).zip(plants) {
+        assert!(report(&mut alice, PLANTS).await.is_empty(), "not yet");
+        let pick = C_COLLECTION_PICKSTART {
+            GameId: plant.GameId,
+        };
+        alice.send(pick).await;
+        assert_eq!(alice.receive_next::<S_COLLECTION_PICKEND>().await.Type, 3);
+        let shown = alice.receive_next::<S_EVENT_QUEST_SUMMARY>().await;
+        assert_eq!((shown.Counts[0].Count, shown.Ready), (picked, picked == 2));
+    }
+    alice.frames_so_far().await;
+    assert_eq!(world.copies(1, SHELL), 2);
+    // One is thrown away, which keeps nobody from reporting.
+    let bag = world.db.lock().items(1, Container::Inventory).unwrap();
+    let shells = bag.iter().find(|held| held.template == SHELL).unwrap();
+    let away = C_DEL_ITEM {
+        Slot: shells.position.slot,
+        Amount: 1,
+        ..Default::default()
+    };
+    alice.send(away).await;
+    alice.receive_next::<S_ITEMLIST>().await;
+    alice.frames_so_far().await;
+    assert_eq!(world.copies(1, SHELL), 1);
+    let before = world.money(1);
+    // Two reports at once pay once.
+    for _ in 0..2 {
+        alice.send(C_COMPLETE_DAILY_EVENT { Request: PLANTS }).await;
+    }
+    let paid = alice.frames_so_far().await;
+    assert_eq!(all::<S_REMOVE_EVENT_MATCHING_QUEST>(&paid).len(), 1);
+    assert_eq!((world.copies(1, SHELL), world.money(1)), (0, before + 100));
     drop(alice);
     world.server.await.unwrap();
 }

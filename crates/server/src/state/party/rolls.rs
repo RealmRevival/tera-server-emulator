@@ -415,7 +415,9 @@ mod tests {
                 players: vec![1, 2, 3],
                 party: None,
             },
+            owner_name: String::new(),
             owner_game_id: 1,
+            source: 0,
             reserved_until: now,
             expires_at: now,
         }

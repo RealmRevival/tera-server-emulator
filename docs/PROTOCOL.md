@@ -391,7 +391,7 @@ After a refusal the server sends the state again, because the client has switche
 
 ## Monster loot and periodic abnormalities (2026-12-11)
 
-- A kill spawns one `S_SPAWN_DROPITEM` per bag that rolls, using the configured loot bag chance, item weight and amount range. An `IMMEDIATE` drop answers `C_TRY_LOOT_DROPITEM` with `S_LOOT_DROPITEM` and `S_DESPAWN_DROPITEM`, then `S_ABNORMALITY_BEGIN` for its linked skill's abnormality; it sends no loot popup and no inventory update.
+- A kill spawns one `S_SPAWN_DROPITEM` per bag that rolls, using the configured loot bag chance, item weight and amount range. An `IMMEDIATE` drop answers `C_TRY_LOOT_DROPITEM` with `S_LOOT_DROPITEM` and `S_DESPAWN_DROPITEM`, then `S_ABNORMALITY_BEGIN` for its linked skill's abnormality; it sends no loot popup and no inventory update. `Expiry` is the time in ms that the drop is still kept for its owners, and `Explode` lets it fall. Whoever loads the map later gets the drops lying there without `Explode` and with the time that is left.
 - A periodic abnormality effect sends `S_CREATURE_CHANGE_HP` or `S_PLAYER_CHANGE_MP` (`Type` 1) on each tick, starting one interval after `S_ABNORMALITY_BEGIN` and including a tick at the end time, before `S_ABNORMALITY_END`. There is no shared one-second beat between abnormalities. `AbnormalityEffect@method` 3 is a fraction of the maximum, others a flat amount, and `tickInterval` is in seconds; 0 ticks every second (mote abnormalities `1610`, `1630`, `2000`, `2010` and `2020`).
 
 ## Party quest sharing (2026-12-08)

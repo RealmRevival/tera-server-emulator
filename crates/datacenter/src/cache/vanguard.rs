@@ -168,7 +168,10 @@ impl RuntimeCatalog {
     }
 
     /// The requests a player can finish here. Held back are, whatever their kind,
-    /// - those with a task the server does not have (battlegrounds, festivals),
+    /// - those with a task the server does not have (battlegrounds, missions of the Guardian
+    ///   Legion),
+    /// - those for plants that grow nowhere a player gets to,
+    /// - those of festivals, which nobody ends (`services/festival_requests.tsv`),
     /// - hunts for monsters that nobody can meet, standing there or brought by an event, or only
     ///   where no journey leads
     ///   ([`RuntimeCatalog::reachable_continents`]); an entrance opens them.
@@ -186,15 +189,16 @@ impl RuntimeCatalog {
                     spawned.entry(npc).or_default().insert(continent);
                 }
             }
-            // The request itself brings its holder to its places.
-            let met = |request: &VanguardRequest, npc: QuestNpc| {
-                let leads = |to| request.places.iter().any(|place| place.zone_id == to);
-                let mut stands = spawned.get(&npc).into_iter().flatten();
-                stands.any(|&at| reachable.contains(&at) || leads(at))
-            };
+            let festivals = tera_assets::festival_requests();
             let requests = self.vanguard.requests.iter().enumerate();
             requests
-                .filter(|(_, request)| self.can_be_done(request, &met))
+                .filter(|(_, request)| !festivals.contains_key(&request.id))
+                .filter(|(_, request)| {
+                    // The request itself brings its holder to its places.
+                    let leads = |to| request.places.iter().any(|place| place.zone_id == to);
+                    let open = |at: i32| reachable.contains(&at) || leads(at);
+                    self.can_be_done(request, &spawned, &open)
+                })
                 .map(|(place, _)| place)
                 .collect()
         });
@@ -225,12 +229,13 @@ impl RuntimeCatalog {
         wanted.get(&npc).copied()
     }
 
-    /// Whether every objective is a hunt for a monster that players can meet for the request, or
-    /// asks for fish.
+    /// Whether every objective is a hunt for a monster that is `spawned` on an `open` map, asks
+    /// for plants that grow on one, or for fish.
     fn can_be_done(
         &self,
         request: &VanguardRequest,
-        met: &impl Fn(&VanguardRequest, QuestNpc) -> bool,
+        spawned: &HashMap<QuestNpc, HashSet<i32>>,
+        open: &impl Fn(i32) -> bool,
     ) -> bool {
         let Some(quest) = self.quest(request.quest_id) else {
             return false;
@@ -238,11 +243,21 @@ impl RuntimeCatalog {
         let Some((report, work)) = quest.tasks().split_last() else {
             return false;
         };
-        // Every request ends with a report in the window, a visit to an NPC that is nowhere.
+        let met = |npc| spawned.get(&npc).into_iter().flatten().any(|&at| open(at));
+        let grows = |id| {
+            let mut places = self.quest_collection(id).iter();
+            places.any(|place| open(place.zone_id))
+        };
+        // Every request ends with a report in the window: a visit to an NPC that is nowhere, or
+        // a delivery to it of what was gathered.
         !work.is_empty()
-            && report.kind() == TaskKind::VisitNpc
+            && matches!(report.kind(), TaskKind::VisitNpc | TaskKind::DeliverItem)
             && work.iter().all(|task| match task.kind() {
-                TaskKind::Kill => task.target_npcs().any(|npc| met(request, npc)),
+                TaskKind::Kill => task.target_npcs().any(met),
+                TaskKind::Gather => {
+                    let mut plants = task.collection_ids().peekable();
+                    plants.peek().is_some() && plants.all(grows)
+                }
                 TaskKind::Fish => true,
                 _ => false,
             })
@@ -286,6 +301,21 @@ mod tests {
         assert!(closed.contains(&800050), "a battleground");
         assert!(closed.contains(&2330), "its monsters stand nowhere");
         assert!(!closed.contains(&98351), "fish");
+        assert!(!closed.contains(&98359), "shells of Exodor");
+        // A wrong number in the table would hold back nothing, or something else.
+        for (request, festival) in tera_assets::festival_requests() {
+            let known = rules.request(*request).expect("a request of a festival");
+            let quest = catalog.quest(known.quest_id).unwrap();
+            assert_eq!(quest.tasks()[0].kind(), TaskKind::Gather, "{festival}");
+            assert!(closed.contains(request), "{request}: {festival}");
+        }
+        assert!(
+            catalog.quest_collection(52).is_empty(),
+            "taproots grow nowhere"
+        );
+        // What the open one collects is worth nothing to anybody else.
+        assert_eq!(catalog.merchant_pays(46_734, None).unwrap_or(0), 0);
+        assert!(!catalog.items.is_tradable(46_734));
         // Pit of Petrax has an entrance, but asks for level 99.
         assert!(closed.contains(&98321) && closed.contains(&98322));
         // Hunts of the kind `Field` in the dungeon Echoes of Aranea, and a training camp.

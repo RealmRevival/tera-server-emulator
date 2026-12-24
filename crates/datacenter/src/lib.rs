@@ -45,12 +45,13 @@ pub use cache::{EpEffect, EpLevel, EpOwner, EpPage, EpPerk, EpPerkLevel, EpSyste
 pub use combat::{
     AbnormalityLanding, AreaHpChange, AreaReaction, AreasAt, BodyReaction, Burst, ChargeStage,
     CombatCatalog, ConfiguredNpcRule, ConfiguredSpawn, DamageType, FriendlyArea, FriendlySide,
-    FriendlyStrike, GivenAbnormality, HitCylinder, LootRule, NpcAggroRule, NpcAttackFallbacks,
-    NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcGift, NpcLaunch, NpcLootBag, NpcLootItem,
-    NpcProjectile, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate, OwnSide, OwnSideChange,
-    PUSHED_MOTION, PassiveTarget, PlayerSkill, ProjectileSpec, Push, SelfAbnormality, SkillAnimSeq,
-    SkillArea, SkillConnection, SkillDash, SkillDefence, SkillImpact, SkillLaunch, SkillPlacement,
-    Spread, StaminaDrain, SummonCommand, TargetAbnormality, TargetingCost, TypeFactors,
+    FriendlyStrike, GivenAbnormality, HitCylinder, LAST_STAGE_HOLD_MS, LootRule, NpcAggroRule,
+    NpcAttackFallbacks, NpcAttackPhase, NpcAttackSkill, NpcBehaviorRule, NpcGift, NpcLaunch,
+    NpcLootBag, NpcLootItem, NpcProjectile, NpcRandomMove, NpcSize, NpcSpawn, NpcTemplate, OwnSide,
+    OwnSideChange, PUSHED_MOTION, PassiveTarget, PlayerSkill, ProjectileSpec, Push,
+    SelfAbnormality, SkillAnimSeq, SkillArea, SkillConnection, SkillDash, SkillDefence,
+    SkillImpact, SkillLaunch, SkillPlacement, Spread, StaminaDrain, SummonCommand,
+    TargetAbnormality, TargetingCost, TypeFactors,
 };
 pub use combat_ai::{
     CategoryUse, Compare, NpcAiAction, NpcAiAttack, NpcAiCondition, NpcAiCut, NpcAiMove,

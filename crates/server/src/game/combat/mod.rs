@@ -54,6 +54,7 @@ mod edge;
 mod elements;
 mod hits;
 pub(crate) mod loot;
+mod motes;
 mod placed;
 mod revive;
 mod runemarks;
@@ -120,6 +121,10 @@ pub struct CombatState {
     pending_self_buffs: Vec<(u32, u32, tokio::time::Instant)>,
     /// Summons of the active skill waiting for their targeting time: (action, skill, due).
     pending_summons: Vec<(u32, u32, tokio::time::Instant)>,
+    /// Motes of the active skill waiting for their time.
+    motes: Vec<motes::Pending>,
+    /// How far the charge that was let go last had come, from 0 to 1.
+    charged: f32,
     /// The scroll the running cast reads, with its action and the time it takes effect.
     reading: Option<(u32, tokio::time::Instant, Reading)>,
     /// HP paid by the last cast that costs a share of it; its summon takes it over.
@@ -651,6 +656,7 @@ impl CombatState {
             self.placed_deadline(),
             self.pending_self_buffs.iter().map(|&(_, _, due)| due).min(),
             self.pending_summons.iter().map(|&(_, _, due)| due).min(),
+            self.motes.iter().map(|mote| mote.at).min(),
             self.reading.as_ref().map(|&(_, due, _)| due),
             self.stamina_due,
             self.stamina_changed.then(tokio::time::Instant::now),

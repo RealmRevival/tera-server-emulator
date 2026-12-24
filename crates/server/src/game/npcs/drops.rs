@@ -1,6 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
 
+impl LootDrop {
+    /// How a client sees it: with the time its owners still have it for themselves, and `falling`
+    /// or lying there already.
+    fn spawn_packet(&self, now: Instant, falling: bool) -> S_SPAWN_DROPITEM {
+        let owners = self.owners.players.iter().map(|&owner| DropItemOwner {
+            PlayerId: owner as u32,
+        });
+        S_SPAWN_DROPITEM {
+            Owners: owners.collect(),
+            OwnerName: self.owner_name.clone(),
+            GameId: self.game_id,
+            X: self.xyz[0],
+            Y: self.xyz[1],
+            Z: self.xyz[2],
+            Item: self.item_id,
+            Amount: self.amount,
+            Expiry: self
+                .reserved_until
+                .saturating_duration_since(now)
+                .as_millis() as i32,
+            Explode: falling,
+            Source: self.source,
+            ..Default::default()
+        }
+    }
+}
+
 impl NpcRegistry {
     pub fn spawn_loot(
         &mut self,
@@ -11,9 +38,9 @@ impl NpcRegistry {
         killer_name: &str,
         template: &NpcTemplate,
     ) -> io::Result<Vec<Vec<u8>>> {
-        let Some(&killer_char_id) = owners.players.first() else {
+        if owners.players.is_empty() {
             return Ok(Vec::new());
-        };
+        }
         let mut to_spawn: Vec<(u32, i32, [f32; 3])> = Vec::new();
         if let Some(rules) = &template.loot {
             for rule in rules {
@@ -41,100 +68,54 @@ impl NpcRegistry {
                 to_spawn.push((item_id, amount, offset));
             }
         }
-        let now = Instant::now();
-        let owner_gid = game_id(killer_char_id);
-        let mut frames = Vec::with_capacity(to_spawn.len());
-        for (item_id, amount, pos) in to_spawn {
-            let drop_id = NEXT_DROP_ID.fetch_add(1, Ordering::Relaxed);
-            self.drops.insert(
-                drop_id,
-                LootDrop {
-                    game_id: drop_id,
-                    space,
-                    item_id,
-                    amount,
-                    xyz: pos,
-                    owners: owners.clone(),
-                    owner_game_id: owner_gid,
-                    reserved_until: now + Duration::from_secs_f64(constant("loot_ownership_sec")),
-                    expires_at: now + Duration::from_secs_f64(constant("loot_despawn_sec")),
-                },
-            );
-            frames.push(
-                S_SPAWN_DROPITEM {
-                    Owners: owners
-                        .players
-                        .iter()
-                        .map(|&owner| DropItemOwner {
-                            PlayerId: owner as u32,
-                        })
-                        .collect(),
-                    OwnerName: killer_name.to_string(),
-                    GameId: drop_id,
-                    X: pos[0],
-                    Y: pos[1],
-                    Z: pos[2],
-                    Item: item_id,
-                    Amount: amount,
-                    Expiry: 60_000,
-                    Explode: true,
-                    Source: source_npc,
-                    ..Default::default()
-                }
-                .encode()?,
-            );
-        }
-        Ok(frames)
+        to_spawn
+            .into_iter()
+            .map(|(item_id, amount, place)| {
+                let whose = (owners, killer_name);
+                self.place_drop(space, place, whose, (item_id, amount), source_npc)
+            })
+            .collect()
     }
 
-    /// Places `amount` of `item` on the ground at `xyz` as a drop of `owners` (`dropitem`);
-    /// returns the spawn frame for the space.
-    pub fn gm_drop(
+    /// Places `amount` of `item` on the ground at `xyz` as a drop of `owners`, let fall by the
+    /// creature `source` (0 for none); returns the spawn frame for the space.
+    pub fn place_drop(
         &mut self,
         space: WorldSpace,
         xyz: [f32; 3],
         (owners, owner_name): (&DropOwners, &str),
         (item_id, amount): (u32, i32),
+        source: u64,
     ) -> io::Result<Vec<u8>> {
         let Some(&owner) = owners.players.first() else {
             return Err(io::ErrorKind::InvalidInput.into());
         };
         let now = Instant::now();
-        let drop_id = NEXT_DROP_ID.fetch_add(1, Ordering::Relaxed);
-        self.drops.insert(
-            drop_id,
-            LootDrop {
-                game_id: drop_id,
-                space,
-                item_id,
-                amount,
-                xyz,
-                owners: owners.clone(),
-                owner_game_id: game_id(owner),
-                reserved_until: now + Duration::from_secs_f64(constant("loot_ownership_sec")),
-                expires_at: now + Duration::from_secs_f64(constant("loot_despawn_sec")),
-            },
-        );
-        S_SPAWN_DROPITEM {
-            Owners: owners
-                .players
-                .iter()
-                .map(|&owner| DropItemOwner {
-                    PlayerId: owner as u32,
-                })
-                .collect(),
-            OwnerName: owner_name.to_string(),
-            GameId: drop_id,
-            X: xyz[0],
-            Y: xyz[1],
-            Z: xyz[2],
-            Item: item_id,
-            Amount: amount,
-            Expiry: 60_000,
-            Explode: true,
-            ..Default::default()
-        }
-        .encode()
+        let drop = LootDrop {
+            game_id: NEXT_DROP_ID.fetch_add(1, Ordering::Relaxed),
+            space,
+            item_id,
+            amount,
+            xyz,
+            owners: owners.clone(),
+            owner_name: owner_name.to_string(),
+            owner_game_id: game_id(owner),
+            source,
+            reserved_until: now + Duration::from_secs_f64(constant("loot_ownership_sec")),
+            expires_at: now + Duration::from_secs_f64(constant("loot_despawn_sec")),
+        };
+        let frame = drop.spawn_packet(now, true).encode();
+        self.drops.insert(drop.game_id, drop);
+        frame
+    }
+
+    /// The drops lying in `space`, for a player who has just come.
+    pub fn drops_in(&self, space: WorldSpace) -> io::Result<Vec<Vec<u8>>> {
+        let now = Instant::now();
+        let there = self.drops.values().filter(|drop| drop.space == space);
+        there
+            .map(|drop| drop.spawn_packet(now, false).encode())
+            .collect()
     }
 
     pub fn claim_drop(

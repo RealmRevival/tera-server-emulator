@@ -394,11 +394,12 @@ pub(super) async fn run(
             let name = visit.character().Name.clone();
             // The party's looting rule shares it like the drop of a kill.
             let owners = visit.drop_owners();
-            let frame = ctx.npcs.lock().gm_drop(
+            let frame = ctx.npcs.lock().place_drop(
                 visit.world_space(),
                 [xyz[0] + 30.0, xyz[1], xyz[2]],
                 (&owners, &name),
                 (item, amount),
+                0,
             )?;
             visit.broadcast_space_except(&frame);
             Ok(Outcome::done(

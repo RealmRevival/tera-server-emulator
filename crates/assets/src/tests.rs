@@ -286,6 +286,24 @@ fn bosses_drop_what_the_texts_name_their_dungeon_for() {
     assert_eq!(lotus.buy_price, 9_345_795);
 }
 
+/// Each request of a festival is held back together with the one that takes its place after the
+/// day's limit. Whether the client has them needs its data: `cache/vanguard.rs` in the datacenter
+/// crate looks.
+#[test]
+fn festivals_hold_back_both_requests_of_a_kind() {
+    let requests = festival_requests();
+    assert_eq!(requests.len(), 8);
+    for (id, festival) in requests {
+        let twin = if *id < 90_000 {
+            id + 90_000
+        } else {
+            id - 90_000
+        };
+        assert_eq!(requests.get(&twin), Some(festival), "{id}");
+        assert!(!festival.is_empty());
+    }
+}
+
 /// Mythical Frost Flower is crafted: the smith of Highwatch sells what it takes, at the prices of
 /// the client, and each song buys one of four boxes.
 #[test]
@@ -1084,4 +1102,18 @@ fn every_block_of_the_brawler_can_be_perfect_and_counter_stops_no_player() {
 
     assert_eq!(crate::strike_back_allowance(3026, 1000), 400.0);
     assert_eq!(crate::strike_back_allowance(3026, 2), 0.0);
+}
+
+#[test]
+fn every_rank_of_both_mote_skills_makes_its_own_item() {
+    const MYSTIC: u32 = 10_108;
+    let item = |skill| crate::mote(MYSTIC, skill).map(|mote| mote.item_id);
+    assert_eq!([180_110, 181_110].map(item), [Some(8_008), Some(8_018)]);
+    assert_eq!([220_110, 220_210].map(item), [Some(8_023); 2]);
+    assert_eq!(item(180_100), None, "the charge itself makes none");
+    assert_eq!(crate::mote(10_107, 180_110), None, "another class");
+    // Taking Arun's Vitae removes debuffs up to level 30, Arun's Tears none.
+    let cleanses = |skill| crate::cleanse(crate::COMMON_TEMPLATE, skill, -1);
+    assert_eq!(cleanses(61_181_100).unwrap().level, Some(30));
+    assert_eq!(cleanses(61_190_100), None);
 }

@@ -328,7 +328,7 @@ fn put_down(
     Ok(())
 }
 
-fn ahead(xyz: [f32; 3], heading: i16, distance: f32) -> [f32; 3] {
+pub(super) fn ahead(xyz: [f32; 3], heading: i16, distance: f32) -> [f32; 3] {
     let angle = f32::from(heading) * (std::f32::consts::PI / 32_768.0);
     [
         xyz[0] + angle.cos() * distance,

@@ -640,7 +640,10 @@ pub struct LootDrop {
     pub xyz: [f32; 3],
     /// Who may pick the drop up before its reservation ends, and the party rule that shares it.
     pub owners: DropOwners,
+    pub owner_name: String,
     pub owner_game_id: u64,
+    /// The creature that let it fall, or 0.
+    pub source: u64,
     pub reserved_until: Instant,
     pub expires_at: Instant,
 }

@@ -191,7 +191,8 @@ impl Directory {
                 Pickup::Stays(drop, Some("SMT_LOOT_ITEM_NO_PERMISSION"))
             });
         }
-        if items.is_quest_item(drop.item_id) {
+        // A mote works on whoever takes it, and in a fight too.
+        if items.is_quest_item(drop.item_id) || items.pickup_effect(drop.item_id).is_some() {
             return Ok(Pickup::Take(drop));
         }
         let near: Vec<&Player> = self.groups[&group]
@@ -219,9 +220,6 @@ impl Directory {
                 let gained = WorkEvent::PolishingExp(gives.of(drop.amount));
                 let _ = member.work_mailbox.try_send(gained);
             }
-            return Ok(Pickup::Take(drop));
-        }
-        if items.pickup_effect(drop.item_id).is_some() {
             return Ok(Pickup::Take(drop));
         }
         let receiver = match share_of(&rule, items, drop.item_id) {
@@ -419,7 +417,9 @@ mod tests {
             amount: 3,
             xyz: [0.0; 3],
             owners: parties.drop_owners(1, &[1, 2, 3]),
+            owner_name: String::new(),
             owner_game_id: 1,
+            source: 0,
             reserved_until: Instant::now() + std::time::Duration::from_secs(60),
             expires_at: Instant::now(),
         };
@@ -431,6 +431,46 @@ mod tests {
             _ => 0,
         });
         assert_eq!(got.collect::<Vec<_>>(), [0, 3 * gives.exp, 0]);
+    }
+
+    #[test]
+    fn whoever_takes_a_mote_has_it_in_a_fight_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let mote = r#"[{"TemplateId":8008,"Name":"Mote","Category":"combat","LinkSkillId":61180100,
+            "CombatItemType":"IMMEDIATE","VehicleId":0,"Abnormalities":[701500]}]"#;
+        std::fs::write(dir.path().join("item_use.json"), mote).unwrap();
+        let catalog = tera_datacenter::RuntimeCatalog::from_cache(dir.path()).unwrap();
+        let items = &catalog.items;
+        let mut online = Online::default();
+        let mut parties = Directory::default();
+        for id in 1..=3 {
+            let (mut player, ..) = crate::party::testing::player(id);
+            player.in_combat = true;
+            online.players.insert(id, player);
+        }
+        let [alice, boris, clara] = [1, 2, 3].map(|id| online.players[&id].clone());
+        parties.gm_make_party(alice, vec![boris, clara]).unwrap();
+        let mut owners = parties.drop_owners(1, &[1, 2, 3]);
+        owners.party.as_mut().unwrap().rule.NoCombat = true;
+        let drop = |item_id| LootDrop {
+            game_id: 9,
+            space: crate::npcs::WorldSpace::Shared(5),
+            item_id,
+            amount: 1,
+            xyz: [0.0; 3],
+            owners: owners.clone(),
+            owner_name: String::new(),
+            owner_game_id: 1,
+            source: 0,
+            reserved_until: Instant::now() + std::time::Duration::from_secs(45),
+            expires_at: Instant::now(),
+        };
+        let mut taken = |item| parties.pick_up(&online, items, 2, drop(item)).unwrap();
+        assert!(matches!(taken(8_008), Pickup::Take(_)));
+        assert!(
+            matches!(taken(5_000), Pickup::Stays(..)),
+            "other loot waits"
+        );
     }
 
     #[test]

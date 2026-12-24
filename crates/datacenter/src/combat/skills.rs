@@ -131,6 +131,9 @@ pub struct TargetingCost {
     pub until_ms: i32,
 }
 
+/// How much longer than its stages a charge may be held. GF does not ship it: an emulator choice.
+pub const LAST_STAGE_HOLD_MS: u32 = 5_000;
+
 /// A stage of a charge that helps the caster's side while it is held.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase", default)]

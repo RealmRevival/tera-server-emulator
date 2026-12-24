@@ -66,6 +66,7 @@ mod matching;
 mod merchant;
 mod monster_projectiles;
 mod monster_stats;
+mod motes;
 mod npc_ai;
 mod options;
 mod party;

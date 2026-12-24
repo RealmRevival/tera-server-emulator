@@ -462,6 +462,7 @@ async fn world_visit(
             replies.extend(crate::handlers::travel::pegasus::begin_stage(catalog, v)?);
         }
         replies.extend(npcs.lock().geo_spawns(v.world_space()));
+        replies.extend(npcs.lock().drops_in(v.world_space())?);
         replies.extend(work_objects::sync(db.clone(), catalog.clone(), v).await?);
         if v.first_entry {
             replies.extend(crate::handlers::guild::login(ctx, v.character().Id).await?);

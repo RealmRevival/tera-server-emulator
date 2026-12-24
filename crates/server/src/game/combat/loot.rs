@@ -2,6 +2,8 @@
 //! Loot pickup, kill rewards and kill objectives.
 
 use super::*;
+use tera_assets::COMMON_TEMPLATE;
+
 use crate::{online::KillShare, party::Pickup, world::KillScene};
 
 /// The popup for a new item that no monster dropped.
@@ -114,6 +116,13 @@ pub(crate) async fn take_drop(
     // enter the inventory.
     if let Some(effect) = catalog.items.pickup_effect(item_id).cloned() {
         let mut frames = visit.show_pickup(&drop)?;
+        if let Some(what) = catalog
+            .items
+            .link_skill(item_id)
+            .and_then(|skill| tera_assets::cleanse(COMMON_TEMPLATE, skill as u32, -1))
+        {
+            frames.extend(super::cleanse(visit, what)?);
+        }
         let mp_diff = effect.mp_for(visit.character().Class);
         if effect.hp_diff != 0 || mp_diff != 0 {
             let mut vitals = visit.vitals();

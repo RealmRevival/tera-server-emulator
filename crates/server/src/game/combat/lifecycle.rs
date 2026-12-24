@@ -150,6 +150,8 @@ pub async fn tick(
         }
     }
 
+    frames.extend(motes::tick(&npcs, visit, now)?);
+
     if let Some((action_id, _, reading)) = visit.combat.reading.take_if(|(_, due, _)| *due <= now)
         && visit.vitals().hp > 0
         && visit

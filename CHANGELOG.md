@@ -26,10 +26,13 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The page of a Vanguard request for a dungeon shows how often you have cleared it.
 - Pets and partners can be given a name and let go.
 - Pets and partners use potions for you and eat by themselves, as you set it in their windows.
+- The daily Vanguard request for shells from the fisheries of Exodor (level 70) is handed out.
+- Mystics make motes: Arun's Vitae heals whoever takes it and removes debuffs, Arun's Tears gives MP. The longer the key is held, the farther ahead the mote lies.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
 - About forty more quests begin by themselves as soon as the level or the quest before allows it, instead of waiting for their giver. The journal holds 30 ordinary quests; missions take no place in it.
+- A blow that a block can no longer pay for hurts and empties the resource, but no longer ends the block at once: a block that is held up lasts up to half a second longer, and a skill that blocks while it strikes goes on to its end.
 
 ### Fixed
 - Trainers open the window for learning skills.
@@ -41,11 +44,12 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Bosses without a pattern of their own, such as Hellen and Kethro, keep the enraged versions of their attacks for their rage.
 - Monsters no longer stand idle while their attacks rest: they strike a plain blow. Dungeons from level 20 to 29 become somewhat harder.
 - Skills that strike while they guard block attacks from the front, above all those of the Brawler: Counter, Ground Pounder, Counterpunch, Rampage and Growing Fury. A block right after the start is perfect, gives Rage and strikes back.
-- A blow that a block can no longer pay for hurts and empties the resource, but the block and the skill that blocks go on.
 - Guild invitations end after 14 days, or when whoever sent them may not invite any more.
 - Tooltips show up for items you do not own: loot under a roll, goods of the trade broker, links and rewards.
 - The places of windows, the tabs and colours of the chat and the display of buffs are kept until the next login.
 - A forged packet with lists can no longer fill the memory of the server.
+- Deliveries ask only for the goods themselves: "Cultists' Conspiracy" and four fishing missions can be finished.
+- Loot that lies on the ground is shown to players who arrive later.
 
 ## [0.6.0-alpha] - 2026-12-23
 

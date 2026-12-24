@@ -436,9 +436,9 @@ pub(super) fn ally_abnormalities(
     Ok(gifts)
 }
 
-/// How long a charge lasts before its shot goes off by itself: its stages, then five seconds
-/// more in the last one. GF does not ship how long the last stage may be held: an emulator
-/// choice. Zero for a skill without stages.
+/// How long a charge lasts before its shot goes off by itself: its stages, then
+/// [`LAST_STAGE_HOLD_MS`](crate::combat::LAST_STAGE_HOLD_MS) more. Zero for a skill without
+/// stages.
 pub(super) fn charge_limit_ms(doc: &Document, skill: Element<'_>, rate: f32) -> io::Result<u32> {
     let Some(list) = first_child(doc, Some(skill), "ChargingStageList")? else {
         return Ok(0);
@@ -454,7 +454,8 @@ pub(super) fn charge_limit_ms(doc: &Document, skill: Element<'_>, rate: f32) -> 
     if stages == 0 {
         return Ok(0);
     }
-    Ok((round_ms(total_ms / rate).max(0) + 5_000).min(30_000) as u32)
+    let stages_ms = round_ms(total_ms / rate).max(0) as u32;
+    Ok((stages_ms + crate::combat::LAST_STAGE_HOLD_MS).min(30_000))
 }
 
 /// The stages of a charge, each with its part of the MP.
