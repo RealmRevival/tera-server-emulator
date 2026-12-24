@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+pub(crate) mod ace;
 pub(crate) mod binding;
 pub(crate) mod boards;
 pub(crate) mod boxes;
@@ -118,6 +119,8 @@ type DashLocationPacket = RawPacket<{ opcode::C_NOTIFY_LOCATION_IN_DASH }>;
 type WebShopPacket = RawPacket<{ opcode::C_SHOW_AWESOMIUMWEB_SHOP }>;
 type PlaytimePacket = RawPacket<{ opcode::C_REQUEST_PLAYTIME }>;
 type RightItemsPacket = RawPacket<{ opcode::C_REQUEST_RIGHT_ITEM_LIST }>;
+type DungeonWorkListPacket = RawPacket<{ opcode::C_REQUEST_DUNGEON_WORK_LIST }>;
+type DungeonWorkLeavePacket = RawPacket<{ opcode::C_DUNGEON_WORK_LEAVE }>;
 type LoginRewardInfoPacket = RawPacket<{ opcode::C_REQUEST_STACK_ATTENDANCE_EVENT_INFO_UPDATE }>;
 type ReturnGiftPacket = RawPacket<{ opcode::C_RETURN_USER_GIFT }>;
 type EventGuidePacket = RawPacket<{ opcode::C_EVENT_GUIDE }>;
@@ -618,6 +621,9 @@ impl Registry {
             C_MATCH_DEL => C_MATCH_DEL => Matching,
             C_REPLY_INTER_PARTY_MAKE => C_REPLY_INTER_PARTY_MAKE => Matching,
             C_ENTER_DUNGEON => C_ENTER_DUNGEON => Matching,
+            C_REQUEST_DUNGEON_WORK_LIST => DungeonWorkListPacket => Matching,
+            C_DUNGEON_WORK_ENTER => C_DUNGEON_WORK_ENTER => Matching,
+            C_DUNGEON_WORK_LEAVE => DungeonWorkLeavePacket => Matching,
             C_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST => C_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST => Matching,
             C_ENTER_BATTLE_FIELD => C_ENTER_BATTLE_FIELD => Matching,
             C_BATTLE_FIELD_BOARD_REQUEST => C_BATTLE_FIELD_BOARD_REQUEST => Matching,

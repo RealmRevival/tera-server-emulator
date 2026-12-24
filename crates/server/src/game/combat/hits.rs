@@ -233,6 +233,8 @@ pub(super) async fn resolve_skill_hits(
     let mut landed = false;
     // The strike met a target, hurt or not.
     let mut reached = false;
+    // It cost somebody HP.
+    let mut hurt = false;
     // The buff whose weak side a strike found.
     let mut found_weakness = None;
     // Struck targets weighed by their size, for gains per target.
@@ -807,6 +809,7 @@ pub(super) async fn resolve_skill_hits(
         npcs.lock().note_owner_target(char_id, outcome.npc_id);
         // A strike that does nothing leaves the weak side open.
         if outcome.applied_damage > 0 {
+            hurt = true;
             found_weakness = found_weakness.or(weakness);
         }
         if outcome.landed {
@@ -1174,6 +1177,21 @@ pub(super) async fn resolve_skill_hits(
     }
     frames.extend(visit.mark(skill_info, raw_skill_id, &met)?);
     reached |= !rival_hits.is_empty();
+    hurt |= rival_hits.iter().any(|hit| hit.hurt.is_some());
+    if hurt {
+        let mut online = visit.online().lock();
+        let player = online.players.get_mut(&char_id);
+        let now = tokio::time::Instant::now();
+        frames.extend(player.into_iter().flat_map(|player| {
+            let combo = player.combo.count(now);
+            let feat = player.feats.as_ref();
+            let feat = feat.and_then(|feats| {
+                let mut feats = feats.lock();
+                feats.reaches_combo(player.zone, player.combo.hits())
+            });
+            combo.into_iter().chain(feat)
+        }));
+    }
     if let Some(skill) = skill_info.filter(|_| !spec.second_hit) {
         frames.extend(visit.strike_own_marks(skill, &reach)?);
     }

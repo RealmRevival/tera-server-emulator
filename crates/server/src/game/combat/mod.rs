@@ -11,6 +11,8 @@ use target_bars::TargetBars;
 mod dispatch;
 pub use dispatch::dispatch;
 pub use skills::{Reading, ScrollEffect, play_item_skill, read_scroll, settle_block};
+mod combo;
+pub use combo::Combo;
 mod costs;
 mod effects;
 mod reactions;

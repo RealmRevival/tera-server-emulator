@@ -758,3 +758,8 @@ packet S_NOCTAN_VARIATION_INFO {
     bool Active;
     int32 Variation;
 }
+
+# The hits in a row the player sees; 0 ends them.
+packet S_HIT_COMBO {
+    int32 Hits;
+}

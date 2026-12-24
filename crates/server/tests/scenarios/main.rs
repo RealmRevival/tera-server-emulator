@@ -25,6 +25,7 @@ use tokio::io::AsyncWriteExt;
 mod abnormalities;
 mod abnormality_lifecycle;
 mod abnormality_stats;
+mod ace_dungeons;
 mod at_once;
 mod auras;
 mod battlegrounds;

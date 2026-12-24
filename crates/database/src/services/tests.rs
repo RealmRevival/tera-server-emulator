@@ -510,6 +510,40 @@ fn dungeon_clears_count_per_character_and_continent() {
 }
 
 #[test]
+fn a_clear_pays_once_per_copy() {
+    let mut db = store();
+    let terms = |copy| crate::RunTerms {
+        continent: 9031,
+        copy,
+        day: 1,
+        ..Default::default()
+    };
+    let pay = crate::ReputationPay {
+        reputation: 610,
+        points: 100,
+        most: 250,
+    };
+    let mut gained = Vec::new();
+    for copy in [7, 7, 8, 9] {
+        assert_eq!(
+            db.has_paid_in(1, 9031, copy).unwrap(),
+            copy == 7 && !gained.is_empty()
+        );
+        db.enter_run(1, &terms(copy)).unwrap().unwrap();
+        db.pay_run(1, &terms(copy)).unwrap().unwrap();
+        assert!(db.has_paid_in(1, 9031, copy).unwrap());
+        let (_, paid) = db.clear_dungeon(1, 9031, copy, Some(pay)).unwrap();
+        gained.push(paid.map(|paid| (paid.gained, paid.lost)));
+    }
+    // The second clear of the first copy pays nothing, and no more fits than the most.
+    assert_eq!(
+        gained,
+        [Some((100, 0)), None, Some((100, 0)), Some((50, 50))]
+    );
+    assert_eq!(db.reputations(1).unwrap(), [(610, 250)]);
+}
+
+#[test]
 fn a_dungeon_knows_once_where_a_character_came_from() {
     let mut db = store();
     let (inside, home) = ((9087, [1.0, 2.0, 3.0], 4), (5, [6.0, 7.0, 8.0], -9));

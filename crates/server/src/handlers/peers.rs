@@ -299,6 +299,8 @@ pub(crate) mod tests {
             getting_up: false,
             mission: None,
             recent_skills: Default::default(),
+            combo: Default::default(),
+            feats: None,
             duel: None,
             side: None,
         }

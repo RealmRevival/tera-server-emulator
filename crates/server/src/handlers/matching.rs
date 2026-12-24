@@ -59,6 +59,9 @@ pub async fn dispatch(ctx: &ServerContext, visit: &mut Visit, code: u16, packet:
             Ok(Vec::new())
         }
         opcode::C_ENTER_DUNGEON => enter(ctx, visit, C_ENTER_DUNGEON::decode(packet)?.Id).await,
+        opcode::C_REQUEST_DUNGEON_WORK_LIST
+        | opcode::C_DUNGEON_WORK_ENTER
+        | opcode::C_DUNGEON_WORK_LEAVE => super::ace::dispatch(ctx, visit, code, packet).await,
         _ => Ok(Vec::new()),
     }
 }

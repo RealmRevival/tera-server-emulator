@@ -1,4 +1,5 @@
 key	value
+ace_medal_reputation	610
 adventure_coin_growth_sec	180
 aggro_check_interval_ms	1000
 aggro_decrease_amount	3
@@ -67,6 +68,7 @@ fishing_game_sec	30
 hit_count_damage_a	0.2
 hit_count_damage_b	1.25
 hp_recovery_interval_ms	3000
+hit_combo_ms	4000
 hp_recovery_rate	0.005
 interact_collect_distance	70
 interact_height	150

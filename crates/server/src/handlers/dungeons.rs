@@ -489,6 +489,7 @@ pub async fn entries_left(db: Database, visit: &Visit) -> io::Result<Vec<Dungeon
 /// character's clears of the dungeon go up, once per run.
 pub async fn on_kill(
     db: Database,
+    catalog: &RuntimeCatalog,
     npcs: &crate::npcs::WorldNpcs,
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
@@ -503,13 +504,18 @@ pub async fn on_kill(
         visit.dungeon_run.copy,
     );
     visit.note_cleared(copy);
-    let clears = with_database(db.clone(), move |store| {
+    let ace = super::ace::finish(npcs, visit);
+    let pay = ace.as_ref().and_then(|ace| ace.pay(catalog));
+    let (clears, paid) = with_database(db.clone(), move |store| {
         store
-            .record_dungeon_clear(owner, zone, copy)
+            .clear_dungeon(owner, zone, copy, pay)
             .map_err(io::Error::other)
     })
     .await?;
     let mut frames = system_chat(&format!("Dungeon cleared ({clears} in all)."))?;
+    if let (Some(ace), Some(paid)) = (ace, &paid) {
+        frames.extend(ace.show(catalog, visit, paid)?);
+    }
     frames.extend(super::rankings::on_clear(db, npcs, visit, zone).await?);
     Ok(frames)
 }

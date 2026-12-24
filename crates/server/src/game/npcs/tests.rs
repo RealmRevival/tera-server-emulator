@@ -916,6 +916,8 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             getting_up: false,
             mission: None,
             recent_skills: Default::default(),
+            combo: Default::default(),
+            feats: None,
             duel: None,
             side: None,
         },
