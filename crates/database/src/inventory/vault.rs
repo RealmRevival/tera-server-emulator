@@ -132,11 +132,11 @@ mod tests {
         db.connection
             .execute(
                 "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
-            VALUES (1,800,100,0,?1),(1,500,100,1,1),(1,800,100,2,1)",
+            VALUES (1,800,100,5,?1),(1,500,100,1,1),(1,800,100,2,1)",
                 [i32::MAX],
             )
             .unwrap();
-        for slot in [0, 1] {
+        for slot in [5, 1] {
             let movement = MoveItem {
                 from: ItemSlot {
                     container: Container::Inventory,
@@ -163,10 +163,88 @@ mod tests {
                 .map(|item| (item.db_id, item.amount, item.position.slot))
                 .collect::<Vec<_>>(),
             vec![
-                (before[1].db_id, 1, 0),
-                (before[0].db_id, i32::MAX as u32, 1),
-                (before[2].db_id, 1, 2)
+                (before[0].db_id, 1, 0),
+                (before[2].db_id, i32::MAX as u32, 1),
+                (before[1].db_id, 1, 2)
             ]
         );
+    }
+
+    #[test]
+    fn deposits_and_withdrawals_join_the_stacks_that_lie_there() {
+        let mut db = store();
+        let sql = |db: &Store, rows: &str| {
+            let sql =
+                "INSERT INTO inventory_items(character_id,item_id,container,slot,amount,soulbound)";
+            db.connection
+                .execute(&format!("{sql} VALUES {rows}"), [])
+                .unwrap();
+        };
+        // In the bank: something else in the first slot, and the same free and bound.
+        sql(&db, "(1,500,100,0,1,0),(1,800,100,3,5,0),(1,800,100,4,7,1)");
+        sql(&db, "(1,800,0,0,8,0),(1,800,0,1,6,1)");
+        let go = |db: &mut Store, from, slot, to, destination, amount| {
+            let movement = MoveItem {
+                from: ItemSlot {
+                    container: from,
+                    slot,
+                },
+                to,
+                destination,
+                swap: true,
+                expected_id: None,
+            };
+            db.move_quantity(1, movement, amount, 800).unwrap()
+        };
+        let held = |db: &Store, container| {
+            let items = db.items(1, container).unwrap().into_iter();
+            let items = items.filter(|item| item.template == 800);
+            items
+                .map(|item| (item.position.slot, item.amount, item.soulbound))
+                .collect::<Vec<_>>()
+        };
+        let (bag, bank) = (Container::Inventory, Container::Vault);
+        // The client names the first slot for a click.
+        for (slot, amount) in [(0, 3), (0, 5), (1, 6)] {
+            let moved = go(&mut db, bag, slot, bank, Some(0), amount);
+            assert!(matches!(moved, crate::MoveOutcome::Moved(_)));
+        }
+        assert_eq!(held(&db, bank), [(3, 13, false), (4, 13, true)]);
+        assert!(held(&db, bag).is_empty());
+        // Back again in two parts: one stack of each kind.
+        for (slot, amount) in [(3, 4), (4, 1), (3, 5), (4, 2)] {
+            let moved = go(&mut db, bank, slot, bag, None, amount);
+            assert!(matches!(moved, crate::MoveOutcome::Moved(_)));
+        }
+        assert_eq!(held(&db, bag), [(0, 9, false), (1, 3, true)]);
+        assert_eq!(held(&db, bank), [(3, 4, false), (4, 10, true)]);
+        // A slot that is named gets the goods.
+        go(&mut db, bag, 0, bank, Some(9), 2);
+        assert_eq!(held(&db, bank)[2], (9, 2, false));
+    }
+
+    #[test]
+    fn goods_with_an_end_never_borrow_the_time_of_others() {
+        let mut db = store();
+        let sql = "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount)
+             VALUES (70,1,800,100,0,5),(71,1,800,0,0,5)";
+        db.connection.execute(sql, []).unwrap();
+        let end = db.clock().now() + 1_000;
+        crate::inventory::lifetimes::set_end(&db.connection, 70, Some(end)).unwrap();
+        crate::inventory::lifetimes::set_end(&db.connection, 71, Some(end + 5_000)).unwrap();
+        let movement = MoveItem {
+            from: ItemSlot {
+                container: Container::Vault,
+                slot: 0,
+            },
+            to: Container::Inventory,
+            destination: None,
+            swap: true,
+            expected_id: None,
+        };
+        db.move_quantity(1, movement, 5, 800).unwrap();
+        let bag = db.items(1, Container::Inventory).unwrap();
+        let ends: Vec<_> = bag.iter().map(|item| (item.amount, item.ends_at)).collect();
+        assert_eq!(ends, [(5, Some(end + 5_000)), (5, Some(end))]);
     }
 }

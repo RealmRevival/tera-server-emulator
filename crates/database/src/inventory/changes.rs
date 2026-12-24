@@ -172,6 +172,17 @@ pub(super) fn room_in_stacks(tx: &impl WriteScope, owner: i32, item: u32) -> Res
     Ok((room.map(u64::from).sum(), most))
 }
 
+/// Puts copies without an end that the character has owned before into its bag, first onto their
+/// stacks.
+pub(crate) fn give_back(
+    tx: &impl WriteScope,
+    owner: i32,
+    goods: (u32, u32),
+    bound: bool,
+) -> Result<bool> {
+    place_copies(tx, owner, goods, bound, None, Arrival::Back)
+}
+
 fn place_copies(
     tx: &impl WriteScope,
     owner: i32,

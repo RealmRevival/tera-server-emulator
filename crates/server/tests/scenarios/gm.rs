@@ -527,6 +527,16 @@ async fn gm_party_and_location_commands_form_parties_and_move_the_gm() {
 
     let (_, message) = run(&mut alice, "/@set_pc_loc").await;
     assert!(message.contains("Saved location"), "{message}");
+    // Coordinates may be pasted with their decimals, words may not.
+    let (_, message) = run(&mut alice, "/@teleport 5 16260.75 -1253.5 x.5").await;
+    assert!(message.contains("z must be a whole number"), "{message}");
+    let (seen, message) = run(&mut alice, "/@teleport 5 16260.75 1253.5 -4410.0").await;
+    assert!(message.contains("(16260, 1253, -4410)"), "{message}");
+    assert!(seen.contains(&opcode::S_LOAD_TOPO));
+    alice
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    alice.receive_next::<S_SPAWN_ME>().await;
     run(&mut alice, "/@spawnnpc 9:92").await;
     let (seen, message) = run(&mut alice, "/@jumpto 9 92").await;
     assert!(seen.contains(&opcode::S_LOAD_TOPO), "{message}");

@@ -108,6 +108,26 @@ fn told(bar: RunBar) -> io::Result<Vec<Vec<u8>>> {
     }
 }
 
+/// What to tell a player whose level or gear is not enough for the dungeon `zone`.
+fn too_low(visit: &Visit, zone: i32) -> io::Result<Option<Vec<Vec<u8>>>> {
+    let Some(rule) = tera_assets::dungeon_rule(zone) else {
+        return Ok(None);
+    };
+    let (reason, parameter, least) = if visit.character().Level < rule.min_level {
+        (
+            "SMT_ENTER_FAILED_REASON_LEVEL_OVER",
+            "level",
+            rule.min_level,
+        )
+    } else if visit.item_level() < rule.min_item_level as f32 {
+        let reason = "SMT_ENTER_FAILED_REASON_ITEMLEVEL_OVER";
+        (reason, "itemLevel", rule.min_item_level)
+    } else {
+        return Ok(None);
+    };
+    system_message(reason, &[(parameter, &least.to_string())]).map(Some)
+}
+
 /// What to tell the player when it could neither begin a run in the dungeon `zone` nor go on with
 /// one, in the copy it would come to.
 pub(crate) async fn refusal(
@@ -121,6 +141,12 @@ pub(crate) async fn refusal(
     }
     if let Some(reason) = visit.raid_refusal(zone) {
         return system_message(reason, &[]).map(Some);
+    }
+    // Whoever has been matched is asked with its party.
+    let copy = visit.copy_in(zone);
+    let matched = copy.is_some_and(|(copy, _)| copy.kind == CopyKind::Matched);
+    if !matched && let Some(told) = too_low(visit, zone)? {
+        return Ok(Some(told));
     }
     if visit.finds_full(zone) {
         return system_message(FULL, &[]).map(Some);
@@ -188,19 +214,8 @@ pub async fn on_arrival(
         }
     } else if let Some(reason) = visit.raid_refusal(zone).filter(|_| arrived) {
         return refuse(db, visit, system_message(reason, &[])?).await;
-    } else if let Some(rule) = tera_assets::dungeon_rule(zone).filter(|_| arrived) {
-        let level = visit.character().Level;
-        if level < rule.min_level {
-            let level = rule.min_level.to_string();
-            let told = system_message("SMT_ENTER_FAILED_REASON_LEVEL_OVER", &[("level", &level)])?;
-            return refuse(db, visit, told).await;
-        }
-        if visit.item_level() < rule.min_item_level as f32 {
-            let level = rule.min_item_level.to_string();
-            let reason = "SMT_ENTER_FAILED_REASON_ITEMLEVEL_OVER";
-            let told = system_message(reason, &[("itemLevel", &level)])?;
-            return refuse(db, visit, told).await;
-        }
+    } else if arrived && let Some(told) = too_low(visit, zone)? {
+        return refuse(db, visit, told).await;
     }
     if arrived && visit.finds_full(zone) {
         return refuse(db, visit, system_message(FULL, &[])?).await;

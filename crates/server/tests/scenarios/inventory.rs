@@ -1204,11 +1204,15 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
         .map(|slot| (100 + slot, 1))
         .collect();
     db.lock().exchange(1, &stock, 0).unwrap().unwrap();
+    // Nothing in the bag that this could join.
     alice
         .send(C_GET_WARE_ITEM {
             ToSlot: -1,
             ToPocket: -1,
-            ..take(1)
+            DbId: sorted.Items[0].DbId,
+            ItemId: 500,
+            Amount: 1,
+            ..take(0)
         })
         .await;
     assert_eq!(
@@ -1246,10 +1250,10 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
     );
     let deposited = alice.receive::<S_VIEW_WARE_EX>().await;
     assert_eq!(deposited.Items[0].DbId, sorted.Items[0].DbId);
-    assert_eq!(
-        (deposited.Items[2].Slot, deposited.Items[2].DbId),
-        (2, bag.Items[0].DbId)
-    );
+    // The client names the first slot, where something else lies: it joins its own kind.
+    let joined = &deposited.Items[1];
+    assert_eq!((joined.Slot, joined.DbId, joined.Amount), (1, split, 8));
+    assert_eq!(deposited.Items.len(), 2);
     alice
         .send(C_CANCEL_CONTRACT {
             Type: 26,
