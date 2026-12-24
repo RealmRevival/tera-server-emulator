@@ -35,6 +35,15 @@ impl Visit {
         factor(&self.catalog, running(&self.abnormalities.active), effect)
     }
 
+    /// Multiplier of the healing by the character's skills (164); several multiply.
+    pub(crate) fn healing_given(&self) -> f64 {
+        let effect = AbnormalityEffectType::HealingGiven;
+        let ids = running(&self.abnormalities.active);
+        ids.filter_map(|id| self.catalog.abnormality_effect_value(id, effect))
+            .map(f64::from)
+            .product()
+    }
+
     /// `amount` with the boosts for `effect`.
     pub(crate) fn boosted(&self, amount: i64, effect: AbnormalityEffectType) -> i64 {
         // The client data holds single precision shares: 1.3 must not make 129 of 100.

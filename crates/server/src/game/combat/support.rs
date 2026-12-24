@@ -914,6 +914,7 @@ impl Visit {
             critical_power: sheet.get(Stat::MagicalCritPower),
             shares: tera_assets::heal_shares(class),
             bonus: self.healing_bonus(categories),
+            given: self.healing_given(),
         }
     }
 

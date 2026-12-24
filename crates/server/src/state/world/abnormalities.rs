@@ -178,6 +178,10 @@ impl Visit {
             };
             frames.extend(self.cleanse(&debuffs)?);
         }
+        if let Some(change) = catalog.abnormality_hp_at_once(id) {
+            let stacks = self.abnormality_stacks(id);
+            frames.extend(self.change_hp(&[(change, stacks)])?);
+        }
         for pulse in catalog.abnormality_pulses(id) {
             let around = (self.location().1, pulse.radius);
             let given = pulse.abnormality_id;
@@ -1128,16 +1132,29 @@ impl Visit {
             let gain = catalog.abnormality_stamina_on_end(ended.id, most);
             frames.extend(self.change_stamina(gain)?);
         }
-        let unharmed = self.immunity().blocks_periodic_damage();
         let changes: Vec<_> = ended
             .iter()
             .filter(|ended| ended.reason == EndReason::Expired)
             .filter_map(|ended| Some((catalog.abnormality_hp_on_end(ended.id)?, ended.stacks)))
             .collect();
+        frames.extend(self.change_hp(&changes)?);
+        Ok(frames)
+    }
+
+    /// Lets abnormalities change the HP of their holder at once, each with its stacks.
+    fn change_hp(
+        &mut self,
+        changes: &[(tera_datacenter::HpChange, u32)],
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let mut frames = Vec::new();
+        if changes.is_empty() {
+            return Ok(frames);
+        }
+        let unharmed = self.immunity().blocks_periodic_damage();
         let mut vitals = self.vitals();
         let before_hp = vitals.hp;
         let (no_hp, _) = self.recovery_blocked();
-        for (change, stacks) in changes {
+        for &(change, stacks) in changes {
             if vitals.hp <= 0 {
                 break;
             }

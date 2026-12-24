@@ -388,6 +388,10 @@ impl SpawnedNpc {
             strength: 1.0,
             ..by
         };
+        // The next tick does it, which also sees to a death.
+        if let Some(change) = by.catalog.abnormality_hp_at_once(id) {
+            self.hp_changes.push((change, self.abnormality_stacks(id)));
+        }
         for companion in by.catalog.abnormality_companions(id) {
             if let Some(duration) = by.catalog.abnormality_duration(companion.abnormality_id) {
                 self.start_abnormality(companion.abnormality_id, duration, by, depth + 1, frames);
@@ -673,22 +677,7 @@ impl SpawnedNpc {
         if reason == EndReason::Expired
             && let Some(change) = catalog.abnormality_hp_on_end(id)
         {
-            let held = self.abnormalities.iter().map(|&(id, _)| id);
-            let unharmed = Immunity::of(catalog, held).blocks_periodic_damage();
-            let method = change.method;
-            let change = change.amount(self.hp, self.max_hp, stacks);
-            // Method 1 sets HP, which is no damage.
-            let change = if unharmed && method != 1 {
-                change.max(0)
-            } else {
-                change
-            };
-            let change = if change < 0 {
-                -self.absorb(change.saturating_neg())
-            } else {
-                change
-            };
-            self.hp = self.hp.saturating_add(change).clamp(0, self.max_hp);
+            self.suffer_or_heal(change, stacks, catalog);
         }
         self.abnormality_follow_ups
             .extend(rules::follow_ups(catalog, id, reason));
@@ -699,6 +688,31 @@ impl SpawnedNpc {
             }
             .encode(),
         );
+    }
+
+    /// Lets an abnormality with `stacks` change the HP, which a shield and an immunity may prevent.
+    fn suffer_or_heal(
+        &mut self,
+        change: tera_datacenter::HpChange,
+        stacks: u32,
+        catalog: &RuntimeCatalog,
+    ) {
+        let held = self.abnormalities.iter().map(|&(id, _)| id);
+        let unharmed = Immunity::of(catalog, held).blocks_periodic_damage();
+        let method = change.method;
+        let change = change.amount(self.hp, self.max_hp, stacks);
+        // Method 1 sets HP, which is no damage.
+        let change = if unharmed && method != 1 {
+            change.max(0)
+        } else {
+            change
+        };
+        let change = if change < 0 {
+            -self.absorb(change.saturating_neg())
+        } else {
+            change
+        };
+        self.hp = self.hp.saturating_add(change).clamp(0, self.max_hp);
     }
 
     /// Runs due periodic HP ticks, ends expired abnormalities and used-up shields and tells the
@@ -731,6 +745,9 @@ impl SpawnedNpc {
             self.repeats.clear();
         }
         let before = self.hp;
+        for (change, stacks) in std::mem::take(&mut self.hp_changes) {
+            self.suffer_or_heal(change, stacks, catalog);
+        }
         let (hurt, lost) = self.run_abnormality_ticks(now, catalog);
         // Before the end of a shield that this used up.
         let absorbed = std::mem::take(&mut self.shield.absorbed);

@@ -312,6 +312,7 @@ fn apply_cast_abnormalities(
                 frames.extend(support::give_party(visit, id, around, &skill.categories)?);
             }
         }
+        frames.extend(visit.restore_by_use(&skill.categories, false, None)?);
         let combo_prompts = catalog.passive_combo_hotkey_triggers(&passivities, &skill.categories);
         for (combo_skill_id, prob) in combo_prompts {
             if prob >= 1.0 || crate::damage::Roll::unit(&mut roll) < f64::from(prob) {

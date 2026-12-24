@@ -281,6 +281,8 @@ pub struct SpawnedNpc {
     abnormality_levels: HashMap<u32, u32>,
     /// What ended abnormalities leave behind, started once the current change is complete.
     abnormality_follow_ups: Vec<tera_datacenter::FollowUp>,
+    /// HP changes of abnormalities that have just begun, with their stacks.
+    hp_changes: Vec<(tera_datacenter::HpChange, u32)>,
     shield: NpcShield,
     /// Damage taken since those abnormalities began that end after a certain amount.
     abnormality_damage: HashMap<u32, i64>,

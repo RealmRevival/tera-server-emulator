@@ -27,6 +27,8 @@ pub struct Healer {
     pub shares: (f64, f64),
     /// Added to the healing: passivity 165 of the healer and 110 of the healed.
     pub bonus: f64,
+    /// Multiplier of all it heals, by food (effect 164).
+    pub given: f64,
 }
 
 impl Healer {
@@ -37,7 +39,8 @@ impl Healer {
         } else {
             1.0
         };
-        1.0 + (self.heal_power + self.magical_attack * critical * magical) * share
+        let grown = 1.0 + (self.heal_power + self.magical_attack * critical * magical) * share;
+        grown * self.given
     }
 
     /// What the healer makes of the points an abnormality of its skill restores each time,
@@ -76,6 +79,7 @@ mod tests {
             critical_power: 2.0,
             shares: tera_assets::heal_shares(6),
             bonus: 0.0,
+            given: 1.0,
         }
     }
 
@@ -92,6 +96,13 @@ mod tests {
         };
         assert_eq!(trained.heal(1_000.0, false, 1.0), 3_120);
         assert_eq!(trained.heal(1_000.0, false, 0.5), 1_560);
+        // Fish Soup adds 9% to all of it, over time too.
+        let fed = Healer {
+            given: 1.09,
+            ..trained
+        };
+        assert_eq!(fed.heal(1_000.0, false, 1.0), 3_400);
+        assert!((fed.over_time() - 2.6 * 1.09).abs() < 1e-9);
     }
 
     #[test]

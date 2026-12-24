@@ -213,6 +213,7 @@ impl NpcRegistry {
                 cut_short: false,
                 aftermath: Vec::new(),
                 abnormality_follow_ups: Vec::new(),
+                hp_changes: Vec::new(),
                 shield: Default::default(),
                 abnormality_ticks: HashMap::new(),
                 stat_links: Default::default(),
