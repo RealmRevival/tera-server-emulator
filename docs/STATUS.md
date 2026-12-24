@@ -271,7 +271,7 @@ The client asks for many things that the server did not answer, and mostly shows
   - A search through 2,000 guilds of 30 members holds the database for 5 ms. It takes longer (64 ms) only with a size filter while most guilds have as many characters as the size has accounts, because then their accounts have to be counted; the server remembers these numbers for a minute, for all players. Unverified on desktop.
 - Players who look for a guild (new table `guild_adverts`): a player without a guild registers a message with size and play style, everybody reads the list, and whoever may invite can invite from it, also players who are offline.
   - **Confirmed** by the client's window and texts: the layouts, 50 characters, 8 adverts a page, the pause it counts down, "Already Invited" and "No Invite Authority", and that members of a guild cannot register.
-  - **Emulator choices:** an advert is shown for 14 days, the newest first; 10 minutes between two adverts of a player, where the new one replaces the old; it ends when the player joins a guild; players whom the reader blocks are left out. The client has no request to take it back. Unverified on desktop.
+  - **Emulator choices:** an advert is shown for 7 days and a player may write the next one after a day (both from public TERA datasheets, not GF); the newest is first and replaces the old; it ends when the player joins a guild; players whom the reader blocks are left out. The client has no request to take it back. Unverified on desktop.
 - Emblems (new table `guild_emblems`): the guild master uploads a picture, and everybody sees it over the members' heads, in the guild window and in the guild finder.
   - **Confirmed** by the client's code: the master alone has the button; the picture is a bitmap of 64 by 64 pixels, which the client turns into a format of its own (up to 256 colours or greys, three bits of transparency); names of pictures begin with `guildlogo_`; a client asks once for each name and keeps the picture until it ends.
   - The server passes nothing on that the client cannot have written: magic, version, width, flags and every length have to fit, each pixel needs a colour of the palette, and nothing may follow. An emblem has at most 6,428 bytes, and it is checked before the database is asked, so a flood of broken ones holds up nobody else. A broken picture is refused with the client's message, a packet that names more than it brings ends the connection, and nothing of either is stored.
@@ -822,7 +822,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
   | Dungeon | Party | Drops |
   |---|---|---|
-  | 9809, 9794 | 3 | 3 Vitality Fragments, a Skill Advancement Scroll I, II and III, a Starshimmer chest by 10% |
+  | 9809, 9794 | 3 | 3 Vitality Fragments, a Skill Advancement Scroll I, II and III (9794 drops 20 to 40 of II by its ordinary loot instead), a Starshimmer chest by 10% |
   | 3027 | 5 | 4 Vitality Fragments, 5 Stamina Seals, 5 scrolls, a Starglimmer chest by 10% |
   | 9068, 3036 | 5 | 5 Victory Glyphs, a Starglimmer chest by 10% |
   | 9920 | 5 | 5 Prestige Emblems, a Starglimmer chest by 10% |
@@ -1161,7 +1161,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | 70 | 93 | 502 (36 without the map) | 595 | none |
 
   A potable costs 0.5, 2 or 5 gold. Gear needs a repair only after a failed enchantment, for 319 to 4,250 gold at +0. So the prices of the client fit up to level 65.
-- **What makes the income at level 70:** the money of Vanguard requests, up to 30,000 gold a day, comes from the client data. Of what monsters drop, two items outweigh the rest. The **Sea of Honor Voyage Map (206884) sells for 50,000 gold** and makes most of what ordinary monsters bring, although only about one kill in 10,000 drops it. **Diamonds (369), 10,000 gold each,** make a boss such as Nightmare Desolarus worth about 12,600 gold a kill. Their prices are those of the client. Their chances are Inferred and stand in `assets/world/npc/loot/bags.tsv` (chance of a bag for each monster) and `assets/world/loot/items.tsv` (weight in the bag); that is where to change them.
+- **What makes the income at level 70:** the money of Vanguard requests, up to 30,000 gold a day, comes from the client data. Of what monsters drop, two items outweigh the rest. The **Sea of Honor Voyage Map (206884) sells for 50,000 gold** and makes most of what ordinary monsters bring, although few kills drop it. The numbers above are from before 2026-12-24, when it dropped once in 10,000 kills because its chance had been rounded up; now ordinary monsters of level 70 drop it once in about 48,000, a fifth of that income. Class gear drops since then and is not in the numbers. **Diamonds (369), 10,000 gold each,** make a boss such as Nightmare Desolarus worth about 12,600 gold a kill. Their prices are those of the client. Their chances come from public TERA datasheets, not from GF, and stand in `assets/world/npc/loot/bags.tsv` (chance of a bag for each monster) and `assets/world/loot/items.tsv` (weight in the bag); that is where to change them.
 - Unit tests cover the rule, the transaction and the extraction. An encrypted scenario sells loot, an enchanted and bound sword, goods of the merchant and items without a price from both bags, and covers every refusal, forged requests and two commits at once. Unverified on desktop.
 
 ## Etchings (2026-12-23)
@@ -1400,7 +1400,13 @@ The collection book, presets, sets, rewards and fusion, in `handlers/cards.rs`, 
 
 ## Monster loot, motes and periodic abnormalities (2026-12-11)
 
-- Monsters drop from configured loot bags (`assets/world/npc/loot`, `assets/world/loot`): each bag rolls its own chance, then one item by weight with an amount in range. `assets/world` stores 1,620 distinct item lists shared by 2,586 NPCs (about 295 KB instead of 1.15 MB). NPCs without a bag drop nothing; the formula gold and potion roll are gone.
+- Monsters drop from configured loot bags (`assets/world/npc/loot`, `assets/world/loot`): each bag rolls its own chance, then one item by weight with an amount in range. `assets/world` stores 2,060 distinct item lists shared by 2,705 NPCs. NPCs without a bag drop nothing; the formula gold and potion roll are gone.
+- **Rare goods, class gear and gold (2026-12-24).** The import had rounded, cut and left out loot. Now:
+  - Chances are exact. 518 bags rarer than one in 10,000 had been raised to that, some by more than 100 times. The server rolls in parts of 100 million, and a chance above 100% (from the data or by boosts) drops more than one.
+  - Gear for classes drops: 23,873 bags of 1,804 monsters. Each kill rolls the bags of one class. A lone owner gets the own class. In a party one of the five near owners with the most damage decides: the first with 0.8% (`loot_class_priority`), otherwise one of the others at random.
+  - 2,159 bags of monsters that have two sets of loot are there, and 119 more monsters drop something.
+  - Money ranges to its real maximum: for about 310 monsters it had stayed at the minimum (4,454 instead of 4,454 to 41,423).
+  - The tables follow public TERA datasheets of a neighbouring version, as GF ships no loot. Unit tests cover the rolls, the class and the tables. **Unverified on desktop.**
 - `IMMEDIATE` drops such as motes (`8000`–`8005`) never enter the bag. On pickup they apply their linked skill's effect from the GF DataCenter: `8001` heals 35% HP once, `8002` restores 8% MP every 2 s for 20 s, and `8004` is a resistance buff rather than a heal.
 - Catalog format 16 exports periodic HP (type 51) and MP (type 52) effects as ticks with interval and flat or percent value; 1,676 GF abnormalities have one. Type 52 is MP, not HP damage as previously catalogued. Player abnormalities now apply these ticks, including a tick that falls on the end time; since format 62 they can kill (see Abnormality lifecycle).
 - Encrypted loopback covers a bag drop, mote pickup, `S_ABNORMALITY_BEGIN`, the MP tick and `S_ABNORMALITY_END`. Desktop verification is open.

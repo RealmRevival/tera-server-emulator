@@ -48,12 +48,21 @@ struct WorldNpcLoot {
     npc: WorldNpcKey,
     #[serde(default)]
     bags: Vec<WorldNpcLootBag>,
+    #[serde(default)]
+    class_bags: Vec<WorldNpcClassBag>,
+}
+
+#[derive(Deserialize)]
+struct WorldNpcClassBag {
+    class: i32,
+    #[serde(flatten)]
+    bag: WorldNpcLootBag,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WorldNpcLootBag {
-    chance_bp: u32,
+    chance_bp: f64,
     /// ID of the shared item list in `lootBags`.
     bag: u32,
 }
@@ -436,24 +445,26 @@ impl CombatCatalog {
             let Some(npc) = self.npcs.get_mut(&key) else {
                 continue;
             };
-            npc.loot_bags = entry
-                .bags
-                .into_iter()
-                .map(|bag| {
-                    let items = lists.get(&bag.bag).cloned().ok_or_else(|| {
-                        io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            format!(
-                                "NPC {}:{} references missing loot bag {}",
-                                key.hunting_zone_id, key.template_id, bag.bag
-                            ),
-                        )
-                    })?;
-                    Ok(NpcLootBag {
-                        chance_bp: bag.chance_bp.min(10_000),
-                        items,
-                    })
+            let bag = |bag: WorldNpcLootBag| {
+                let items = lists.get(&bag.bag).cloned().ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!(
+                            "NPC {}:{} references missing loot bag {}",
+                            key.hunting_zone_id, key.template_id, bag.bag
+                        ),
+                    )
+                })?;
+                Ok(NpcLootBag {
+                    chance_bp: bag.chance_bp,
+                    items,
                 })
+            };
+            npc.loot_bags = entry.bags.into_iter().map(bag).collect::<io::Result<_>>()?;
+            npc.class_loot = entry
+                .class_bags
+                .into_iter()
+                .map(|entry| Ok((entry.class, bag(entry.bag)?)))
                 .collect::<io::Result<_>>()?;
         }
         self.add_dungeon_loot();
@@ -471,7 +482,7 @@ impl CombatCatalog {
                 continue;
             };
             let bag = NpcLootBag {
-                chance_bp: (loot.chance.clamp(0.0, 1.0) * 10_000.0).round() as u32,
+                chance_bp: loot.chance.clamp(0.0, 1.0) * 10_000.0,
                 items: Arc::from([NpcLootItem {
                     item_id: loot.item_id,
                     min_amount: loot.min_amount,

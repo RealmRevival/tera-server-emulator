@@ -221,6 +221,7 @@ impl CombatCatalog {
                 behavior: rule.behavior.clone(),
                 loot: None,
                 loot_bags: Vec::new(),
+                class_loot: Arc::from([]),
                 attack: 0.0,
                 defence: 0.0,
                 size: NpcSize::default(),

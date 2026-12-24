@@ -1226,7 +1226,7 @@ async fn a_guild_invites_a_player_who_looks_for_one_and_is_offline() {
     clara.send(wish(2, 5)).await;
     assert!(answer(&mut clara).await);
     let own = list(&mut clara).await;
-    assert!(!own.MayRegister && (1..=600).contains(&own.Pause));
+    assert!(!own.MayRegister && (86_000..=86_400).contains(&own.Pause));
     clara.send(wish(1, 1)).await;
     assert!(!answer(&mut clara).await, "too soon");
     drop(clara);

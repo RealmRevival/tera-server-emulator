@@ -65,7 +65,9 @@ mod tests {
         let mut found = HashSet::new();
         for (_, spawn) in catalog.combat.all_spawns() {
             if let Some(npc) = catalog.combat.npc(spawn.npc) {
-                let bags = npc.loot_bags.iter().flat_map(|bag| bag.items.iter());
+                let own = npc.class_loot.iter().map(|(_, bag)| bag);
+                let bags = npc.loot_bags.iter().chain(own);
+                let bags = bags.flat_map(|bag| bag.items.iter());
                 found.extend(bags.map(|item| item.item_id));
                 found.extend(npc.loot.iter().flatten().map(|item| item.item_id));
             }

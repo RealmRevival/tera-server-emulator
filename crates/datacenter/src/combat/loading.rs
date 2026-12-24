@@ -90,6 +90,7 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                 behavior: NpcBehaviorRule::default(),
                 loot: None,
                 loot_bags: Vec::new(),
+                class_loot: Arc::from([]),
                 attack: float(14),
                 defence: float(15),
                 size,

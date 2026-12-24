@@ -293,7 +293,8 @@ fn bosses_drop_what_the_texts_name_their_dungeon_for() {
         (90_187, &[9809, 9794]),
         (90_188, &[3027, 9068, 3036, 9920, 3047, 3109, 3209]),
         (98_666, &[9809, 9794, 3027]),
-        (98_668, &[9809, 9794, 3027]),
+        // The boss of 9794 drops 20 to 40 of them by its ordinary loot.
+        (98_668, &[9809, 3027]),
         // Crates of legendary Frost Flower, by the official notes.
         (9_485, &[3047, 3109, 3209]),
         (9_486, &[3047, 3109, 3209]),

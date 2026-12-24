@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{loot::likelier, *};
+use super::{
+    loot::{likelier, loot_class},
+    *,
+};
 
 impl LootDrop {
     /// How a client sees it: with the time its owners still have it for themselves, and `falling`
@@ -42,6 +45,7 @@ impl NpcRegistry {
             finders: owners,
             loot_chance: chance,
             reward,
+            fighters,
             ..
         } = scene;
         // Who took only a part of the HP finds things as much less often.
@@ -72,7 +76,11 @@ impl NpcRegistry {
                 to_spawn.push((rule.item_id, amount, [xyz[0] + 20.0, xyz[1], xyz[2]]));
             }
         } else {
-            let rolled = roll_loot_bags(&template.loot_bags, (gap, chance), || self.next_rand());
+            let class = loot_class(fighters, || self.next_rand());
+            let own = template.class_loot.iter();
+            let own = own.filter(|(of, _)| Some(*of) == class);
+            let bags = template.loot_bags.iter().chain(own.map(|(_, bag)| bag));
+            let rolled = roll_loot_bags(bags, (gap, chance), || self.next_rand());
             for (index, (item_id, amount)) in rolled.into_iter().enumerate() {
                 // Spread the drops around the corpse so they do not stack on one spot.
                 let angle = index as f32 * 1.8;

@@ -79,6 +79,7 @@ interact_height	150
 interact_npc_distance	180
 interact_work_object_distance	100
 least_gathering_sec	2
+loot_class_priority	0.00801
 loot_despawn_sec	60
 loot_distance	90
 loot_distribution_distance	3000

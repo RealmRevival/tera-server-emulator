@@ -15,6 +15,7 @@ use crate::{
 #[derive(Clone)]
 pub struct Owner {
     pub id: i32,
+    pub class: i32,
     pub level: i32,
     pub alive: bool,
     /// Near enough to the monster for experience and loot.
@@ -33,6 +34,8 @@ pub struct KillScene {
     /// How much more likely loot is, by what the party carries.
     pub loot_chance: f64,
     pub reward: Reward,
+    /// Class and damage of the owners who are near, for the loot of one class.
+    pub fighters: Vec<(i32, i64)>,
 }
 
 /// Who sees to a kill.
@@ -60,6 +63,7 @@ impl Visit {
                 let distance = tera_datacenter::distance_squared(at, kill.xyz);
                 Some(Owner {
                     id: player.id,
+                    class: player.class,
                     level: player.level,
                     alive: player.hp > 0,
                     near: anywhere || distance <= reach * reach,
@@ -91,7 +95,15 @@ impl Visit {
         let near = |id| owners.iter().any(|owner| owner.id == id && owner.near);
         let dealt = claim.dealt.iter().filter(|&&(id, _)| near(id));
         let dealt = dealt.fold(0_i64, |sum, &(_, dealt)| sum.saturating_add(dealt));
+        let took = |id: i32| {
+            let own = claim.dealt.iter().filter(|&&(player, _)| player == id);
+            own.fold(0_i64, |sum, &(_, dealt)| sum.saturating_add(dealt))
+        };
+        let fighters = owners.iter().filter(|owner| owner.near);
+        let fighters = fighters.map(|owner| (owner.class, took(owner.id)));
+        let fighters = fighters.collect();
         KillScene {
+            fighters,
             space: kill.space,
             finders: match claim.party {
                 Some(_) => self.drop_owners(),

@@ -13,8 +13,9 @@ The [layout registry](../../crates/datacenter/src/world_tables/layout.rs) maps t
 | `eventTerritories` → `_npcs` | The NPCs an event spawn or despawn step names through its territory, one row for each place: how many live there (`count`), whether the place is `random` in the fence or on one of the `spots`, the `party`, whether the party comes in `formation` to a random place, and when they come back (`respawn`: after `afterMs` give or take `spreadMs`, alone or as a whole `party`). Rows with a `chance` share one place: one of them is drawn. `eventOnly` territories stand only after a spawn step, those with `placedIn` from the start in these dungeons |
 | `npcPerceptions` → `_profiles` | Aggro, alert and leash ranges |
 | `npcAggro` → `_profiles` | Aggro weights (sight, hate skills, reactions) and clan sharing (spread rates, clan name and distance, receive rate) |
-| `npcLoot` → `_profiles` → `_profiles_bags` | Each monster's loot bags: drop chance in basis points and the shared item list it rolls |
-| `lootBags` → `_items` | Distinct loot item lists (item, amount range, weight); thousands of NPCs share a few hundred lists |
+| `npcLoot` → `_profiles` → `_profiles_bags` | Each monster's loot bags: drop chance in basis points (fractions for rare goods, above 10,000 for more than one) and the shared item list it rolls |
+| `npcLoot_profiles_classBags` | Bags for one class, mostly gear; a kill rolls those of one class of its owners |
+| `lootBags` → `_items` | Distinct loot item lists (item, amount range, weight); 2,705 NPCs share about 2,060 lists |
 | `npcRandomMoves` → `_profiles` | Idle wandering and social motions |
 | `npcPhases` | When quest progress shows or hides an NPC |
 | `npcPlacements`, `npcPatrols` | NPCs the client data does not place, and patrol routes. `at` tells where the one stands that walks a route; without it all of its kind on the map do |

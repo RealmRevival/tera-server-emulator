@@ -133,6 +133,7 @@ const TABLES: &[(&str, &str)] = &[
     ("npcLoot", "npc/loot/mappings.tsv"),
     ("npcLoot_profiles", "npc/loot/profiles.tsv"),
     ("npcLoot_profiles_bags", "npc/loot/bags.tsv"),
+    ("npcLoot_profiles_classBags", "npc/loot/class_bags.tsv"),
     ("npcParties", "npc/parties.tsv"),
     ("npcParties_members", "npc/party_members.tsv"),
     ("npcPatrols", "npc/patrols.tsv"),

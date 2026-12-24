@@ -10,10 +10,10 @@ use super::{
 };
 use crate::Store;
 
-/// How long an advert is shown (an emulator choice).
-const ADVERT_SECONDS: i64 = 14 * 86_400;
-/// How long a player waits before the next advert (an emulator choice).
-const ADVERT_PAUSE_SECONDS: i64 = 600;
+/// How long an advert is shown.
+const ADVERT_SECONDS: i64 = 7 * 86_400;
+/// How long a player waits before the next advert.
+const ADVERT_PAUSE_SECONDS: i64 = 86_400;
 /// The time between two changes of what a guild says (an emulator choice).
 const RECRUITING_PAUSE_SECONDS: i64 = 10;
 

@@ -314,10 +314,11 @@ pub struct NpcLootItem {
 }
 
 /// One monster loot bag: it drops with `chance_bp` and then yields one item picked by weight.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NpcLootBag {
-    /// Drop chance in basis points (`0..=10_000`, from `GoldBag@probability` / `ItemBag@probability`).
-    pub chance_bp: u32,
+    /// Drop chance in basis points. Rare goods have a small part of one, and above 10,000 the bag
+    /// drops more than once.
+    pub chance_bp: f64,
     /// The shared item list of this bag (`lootBags`).
     pub items: Arc<[NpcLootItem]>,
 }
@@ -344,8 +345,10 @@ pub struct NpcTemplate {
     pub appear_after_task: bool,
     pub behavior: NpcBehaviorRule,
     pub loot: Option<Vec<LootRule>>,
-    /// Weighted monster loot bags imported from `ECompensation_*.xml`.
+    /// The bags that every kill rolls.
     pub loot_bags: Vec<NpcLootBag>,
+    /// Bags for one class, mostly its gear. A kill rolls those of a single class.
+    pub class_loot: Arc<[(i32, NpcLootBag)]>,
     /// Authored `Stat@atk`.
     pub attack: f32,
     /// Authored `Stat@def`.

@@ -3477,6 +3477,7 @@ fn loot_falls_as_often_as_its_finders_struck() {
                 exp: 1.0,
                 loot: part,
             },
+            fighters: Vec::new(),
         };
         let mut fell = 0;
         for _ in 0..4_000 {
