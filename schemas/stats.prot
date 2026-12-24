@@ -142,7 +142,9 @@ packet C_CANCEL_REVIVE {
 }
 
 # Death panel: minutes until the player revives alone, and the region (`StrSheet_Region`) of the
-# place where. The default opens the regular respawn panel.
+# place where. The default opens the regular respawn panel. ProceedType 1 belongs to battlegrounds:
+# seconds instead of minutes, no panel without a time, and in a match under way the client lets the
+# player watch its team where the client data allows it (`useObserverMode`).
 packet S_SHOW_DEAD_UI {
     int32 MinutesRemaining = 0;
     int32 Destination = 0;

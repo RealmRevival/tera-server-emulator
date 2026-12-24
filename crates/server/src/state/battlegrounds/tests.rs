@@ -115,7 +115,7 @@ fn a_match_under_way_leaves_nothing_behind() {
     let copy = scene.online.players[&1].instance.unwrap();
     for id in [1, 2] {
         scene.online.leave_battleground(id, now).unwrap();
-        assert!(scene.online.battlegrounds.take_deserter(id));
+        assert!(scene.online.battlegrounds.take_deserter(id).is_some());
         assert!(!scene.online.battlegrounds.plays(id));
     }
     scene.pass(2);
@@ -125,6 +125,35 @@ fn a_match_under_way_leaves_nothing_behind() {
     assert_eq!(battlegrounds.take_ended(|_| false), [copy]);
     battlegrounds.take_doors();
     assert!(battlegrounds.is_idle());
+}
+
+#[test]
+fn a_deserter_loses_as_much_as_a_loser() {
+    let mut scene = Scene::new(4);
+    scene.wait(1..=4);
+    scene.pass(1);
+    (1..=4).for_each(|id| scene.enter(id));
+    let battlegrounds = &mut scene.online.battlegrounds;
+    let teams = battlegrounds.matches.values().next().unwrap();
+    let mates: Vec<i32> = teams.team(1).map(|member| member.id).collect();
+    let rivals: Vec<i32> = teams.team(2).map(|member| member.id).collect();
+    // The rating of one rival is not known.
+    battlegrounds.rate(mates[0], 1_000);
+    battlegrounds.rate(mates[1], 20);
+    battlegrounds.rate(rivals[0], 1_400);
+    scene.pass(42);
+    let now = scene.now;
+    let mut leaves = |id: i32| {
+        scene.online.leave_battleground(id, now).unwrap();
+        let left = scene.online.battlegrounds.take_deserter(id).unwrap();
+        assert_eq!(left.battleground, ALONE);
+        assert_eq!(scene.online.battlegrounds.take_deserter(id), None);
+        left.rating_change
+    };
+    assert_eq!(leaves(mates[0]), -6, "a stronger team was to win");
+    assert_eq!(leaves(mates[1]), 0);
+    assert_eq!(leaves(rivals[0]), -48, "a weaker one was not");
+    assert_eq!(leaves(rivals[1]), 0, "nobody knows what it had");
 }
 
 #[test]

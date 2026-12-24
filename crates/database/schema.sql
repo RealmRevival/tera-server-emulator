@@ -921,6 +921,13 @@ CREATE TABLE IF NOT EXISTS character_dungeon_runs (
     left_at INTEGER,
     PRIMARY KEY (character_id, continent_id, copy)
 );
+-- The rating of a character in each battleground it has fought in.
+CREATE TABLE IF NOT EXISTS battleground_ratings (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    battleground INTEGER NOT NULL,
+    rating INTEGER NOT NULL,
+    PRIMARY KEY (character_id, battleground)
+);
 -- How often a character has been paid today for a small match against somebody of an account.
 CREATE TABLE IF NOT EXISTS battleground_meetings (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,

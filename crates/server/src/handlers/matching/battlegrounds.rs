@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use tera_assets::{Battleground, battleground};
-use tera_database::{BattlegroundReport, NewParcel, ReputationPay};
+use tera_database::{BattlegroundReport, NewParcel, RatingChange, ReputationPay};
 use tera_datacenter::{JournalTask, MatchRole, RuntimeCatalog};
 use tokio::time::Instant;
 
@@ -29,6 +29,11 @@ fn fits(field: &Battleground, player: &Player) -> bool {
 pub(super) async fn list(ctx: &ServerContext, visit: &Visit) -> Frames {
     let me = visit.character();
     let candidates = candidates(ctx, visit, std::iter::empty()).await?;
+    let id = me.Id;
+    let ratings = with_database(ctx.db.clone(), move |store| {
+        store.battleground_ratings(id).map_err(io::Error::other)
+    })
+    .await?;
     let level = |field: &&Battleground| (field.min_level..=field.max_level).contains(&me.Level);
     let fields = tera_assets::battlegrounds().iter().filter(level);
     let battlegrounds = fields
@@ -53,9 +58,15 @@ pub(super) async fn list(ctx: &ServerContext, visit: &Visit) -> Frames {
     Ok(vec![
         S_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST {
             Battlegrounds: battlegrounds,
+            Ratings: ratings
+                .into_iter()
+                .map(|(id, rating)| BattlegroundRating {
+                    Id: id,
+                    Rating: rating,
+                })
+                .collect(),
             Alone: !party,
             Party: party,
-            ..Default::default()
         }
         .encode()?,
     ])
@@ -204,10 +215,17 @@ pub(super) async fn enter(ctx: &ServerContext, visit: &mut Visit) -> Frames {
     let to = (field.continent, base.xyz, base.heading);
     let (zone, xyz) = visit.location();
     let from = (zone, xyz, visit.heading());
-    with_database(ctx.db.clone(), move |store| {
-        store.enter_dungeon(me, to, from).map_err(io::Error::other)
+    let ratings = with_database(ctx.db.clone(), move |store| {
+        let ratings = store.battleground_ratings(me).map_err(io::Error::other)?;
+        store
+            .enter_dungeon(me, to, from)
+            .map_err(io::Error::other)?;
+        Ok(ratings)
     })
     .await?;
+    let rating = ratings.iter().find(|&&(id, _)| id == field.id);
+    let rating = rating.map_or_else(tera_assets::first_rating, |&(_, rating)| rating);
+    ctx.players.lock().battlegrounds.rate(me, rating);
     // Nobody brings along what items and skills have given it.
     let mut frames = visit.end_abnormalities_on_death()?;
     frames.extend(visit.teleport_to(to.0, to.1, to.2)?);
@@ -305,6 +323,11 @@ async fn pay(
                     points: pay.points,
                     most,
                 },
+                rating: RatingChange {
+                    battleground: field.id,
+                    first: tera_assets::first_rating(),
+                    change: outcome.rating_change,
+                },
                 letter: NewParcel {
                     sender: "@battleField:7",
                     title: "@battleField:8",
@@ -335,7 +358,11 @@ async fn pay(
             Result: gained,
             ..Default::default()
         }],
-        ..Default::default()
+        RatingChange: if paid.is_some() {
+            outcome.rating_change
+        } else {
+            0
+        },
     };
     frames.push(result.encode()?);
     // A win that does not pay is none for quests and requests either.

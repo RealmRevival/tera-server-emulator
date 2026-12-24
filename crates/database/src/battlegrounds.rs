@@ -1,12 +1,31 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What characters get at the end of a battleground match.
 
-use rusqlite::{Result, TransactionBehavior, params};
+use rusqlite::{Connection, Result, TransactionBehavior, params};
 
 use crate::{
     NewParcel, ReputationPay, RequestPaid, Store,
     requests::{add_reputation, pay_items},
 };
+
+/// What a match changes on the rating of a character.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RatingChange {
+    pub battleground: i32,
+    /// The rating of somebody who has none yet.
+    pub first: i32,
+    pub change: i32,
+}
+
+fn change_rating(connection: &Connection, owner: i32, rating: RatingChange) -> Result<()> {
+    connection.execute(
+        "INSERT INTO battleground_ratings (character_id,battleground,rating)
+         VALUES (?1,?2,MAX(0,?3+?4))
+         ON CONFLICT (character_id,battleground) DO UPDATE SET rating=MAX(0,rating+?4)",
+        params![owner, rating.battleground, rating.first, rating.change],
+    )?;
+    Ok(())
+}
 
 /// The pay of one player for a match.
 pub struct BattlegroundReport<'a> {
@@ -18,14 +37,30 @@ pub struct BattlegroundReport<'a> {
     pub day: i64,
     pub items: &'a [(u32, u32)],
     pub reputation: ReputationPay,
+    pub rating: RatingChange,
     /// The mail for items that find no room.
     pub letter: NewParcel<'a>,
 }
 
 impl Store {
+    /// The battlegrounds `owner` has fought in, with its rating there.
+    pub fn battleground_ratings(&self, owner: i32) -> Result<Vec<(i32, i32)>> {
+        let mut rows = self.connection.prepare_cached(
+            "SELECT battleground,rating FROM battleground_ratings
+             WHERE character_id=?1 ORDER BY battleground",
+        )?;
+        rows.query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    }
+
+    /// Changes the rating of somebody who gets no pay, as a deserter.
+    pub fn change_battleground_rating(&mut self, owner: i32, rating: RatingChange) -> Result<()> {
+        change_rating(&self.connection, owner, rating)
+    }
+
     /// Pays `owner` for a match, all or nothing. `None` when it has been paid often enough today
     /// for matches against one of the accounts it met, when it met its own account, or when not
-    /// even the mail takes the items.
+    /// even the mail takes the items. The rating changes only with the pay.
     pub fn pay_battleground(
         &mut self,
         owner: i32,
@@ -76,6 +111,7 @@ impl Store {
             return Ok(None);
         };
         let reputation = vec![add_reputation(&tx, owner, report.reputation)?];
+        change_rating(&tx, owner, report.rating)?;
         tx.commit()?;
         Ok(Some(RequestPaid { items, reputation }))
     }
@@ -115,6 +151,11 @@ mod tests {
                 points: 13_500,
                 most: 30_000,
             },
+            rating: RatingChange {
+                battleground: 38,
+                first: 1_000,
+                change: 37,
+            },
             letter: NewParcel {
                 sender: "Valkyon",
                 title: "Reward",
@@ -146,5 +187,23 @@ mod tests {
             paid.is_some()
         };
         assert!(pays(&[2], 6), "a new day");
+
+        // Five matches have paid the first one, none the second.
+        assert_eq!(store.battleground_ratings(1).unwrap(), [(38, 1_185)]);
+        assert_eq!(store.battleground_ratings(2).unwrap(), []);
+        let deserted = RatingChange {
+            battleground: 37,
+            first: 1_000,
+            change: -33,
+        };
+        store.change_battleground_rating(2, deserted).unwrap();
+        store.change_battleground_rating(2, deserted).unwrap();
+        assert_eq!(store.battleground_ratings(2).unwrap(), [(37, 934)]);
+        let ruined = RatingChange {
+            change: -5_000,
+            ..deserted
+        };
+        store.change_battleground_rating(2, ruined).unwrap();
+        assert_eq!(store.battleground_ratings(2).unwrap(), [(37, 0)]);
     }
 }
