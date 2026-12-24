@@ -23,8 +23,9 @@ pub(crate) struct Flight {
 }
 
 impl Visit {
+    /// Whether the player is on a Pegasus or in the jump off a jump gear.
     pub(crate) fn flying(&self) -> bool {
-        self.flight.is_some()
+        self.flight.is_some() || self.jumping()
     }
 
     /// When the flight needs attention next: at once when its rider has died.

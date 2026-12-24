@@ -20,6 +20,8 @@ macro_rules! tables {
 
 tables! {
     ITEM_SECTIONS => "area/item_sections.tsv",
+    CAMPFIRES => "area/campfires.tsv",
+    JUMP_GEARS => "area/jump_gears.tsv",
     RIDING => "area/riding.tsv",
     REVIVE_POINTS => "area/revive_points.tsv",
     FALL_TELEPORTS => "area/fall_teleport.tsv",
@@ -32,6 +34,7 @@ tables! {
     ABNORMALITY_CATEGORIES => "combat/abnormality_categories.tsv",
     ABNORMALITY_EFFECT_RULES => "combat/abnormality_effect_rules.tsv",
     ABNORMALITY_RANGES => "combat/abnormality_ranges.tsv",
+    ABNORMALITY_RESTS => "combat/abnormality_rests.tsv",
     ABNORMALITY_RULES => "combat/abnormality_rules.tsv",
     SCROLL_POINTS => "area/scroll_points.tsv",
     ABNORMALITY_STACK_TRIGGERS => "combat/abnormality_stack_triggers.tsv",

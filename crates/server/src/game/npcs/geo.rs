@@ -12,10 +12,11 @@ use std::{
 };
 use tokio::time::Instant;
 
+use tera_assets::Campfire;
 use tera_protocol::{packets::*, wire::Packet};
 
 use super::{NpcRegistry, WorldSpace, broadcast_space};
-use crate::online::Online;
+use crate::online::{Online, WorkEvent};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0x0000_D000_0000_0000);
 
@@ -26,6 +27,40 @@ pub(super) struct GeoRuntime {
     shuttles: HashMap<(WorldSpace, u32), Shuttle>,
     /// Signs players placed (`C_SPAWN_BUILD_OBJECT`), by game ID.
     signs: HashMap<u64, Sign>,
+    campfires: HashMap<u64, Burning>,
+    /// When those near a campfire hear of it next.
+    warms: Option<Instant>,
+}
+
+/// A campfire somebody has lit.
+struct Burning {
+    space: WorldSpace,
+    place: [f32; 3],
+    fire: &'static Campfire,
+    ends: Instant,
+    weak: bool,
+}
+
+impl Burning {
+    /// Whether `at` is near enough to rest here. Whole units count.
+    fn warms(&self, at: [f32; 3]) -> bool {
+        let [dx, dy, dz] = std::array::from_fn(|axis| at[axis] - self.place[axis]);
+        dx.hypot(dy).trunc() < self.fire.radius && dz.trunc().abs() < self.fire.height
+    }
+
+    fn spawn(&self, game_id: u64) -> Option<Vec<u8>> {
+        let [x, y, z] = self.place;
+        let spawn = S_SPAWN_BONFIRE {
+            GameId: game_id,
+            Kind: self.fire.kind,
+            X: x,
+            Y: y,
+            Z: z,
+            Weak: i32::from(self.weak),
+            ..Default::default()
+        };
+        spawn.encode().ok()
+    }
 }
 
 struct Sign {
@@ -90,6 +125,7 @@ impl GeoRuntime {
         self.doors.retain(|(space, _), _| !gone(*space));
         self.shuttles.retain(|(space, _), _| !gone(*space));
         self.signs.retain(|_, sign| !gone(sign.space));
+        self.campfires.retain(|_, fire| !gone(fire.space));
     }
 
     /// A door that is shut.
@@ -117,6 +153,7 @@ impl GeoRuntime {
 impl NpcRegistry {
     /// Creates the doors and shuttles of every space players are in, and moves the shuttles.
     pub(super) fn update_geo(&mut self, online: &Online, now: Instant) {
+        self.tend_campfires(online, now);
         let Some(catalog) = self.catalog.clone() else {
             return;
         };
@@ -246,7 +283,88 @@ impl NpcRegistry {
             .values()
             .filter(|sign| sign.space == space)
             .map(|sign| sign.frame.clone());
-        doors.chain(shuttles).chain(signs).collect()
+        let fires = self.geo.campfires.iter();
+        let fires = fires
+            .filter(|(_, fire)| fire.space == space)
+            .filter_map(|(&id, fire)| fire.spawn(id));
+        doors.chain(shuttles).chain(signs).chain(fires).collect()
+    }
+
+    /// Whether a campfire burns so near to `place` that `fire` cannot be lit there.
+    pub(crate) fn campfire_near(
+        &self,
+        space: WorldSpace,
+        place: [f32; 3],
+        fire: &Campfire,
+    ) -> bool {
+        /// So far apart are the edges of two campfires at least.
+        const BETWEEN: f32 = 16.0;
+        self.geo.campfires.values().any(|other| {
+            let away = (place[0] - other.place[0]).hypot(place[1] - other.place[1]);
+            other.space == space && away < fire.radius + other.fire.radius + BETWEEN
+        })
+    }
+
+    pub(crate) fn light_campfire(
+        &mut self,
+        online: &Online,
+        space: WorldSpace,
+        place: [f32; 3],
+        fire: &'static Campfire,
+    ) {
+        let game_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let burning = Burning {
+            space,
+            place,
+            fire,
+            ends: Instant::now() + fire.lasts,
+            weak: false,
+        };
+        if let Some(frame) = burning.spawn(game_id) {
+            broadcast_space(online, space, &frame);
+        }
+        self.geo.campfires.insert(game_id, burning);
+    }
+
+    /// Lets campfires burn down, and once a second tells those near one of it.
+    fn tend_campfires(&mut self, online: &Online, now: Instant) {
+        const BEAT: Duration = Duration::from_secs(1);
+        if self.geo.campfires.is_empty() || self.geo.warms.is_some_and(|next| now < next) {
+            return;
+        }
+        self.geo.warms = Some(now + BEAT);
+        self.geo.campfires.retain(|&id, burning| {
+            let space = burning.space;
+            if now >= burning.ends {
+                let gone = S_DESPAWN_BONFIRE {
+                    GameId: id,
+                    BurntOut: true,
+                };
+                if let Ok(frame) = gone.encode() {
+                    broadcast_space(online, space, &frame);
+                }
+                return false;
+            }
+            if !burning.weak && now + burning.fire.weak >= burning.ends {
+                burning.weak = true;
+                let weak = S_BONFIRE_STATUS {
+                    GameId: id,
+                    Weak: true,
+                };
+                if let Ok(frame) = weak.encode() {
+                    broadcast_space(online, space, &frame);
+                }
+            }
+            for player in online.players.within(space) {
+                if burning.warms([player.x, player.y, player.z]) {
+                    let _ = player.work_mailbox.try_send(WorkEvent::Campfire {
+                        space,
+                        fire: burning.fire,
+                    });
+                }
+            }
+            true
+        });
     }
 
     /// Places a player's sign; a player keeps one sign at a time.

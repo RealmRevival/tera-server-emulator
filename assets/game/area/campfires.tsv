@@ -1,0 +1,2 @@
+item	kind	ahead	radius	height	lasts_ms	weak_ms	cooldown_speed	heals_every_ms	heals
+974	13	30	300	100	1000000	500000	2	3000	0.015

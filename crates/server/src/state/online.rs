@@ -493,6 +493,11 @@ pub enum WorkEvent {
     },
     /// The player takes this damage in place of somebody it protects.
     SuffersForAnother(i64),
+    /// The player is near this campfire in `space`.
+    Campfire {
+        space: crate::npcs::WorldSpace,
+        fire: &'static tera_assets::Campfire,
+    },
     /// The player has `effect` from `holder` no more.
     AuraGone {
         holder: i32,

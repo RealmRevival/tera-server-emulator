@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use crate::table::{Row, rows};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
+use std::time::Duration;
 /// An area section with item rules (`area/item_sections.tsv`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ItemSection {
@@ -320,4 +321,141 @@ mod tests {
         assert!(!may_ride(3102, [0.0; 3]));
         assert!(may_ride(7004, [0.0; 3]));
     }
+}
+
+/// A jump gear of a map (`area/jump_gears.tsv`): whoever stands on it can be thrown to another
+/// place of the same map.
+#[derive(Debug)]
+pub struct JumpGear {
+    /// `JumpGearData` ID, which tells the client how the jump looks.
+    pub kind: i32,
+    heights: (f32, f32),
+    fence: Vec<[f32; 2]>,
+    pub landing: [f32; 3],
+    /// From the use to the take-off, in the air, and from the touchdown to the first step.
+    pub standby_ms: u32,
+    pub jump_ms: u32,
+    pub landing_ms: u32,
+    /// Abnormalities without which it throws nobody.
+    pub needs: Vec<u32>,
+    /// The jump takes them away.
+    pub ends_needs: bool,
+    /// The hunting zone and template of the NPC that is the gear.
+    pub npc: (u32, u32),
+}
+
+impl JumpGear {
+    /// Whether `xyz` lies on the gear, or no farther than `margin` beside it.
+    pub fn reaches(&self, xyz: [f32; 3], margin: f32) -> bool {
+        let heights = (self.heights.0 - margin, self.heights.1 + margin);
+        if fenced(&self.fence, heights, xyz) {
+            return true;
+        }
+        let last = self.fence.last().copied().into_iter();
+        let ends = last.chain(self.fence.iter().copied());
+        (heights.0..=heights.1).contains(&xyz[2])
+            && ends
+                .zip(&self.fence)
+                .any(|(from, &to)| beside([xyz[0], xyz[1]], from, to) <= margin)
+    }
+}
+
+/// How far `point` is from the line between `from` and `to`.
+fn beside(point: [f32; 2], from: [f32; 2], to: [f32; 2]) -> f32 {
+    let (way, off) = (
+        [to[0] - from[0], to[1] - from[1]],
+        [point[0] - from[0], point[1] - from[1]],
+    );
+    let length = way[0] * way[0] + way[1] * way[1];
+    let along = if length > 0.0 {
+        ((off[0] * way[0] + off[1] * way[1]) / length).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (off[0] - way[0] * along).hypot(off[1] - way[1] * along)
+}
+
+/// The jump gear in `territory` of `continent`.
+pub fn jump_gear(continent: i32, territory: i32) -> Option<&'static JumpGear> {
+    static TABLE: OnceLock<HashMap<(i32, i32), JumpGear>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::JUMP_GEARS)
+            .map(|row| {
+                let needs = match row.text(12) {
+                    "-" => Vec::new(),
+                    ids => ids.split(',').map(|id| id.parse().unwrap()).collect(),
+                };
+                let (zone, template) = row.text(14).split_once(':').unwrap();
+                let gear = JumpGear {
+                    kind: row.get(2),
+                    heights: (row.get(3), row.get(4)),
+                    fence: fence(&row, 5),
+                    landing: [row.get(6), row.get(7), row.get(8)],
+                    standby_ms: row.get(9),
+                    jump_ms: row.get(10),
+                    landing_ms: row.get(11),
+                    needs,
+                    ends_needs: row.get::<u8>(13) != 0,
+                    npc: (zone.parse().unwrap(), template.parse().unwrap()),
+                };
+                ((row.get(0), row.get(1)), gear)
+            })
+            .collect()
+    });
+    table.get(&(continent, territory))
+}
+
+/// A campfire that an item lights (`area/campfires.tsv`), and what resting there gives.
+#[derive(Debug)]
+pub struct Campfire {
+    /// The client's `Relax` ID of it.
+    pub kind: u32,
+    /// How far before its maker it burns.
+    pub ahead: f32,
+    pub radius: f32,
+    pub height: f32,
+    pub lasts: Duration,
+    /// It looks weak for so long before it goes out.
+    pub weak: Duration,
+    /// How much faster skills cool down.
+    pub cooldown_speed: f32,
+    pub heals_every: Duration,
+    /// The share of the maximum HP that comes back each time.
+    pub heals: f64,
+}
+
+/// The campfire in `item`.
+pub fn campfire_of(item: u32) -> Option<&'static Campfire> {
+    static TABLE: OnceLock<HashMap<u32, Campfire>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let time = |row: &Row, column| Duration::from_millis(row.get(column));
+        rows(crate::tables::CAMPFIRES)
+            .map(|row| {
+                let fire = Campfire {
+                    kind: row.get(1),
+                    ahead: row.get(2),
+                    radius: row.get(3),
+                    height: row.get(4),
+                    lasts: time(&row, 5),
+                    weak: time(&row, 6),
+                    cooldown_speed: row.get(7),
+                    heals_every: time(&row, 8),
+                    heals: row.get(9),
+                };
+                (row.get(0), fire)
+            })
+            .collect()
+    });
+    table.get(&item)
+}
+
+/// Whether the time of an abnormality stands still at a campfire
+/// (`combat/abnormality_rests.tsv`).
+pub fn rests_at_campfire(abnormality: u32) -> bool {
+    static TABLE: OnceLock<HashSet<u32>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::ABNORMALITY_RESTS);
+        rows.map(|row| row.get(0)).collect()
+    });
+    table.contains(&abnormality)
 }

@@ -6,7 +6,7 @@ use std::io;
 
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
-use crate::{session::ServerContext, world::Visit};
+use crate::{handlers::travel::jump_gears, session::ServerContext, world::Visit};
 
 /// Whether a player at `xyz` reaches `target`: within `distance` over the ground and 150 units up
 /// or down. Whole units count for the height.
@@ -95,6 +95,9 @@ pub fn dispatch(
             active.broadcast_space_except(&frame);
             Ok(vec![frame])
         }
+        opcode::C_USE_JUMPGEAR => jump_gears::jump(active, packet),
+        opcode::C_JUMPGEAR_LOCATION => jump_gears::follow(active, packet),
+        opcode::C_ARRIVE_AT_JUMPGEAR_DESTINATION => jump_gears::land(active, packet),
         // Aiming (gunners, archers): the others see the aim.
         opcode::C_REQUEST_USER_PAPERDOLL_INFO
         | opcode::C_REQUEST_USER_PAPERDOLL_INFO_WITH_GAMEID => {

@@ -137,6 +137,7 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] The battle of Shadetree (59906): one Argon Predator and one of each ally, also after a new login in the middle of it, and everything once more after giving the quest up inside and taking it again.
 - [ ] "Cultists' Conspiracy" (706, level 21): mix five of the goods and hand them over; the tool is gone afterwards.
 - [ ] The Bay Gelding and the Tulpar of 59911: their speed, and with the Tulpar take off, boost, run out of energy, glide, land, and get off in the air; also a long flight with boosts, a slope, and a fall that ends on a roof.
+- [ ] A jump gear on the floating islands: the key shows, the flight looks right for the jumper and for others, and it walks on from the landing. A campfire: its look, the icon, cooldowns that run twice as fast.
 - [ ] Measure the reports of shuttles and the places that come with a cast like all other ways, and check the height of players on foot.
 - [ ] Hand in 59906 with a full bag: Walgrey stays, also after a new login, and pays once there is room.
 - [ ] Packs of monsters beyond Velika stand around their spot, none in a wall or in the air.
@@ -371,7 +372,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] On desktop: the notice board of Highwatch (183:1049), reading, writing and a second message on the same day.
 - [ ] Haggling with two clients: the button in the list of offers, the lines "Negotiate" and "Refuse" in the seller's chat, the question to the buyer, a new price, both yes, and the item and the money at the broker.
 - [ ] With two clients: `/make`, `/chat`, `/password` and `/chatkick`, a private channel through a teleport, busy and offline in the friends window, blocking and unblocking, a megaphone (item 200861), and an application to a listed party that waits longer than 20 seconds.
-- [ ] World objects: jumpgears and statues (no layouts known; doors, shuttles and signs run), special movement (climbing walls from `ClimbingTerritory`, flight limits, fear moves, sticking, position swap, shield push, autopilot), NPC presentation (rotation, scale, mesh, part breaks, effects, sounds, territory steps, gauges), NPC interactions and the topology load progress (no layouts known for the last two).
+- [ ] World objects: statues (no layout known; doors, shuttles, signs and jump gears run), the jump gears that scripts of dungeons bring, special movement (climbing walls from `ClimbingTerritory`, flight limits, fear moves, sticking, position swap, shield push, autopilot), NPC presentation (rotation, scale, mesh, part breaks, effects, sounds, territory steps, gauges), NPC interactions and the topology load progress (no layouts known for the last two).
 
 ## Engineering
 

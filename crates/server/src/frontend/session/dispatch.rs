@@ -289,6 +289,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     let revival_deadline = active.revival_deadline();
                     let flight_deadline = active.flight_deadline();
                     let energy_deadline = active.energy_deadline();
+                    let jump_deadline = active.jump_deadline();
+                    let rest_deadline = active.rest_deadline();
                     let quest_deadline = crate::quests::escort::next_check(active)
                         .into_iter()
                         .chain(crate::quests::timed::next_check(active))
@@ -366,6 +368,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     if active.vitals().hp > 0 && active.world_space() == space =>
                                 {
                                     active.receive_aura(holder, effect, Some(lasts), links)?
+                                }
+                                online::WorkEvent::Campfire { space, fire }
+                                    if active.world_space() == space =>
+                                {
+                                    active.near_campfire(fire)?
                                 }
                                 online::WorkEvent::SuffersForAnother(damage) => {
                                     active.suffer_for_another(damage)?
@@ -620,6 +627,13 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             if progress.landed {
                                 after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
                             }
+                        }
+                        _ = wait_until(rest_deadline), if active.entered() => {
+                            session.out.send_all(active.leave_campfire()?).await?;
+                        }
+                        _ = wait_until(jump_deadline), if active.entered() => {
+                            session.out.send_all(active.end_jump()?).await?;
+                            after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
                         }
                         _ = wait_until(energy_deadline), if active.entered() => {
                             session.out.send_all(active.beat_wings()?).await?;

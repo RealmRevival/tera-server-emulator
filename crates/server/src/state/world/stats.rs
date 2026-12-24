@@ -18,6 +18,8 @@ fn drawn(id: i32, sheet: &StatSheet) -> Option<f64> {
 /// `Status` of a player at peace and of a rider in `S_USER_STATUS` and `S_PLAYER_STAT_UPDATE`;
 /// 1 is a fight.
 pub(crate) const USER_AT_PEACE: u32 = 0;
+/// At a campfire.
+const USER_RESTING: u32 = 2;
 pub(crate) const USER_FLYING: u32 = 3;
 
 impl Visit {
@@ -703,9 +705,11 @@ impl Visit {
     }
 
     /// What the player does, as `S_USER_STATUS` and every stat update tell its client.
-    fn user_status(&self) -> u32 {
+    pub(super) fn user_status(&self) -> u32 {
         if self.flight.is_some() {
             USER_FLYING
+        } else if !self.combat.in_combat() && self.campfire() != 0 {
+            USER_RESTING
         } else {
             u32::from(self.combat.in_combat())
         }
@@ -840,6 +844,7 @@ impl Visit {
             ItemLevelInventory: self.stat_inputs.item_level,
             AdventureCoins: self.purse.coins.amount as u32,
             AdventureCoinsMax: self.purse.coins.most as u32,
+            AffectedByCampfire: self.campfire(),
             ..Default::default()
         }
     }

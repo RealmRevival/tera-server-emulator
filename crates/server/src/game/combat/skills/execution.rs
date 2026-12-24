@@ -1064,6 +1064,7 @@ pub(in crate::game::combat) async fn play_skill(
 ) -> io::Result<Vec<Vec<u8>>> {
     let requested_skill_id = cast.skill_id;
     let mut frames = visit.settle_fall()?;
+    visit.count_rest();
     // Nobody casts in the air, on a mount or fallen off it.
     if visit.airborne() || (!frames.is_empty() && visit.vitals().hp <= 0) {
         let refused = S_CANNOT_START_SKILL {

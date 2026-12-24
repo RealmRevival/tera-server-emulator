@@ -22,6 +22,7 @@ pub(crate) mod emotes;
 pub(crate) mod enchanting;
 pub(crate) mod ep;
 
+pub(crate) mod campfires;
 pub(crate) mod cubes;
 mod etching;
 pub(crate) mod evolution;
@@ -494,6 +495,9 @@ impl Registry {
             C_REQUEST_USER_PAPERDOLL_INFO_WITH_GAMEID => C_REQUEST_USER_PAPERDOLL_INFO_WITH_GAMEID => Interactions,
             C_DESPAWN_BUILD_OBJECT => C_DESPAWN_BUILD_OBJECT => Interactions,
             C_GET_OUT_SHUTTLE => C_GET_OUT_SHUTTLE => Interactions,
+            C_USE_JUMPGEAR => C_USE_JUMPGEAR => Interactions,
+            C_JUMPGEAR_LOCATION => C_JUMPGEAR_LOCATION => Interactions,
+            C_ARRIVE_AT_JUMPGEAR_DESTINATION => C_ARRIVE_AT_JUMPGEAR_DESTINATION => Interactions,
             C_REQUEST_RIGHT_ITEM_LIST => RightItemsPacket => Services,
             C_EVENT_GUIDE => EventGuidePacket => Services,
             C_REQUEST_STACK_ATTENDANCE_EVENT_INFO_UPDATE => LoginRewardInfoPacket => Services,

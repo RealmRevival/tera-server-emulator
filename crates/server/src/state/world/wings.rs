@@ -599,6 +599,9 @@ impl Visit {
     pub(crate) fn ground_place(&self) -> [f32; 3] {
         use crate::game::terrain::{ground_below, walk_reachable};
         let (zone, [x, y, z]) = (self.state.zone, self.state.xyz);
+        if let Some(landing) = self.jump_landing() {
+            return landing;
+        }
         if !self.soaring() && !self.falls() {
             return [x, y, z];
         }

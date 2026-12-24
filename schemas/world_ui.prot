@@ -206,21 +206,6 @@ packet C_UNMOUNT_VEHICLE {
     stamp Stamp;
 }
 
-# Campfires / Bonfires (GF 115.02)
-packet S_SPAWN_BONFIRE {
-    uint64 GameId;
-    uint32 Id = 600;
-    float X;
-    float Y;
-    float Z;
-    uint32 Status = 1;
-}
-
-packet S_DESPAWN_BONFIRE {
-    uint64 GameId;
-    bool Unk = false;
-}
-
 # Client UI / hotbar settings persistence (GF 115.02)
 packet C_SAVE_CLIENT_USER_SETTING {
     bytes Data;
@@ -616,4 +601,93 @@ packet S_MAIN_MENU_COMMAND {
     int32 Action;
     int32 DelaySec = 0;
     int32 Region = 0;
+}
+
+# Whoever stands on a jump gear of the map can be thrown to another place. Kind is the
+# JumpGearData ID, Gear the territory it stands in.
+packet C_USE_JUMPGEAR {
+    int32 Kind;
+    int32 Gear;
+}
+
+packet S_USE_JUMPGEAR {
+    uint64 GameId;
+    int32 Kind;
+    float DestX;
+    float DestY;
+    float DestZ;
+}
+
+# The jumper tells how far it is. Viewers read State and Progress alone.
+packet C_JUMPGEAR_LOCATION {
+    int32 Kind;
+    int32 State;
+    float X;
+    float Y;
+    float Z;
+    float DestX;
+    float DestY;
+    float DestZ;
+    float Unknown;
+    float Progress;
+}
+
+packet S_JUMPGEAR_LOCATION {
+    uint64 GameId;
+    int32 Kind;
+    int32 State;
+    float X;
+    float Y;
+    float Z;
+    float DestX;
+    float DestY;
+    float DestZ;
+    float Unknown;
+    float Progress;
+}
+
+packet C_ARRIVE_AT_JUMPGEAR_DESTINATION {
+    int32 Kind;
+    int16 Heading;
+    int16 LookDirection;
+    float X;
+    float Y;
+    float Z;
+}
+
+packet S_ARRIVE_AT_JUMPGEAR_DESTINATION {
+    uint64 GameId;
+    int32 Kind;
+    int16 Heading;
+    float X;
+    float Y;
+    float Z;
+}
+
+# A charm that burns in a campfire, and the milliseconds it has left.
+struct BonfireCharm {
+    int32 Id;
+    int32 Left;
+}
+
+# Kind: a Relax ID. Weak: it is about to go out.
+packet S_SPAWN_BONFIRE {
+    array<BonfireCharm> Charms;
+    uint64 GameId;
+    uint32 Kind;
+    float X;
+    float Y;
+    float Z;
+    int32 Weak;
+}
+
+packet S_BONFIRE_STATUS {
+    uint64 GameId;
+    bool Weak;
+}
+
+# BurntOut: it fades instead of vanishing.
+packet S_DESPAWN_BONFIRE {
+    uint64 GameId;
+    bool BurntOut;
 }

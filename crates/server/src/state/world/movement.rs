@@ -165,6 +165,9 @@ impl Visit {
         self.reviving_here = false;
         self.clear_interactions();
         self.flight = None;
+        self.jump = None;
+        self.count_rest();
+        self.rest = None;
         self.landed = false;
         self.state.zone = zone;
         self.state.xyz = xyz;

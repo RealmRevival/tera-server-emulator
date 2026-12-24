@@ -9,6 +9,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `area/scroll_points.tsv` | Sections of `area/revive_points.tsv` whose Safe Haven scrolls lead elsewhere than the revive point (`-`: nowhere) |
 | `area/camps.tsv`, `services/camp_menus.tsv` | Where the camps lie that NPCs send players to, and the camps and fees of each menu |
 | `area/riding.tsv` | The sections of every map on which riding is forbidden somewhere (`Section@ride` of the client): priority, depth, whether one may ride there, height bounds and fence. The section of the highest priority decides. |
+| `area/jump_gears.tsv` | The 127 jump gears by map and territory: kind, height bounds and fence, landing, the times before, in and after the air, the abnormalities they ask for and whether the jump takes them, and the NPC that is the gear |
+| `area/campfires.tsv` | Items that light a campfire: the client's kind, how far ahead it burns, its reach, how long it lasts and looks weak, how much faster skills cool down there, and the share of HP it gives back |
+| `combat/abnormality_rests.tsv` | Abnormalities whose time stands still at a campfire |
 | `area/item_sections.tsv` | Area sections with item rules: fence, height bounds and the enabled, disabled and sellable item lists. The server sends them on entering and leaving a section so territory-only items (such as Stepstone's Flare Gun) can be used. |
 | `quest/fixed_poses.tsv` | Hand-checked scene overrides. Keep the model pose by suppressing ambient movement and social animations for the matching template and shape. |
 | `progression/monster_exp.tsv` | Base kill XP rounded to whole points. Used for matching zone, template and shape when the client catalog has no positive XP; the level tells for which one the value was recorded. |

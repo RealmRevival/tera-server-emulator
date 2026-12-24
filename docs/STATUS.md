@@ -416,6 +416,15 @@ Packs of monsters (2026-12-23). GF's map names a pack by one point, so 2 to 21 m
 
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 
+## Jump gears and campfires (2026-12-24)
+
+- Jump gears throw whoever uses them to another place of the map (`area/jump_gears.tsv`, `state/world/jump.rs`). **Confirmed** by GF's data: the 127 gears, their fences, landings, times and the effects some ask for. The 106 of the open world, nearly all on the floating islands, stood nowhere before; they stand in the middle of their fence, which is **Inferred**. Those of dungeons and battlegrounds wait for the scripts that bring them.
+- The client flies the arc and tells how far it is. The server believes the time alone: it works out the place itself, lets nobody land before nine tenths of the time in the air, and lands everybody on the gear's own spot. A client that says nothing is put there five seconds after its time. Then the account of way goes on from the landing, so a jump neither counts as a run nor pays for one. A gear is in reach from as far as its user runs in a second.
+- In a jump nothing hurts the player, and it does nothing: GF has a message that refuses skills and items meanwhile (**Confirmed**); that nobody can strike it is an **emulator choice**, as on a Pegasus. A jump ends the ride and closes every window, brings the companion along, and whoever leaves the game in the air is found at the landing (**Confirmed**).
+- The Campfire (974) burns for 16 minutes and 40 seconds, not within the reach of another one. **Confirmed** by GF's text and data: skills cool down twice as fast there, 120 effects stand still, 1.5% HP comes back every 3 seconds, and nobody rests while somebody of the group fights. The older kinds of campfire have no reach in GF's data any more, so they are not placed. The client works out cooldowns and effects itself from the kind of fire in its status (2, resting), and the server counts the same way.
+- **Inferred:** the fire looks weak for its second half. **Emulator choice:** the group counts only as far as it is on the same map. **Open:** that companions cool down faster as well, and where GF placed campfires of the kinds that work.
+- Encrypted scenarios cover a jump with the movement checks on, a landing that comes too early or never, leaving in the air, and a campfire with its healing, cooldowns, effects, both ends of its time and a second one beside it. Unseen on desktop.
+
 ## Abnormality stats and immunities (2026-12-22)
 
 - Catalog format 65 separates effects on hits and skills (`SkillEffects`: 104, 105, 162, 167, 230, with target kind and bounds) from stats and keeps the immunity mask of type 245. Percent buffs use the character's own stat as their base. Unit tests cover the formulas; encrypted scenarios cover the stat packet with a percent buff on top of a passivity, MP costs, a locked skill, and immunities to control, damage and attacks. Desktop values are unverified. Landing chances, 338, 103 and 287 are open.

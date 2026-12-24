@@ -41,7 +41,9 @@ mod abnormalities;
 mod auras;
 mod boosts;
 mod flight;
+mod jump;
 mod movement;
+mod rest;
 pub(crate) mod wings;
 pub(crate) use movement::FALL_SPEED;
 mod passivities;
@@ -183,6 +185,12 @@ pub struct Visit {
     /// A teleport offer waiting for `C_REPLY_TELEPORT`.
     pub teleport_offer: Option<crate::teleports::TeleportOffer>,
     pub(crate) flight: Option<Flight>,
+    /// The jump off a jump gear the player is in.
+    jump: Option<jump::Jump>,
+    /// The campfire the player rests at.
+    rest: Option<rest::Rest>,
+    /// It has heard that its group fights, which keeps it from resting.
+    kept_from_fire: bool,
     /// The player got off a Pegasus and has not moved since.
     landed: bool,
     /// GM protection against incoming damage, kept across zone changes.
@@ -578,7 +586,8 @@ impl Visit {
         {
             saved.retain(|saved| self.catalog.abnormality_stats(saved.id).kept_on_death);
         }
-        // Who leaves in flight is saved at its landing, and who soars on a mount below it.
+        // Who leaves in flight or in a jump is saved at its landing, and who soars on a mount
+        // below it.
         let (zone, xyz, heading) = self.flight.map_or(
             (self.state.zone, self.ground_place(), self.state.heading),
             |flight| flight.landing,
@@ -824,6 +833,9 @@ impl Visit {
                 },
                 teleport_offer: None,
                 flight: None,
+                jump: None,
+                rest: None,
+                kept_from_fire: false,
                 landed: false,
                 login_day: 0,
                 login_told: 0,
@@ -939,7 +951,7 @@ impl Visit {
                 barrier: Default::default(),
                 abnormality_damage: Default::default(),
                 damage_guard: self.damage_guard,
-                flying: self.flight.is_some(),
+                flying: self.flying(),
                 soaring: None,
                 unseated: false,
                 reaction: None,
