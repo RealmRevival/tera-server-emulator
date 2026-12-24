@@ -375,7 +375,7 @@ mod tests {
         // Echoes of Aranea.
         let mut left = given(65, 412.0, true);
         left.sort_unstable();
-        assert_eq!(left, [983_001, 983_304, FISH]);
+        assert_eq!(left, [983_001, 983_302, 983_303, 983_304, FISH]);
         for request in &rules.requests {
             assert!(catalog.quest(request.quest_id).is_some(), "{}", request.id);
             for pay in request.pay.iter().filter(|pay| pay.reputation > 0) {

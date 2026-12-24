@@ -491,6 +491,7 @@ fn assert_assist(
         let mut online = players.lock();
         let mut player = online.players.remove(&1).unwrap();
         player.zone = space.zone_id();
+        player.instance = space.copy();
         player.visible_npcs = visible;
         [player.x, player.y, player.z] = origin;
         // Without armour among eight monsters: it must outlive the ally's first hit.
