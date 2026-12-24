@@ -1104,6 +1104,12 @@ impl Visit {
                     .encode()?,
                 ];
                 frames.extend(self.show_abnormalities()?);
+                // On another map the client starts without the targets its party has marked. Who
+                // enters the world hears of them with its place in the party.
+                if !self.first_entry {
+                    let marked = self.parties.lock().marked(self.state.character.Id)?;
+                    frames.extend(marked);
+                }
                 self.resume_regeneration();
                 Ok(frames)
             }

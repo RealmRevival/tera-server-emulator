@@ -287,8 +287,12 @@ impl Directory {
             Some(id) => id,
             None => self.begin_alone(sender),
         };
-        self.groups.get_mut(&id).unwrap().extend(members);
-        self.publish(id)
+        self.groups.get_mut(&id).unwrap().extend(members.clone());
+        self.publish(id)?;
+        for member in &members {
+            self.show_markers(member)?;
+        }
+        Ok(())
     }
 
     /// `player` has left the world: nobody waits for its question or its answer.

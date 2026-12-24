@@ -180,6 +180,7 @@ impl Directory {
         // It leads if nobody else is there.
         self.pass_lead_on(id)?;
         self.publish(id)?;
+        self.show_markers(&player)?;
         if let Some(run) = self.runs.get_mut(&id) {
             if !run.is_inside(one) && !run.stands_in(&player) {
                 // Its client asks for the dungeon anew.
