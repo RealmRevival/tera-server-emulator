@@ -82,7 +82,9 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [x] Champions' Skyring (37, 38), the frame for all battlegrounds of rounds.
 - [x] The shop for Bellicarium credits, watching the team when dead, and ratings.
 - [ ] Battlegrounds on desktop: prompt, doors, clock, scoreboard, result, watching when dead, and the shop.
-- [ ] More battlegrounds (72 quest tasks still wait for one, 32 of them for Vanguard requests): Shore Hold, Gridiron, Fraywind Canyon, then Corsairs' Stronghold with its vehicles. Equalized gear opens Mark V (40). Then raids.
+- [x] Shore Hold (30), the frame for battlegrounds with sites.
+- [ ] The monsters of Shore Hold, whose kills bring points, and joining a match under way.
+- [ ] More battlegrounds: Gridiron, Fraywind Canyon, then Corsairs' Stronghold with its vehicles. Equalized gear opens Mark V (40). Then raids.
 - [ ] Fishing on desktop: the bait switch, the charge and where the bait lands, both ways to catch a fish, a second player who watches. Then the mission "Let's Go Fishing" at level 68.
 - [ ] The [Fishing] quests from 61902 on: they want dishes, so they wait for crafting. Besides, 61903 has a step without a known way on.
 - [x] Quests that begin at once, whether or not they have a giver.

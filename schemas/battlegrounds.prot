@@ -115,6 +115,102 @@ packet S_ROUND_RESULT {
 packet S_FIN_ROUND_PVP_BATTLE_FIELD {
 }
 
+# Begins a match for sites for a player who has come in.
+packet S_INIT_BASE_POINT_BATTLE_FIELD {
+    array<BattlegroundLeader> EnemyLeader;
+    int32 Id;
+    int32 Team;
+}
+
+struct SiteUser {
+    uint32 PlayerId;
+    bool Ally;
+}
+
+# State: the team that holds it, or 0.
+struct BattlegroundSiteInfo {
+    array<SiteUser> Users;
+    int32 Id;
+    # StrSheet_BattleField
+    int32 NameId;
+    int32 State;
+}
+
+# All sites, after S_INIT_BASE_POINT_BATTLE_FIELD.
+packet S_BASE_POINT_BATTLE_FIELD_NODEPOINT_INFO {
+    array<BattlegroundSiteInfo> Sites;
+}
+
+# How many of each team are there. The gauge goes from -100, held by team 1, to 100, held by team 2;
+# Change is what it moved in this second.
+struct BattlegroundSiteGauge {
+    int32 Id;
+    int32 First;
+    int32 Second;
+    int32 Gauge;
+    int32 Change;
+}
+
+# The sites whose gauge moves or is fought for.
+packet S_BATTLE_FIELD_NODEPOINT_GAUGE_INFO {
+    array<BattlegroundSiteGauge> Sites;
+}
+
+# The player has come into a site, and has left it.
+packet S_BATTLE_FIELD_USER_OCCUPIABLE_ENTER {
+    int32 Id;
+}
+
+packet S_BATTLE_FIELD_USER_OCCUPIABLE_LEAVE {
+    int32 Id;
+}
+
+# A team has lost the site, and nobody holds it.
+packet S_BATTLE_FIELD_STRONGHOLD_NONE_STATE {
+    int32 Id;
+}
+
+# A team has taken the site. Kind 2: together, without the name of a player.
+packet S_BATTLE_FIELD_END_OCCUPATION {
+    string Name;
+    int32 Id;
+    int32 NameId;
+    uint64 Player = 0;
+    bool First;
+    int32 State;
+    int32 Kind;
+}
+
+struct SiteFighter {
+    string Name;
+    int32 Team;
+    int32 Class;
+    int32 Race;
+    int32 Gender;
+    int32 Kills;
+    int32 Assists;
+    int32 Deaths;
+    int32 Captures;
+    int32 Points;
+    int32 Rating = 0;
+    bool Alive;
+    bool Here;
+    bool Leader;
+}
+
+# The scoreboard of a match for sites.
+packet S_STRONGHOLD_OCCUPATION_BATTLE_FIELD_BOARD {
+    array<SiteFighter> Players;
+    int32 Elapsed;
+    int32 ClosesIn = -1;
+    int32 Winner = 0;
+    bool Over = false;
+    int32 Unk = 0;
+}
+
+packet S_FIN_BASE_POINT_BATTLE_FIELD {
+}
+
 struct BattlegroundWinner {
     int32 Team;
 }

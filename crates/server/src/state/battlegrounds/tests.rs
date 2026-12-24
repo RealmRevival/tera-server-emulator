@@ -6,6 +6,7 @@ use super::*;
 use crate::party::testing::player;
 
 const ALONE: i32 = 38;
+const SITES: i32 = 30;
 const SOON: Patience = Some(Duration::ZERO);
 
 struct Scene {
@@ -43,6 +44,36 @@ impl Scene {
         }
     }
 
+    /// Lets the party of the first one wait for the battleground of sites, or a lone player.
+    fn wait_for_sites(&mut self, members: &[i32]) {
+        if members.len() > 1 {
+            let players = members.iter().map(|id| self.online.players[id].clone());
+            self.parties.team_up(players.collect()).unwrap();
+        }
+        let unit = Unit {
+            members: members.iter().map(|&id| (id, MatchRole::Damage)).collect(),
+            battleground: SITES,
+            since: self.now,
+        };
+        self.online.wait_for_battleground(unit).unwrap();
+    }
+
+    fn place(&mut self, id: i32, [x, y, z]: [f32; 3]) {
+        let player = self.online.players.get_mut(&id).unwrap();
+        (player.x, player.y, player.z) = (x, y, z);
+    }
+
+    fn party(&self, id: i32) -> Vec<i32> {
+        let members = self.parties.members(id).iter();
+        let mut members: Vec<i32> = members.map(|member| member.id).collect();
+        members.sort_unstable();
+        members
+    }
+
+    fn the_match(&self) -> &Match {
+        self.online.battlegrounds.matches.values().next().unwrap()
+    }
+
     /// Lets so many seconds go by, and everybody read its mail.
     fn pass(&mut self, seconds: u64) {
         for _ in 0..seconds {
@@ -77,8 +108,10 @@ impl Scene {
     }
 
     fn kill(&mut self, id: i32, by: i32) {
-        self.online.note_rival_hit(id, by);
-        self.online.players.get_mut(&id).unwrap().hp = 0;
+        let player = self.online.players.get_mut(&id).unwrap();
+        player.hp = 0;
+        // At the time of the scene, which runs ahead of the clock.
+        player.side.as_mut().unwrap().hurt_by.push((by, self.now));
     }
 }
 
@@ -154,6 +187,132 @@ fn a_deserter_loses_as_much_as_a_loser() {
     assert_eq!(leaves(mates[1]), 0);
     assert_eq!(leaves(rivals[0]), -48, "a weaker one was not");
     assert_eq!(leaves(rivals[1]), 0, "nobody knows what it had");
+}
+
+#[test]
+fn parties_become_part_of_a_team_and_are_parties_again() {
+    let mut scene = Scene::new(14);
+    scene.wait_for_sites(&[1, 2, 3]);
+    scene.wait_for_sites(&[4, 5]);
+    (6..=14).for_each(|id| scene.wait_for_sites(&[id]));
+    scene.pass(1);
+    let team = scene.party(1);
+    assert_eq!(team.len(), 7);
+    assert_eq!((scene.party(2), scene.party(3)), (team.clone(), team));
+    assert_eq!(
+        scene.parties.raid_size(1),
+        Some(7),
+        "more than a party holds"
+    );
+    assert_eq!(scene.party(4), scene.party(5));
+    (1..=14).for_each(|id| scene.enter(id));
+    scene.pass(91);
+    assert_eq!(scene.rivals(1).len(), 7);
+
+    // Two of three leave together, the third one has had enough before.
+    let now = scene.now;
+    scene.online.leave_battleground(3, now).unwrap();
+    scene.pass(1);
+    assert_eq!(scene.parties.raid_size(1), Some(6));
+    assert!(scene.party(3).is_empty());
+    let hold = scene.online.battlegrounds.matches.values_mut();
+    hold.for_each(|it| it.hold.as_mut().unwrap().points[0] = 5_000);
+    scene.pass(1);
+    assert!(matches!(
+        scene.the_match().phase,
+        Phase::Over { winner: 1, .. }
+    ));
+    (1..=14).for_each(|id| scene.online.leave_battleground(id, now).unwrap());
+    // One of them loads the map a little longer.
+    let late = scene.online.players.remove(&2).unwrap();
+    scene.pass(5);
+    assert!(scene.party(1).is_empty());
+    scene.online.players.insert(2, late);
+    scene.pass(1);
+    assert_eq!((scene.party(1), scene.party(4)), (vec![1, 2], vec![4, 5]));
+    assert!(scene.party(3).is_empty() && scene.party(6).is_empty());
+    scene.online.battlegrounds.take_ended(|_| false);
+    scene.online.battlegrounds.take_doors();
+    assert!(scene.online.battlegrounds.is_idle());
+}
+
+#[test]
+fn a_kill_at_a_site_counts_for_the_team_and_the_dead_come_back() {
+    let mut scene = Scene::new(2);
+    scene.wait_for_sites(&[1]);
+    scene.wait_for_sites(&[2]);
+    scene.pass(1);
+    scene.enter(1);
+    scene.enter(2);
+    scene.pass(91);
+    let site = tera_assets::battleground(SITES)
+        .unwrap()
+        .sites
+        .as_ref()
+        .unwrap()
+        .sites[1]
+        .xyz;
+    scene.place(1, site);
+    scene.pass(12);
+    let hold = |scene: &Scene| {
+        let hold = scene.the_match().hold.as_ref().unwrap();
+        (hold.sites[1].owner, hold.points)
+    };
+    assert_eq!(hold(&scene), (0, [0, 0]));
+    scene.pass(1);
+    assert_eq!(hold(&scene), (1, [6, 0]));
+
+    // Two who stand there keep it as it is; the dead count no more.
+    scene.place(2, site);
+    scene.pass(3);
+    assert_eq!(hold(&scene), (1, [24, 0]));
+    scene.kill(1, 2);
+    scene.pass(1);
+    assert_eq!(hold(&scene), (1, [30, 10]));
+    let member = |scene: &Scene| {
+        let it = &scene.the_match().members[0];
+        (it.dead, it.deaths, it.captures, it.gets_up_at.is_some())
+    };
+    assert_eq!(member(&scene), (true, 1, 1, true));
+    scene.pass(3);
+    assert_eq!(
+        member(&scene),
+        (true, 1, 1, false),
+        "its session gets it up"
+    );
+    let player = scene.online.players.get_mut(&1).unwrap();
+    (player.hp, player.x) = (100, 0.0);
+    scene.pass(1);
+    assert_eq!(member(&scene), (false, 1, 1, false));
+    // Meanwhile the other one takes the site: 25 seconds from one end to the other.
+    scene.pass(22);
+    assert_eq!(hold(&scene).0, 2);
+}
+
+#[test]
+fn whoever_holds_a_site_is_not_idle() {
+    let mut scene = Scene::new(2);
+    scene.wait_for_sites(&[1]);
+    scene.wait_for_sites(&[2]);
+    scene.pass(1);
+    scene.enter(1);
+    scene.enter(2);
+    let site = tera_assets::battleground(SITES)
+        .unwrap()
+        .sites
+        .as_ref()
+        .unwrap()
+        .sites[0]
+        .xyz;
+    scene.place(1, site);
+    scene.pass(90 + 130);
+    let warned: Vec<bool> = scene
+        .the_match()
+        .members
+        .iter()
+        .map(|it| it.warned)
+        .collect();
+    assert_eq!(warned, [false, true]);
 }
 
 #[test]

@@ -195,6 +195,8 @@ tables! {
     REPUTATION_MERCHANTS_PLACE => "services/reputation_merchants_place.tsv",
     TRADE_BROKER => "services/trade_broker.tsv",
     BATTLEGROUNDS => "services/battlegrounds.tsv",
+    BATTLEGROUND_SITE_RULES => "services/battleground_site_rules.tsv",
+    BATTLEGROUND_SITES => "services/battleground_sites.tsv",
     BATTLEGROUND_RATING => "services/battleground_rating.tsv",
     DUNGEONS => "services/dungeons.tsv",
     DUNGEON_CLEARS => "services/dungeon_clears.tsv",

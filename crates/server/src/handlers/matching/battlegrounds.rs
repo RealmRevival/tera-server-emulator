@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use tera_assets::{Battleground, battleground};
+use tera_assets::{Battleground, TeamEntry, battleground};
 use tera_database::{BattlegroundReport, NewParcel, RatingChange, ReputationPay};
 use tera_datacenter::{JournalTask, MatchRole, RuntimeCatalog};
 use tokio::time::Instant;
@@ -108,7 +108,10 @@ pub(super) async fn request(ctx: &ServerContext, visit: &Visit, request: C_MATCH
         }
     }
     if fields.iter().any(|field| {
-        let most = if field.solo { 1 } else { field.team_size };
+        let most = match field.entry {
+            TeamEntry::Alone => 1,
+            TeamEntry::Party | TeamEntry::Anybody => field.team_size,
+        };
         candidates.len() > most
     }) {
         return refuse("SMT_BATTLE_FIELD_TOO_MANY_USER_IN_TEAM");
@@ -275,14 +278,14 @@ pub(crate) async fn answer(ctx: &ServerContext, visit: &mut Visit, call: Call) -
     let (db, catalog) = (ctx.db.clone(), ctx.catalog.clone());
     match call {
         Call::Leave => go_back(db, catalog, visit).await,
-        Call::NextRound => {
+        Call::ToBase => {
             let me = visit.character().Id;
             let place = ctx.players.lock().battlegrounds.invited(me);
             let Some((field, team)) = place.filter(|it| it.0.continent == visit.location().0)
             else {
                 return Ok(Vec::new());
             };
-            // Everybody begins the round alike.
+            // Everybody begins alike.
             let mut frames = visit.end_abnormalities_on_death()?;
             frames.extend(crate::combat::recover(db.clone(), catalog, visit).await?);
             let base = field.bases[team as usize - 1];
