@@ -1026,6 +1026,17 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - 17 recipes can fail, and 13 items start one; nobody can get these items yet.
 - A unit test covers the transaction, encrypted scenarios a success, a failure, early and repeated requests, breaking off, a mail that holds the material, a quest item, the wrong place, and what may happen while the bar runs: a trade, death, the bank, another map and a logout. The test that looks for free gold follows all recipes.
 
+## Gear: conversions, second sets, merging (2026-12-24)
+
+Three buttons that used to say "unavailable", in `handlers/gear.rs` and `inventory/rework.rs` of the database crate. Catalog format 160 adds `conversions.json` and three marks of items. Headless only.
+
+- **Conversions (contract 85).** 50 tokens turn 431 pieces into others. Confirmed by the client's data: tokens, pieces, and that the enchantment and the crystals stay with all of them, the etching with 39, drawn options with 8 (otherwise the new piece draws its own). Confirmed by its code: the packets. Inferred: all tokens work every time but two hammers and hearts, 99982 (8%) and 98659 (6.25%), which are used up when they fail while the gear stays as it is, and tokens for newer gear keep it bound. 37 of the tokens can be had, 29 of them with gear for them.
+- **Second sets (contracts 86 and 87).** 713 weapons and armour of rank 11 to 17 can have one (Confirmed), 339 of them can be had. Opening costs 5,000 to 20,000 gold by part and rank (Inferred), once; switching is free, also on worn gear, but not in a fight. The second set is the one drawn when the item was made; gear from before options draws it then.
+- **Merging (contract 96).** 200 pieces made for it (Confirmed; 184 can be had) give their options to one of 1,111 better pieces of the same kind (695 can be had), which takes one, two or three lines (Confirmed). It always works, uses the piece up and costs 974 to 3,408 gold, or next to nothing for jewellery of rank 17 (Inferred). New lines push out old ones, whichever that is (Inferred). The lines count while the gear is worn; an evolution clears them, as it did before. Gear of rank 23 has no known price and is refused.
+- **Economy.** All three only take money and items. No conversion makes gear worth more to a merchant but for three pairs, by 5 gold at most, and the one token of these that can be had costs 9,345 gold (`converted_gear_makes_no_money`).
+- The store changes the item only if it is still exactly as it was read, together with the money, the token and the second piece, so two sessions, a repeated packet or a lost connection neither double nor lose anything. Gear in a trade, a letter or another window is refused, and a full bag does not matter: nothing new comes into it.
+- **Not built: moving an enchantment (contracts 106 and 113).** The client ships the window and says what moves: enchantment, options and etching go from one bound piece to another, and the first is reset. It ships neither which pieces fit nor the amount of jewels nor a price, since the server sent them. Of the two jewels, one lies only in old event boxes; the other comes from four quests and is for Mahtnan gear, which cannot be enchanted here yet. Unbinding (contract 75) is for Renegade gear alone, which nobody can get.
+
 ## Cards (2026-12-24)
 
 The collection book, presets, sets, rewards and fusion, in `handlers/cards.rs`, `handlers/cards/fusion.rs` and `cards.rs` of the database crate. Catalog format 159 adds `cards.json` and the species of monsters. Headless only.

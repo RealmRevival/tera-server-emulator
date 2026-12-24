@@ -26,6 +26,7 @@ pub(crate) mod evolution;
 pub(crate) mod expansion;
 pub(crate) mod fishing;
 pub(crate) mod gathering;
+pub(crate) mod gear;
 pub(crate) mod glyphs;
 pub(crate) mod gm;
 pub(crate) mod guardian;
@@ -356,6 +357,13 @@ impl Registry {
             C_CHANGE_ITEM_PASSIVE_LIST => C_CHANGE_ITEM_PASSIVE_LIST => Enchanting,
             C_RANDOM_OPTION_CHANGE_USE_TOKEN => C_RANDOM_OPTION_CHANGE_USE_TOKEN => Enchanting,
             C_RANDOM_OPTION_CHANGE_CANCEL => C_RANDOM_OPTION_CHANGE_CANCEL => Enchanting,
+            C_REQUEST_EQUIPMENT_INHERITANCE => C_REQUEST_EQUIPMENT_INHERITANCE => Enchanting,
+            C_REQUEST_OPEN_DUAL_OPTION_MATERIAL_INFO => C_REQUEST_OPEN_DUAL_OPTION_MATERIAL_INFO => Enchanting,
+            C_REQUEST_OPEN_DUAL_OPTION => C_REQUEST_OPEN_DUAL_OPTION => Enchanting,
+            C_REQUEST_CHANGE_DUAL_OPTION_IDX => C_REQUEST_CHANGE_DUAL_OPTION_IDX => Enchanting,
+            C_REGISTER_COMBINE_ITEM => C_REGISTER_COMBINE_ITEM => Enchanting,
+            C_UNREGISTER_COMBINE_ITEM => C_UNREGISTER_COMBINE_ITEM => Enchanting,
+            C_COMBINE_ITEM => C_COMBINE_ITEM => Enchanting,
             C_REGISTER_ENCHANT_ITEM => C_REGISTER_ENCHANT_ITEM => Enchanting,
             C_UNREGISTER_ENCHANT_ITEM => C_UNREGISTER_ENCHANT_ITEM => Enchanting,
             C_START_ENCHANT => C_START_ENCHANT => Enchanting,

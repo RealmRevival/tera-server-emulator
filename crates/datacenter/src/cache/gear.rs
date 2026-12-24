@@ -24,6 +24,8 @@ pub struct WornItem {
     /// What it drew when it was made, of the set that works; empty for items that draw nothing
     /// and for those made before options existed.
     pub options: Vec<i32>,
+    /// Lines it took from other gear.
+    pub merged: Vec<i32>,
     /// Passivities of the etching on it.
     pub etching: Vec<i32>,
 }
@@ -333,6 +335,7 @@ impl RuntimeCatalog {
                     .filter(|&(step, id)| step <= worn.enchant && id > 0)
                     .map(|(_, id)| id),
             );
+            passivities.extend(&worn.merged);
             passivities.extend(&worn.etching);
             if let Some(set) = self.items.equipment_set(template) {
                 *pieces.entry(set).or_default() += 1;

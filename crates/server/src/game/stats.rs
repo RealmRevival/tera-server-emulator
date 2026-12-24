@@ -96,6 +96,7 @@ fn worn_item(item: &Item) -> WornItem {
             .get(item.state.traits.active_set as usize)
             .cloned()
             .unwrap_or_default(),
+        merged: item.state.merged.clone(),
         etching: item.state.etching.map_or_else(Vec::new, |etching| {
             tera_assets::etching_passivities(etching.item).to_vec()
         }),

@@ -156,6 +156,14 @@ Sale type 0 is the web shop with price and discount, 2 is for points: then the c
 
 The point shops of merchants work as token shops do: `S_ACCEPT_CONTRACT` ends the contract after a purchase, and the client asks for the next one with the menu in the data. The points left come with `S_UPDATE_NPCGUILD`.
 
+## Gear: contracts 85, 86, 87 and 96 (2026-12-24)
+
+Layouts are at the end of `schemas/inventory.prot`, read in the client.
+
+- 85 is asked for without data. After the client's bar, `C_REQUEST_EQUIPMENT_INHERITANCE` names contract, token and gear by their instances. `S_RESULT_EQUIPMENT_INHERITANCE` has the kind of the new piece as 64 bits, then the instance; the client shows both in a popup and takes the item from its bag, so the item list goes first.
+- 86 and 87 carry 24 bytes, of which the first eight name the item. The client asks for the price of a second set by the kind of gear and needs no contract for that.
+- 96 is a window with two places; a byte tells the piece that stays (1) from the one that is used up (0). `S_RESULT_COMBINE_ITEM` lists the lines in entries of eight bytes.
+
 ## Cards, contract type 103 (2026-12-24)
 
 Layouts are in `schemas/cards.prot`, read in the client.

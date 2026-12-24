@@ -217,6 +217,40 @@ pub fn skill_polishing_progress(exp: i64) -> PolishingProgress {
     }
 }
 
+/// How often the token `item` changes gear, and whether bound gear stays bound
+/// (`progression/gear_conversions.tsv`).
+pub fn conversion_rule(item: u32) -> Option<(f64, bool)> {
+    static TABLE: OnceLock<HashMap<u32, (f64, bool)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::GEAR_CONVERSIONS)
+            .map(|row| (row.get(0), (row.get(1), row.text(2) == "yes")))
+            .collect()
+    });
+    table.get(&item).copied()
+}
+
+type GearPrices = HashMap<(String, i32), i64>;
+
+fn gear_prices(table: crate::tables::Table) -> GearPrices {
+    let price = |row: crate::table::Row| ((row.get(0), row.get(1)), row.get(2));
+    rows(table).map(price).collect()
+}
+
+/// The money that opens the second option set of gear for this part of the body, by its rank
+/// (`progression/second_set_prices.tsv`).
+pub fn second_set_price(part: &str, rank: i32) -> Option<i64> {
+    static TABLE: OnceLock<GearPrices> = OnceLock::new();
+    let table = TABLE.get_or_init(|| gear_prices(crate::tables::SECOND_SET_PRICES));
+    table.get(&(part.to_owned(), rank)).copied()
+}
+
+/// The money for giving lines to gear of this part and rank (`progression/merging_prices.tsv`).
+pub fn merging_price(part: &str, rank: i32) -> Option<i64> {
+    static TABLE: OnceLock<GearPrices> = OnceLock::new();
+    let table = TABLE.get_or_init(|| gear_prices(crate::tables::MERGING_PRICES));
+    table.get(&(part.to_owned(), rank)).copied()
+}
+
 /// How a fusion of card fragments turns out (`progression/card_fusion.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CardOdds {

@@ -79,6 +79,14 @@ impl ItemDetails<'_> {
         effects
     }
 
+    /// The lines it took from other gear.
+    pub fn merged(&self) -> Vec<ItemPassivityEntry> {
+        let lines = self.0.state.merged.iter().filter(|line| **line > 0);
+        lines
+            .map(|&line| ItemPassivityEntry { Id: line as u32 })
+            .collect()
+    }
+
     /// Index of the option set that works.
     pub fn active_set(&self) -> i32 {
         self.0.state.traits.active_set as i32

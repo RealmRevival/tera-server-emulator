@@ -40,6 +40,7 @@ mod adventure_coins;
 mod boxes;
 mod cards;
 mod companions;
+mod conversions;
 mod crests;
 mod quests;
 mod reach;
@@ -66,6 +67,7 @@ pub use companions::{
     AdventureReward, AdventureRewards, AdventureRun, AdventureTicket, CareSlot,
     CompanionAdventures, CompanionArea, CompanionGrowth, Evolution,
 };
+pub use conversions::Conversion;
 pub use crests::{Crest, CrestOwner};
 pub use dungeon_matching::{
     ClassRole, Composition, DungeonMatching, MatchRole, MatchedDungeon, RoleCounts,
@@ -348,6 +350,7 @@ pub struct RuntimeCatalog {
     pub inventory_expansion: InventoryExpansion,
     pub option_changes: OptionChanges,
     pub cards: CardSystem,
+    pub conversions: Vec<Conversion>,
     pub companions: Companions,
     pub dungeon_matching: DungeonMatching,
     pub guild_rules: GuildRules,

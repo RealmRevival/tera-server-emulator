@@ -441,6 +441,15 @@ pub struct ItemCatalog {
     /// Gear whose options nobody can choose (`optionResetDisable`).
     #[serde(default)]
     pub(crate) fixed_options: BTreeSet<u32>,
+    /// Gear that can have a second set of options (`ItemData@dualOptionAble`).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) second_sets: BTreeSet<u32>,
+    /// How many lines of other gear an item can take (`ItemData@combineOptionValue`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) merge_limits: BTreeMap<u32, u32>,
+    /// Gear made to give its lines away (`ItemData@isMaterialEquip`).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) merge_materials: BTreeSet<u32>,
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) crystals: HashMap<u32, Crystal>,
     /// Sockets of gear that has any (`EquipmentData@countOfSlot`).
@@ -704,6 +713,9 @@ impl ItemCatalog {
             unidentified: HashMap::new(),
             identified_drops: BTreeSet::new(),
             fixed_options: BTreeSet::new(),
+            second_sets: BTreeSet::new(),
+            merge_limits: BTreeMap::new(),
+            merge_materials: BTreeSet::new(),
             crystals: HashMap::new(),
             sockets: HashMap::new(),
             battlefields: BTreeSet::new(),

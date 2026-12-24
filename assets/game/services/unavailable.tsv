@@ -27,8 +27,5 @@ C_REQUEST_CONTRACT	35	the broker sells only at the price asked
 C_REQUEST_CONTRACT	57	friends have no levels of friendship, and only close ones may summon
 C_REQUEST_CONTRACT	81	the shop for members is missing
 C_REQUEST_CONTRACT	84	guilds pay nothing to their members
-C_REQUEST_CONTRACT	85	gear hands on nothing to other gear
-C_REQUEST_CONTRACT	87	gear has no second set of options
-C_REQUEST_CONTRACT	96	this button of the bag belongs to a window that is missing
-C_REQUEST_CONTRACT	106	this tab of the upgrade window is missing
-C_REQUEST_CONTRACT	113	this tab of the upgrade window is missing
+C_REQUEST_CONTRACT	106	nobody knows which gear hands its enchantment on, and for what
+C_REQUEST_CONTRACT	113	nobody knows which gear hands its options on, and for what
