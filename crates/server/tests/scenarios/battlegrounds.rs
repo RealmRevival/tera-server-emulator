@@ -47,7 +47,10 @@ fn setup() -> Setup {
             format!(
                 r#"[{{"Id":{DESERTER},"DurationMs":900000,"IsBuff":false,"Kind":22438,"Level":98,
                      "Priority":1,"KeptOnDeath":true}},
-                    {{"Id":{FOOD},"DurationMs":900000,"IsBuff":true,"Kind":5}}]"#
+                    {{"Id":{FOOD},"DurationMs":900000,"IsBuff":true,"Kind":5}},
+                    {{"Id":2112,"DurationMs":180000,"IsBuff":true,"Kind":9624}},
+                    {{"Id":999009731,"DurationMs":15000,"IsBuff":true,"Kind":3226}},
+                    {{"Id":999009732,"DurationMs":15000,"IsBuff":true,"Kind":47}}]"#
             ),
         )
         .level(70)
@@ -293,7 +296,15 @@ async fn enter_sites(client: &mut TestClient) -> i32 {
 
 #[tokio::test]
 async fn two_players_fight_for_the_sites_of_shore_hold() {
-    let world = setup().host(2).await;
+    let world = setup()
+        .file(
+            "gameplay.json",
+            r#"{"Npcs":[{"Npc":{"HuntingZoneId":1200,"TemplateId":6011},"Name":"Seer","Level":70,
+                "MaxHp":50,"Exp":0,"Spawns":[]},{"Npc":{"HuntingZoneId":1200,"TemplateId":6021},
+                "Name":"Pirate","Level":70,"MaxHp":50,"Exp":0,"Spawns":[]}]}"#,
+        )
+        .host(2)
+        .await;
     let (mut alice, mut boris) = (world.alice().await, world.boris().await);
     alice.send(wish(SITES, &[1])).await;
     alice.receive_next::<S_ADD_INTER_PARTY_MATCH_POOL>().await;
@@ -349,6 +360,45 @@ async fn two_players_fight_for_the_sites_of_shore_hold() {
     boris.send(C_REVIVE_NOW::default()).await;
     assert_eq!(travels(&mut boris).await, (1_200, field.bases[1].xyz));
     assert!((2..6).contains(&died.elapsed().as_secs()));
+
+    // Whoever has just got up is protected.
+    for effect in [999_009_731, 999_009_732] {
+        assert_eq!(boris.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, effect);
+    }
+
+    // The pirate comes, and Alice kills it for its points.
+    let pirate = tera_assets::battleground_monsters(SITES).nth(1).unwrap();
+    let mut coming = Vec::new();
+    while !all::<S_QUEST_BALLOON>(&coming)
+        .iter()
+        .any(|it| it.Message == "@monsterBehavior:110008")
+    {
+        coming.extend(frames_within(&mut alice, Duration::from_secs(10)).await);
+        stand(
+            &mut boris,
+            field.bases[1].xyz.map(|at| at + coming.len() as f32 % 7.0),
+        )
+        .await;
+        frames_within(&mut boris, Duration::from_millis(100)).await;
+    }
+    stand(&mut alice, pirate.xyz).await;
+    coming.extend(frames_within(&mut alice, Duration::from_secs(1)).await);
+    let mut seen = all::<S_SPAWN_NPC>(&coming).into_iter();
+    let seen = seen
+        .find(|npc| npc.TemplateId == pirate.template_id)
+        .unwrap();
+    let before = alice.receive_next::<S_BATTLE_FIELD_SCORE>().await.First;
+    swing(&mut alice, FINISHER, [seen.X, seen.Y, seen.Z]).await;
+    let after = frames_within(&mut alice, Duration::from_secs(4)).await;
+    let names = [("UserName", "Alice"), ("NpcName", "Pirate")];
+    let told = tera_protocol::sysmsg::format("SMT_BATTLEFIELD_OUR_KILL_MONSTER", &names);
+    let mut heard = all::<S_SYSTEM_MESSAGE>(&after).into_iter();
+    assert!(heard.any(|said| said.Message == told));
+    let gained = all::<S_BATTLE_FIELD_SCORE>(&after).last().unwrap().First - before;
+    assert!((400..=430).contains(&gained), "{gained}");
+    let effects = all::<S_ABNORMALITY_BEGIN>(&after);
+    assert!(effects.iter().any(|effect| effect.Id == pirate.effect));
+    stand(&mut alice, pyre).await;
 
     // Alice holds on. Boris keeps moving, or it would have deserted.
     let [x, y, z] = field.bases[1].xyz;

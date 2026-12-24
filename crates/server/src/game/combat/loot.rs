@@ -276,6 +276,13 @@ pub(crate) async fn on_monster_killed(
     taker: Taker,
     mut kill: Kill,
 ) -> io::Result<Vec<Vec<u8>>> {
+    // A battleground asks who struck last, not who owns the kill.
+    if visit.in_battleground() && !kill.handed_on {
+        let mut online = visit.online().lock();
+        let fallen = (kill.template.key, &*kill.template.name);
+        let now = tokio::time::Instant::now();
+        online.battleground_monster_fell(visit.character().Id, fallen, now)?;
+    }
     let scene = match taker {
         Taker::Here(scene) => scene,
         Taker::There(owner) => {

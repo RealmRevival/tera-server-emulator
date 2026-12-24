@@ -318,9 +318,11 @@ impl NpcRegistry {
     }
 
     pub fn has_work_npcs(&self, space: WorldSpace) -> bool {
-        self.npcs
-            .within(space)
-            .any(|npc| npc.work_origin.is_some() || npc.player_owner.is_some())
+        space.is_for(CopyKind::Battleground)
+            || self
+                .npcs
+                .within(space)
+                .any(|npc| npc.work_origin.is_some() || npc.player_owner.is_some())
     }
 
     pub fn spawn_near(

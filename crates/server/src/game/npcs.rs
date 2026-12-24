@@ -27,6 +27,7 @@ use std::{
 use tokio::time::Instant;
 
 mod aggro;
+mod battlegrounds;
 mod combat;
 mod combat_ai;
 mod debug;

@@ -255,6 +255,7 @@ impl Online {
         for member in &mut it.members {
             if member.gets_up_at.is_some_and(|at| now >= at) {
                 member.gets_up_at = None;
+                member.returns = true;
                 member.ask(super::Call::ToBase);
             }
         }
@@ -308,7 +309,7 @@ impl Online {
         Ok(())
     }
 
-    fn tell_team(
+    pub(super) fn tell_team(
         &self,
         it: &Match,
         team: i32,
