@@ -30,6 +30,8 @@ pub struct TeleportOffer {
     pub xyz: [f32; 3],
     pub heading: i16,
     pub expires: Instant,
+    /// The master of its guild called: it only goes from where guild skills reach it.
+    pub by_guild: bool,
 }
 
 pub async fn dispatch(
@@ -117,7 +119,10 @@ pub async fn dispatch(
             {
                 return Ok(Vec::new());
             }
-            if offer.zone != visit.location().0 && confined(db.clone(), visit).await? {
+            let called = offer.by_guild;
+            if called && !crate::handlers::guild::skills::may_be_summoned(visit)
+                || offer.zone != visit.location().0 && confined(db.clone(), visit).await?
+            {
                 return system_message("SMT_TOWN_TELEPORT_CANT_USE", &[]);
             }
             travel(db, visit, offer.zone, offer.xyz, offer.heading).await
@@ -237,8 +242,30 @@ pub fn offer_from_event(
             xyz,
             heading,
             expires: Instant::now() + timeout,
+            by_guild: false,
         },
     )
+}
+
+/// Asks a member of a guild whether it follows the call of the guild master, if it can.
+pub(crate) fn offer_from_guild(
+    visit: &mut Visit,
+    from: &str,
+    zone: i32,
+    xyz: [f32; 3],
+    heading: i16,
+) -> io::Result<Vec<Vec<u8>>> {
+    if !crate::handlers::guild::skills::may_be_summoned(visit) {
+        return Ok(Vec::new());
+    }
+    let call = TeleportOffer {
+        zone,
+        xyz,
+        heading,
+        expires: Instant::now() + OFFER_TIMEOUT,
+        by_guild: true,
+    };
+    offer(visit, from, call)
 }
 
 /// Saves and loads the destination.

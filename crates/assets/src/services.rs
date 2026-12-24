@@ -1236,6 +1236,33 @@ pub fn return_gift(level: i32) -> Option<(u32, u32)> {
     table.iter().find(fits).map(|row| (row.2, row.3))
 }
 
+/// A skill a guild master uses for the whole guild (`quest/guild_skills.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuildSkill {
+    pub id: u32,
+    /// The guild funds it costs.
+    pub funds: i64,
+    pub cooldown: std::time::Duration,
+    /// What every member gets; none for the skill that summons them.
+    pub abnormality: Option<u32>,
+}
+
+/// The guild skill `id`, if somebody uses it.
+pub fn guild_skill(id: u32) -> Option<GuildSkill> {
+    static TABLE: OnceLock<Vec<GuildSkill>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::GUILD_SKILLS)
+            .map(|row| GuildSkill {
+                id: row.get(0),
+                funds: row.get(1),
+                cooldown: std::time::Duration::from_secs(row.get(2)),
+                abnormality: Some(row.get(3)).filter(|&abnormality| abnormality != 0),
+            })
+            .collect()
+    });
+    table.iter().find(|skill| skill.id == id).copied()
+}
+
 /// The percentages of its funds a guild of `size` may share out at once
 /// (`quest/guild_incentives.tsv`); the largest guilds take those of the last row.
 pub fn guild_incentive_percent(size: i32) -> std::ops::RangeInclusive<i64> {

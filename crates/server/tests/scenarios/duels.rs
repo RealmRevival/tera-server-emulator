@@ -119,14 +119,19 @@ async fn ask(alice: &mut TestClient, boris: &mut TestClient) -> i32 {
     request.Id
 }
 
-pub(super) async fn begin(alice: &mut TestClient, boris: &mut TestClient) {
+/// Agrees on a duel: its countdown runs.
+pub(super) async fn agree(alice: &mut TestClient, boris: &mut TestClient) {
     let id = ask(alice, boris).await;
     boris.send(C_ACCEPT_CONTRACT { Type: DUEL, Id: id }).await;
-    for client in [&mut *alice, &mut *boris] {
+    for client in [alice, boris] {
         let accepted = client.receive_next::<S_ACCEPT_CONTRACT>().await;
         assert_ne!(accepted.SenderId, accepted.RecipientId);
         assert_eq!(client.receive_next::<S_DUEL_START>().await.Countdown, 5000);
     }
+}
+
+pub(super) async fn begin(alice: &mut TestClient, boris: &mut TestClient) {
+    agree(alice, boris).await;
     // The countdown outlasts the read deadline of the test client.
     // The countdown runs.
     for client in [alice, boris] {

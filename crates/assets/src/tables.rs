@@ -172,6 +172,7 @@ tables! {
     MERCHANT_ITEMS => "services/merchant_items.tsv",
     GUILD_QUESTS => "quest/guild_quests.tsv",
     GUILD_INCENTIVES => "quest/guild_incentives.tsv",
+    GUILD_SKILLS => "quest/guild_skills.tsv",
     GUILD_REWARDS => "quest/guild_rewards.tsv",
     ACE_DUNGEONS => "services/ace_dungeons.tsv",
     ACE_TASKS => "services/ace_tasks.tsv",

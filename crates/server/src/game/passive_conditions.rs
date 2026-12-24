@@ -341,25 +341,27 @@ pub fn taken_share(passives: &[ConditionalPassive], defence: &Defence) -> f64 {
 /// Damage multiplier between players from their PvP attack (176) and defence (113) points.
 ///
 /// Attack points gain less the more there are, up to eight times the damage; defence points
-/// follow an S-curve around 1 that ends at 0 and 5 times.
+/// follow an S-curve around 1 that ends at 0 and 5 times. `extra` are the attack and defence
+/// points of abnormalities, which join those of passivities.
 pub fn pvp(
     attacker: &[ConditionalPassive],
     attack: &Attack,
     defender: &[ConditionalPassive],
     defence: &Defence,
+    extra: [f64; 2],
 ) -> f64 {
     let points = attacker
         .iter()
         .filter(|p| p.kind == 176 && attack_holds(p, attack))
         .map(|p| f64::from(p.value))
-        .sum::<f64>()
-        .max(0.0);
+        .sum::<f64>();
+    let points = (points + extra[0]).max(0.0);
     let guard = defender
         .iter()
         .filter(|p| p.kind == 113 && defence_holds(p, defence))
         .map(|p| f64::from(p.value))
-        .sum::<f64>()
-        .trunc();
+        .sum::<f64>();
+    let guard = (guard + extra[1]).trunc();
     let bound = constant("pvp_defence_bound");
     let guard = guard.clamp(-bound, bound);
     let share = points / constant("pvp_attack_points");
@@ -740,14 +742,27 @@ mod tests {
             critical: false,
         };
         let scale = |a: f32, d: f32| {
-            10_000.0 * pvp(&[points(176, a)], &attack, &[points(113, d)], &defence)
+            10_000.0
+                * pvp(
+                    &[points(176, a)],
+                    &attack,
+                    &[points(113, d)],
+                    &defence,
+                    [0.0; 2],
+                )
         };
         assert!((scale(50.0, 10.0) - 12_295.67).abs() < 0.05);
         assert!((scale(5.0, 0.0) - 10_290.46).abs() < 0.05);
         assert!((scale(0.0, 6.0) - 9_762.16).abs() < 0.05);
         assert!((scale(0.0, 0.0) - 10_000.0).abs() < 1e-6);
         // Monsters are not players: the points do nothing against them.
-        assert_eq!(pvp(&[points(176, 50.0)], &ATTACK, &[], &defence), 1.0);
+        assert_eq!(
+            pvp(&[points(176, 50.0)], &ATTACK, &[], &defence, [0.0; 2]),
+            1.0
+        );
+        // Points of abnormalities count like those of passivities.
+        let both = pvp(&[], &attack, &[], &defence, [10.0, 20.0]);
+        assert_eq!(10_000.0 * both, scale(10.0, 20.0));
     }
 
     #[test]

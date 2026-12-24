@@ -106,7 +106,53 @@ pub(crate) fn member_level(db: &Connection, character: i32, level: i32, now: i64
     contribute(db, character, contribution, now)
 }
 
+/// Why a guild skill was not used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuildSkillRefusal {
+    /// Only the leader may.
+    NoAuthority,
+    /// The guild has not learned it.
+    NotLearned,
+    NoFunds,
+}
+
 impl Store {
+    /// Takes the `funds` that the skill `perk` costs from the guild `leader` leads. Returns the
+    /// guild and what it has left.
+    pub fn pay_guild_skill(
+        &mut self,
+        leader: i32,
+        perk: i32,
+        funds: i64,
+    ) -> Result<std::result::Result<(i32, i64), GuildSkillRefusal>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(guild) = led_guild(&tx, leader)? else {
+            return Ok(Err(GuildSkillRefusal::NoAuthority));
+        };
+        let learned: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM guild_perks WHERE guild_id = ?1 AND perk_id = ?2)",
+            [guild, perk],
+            |row| row.get(0),
+        )?;
+        if !learned {
+            return Ok(Err(GuildSkillRefusal::NotLearned));
+        }
+        let left: Option<i64> = tx
+            .query_row(
+                "UPDATE guilds SET funds = funds - ?2 WHERE id = ?1 AND funds >= ?2 RETURNING funds",
+                params![guild, funds.max(0)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(left) = left else {
+            return Ok(Err(GuildSkillRefusal::NoFunds));
+        };
+        tx.commit()?;
+        Ok(Ok((guild, left)))
+    }
+
     /// Raises the level of `guild` to what its experience has reached, as `level_of` tells.
     /// Levels are never lost.
     pub fn settle_guild_level(
@@ -206,6 +252,24 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+    /// Only the leader pays, for what the guild knows, with funds it has.
+    #[test]
+    fn a_guild_skill_costs_funds_of_the_guild_or_nothing_happens() {
+        let mut db = store();
+        let guild = founded(&mut db);
+        let set = |sql: &str| db.connection.execute(sql, [guild]).unwrap();
+        set("UPDATE guilds SET funds = 500 WHERE id = ?1");
+        set("INSERT INTO guild_perks(guild_id, perk_id, points) VALUES (?1, 7, 5)");
+        use GuildSkillRefusal::*;
+        assert_eq!(db.pay_guild_skill(2, 7, 100).unwrap(), Err(NoAuthority));
+        assert_eq!(db.pay_guild_skill(99, 7, 100).unwrap(), Err(NoAuthority));
+        assert_eq!(db.pay_guild_skill(1, 8, 100).unwrap(), Err(NotLearned));
+        assert_eq!(db.pay_guild_skill(1, 7, 501).unwrap(), Err(NoFunds));
+        assert_eq!(db.pay_guild_skill(1, 7, 480).unwrap(), Ok((guild, 20)));
+        assert_eq!(db.pay_guild_skill(1, 7, 480).unwrap(), Err(NoFunds));
+        assert_eq!(db.guild_funds(1).unwrap(), Ok((guild, 20)));
+    }
+
     use super::super::tests::{NOW, founded, store};
     use super::*;
     use crate::CharacterProgression;

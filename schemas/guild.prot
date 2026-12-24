@@ -487,6 +487,23 @@ packet C_REQUEST_GUILD_INFO {
     int32 Kind;
 }
 
+# A guild master uses a skill for the guild: the fields of C_START_SKILL.
+packet C_START_GUILD_SKILL {
+    stamp Stamp;
+    uint64 SkillId;
+    int16 Heading;
+    float X;
+    float Y;
+    float Z;
+    float DestX;
+    float DestY;
+    float DestZ;
+    bool Unk;
+    bool Moving;
+    bool Continue;
+    uint64 Target;
+}
+
 # Shares out funds. Rate is a whole percentage divided by 100.
 packet C_REQUEST_GUILD_INCENTIVE {
     int32 GuildId;

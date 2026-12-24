@@ -85,6 +85,8 @@ pub enum AbnormalityEffectType {
     DamageTaken = 104,
     /// Multiplies the healing the holder receives.
     HealReceived = 105,
+    /// Points against the damage of other players, as those of passivity 113.
+    PvpDefence = 108,
     /// Multiplies the damage a block of the holder absorbs (`method` 3).
     BlockValue = 113,
     /// HP of the holder with each target that a skill in `bySkillCategory` strikes.
@@ -95,6 +97,8 @@ pub enum AbnormalityEffectType {
     HealingGiven = 164,
     /// Critical chance of the holder's hits: `method` 2 adds, 3 is a share.
     CritChance = 167,
+    /// Points for the damage to other players, as those of passivity 176.
+    PvpAttack = 168,
     /// Ends the cooldown of the skills in category `value`, for another skill of a glyph.
     LinkedCooldownReset = 169,
     /// Each hit of the holder changes its class resource: `method` 3 by a share of the maximum,
@@ -298,11 +302,13 @@ impl AbnormalityEffectType {
         Self::ReactionTaken,
         Self::DamageTaken,
         Self::HealReceived,
+        Self::PvpDefence,
         Self::BlockValue,
         Self::HpOnHit,
         Self::DamageDealtMultiplier,
         Self::HealingGiven,
         Self::CritChance,
+        Self::PvpAttack,
         Self::LinkedCooldownReset,
         Self::ResourceOnHit,
         Self::BodyScale,
@@ -424,11 +430,13 @@ impl AbnormalityEffectType {
             103 => Some(Self::ReactionTaken),
             104 => Some(Self::DamageTaken),
             105 => Some(Self::HealReceived),
+            108 => Some(Self::PvpDefence),
             113 => Some(Self::BlockValue),
             151 => Some(Self::HpOnHit),
             162 => Some(Self::DamageDealtMultiplier),
             164 => Some(Self::HealingGiven),
             167 => Some(Self::CritChance),
+            168 => Some(Self::PvpAttack),
             169 => Some(Self::LinkedCooldownReset),
             153 => Some(Self::ResourceOnHit),
             259 => Some(Self::BodyScale),
@@ -556,11 +564,13 @@ impl AbnormalityEffectType {
             Self::ReactionTaken => "ReactionTaken",
             Self::DamageTaken => "DamageTaken",
             Self::HealReceived => "HealReceived",
+            Self::PvpDefence => "PvpDefence",
             Self::BlockValue => "BlockValue",
             Self::HpOnHit => "HpOnHit",
             Self::DamageDealtMultiplier => "DamageDealtMultiplier",
             Self::HealingGiven => "HealingGiven",
             Self::CritChance => "CritChance",
+            Self::PvpAttack => "PvpAttack",
             Self::LinkedCooldownReset => "LinkedCooldownReset",
             Self::HatredFactor => "HatredFactor",
             Self::OnBlock => "OnBlock",
@@ -752,6 +762,8 @@ impl AbnormalityEffectType {
                 | Self::Noctenium
                 | Self::FreeNoctenium
                 | Self::NocteniumVariation
+                | Self::PvpDefence
+                | Self::PvpAttack
         )
     }
 }

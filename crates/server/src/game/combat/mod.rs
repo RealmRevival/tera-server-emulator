@@ -232,11 +232,30 @@ impl CombatState {
             .is_some_and(|queue| queue.iter().any(|&ready| ready > now))
     }
 
-    /// Every running cooldown ends `sooner`.
+    /// Every running cooldown ends `sooner`, but for those of guild skills: a guild waits the same
+    /// time wherever its master rests.
     pub(crate) fn cool_faster(&mut self, sooner: Duration) {
-        for ready in self.skill_cooldowns.values_mut().flatten() {
-            *ready = ready.checked_sub(sooner).unwrap_or(*ready);
+        for (&id, queue) in &mut self.skill_cooldowns {
+            if tera_assets::guild_skill(id).is_some() {
+                continue;
+            }
+            for ready in queue {
+                *ready = ready.checked_sub(sooner).unwrap_or(*ready);
+            }
         }
+    }
+
+    /// Whether the skill `id` still cools down.
+    pub(crate) fn is_resting(&self, id: u32) -> bool {
+        let now = Instant::now();
+        let queue = self.skill_cooldowns.get(&id);
+        queue.is_some_and(|queue| queue.iter().any(|&ready| ready > now))
+    }
+
+    /// Starts a cooldown that nothing shortens.
+    pub(crate) fn rest(&mut self, id: u32, time: Duration) {
+        let ready = Instant::now() + time;
+        self.skill_cooldowns.insert(id, [ready].into());
     }
 
     /// Forgets every running skill cooldown and returns the client skill IDs to reset.
@@ -799,5 +818,17 @@ mod tests {
                 "{level} {learned}: {advantage}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_guild_skill_rests_as_long_at_a_campfire() {
+        let mut combat = CombatState::default();
+        let (convergence, strike) = (8_881_001, 10_100);
+        for id in [convergence, strike] {
+            combat.rest(id, Duration::from_secs(60));
+        }
+        combat.cool_faster(Duration::from_secs(61));
+        assert!(combat.is_resting(convergence));
+        assert!(!combat.is_resting(strike));
     }
 }

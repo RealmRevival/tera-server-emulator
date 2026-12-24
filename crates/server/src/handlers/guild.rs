@@ -13,6 +13,7 @@ mod incentive;
 mod manage;
 pub(crate) mod quests;
 mod search;
+pub(crate) mod skills;
 
 use std::{io, sync::Arc};
 use tokio::time::Instant;

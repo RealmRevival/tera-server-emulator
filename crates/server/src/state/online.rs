@@ -568,6 +568,15 @@ pub enum WorkEvent {
     /// The dungeon in this continent closes: who is still inside has to leave.
     /// The dungeon on this continent does not belong to the player any more.
     DungeonLost(i32),
+    /// A skill of the player's guild gives this abnormality to all members.
+    GuildEffect(u32),
+    /// The master of the player's guild asks all members to come.
+    GuildSummons {
+        from: String,
+        zone: i32,
+        xyz: [f32; 3],
+        heading: i16,
+    },
     /// Another player or a GM offers this player a teleport (`S_ASK_TELEPORT`).
     TeleportOffer {
         from: String,
