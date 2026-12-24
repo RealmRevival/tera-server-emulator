@@ -298,7 +298,7 @@ impl Visit {
 
     /// The living party members nearer than `radius`, without the character itself.
     fn party_within(&self, radius: f32) -> HashSet<i32> {
-        let party = self.party_members();
+        let party = self.squad();
         let (space, now) = (self.world_space(), Instant::now());
         let own_id = self.character().Id;
         let online = self.online.lock();

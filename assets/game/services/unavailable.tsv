@@ -14,7 +14,6 @@ C_PETITION_CREATE	-	nobody receives petitions
 C_USER_REPORT	-	nobody receives reports
 C_CHAT_REPORT	-	nobody receives reports
 C_PARCEL_REPORT	-	nobody receives reports
-C_CHANGE_PARTY_MEMBER_AUTHORITY	-	only the leader of a raid invites
 C_CHECK_TO_DECLARE_GUILD_WAR	-	wars between guilds are missing
 C_REQUEST_START_GUILD_QUEST	-	guild quests are missing
 C_REQUEST_GUILD_INCENTIVE	-	guilds pay nothing to their members

@@ -217,11 +217,22 @@ impl Visit {
         self.parties.lock().cleared(id, self.state.zone)
     }
 
-    /// The members of the character's party, itself included; empty without a party.
-    pub(crate) fn party_members(&self) -> HashSet<i32> {
+    /// The members of the party whom its buffs reach, the character included: in a raid its
+    /// group. Empty without a party.
+    pub(crate) fn squad(&self) -> HashSet<i32> {
         let parties = self.parties.lock();
-        let members = parties.members(self.character().Id).iter();
+        let members = parties.squad(self.character().Id);
         members.map(|member| member.id).collect()
+    }
+
+    /// Why the character does not come into the dungeon `zone` with its raid.
+    pub(crate) fn raid_refusal(&self, zone: i32) -> Option<&'static str> {
+        tera_assets::dungeon_place(zone)?;
+        let size = self.parties.lock().raid_size(self.character().Id)?;
+        match tera_assets::raid_dungeon(zone) {
+            None => Some("SMT_CANT_ENTER_DUNGEON_UNIONPARTY"),
+            Some(most) => (size > most).then_some("SMT_ENTER_FAILED_REASON_UNIONPARTY_MEMBER_OVER"),
+        }
     }
 
     /// Shows the party of player `id` its changed HP and MP.

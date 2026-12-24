@@ -124,6 +124,9 @@ pub(crate) async fn refusal(
     if zone == visit.location().0 {
         return Ok(None);
     }
+    if let Some(reason) = visit.raid_refusal(zone) {
+        return system_message(reason, &[]).map(Some);
+    }
     let owner = visit.character().Id;
     let (copy, again) = match visit.copy_in(zone) {
         Some((copy, again)) => (copy, Some(again)),
@@ -219,6 +222,9 @@ pub async fn on_arrival(
     }
     // A move within the dungeon is no arrival.
     let arrived = visit.arrived_by_travel && before != zone;
+    if let Some(reason) = visit.raid_refusal(zone).filter(|_| arrived) {
+        return refuse(db, visit, system_message(reason, &[])?).await;
+    }
     if let Some(rule) = tera_assets::dungeon_rule(zone).filter(|_| arrived) {
         let level = visit.character().Level;
         if level < rule.min_level {

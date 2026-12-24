@@ -142,6 +142,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/guild_managers.tsv` | World NPCs whose menu founds a guild |
 | `services/skill_trainers.tsv` | World NPCs who teach skills, with a title in the client data or without |
 | `services/travel_menus.tsv` | NPCs that offer a teleport list, a camp list or Pegasus flights, and which one. NPCs whose list is unknown are left out, and so is `72:1450`: the events of its dungeon (9028) wait for monsters that the client data lacks |
+| `services/raid_dungeons.tsv` | Dungeons that let a raid in, and how many members of it at most (Inferred: GF ships no such rule) |
 | `services/dungeon_places.tsv` | Where a dungeon begins (position, direction in degrees) and where it lets players out. GF ships only some directions of the exits. Three directions (9021, 9506, 9750) were authored in the 65,536 units of the client and are converted (inferred). `-`: unknown; the matching window leaves out dungeons without a known beginning. `private`: made for one player, so that everybody has a copy of its own |
 | `services/teleport_lists.tsv` | Destinations of the NPC teleport lists with position and direction in degrees (`-`: unknown, refused with a message). Names and conditions come from the client |
 | `services/pegasus_routes.tsv` | Pegasus routes per menu: flight path, fee, least level, region names of both ends, and whether the flight starts without the map. The Village Atlas lists their destinations |

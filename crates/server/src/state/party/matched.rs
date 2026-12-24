@@ -91,7 +91,8 @@ impl Directory {
             return Ok(false);
         };
         let players: Vec<i32> = members.iter().map(|(player, _)| player.id).collect();
-        if self.is_away(leader.id) || !self.are_a_party(&players) {
+        let raid = self.raid_size(leader.id).is_some();
+        if raid || self.is_away(leader.id) || !self.are_a_party(&players) {
             return Ok(false);
         }
         let id = match self.group(leader.id) {

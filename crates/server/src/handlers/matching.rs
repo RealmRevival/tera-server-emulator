@@ -272,6 +272,9 @@ async fn request(ctx: &ServerContext, visit: &Visit, request: C_MATCH_ADD) -> Fr
     {
         return refuse("SMT_CANT_DUNGEONMATCHING_PARTY_MEMBER");
     }
+    if ctx.parties.lock().raid_size(me).is_some() {
+        return refuse("SMT_CANT_DUNGEONMATCHING_RAID");
+    }
     if ctx.parties.lock().misses_somebody(me) {
         return refuse("SMT_CANT_REQUEST_PARTYWAITING_OFFLINE");
     }

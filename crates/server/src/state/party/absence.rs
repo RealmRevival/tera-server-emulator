@@ -81,6 +81,7 @@ impl Directory {
         self.heirs.remove(&player);
         self.board.forget(player);
         self.leave_rolls(player);
+        self.forget_mergers(player);
         self.invites
             .retain(|_, invite| invite.sender.id != player && invite.recipient.id != player);
         self.remove_quest_shares(player);
@@ -175,6 +176,7 @@ impl Directory {
         if let Some(place) = members.iter_mut().find(|member| member.id == one) {
             *place = player.clone();
         }
+        self.introduce_again(one);
         // It leads if nobody else is there.
         self.pass_lead_on(id)?;
         self.publish(id)?;

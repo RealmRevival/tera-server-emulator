@@ -747,7 +747,7 @@ fn note_mail(active: &mut world::Visit, message: &[u8]) {
         return;
     };
     let size = roster.Members.len();
-    if active.party_size == 0 && size > 1 {
+    if active.party_size < 2 && size > 1 {
         let event = if roster.LeaderPlayerId == active.character().Id as u32 {
             crate::achievements::Event::PartyMade
         } else {

@@ -759,3 +759,45 @@ async fn a_party_votes_before_it_kicks_anybody_or_ends() {
     }
     party.finish().await;
 }
+
+#[tokio::test]
+async fn a_raid_forms_grants_the_right_to_invite_and_stays_out_of_small_dungeons() {
+    let mut party = trio().await;
+    // Only the leader can: Boris hears so, Alice does it.
+    party.boris.send(C_EXTEND_PARTY { Raid: true }).await;
+    message(&mut party.boris, "SMT_PARTY_CANT_YOUR_NOT_PARTYMASTER").await;
+    party.alice.send(C_EXTEND_PARTY { Raid: true }).await;
+    for client in party.all() {
+        let roster = client.receive_next::<S_PARTY_MEMBER_LIST>().await;
+        assert_eq!((roster.Raid, roster.MemberLimit), (true, 30));
+    }
+    // Clara moves to the second group.
+    party.alice.send(C_SWAP_PARTY { From: 2, To: 5 }).await;
+    let roster = party.boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    let places: Vec<i32> = roster.Members.iter().map(|member| member.Order).collect();
+    assert_eq!(places, [0, 1, 5]);
+
+    // Boris may invite from now on, and everybody sees it.
+    let grant = |may| C_CHANGE_PARTY_MEMBER_AUTHORITY {
+        ServerId: 2800,
+        PlayerId: 2,
+        CanInvite: may,
+    };
+    party.boris.send(grant(true)).await;
+    party.alice.send(grant(true)).await;
+    for client in party.all() {
+        let told = client
+            .receive_next::<S_CHANGE_PARTY_MEMBER_AUTHORITY>()
+            .await;
+        let bytes = told.encode().unwrap();
+        assert_eq!(bytes[4..], [0xf0, 0x0a, 0, 0, 2, 0, 0, 0, 1]);
+    }
+
+    // The matching window is for parties, and so is a dungeon for five.
+    party.alice.send(C_MATCH_ADD::default()).await;
+    message(&mut party.alice, "SMT_CANT_DUNGEONMATCHING_RAID").await;
+    console(&mut party.alice, "/@teleport 9087 68482 125779 776").await;
+    arrive(&mut party.alice).await;
+    message(&mut party.alice, "SMT_CANT_ENTER_DUNGEON_UNIONPARTY").await;
+    party.finish().await;
+}

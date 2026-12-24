@@ -13,7 +13,7 @@ use tokio::time::Instant;
 
 use tera_protocol::{packets::*, wire::Packet};
 
-use super::{Directory, LIMIT, send};
+use super::{Directory, send};
 use crate::{handlers::text::plain_line, online::Online, social::system_message};
 
 /// Listings on one page of `S_SHOW_PARTY_MATCH_INFO`.
@@ -385,7 +385,10 @@ impl Directory {
         if self.group(applicant).is_some() {
             return system_message("SMT_PARTY_MATCHING_ALREADY_PARTY", &[]);
         }
-        if self.members(member).len() >= LIMIT {
+        if self
+            .group(member)
+            .is_some_and(|id| self.members(member).len() >= self.limit(id))
+        {
             return system_message("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_STOP", &[]);
         }
         let leader = self.leader_of(member);

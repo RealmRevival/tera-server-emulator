@@ -41,6 +41,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - With Pledge of Protection the Lancer takes a fifth of the damage of the party members around it.
 - Companions grow: items give pets experience, pets evolve into partners or are combined, partners are promoted with other partners and learn abilities, and vouchers draw another gifted skill or make room for more companions.
 - Partners go on adventures for some hours, also while you are offline, and bring items. Three partners of an account can be away at once, and a Partner Adventure Ticket brings one back at once.
+- Raids of up to 30 players can be formed and sorted into groups, whole parties can join, and leaders can let members invite.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
