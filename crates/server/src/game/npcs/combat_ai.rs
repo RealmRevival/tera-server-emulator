@@ -1192,7 +1192,8 @@ impl SpawnedNpc {
                 self.begin_walk(walk, aim.xyz, self.stance(world.facing(aim.char_id)));
             }
             NpcAiAction::Event(group) => {
-                self.combat_ai.pending_event = Some(group);
+                // Zero is no event: such a work only chooses among those that follow it.
+                self.combat_ai.pending_event = (group != 0).then_some(group);
                 self.combat_ai.finish_work();
             }
             NpcAiAction::Social(_) | NpcAiAction::Rotate(_) => {
@@ -2838,6 +2839,67 @@ mod tests {
         assert!(!wipes(next(&[])));
         assert!(wipes(next(&[9_350_074])));
         assert!(!wipes(next(&[9_350_074, 9_350_075])));
+    }
+
+    #[test]
+    fn kylos_strikes_with_his_wings_and_tail() {
+        let mut catalog = catalog(
+            &[],
+            &[
+                (
+                    "npcs.tsv",
+                    "header\n782\t3000\t1\t65\t1000\t1\t0\tKylos\t0\t0\t0\t0\t0\t0\t0\t0\t2\t0\t0\t0\t[]\n",
+                ),
+                (
+                    "npc_skills.json",
+                    r#"[{"HuntingZoneId":782,"TemplateId":3000,"Skills":[
+                        {"SkillId":1101,"AttackRange":500},{"SkillId":1104,"AttackRange":500},
+                        {"SkillId":1160,"AttackRange":500},{"SkillId":1161,"AttackRange":500}]}]"#,
+                ),
+            ],
+        );
+        catalog.load_embedded_world_content().unwrap();
+        let now = Instant::now();
+        // What he does after a work that starts no event of the dungeon but only chooses.
+        let next = |work: u32, seed: u64| {
+            let mut registry = super::super::NpcRegistry::default();
+            let mut online = Online::default();
+            let key = tera_datacenter::QuestNpc {
+                hunting_zone_id: 782,
+                template_id: 3000,
+            };
+            let space = WorldSpace::Shared(5);
+            registry.gm_spawn(&online, &catalog, space, (key, 1), ([0.0; 3], 0));
+            let npc = registry.npcs.values_mut().next().unwrap();
+            npc.wander_rng = crate::damage::SplitMix(seed);
+            let mut player = super::super::tick_bench::player(1, 5, Default::default());
+            (player.x, player.y) = (100.0, 0.0);
+            online.players.insert(1, player);
+            npc.add_aggro(1, 100.0);
+            let views = npc.hate_list_views(&online);
+            let world = AiWorld {
+                online: Some(&online),
+                catalog: Some(&catalog),
+                ..AiWorld::default()
+            };
+            npc.combat_ai.started = Some(now);
+            npc.combat_ai.queued = Some(Queued { work, target: None });
+            let chosen = npc.choose_work_for(views[0], &views, world, now);
+            assert!(matches!(chosen, Chosen::Act(NpcAiAction::Event(0))));
+            assert_eq!(npc.combat_ai.pending_event, None);
+            npc.combat_ai.finish_work();
+            match npc.choose_work_for(views[0], &views, world, now) {
+                Chosen::Act(NpcAiAction::Skill(id)) => id,
+                _ => 0,
+            }
+        };
+        let all = |work| {
+            (0..40)
+                .map(|seed| next(work, seed))
+                .collect::<std::collections::HashSet<_>>()
+        };
+        assert_eq!(all(101), [1101, 1104].into());
+        assert_eq!(all(12), [1160, 1161].into());
     }
 
     #[test]

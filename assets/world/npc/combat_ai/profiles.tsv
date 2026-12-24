@@ -117,7 +117,7 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	6								null					101				116			
 	10								null								1	117			3
 	1								null									118			1
-	81								null				true		0		3	119			1
+	109								null				true		0		3	119			7
 	15								null				true	13				120			4
 	6								null					1				121			
 	18								null						213	107	1	122	1		3
@@ -131,7 +131,7 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	5	10000	1.1	20000	true	30000	2		null					2				130			
 	31								null						250	107	2	131	10		3
 	22								null				true	45				132			2
-	35								null				true				2	133			4
+	54								null				true				2	133			5
 	4								null					1				134			
 	55	10000	1.8	9999999		9999999	109		null				true				5	135			12
 	65								null				true				5	136			13
@@ -1167,12 +1167,12 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	1								null									1166			1
 	1								null									1167			1
 	2								null					1				1168			1
-	40								null				true	0	0			1169			1
+	75								null				true	0	0			1169			4
 	3								null				true	1				1170			1
 	8								null								7	1171			1
 	8								null								7	1172			1
 	8								null								7	1173			1
-	26								null				true				2	1174			2
+	78								null				true				2	1174			9
 	7									1000.0	0.2	0.1					5	1175		4	1
 	2									1000.0	0.2	0.1		1				1176			
 	7								null				true	251				1177			
@@ -1208,8 +1208,8 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	2									1000.0	0.2	0.1		2				1207			1
 	1									1000.0	0.2	0.1		2				1208			
 	1									1000.0	0.2	0.1		1				1209			
-	40								null				true	0	0			1210			1
-	26								null				true				2	1211			2
+	75								null				true	0	0			1210			4
+	81								null				true				2	1211			11
 	7									1000.0	0.2	0.1					5	1212		4	1
 	1								null					1				1213			1
 	2									1000.0	0.2	0.1					5	1214			
@@ -1243,9 +1243,9 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	1									1000.0	0.2	0.1		2				1242			
 	4									1000.0	0.2	0.1					2	1243			
 	2									1000.0	0.2	0.1		1				1244			
-	30								null				true	1				1245			2
+	40								null				true	1				1245			4
 	24								null				true	1				1246			5
-	95								null				true		0		3	1247			2
+	116								null				true		0		3	1247			8
 	1								null				true	1				1248			
 	2								null				true	1				1249			
 	2								null				true	2				1250			
@@ -1272,8 +1272,8 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	5									1000.0	0.2	0.1					2	1271			
 	1									1000.0	0.2	0.1	true	3				1272			
 	7									1000.0	0.2	0.1	true	21				1273			
-	17								null				true				2	1274			2
-	35								null				true				2	1275			4
+	25								null				true				2	1274			2
+	54								null				true				2	1275			5
 	2								null				true	1				1276			
 	3								null				true	1				1277			
 	2								null				true	1				1278			
@@ -1905,8 +1905,8 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	3								null					102				1904			
 	4								null								2	1905	1		
 	1	10000	1.0	20000		30000	1		null					1				1906			
-	17								null				true				2	1907			2
-	36								null				true				2	1908			4
+	25								null				true				2	1907			2
+	55								null				true				2	1908			5
 	2								null				true	1				1909			
 	37								null						350	223	2	1910	3		2
 	37								null						350	223	2	1911	3		2
@@ -2828,9 +2828,9 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	22								null								1	2827		2	
 	9								null					103				2828		1	
 	18								null								2	2829		1	2
-	12								null				true	1				2830			2
+	18								null				true	1				2830			2
 	13								null				true	1				2831			1
-	17								null				true	0	0			2832			1
+	32								null				true	0	0			2832			4
 	4								null				true				4	2833			
 	2								null				true	3				2834			
 	16								null				true	1				2835			2
@@ -3044,8 +3044,8 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	1								null				true	2				3043			
 	2									1000.0	0.2	0.1		2				3044		1	
 	9								null				true	27				3045			3
-	38								null				true	0	0			3046			
-	21								null				true				2	3047			2
+	61								null				true	0	0			3046			2
+	72								null				true				2	3047			9
 	7									1000.0	0.2	0.1					5	3048		4	1
 	2									1000.0	0.2	0.1		1				3049			1
 	2									1000.0	0.2	0.1		1				3050			1
@@ -3199,7 +3199,7 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	7								null								3	3198			3
 	30								null								4	3199	2		3
 	46									1000.0	0.2	0.1					4	3200			
-	8								null					1				3201			
+	11								null					1				3201			
 	11								null								4	3202			
 	15								null								2	3203			2
 	5								null								2	3204			
@@ -3368,9 +3368,9 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	10									1000.0	0.2	0.1					2	3367		3	
 	42								null				true	40				3368			9
 	69								null				true				2	3369			23
-	30								null				true	1				3370			2
+	40								null				true	1				3370			4
 	21								null				true	1				3371			3
-	82								null				true		0		3	3372			1
+	112								null				true		0		3	3372			7
 	4								null				true				4	3373			
 	18								null				true	1				3374			2
 	18								null				true	1				3375			1
@@ -3489,8 +3489,8 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	135								null				true	176				3488			11
 	43								null				true	15				3489			7
 	2									1000.0	0.2	0.1		2				3490		1	
-	40								null				true	0	0			3491			1
-	26								null				true				2	3492			2
+	75								null				true	0	0			3491			4
+	81								null				true				2	3492			11
 	7									1000.0	0.2	0.1					5	3493		4	1
 	36								null				true				2	3494			6
 	9									1000.0	0.2	0.1		1				3495			
@@ -3562,211 +3562,210 @@ attacks	attacks[]	counterFlee.longestWalkMs	counterFlee.speedRate	counterFlee.ta
 	27								null								2	3561	3		2
 	2								null				true	2				3562			
 	57									1000.0	0.2	0.1	true				2	3563			11
-	41								null				true				2	3564			6
-	66								null				true				3	3565	1		7
-	15								null								1	3566		1	3
-	2									1000.0	0.2	0.1		2				3567			
-	8								null						250	107	1	3568			2
-	6								null					1000				3569		4	
+	66								null				true				3	3564	1		7
+	15								null								1	3565		1	3
+	2									1000.0	0.2	0.1		2				3566			
+	8								null						250	107	1	3567			2
+	6								null					1000				3568		4	
+	11								null								1	3569		1	
 	11								null								1	3570		1	
-	11								null								1	3571		1	
-	4								null								2	3572			
-	13								null								2	3573		1	1
-	3								null					101				3574			
-	3								null					1000				3575		1	
-	3								null				true	3				3576			
-	57									1000.0	0.2	0.1	true				2	3577			11
-	52								null				true				3	3578			9
-	13								null								2	3579		1	1
+	4								null								2	3571			
+	13								null								2	3572		1	1
+	3								null					101				3573			
+	3								null					1000				3574		1	
+	3								null				true	3				3575			
+	57									1000.0	0.2	0.1	true				2	3576			11
+	60								null				true				3	3577			12
+	13								null								2	3578		1	1
+	11								null								1	3579		1	
 	11								null								1	3580		1	
-	11								null								1	3581		1	
-	3								null					1000				3582		1	
-	14								null				true	251				3583			2
-	17								null				true	251				3584	1		2
-	16								null				true	101				3585	1		3
-	16								null				true	101				3586	1		2
-	11								null				true	101				3587			1
-	12								null				true	101				3588			1
-	8								null				true	101				3589			1
-	9								null				true	101				3590			2
+	3								null					1000				3581		1	
+	14								null				true	251				3582			2
+	17								null				true	251				3583	1		2
+	16								null				true	101				3584	1		3
+	16								null				true	101				3585	1		2
+	11								null				true	101				3586			1
+	12								null				true	101				3587			1
+	8								null				true	101				3588			1
+	9								null				true	101				3589			2
+	13								null					1				3590		1	2
 	13								null					1				3591		1	2
-	13								null					1				3592		1	2
-	13								null				true				2	3593			
-	2								null				true					3594			
-	2								null					101				3595			
-	22								null								3	3596	2		
-	38								null						34	8	2	3597	12	1	3
-	1								null					1				3598			
-	20								null					110				3599			
-	7								null				true	101				3600			1
-	20								null								2	3601			3
-	11								null				true	101				3602			1
-	23								null						213	107	2	3603	1		4
-	11	12000	1.8	20000	true	15000	101		null								2	3604			
-	1								null					1				3605			
-	2								null								2	3606			
-	2	10000	1.1	20000	true	30000	2			1000.0	0.2	0.1	true				2	3607			
-	4								null								1	3608			
-	6								null					101				3609			
-	11	12000	1.8	20000	true	15000	101		null								2	3610			
-	14								null								2	3611			
-	5								null				true	6				3612			
-	1									1000.0	0.2	0.1		2				3613			1
-	24								null						213	110	3	3614	1		3
-	7								null								2	3615			
-	5								null								2	3616			
-	49								null								2	3617			8
-	13								null								2	3618			2
-	14								null								2	3619			2
-	2								null								1	3620			
-	7								null				true				1	3621			
-	2								null					2				3622			
-	38								null								2	3623			8
-	38								null						34	8	2	3624	12	1	3
-	4								null								1	3625			
-	3									1000.0	0.2	0.1					2	3626			
-	6								null								2	3627			4
-	11								null								1	3628			
-	7								null								1	3629			
-	27								null						108	107	2	3630	10		2
-	4								null					999				3631			
-	28								null						105	107	2	3632	10		5
-	1									1000.0	0.2	0.1	true	3				3633			
-	7								null								1	3634			
-	30								null						232	107	2	3635	2	1	5
-	11								null								2	3636			
-	11								null								2	3637			2
-	114								null				true				4	3638	1	3	15
-	27								null						212	107	2	3639	4		5
-	18								null								2	3640		2	2
-	13								null								2	3641			2
-	22								null						213	110	2	3642	1		3
-	2								null								2	3643			
-	11								null				true				2	3644			2
-	4								null					255				3645		1	
-	22								null				true	8				3646			
-	35								null						102	101	2	3647	12		2
-	18								null								2	3648		2	2
-	3								null					2				3649			
-	13								null						60		2	3650			2
-	22								null						213	110	2	3651	1		3
-	1									1000.0	0.2	0.1					2	3652			
-	4								null					255				3653		1	
-	123								null				true				6	3654	1	4	18
-	2									1000.0	0.2	0.1		2				3655			
-	2								null								2	3656			
-	5								null					101				3657			
-	2								null					2				3658			
-	55								null				true				8	3659	1	2	3
-	19								null				true				2	3660			6
-	13								null				true	7	7			3661			
-	3								null					1				3662			
-	31								null						105	107	2	3663	10		5
-	2									1000.0	0.2	0.1	true				2	3664			
-	11								null					505				3665			
-	15								null								1	3666			
-	1	10000	1.1	20000	true	30000	1		null								2	3667			
-	13								null				true	210				3668			1
-	11								null				true				2	3669			2
-	9								null				true	101				3670			
-	30								null						50	7	2	3671	10		2
-	2								null					101				3672			
-	31								null						105	107	2	3673	10	1	4
-	3								null								2	3674			
-	1								null								1	3675			
-	2								null								2	3676			
-	32								null				true	3				3677			5
-	2								null				true	5				3678			
-	20								null					110				3679			
-	7	12000	1.5	20000	true	15000	1		null								2	3680			
-	10								null					110				3681			
-	2								null					105				3682			
-	2								null									3683			
-	41								null						250	107	2	3684	8		2
-	3								null					999				3685			
-	21								null				true	3				3686			5
-	5								null								2	3687			
-	6								null								1	3688			
-	38								null						34	8	2	3689	12	1	3
-	33								null				true				2	3690	1		4
-	1								null								2	3691			
-	3								null					2				3692			
-	1								null									3693			
-	3								null					1000				3694			
+	13								null				true				2	3592			
+	2								null				true					3593			
+	2								null					101				3594			
+	22								null								3	3595	2		
+	38								null						34	8	2	3596	12	1	3
+	1								null					1				3597			
+	20								null					110				3598			
+	7								null				true	101				3599			1
+	20								null								2	3600			3
+	11								null				true	101				3601			1
+	23								null						213	107	2	3602	1		4
+	11	12000	1.8	20000	true	15000	101		null								2	3603			
+	1								null					1				3604			
+	2								null								2	3605			
+	2	10000	1.1	20000	true	30000	2			1000.0	0.2	0.1	true				2	3606			
+	4								null								1	3607			
+	6								null					101				3608			
+	11	12000	1.8	20000	true	15000	101		null								2	3609			
+	14								null								2	3610			
+	5								null				true	6				3611			
+	1									1000.0	0.2	0.1		2				3612			1
+	24								null						213	110	3	3613	1		3
+	7								null								2	3614			
+	5								null								2	3615			
+	49								null								2	3616			8
+	13								null								2	3617			2
+	14								null								2	3618			2
+	2								null								1	3619			
+	7								null				true				1	3620			
+	2								null					2				3621			
+	38								null								2	3622			8
+	38								null						34	8	2	3623	12	1	3
+	4								null								1	3624			
+	3									1000.0	0.2	0.1					2	3625			
+	6								null								2	3626			4
+	11								null								1	3627			
+	7								null								1	3628			
+	27								null						108	107	2	3629	10		2
+	4								null					999				3630			
+	28								null						105	107	2	3631	10		5
+	1									1000.0	0.2	0.1	true	3				3632			
+	7								null								1	3633			
+	30								null						232	107	2	3634	2	1	5
+	11								null								2	3635			
+	11								null								2	3636			2
+	114								null				true				4	3637	1	3	15
+	27								null						212	107	2	3638	4		5
+	18								null								2	3639		2	2
+	13								null								2	3640			2
+	22								null						213	110	2	3641	1		3
+	2								null								2	3642			
+	11								null				true				2	3643			2
+	4								null					255				3644		1	
+	22								null				true	8				3645			
+	35								null						102	101	2	3646	12		2
+	18								null								2	3647		2	2
+	3								null					2				3648			
+	13								null						60		2	3649			2
+	22								null						213	110	2	3650	1		3
+	1									1000.0	0.2	0.1					2	3651			
+	4								null					255				3652		1	
+	123								null				true				6	3653	1	4	18
+	2									1000.0	0.2	0.1		2				3654			
+	2								null								2	3655			
+	5								null					101				3656			
+	2								null					2				3657			
+	55								null				true				8	3658	1	2	3
+	19								null				true				2	3659			6
+	13								null				true	7	7			3660			
+	3								null					1				3661			
+	31								null						105	107	2	3662	10		5
+	2									1000.0	0.2	0.1	true				2	3663			
+	11								null					505				3664			
+	15								null								1	3665			
+	1	10000	1.1	20000	true	30000	1		null								2	3666			
+	13								null				true	210				3667			1
+	11								null				true				2	3668			2
+	9								null				true	101				3669			
+	30								null						50	7	2	3670	10		2
+	2								null					101				3671			
+	31								null						105	107	2	3672	10	1	4
+	3								null								2	3673			
+	1								null								1	3674			
+	2								null								2	3675			
+	38								null				true	3				3676			5
+	2								null				true	5				3677			
+	20								null					110				3678			
+	7	12000	1.5	20000	true	15000	1		null								2	3679			
+	10								null					110				3680			
+	2								null					105				3681			
+	2								null									3682			
+	41								null						250	107	2	3683	8		2
+	3								null					999				3684			
+	38								null				true	3				3685			5
+	5								null								2	3686			
+	6								null								1	3687			
+	38								null						34	8	2	3688	12	1	3
+	33								null				true				2	3689	1		4
+	1								null								2	3690			
+	3								null					2				3691			
+	1								null									3692			
+	3								null					1000				3693			
+	4								null					208				3694			2
 	4								null					208				3695			2
-	4								null					208				3696			2
-	10								null					110				3697			
-	5	10000	1.0	9999999		9999999	102		null				true	251				3698			1
-	9									1000.0	0.2	0.1		3				3699			
-	11	12000	1.8	20000	true	15000	101		null								2	3700			
-	1									1000.0	0.2	0.1	true				2	3701			
-	18								null								2	3702		2	2
-	13								null								2	3703			
-	6								null					999				3704			2
-	31								null						102	101	2	3705	12		2
-	26								null						108	107	2	3706	10		2
-	3	12000	1.5	20000	true	15000	1			350.0	0.1	0.5					2	3707			
-	12								null								1	3708			3
-	4								null					255				3709		1	
-	1									1000.0	0.2	0.1					2	3710			
-	3								null					364				3711			
-	16								null					999				3712			1
-	2								null									3713			
-	5								null								1	3714			
-	6								null					999				3715			2
-	1	10000	1.1	20000	true	30000	1			1000.0	0.2	0.1		1				3716			
-	2								null				true				2	3717			
-	1									1000.0	0.2	0.1		1				3718			
-	36								null						7	10	2	3719	2		3
-	19								null								2	3720			
-	10								null								2	3721			2
-	11								null								1	3722			
-	16									1000.0	0.2	0.1		7				3723			
-	13								null								2	3724			
-	2	10000	1.1	20000	true	30000	2			1000.0	0.2	0.1		2				3725			
-	29								null						232	107	2	3726	2	1	5
-	114								null				true				4	3727	1	3	15
-	2								null				true				2	3728			
-	25								null						4	7	2	3729	8		5
-	9								null								2	3730			
-	11								null								2	3731			
-	14								null								1	3732			
-	9								null								2	3733			4
-	11								null								2	3734			
-	2								null					2				3735			
-	37								null						350	223	2	3736	10		2
-	22								null						213	107	2	3737	1		3
-	35								null						250	107	2	3738	14		2
-	30								null						105	107	2	3739	10	1	4
-	53								null				true				8	3740	1	2	3
-	3								null								2	3741			
-	24								null				true				2	3742			7
-	15								null				true	3				3743			1
-	28								null						100	8	2	3744	10		2
-	14								null								2	3745			2
-	11								null					7	7			3746			2
-	28								null						213	110	3	3747	1	2	4
-	11	12000	1.8	20000	true	15000	101		null								2	3748			
-	28								null						213	110	3	3749	1	2	3
-	62							13	null						7	10	2	3750	2		10
-	4								null					999				3751			
-	1								null					2				3752			
-	7								null				true	101				3753			1
-	7								null								3	3754			3
-	12								null				true	251				3755			2
-	4								null								1	3756			1
-	31								null				true				4	3757	1	3	3
-	2								null								2	3758			
-	30								null						232	107	2	3759	2	1	5
-	31								null						105	107	2	3760	10	1	4
-	2								null					12				3761			
-	8	12000	1.5	20000	true	15000	2		null								2	3762			
-	7								null								1	3763			
-	26								null					208				3764			2
-	21								null				true	3				3765			5
-	1								null					2				3766			
-	1								null									3767			
-	8									1000.0	0.2	0.1		7				3768			
-	27								null						212	107	2	3769	4		5
-	8								null					999				3770			
-	35								null						102	101	2	3771	12		2
+	10								null					110				3696			
+	5	10000	1.0	9999999		9999999	102		null				true	251				3697			1
+	9									1000.0	0.2	0.1		3				3698			
+	11	12000	1.8	20000	true	15000	101		null								2	3699			
+	1									1000.0	0.2	0.1	true				2	3700			
+	18								null								2	3701		2	2
+	13								null								2	3702			
+	6								null					999				3703			2
+	31								null						102	101	2	3704	12		2
+	26								null						108	107	2	3705	10		2
+	3	12000	1.5	20000	true	15000	1			350.0	0.1	0.5					2	3706			
+	12								null								1	3707			3
+	4								null					255				3708		1	
+	1									1000.0	0.2	0.1					2	3709			
+	3								null					364				3710			
+	16								null					999				3711			1
+	2								null									3712			
+	5								null								1	3713			
+	6								null					999				3714			2
+	1	10000	1.1	20000	true	30000	1			1000.0	0.2	0.1		1				3715			
+	2								null				true				2	3716			
+	1									1000.0	0.2	0.1		1				3717			
+	36								null						7	10	2	3718	2		3
+	19								null								2	3719			
+	10								null								2	3720			2
+	11								null								1	3721			
+	16									1000.0	0.2	0.1		7				3722			
+	13								null								2	3723			
+	2	10000	1.1	20000	true	30000	2			1000.0	0.2	0.1		2				3724			
+	29								null						232	107	2	3725	2	1	5
+	114								null				true				4	3726	1	3	15
+	2								null				true				2	3727			
+	25								null						4	7	2	3728	8		5
+	9								null								2	3729			
+	11								null								2	3730			
+	14								null								1	3731			
+	9								null								2	3732			4
+	11								null								2	3733			
+	2								null					2				3734			
+	37								null						350	223	2	3735	10		2
+	22								null						213	107	2	3736	1		3
+	35								null						250	107	2	3737	14		2
+	30								null						105	107	2	3738	10	1	4
+	53								null				true				8	3739	1	2	3
+	3								null								2	3740			
+	30								null				true				2	3741			10
+	30								null				true	3				3742			1
+	28								null						100	8	2	3743	10		2
+	14								null								2	3744			2
+	11								null					7	7			3745			2
+	28								null						213	110	3	3746	1	2	4
+	11	12000	1.8	20000	true	15000	101		null								2	3747			
+	28								null						213	110	3	3748	1	2	3
+	62							13	null						7	10	2	3749	2		10
+	4								null					999				3750			
+	1								null					2				3751			
+	7								null				true	101				3752			1
+	7								null								3	3753			3
+	12								null				true	251				3754			2
+	4								null								1	3755			1
+	31								null				true				4	3756	1	3	3
+	2								null								2	3757			
+	30								null						232	107	2	3758	2	1	5
+	31								null						105	107	2	3759	10	1	4
+	2								null					12				3760			
+	8	12000	1.5	20000	true	15000	2		null								2	3761			
+	7								null								1	3762			
+	26								null					208				3763			2
+	38								null				true	3				3764			5
+	1								null					2				3765			
+	1								null									3766			
+	8									1000.0	0.2	0.1		7				3767			
+	27								null						212	107	2	3768	4		5
+	8								null					999				3769			
+	35								null						102	101	2	3770	12		2
