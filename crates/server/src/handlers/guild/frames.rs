@@ -31,10 +31,19 @@ pub(super) fn log_text(entry: &GuildEntry) -> String {
             "SMT_GUILDLOG_CHANGE_GUILD_MONEY_BY_INCENTIVE",
             &["UserName"],
         ),
+        GuildEvent::WarDeclared => ("SMT_GUILDLOG_WAR_DECLARE", &["GuildName1", "GuildMoney"]),
+        GuildEvent::WarSurrendered => ("SMT_GUILDLOG_WAR_SURRENDER", &["GuildName1", "GuildMoney"]),
+        GuildEvent::WarWithdrawn => ("SMT_GUILDLOG_WAR_WITHDRAW", &["GuildName1", "Name"]),
         GuildEvent::Recruiting => ("SMT_GUILDLOG_CHANGE_PROMOTION", &["UserName"]),
     };
     let about = entry.about.iter().map(String::as_str);
-    let values: Vec<_> = values.iter().copied().zip(about).collect();
+    let mut values: Vec<_> = values.iter().copied().zip(about).collect();
+    if matches!(
+        entry.event,
+        GuildEvent::WarDeclared | GuildEvent::WarSurrendered
+    ) {
+        values.push(("Name", &entry.by));
+    }
     let line = sysmsg::format(text, &values);
     format!("@guild:{}", line.trim_start_matches('@'))
 }

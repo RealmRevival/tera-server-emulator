@@ -210,6 +210,7 @@ impl Online {
             Countdown: COUNTDOWN.as_millis() as i16,
         }
         .encode()?;
+        let relation_after = self.relation_at_rest(sender, recipient, relation_after);
         for (own, opponent) in [(sender, recipient), (recipient, sender)] {
             if let Some(player) = self.players.get_mut(&own) {
                 player.duel = Some(Duel {

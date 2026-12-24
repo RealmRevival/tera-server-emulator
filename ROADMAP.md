@@ -361,7 +361,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The rest of guilds, in the order of what players notice (GF ships and shows all of it unless noted):
   - rally quests: six bosses at set hours for all guilds (`S_NOTIFY_GUILD_QUEST_URGENT`), and battleground quests once there are battlegrounds;
   - the ranking of guilds by level, a new name for a guild, and members' titles;
-  - guild wars: declaring, counter-declaring, surrender, kill points and their costs (about 20 opcodes; the rules are in the data);
   - the shared guild dungeon with its leader board (about 20 opcodes; needs the dungeon itself), and guild towers of the siege.
   Founding, members, ranks, the announcement, chat, the guild finder, recruiting, applications, emblems, levels, passive skills, guild quests, the guild bank, the log, the distribution of funds and the skills a guild master uses run.
 - [ ] Trade broker: price offers between two players who are online (`C_TRADE_BROKER_SUGGEST_DEAL`).

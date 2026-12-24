@@ -204,6 +204,15 @@ pub async fn dispatch(
             return system_message("SMT_FRIEND_BLOCKED_USER", &[]);
         }
         let mut parties = parties.lock();
+        let hostile = {
+            let online = players.lock();
+            let mut own = parties.members(sender.id).iter().map(|member| member.id);
+            let foe = |id| online.are_war_foes(id, recipient.id);
+            foe(sender.id) || own.any(foe)
+        };
+        if hostile {
+            return system_message("SMT_GUILDWAR_CANNOT_JOIN", &[]);
+        }
         return if whole_party {
             parties.invite_party(sender, recipient)
         } else {

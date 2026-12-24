@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Hits between players. A player can only hurt its rivals: the opponent of its running duel
-//! (`state/duel.rs`), or the other team of its duel between groups (`state/group_duel.rs`) or of
-//! its battleground match (`state/battlegrounds.rs`). The
-//! blow follows the rules of a hit on a monster and of a monster's hit on a player.
+//! (`state/duel.rs`), the other team of its duel between groups (`state/group_duel.rs`) or of its
+//! battleground match (`state/battlegrounds.rs`), or the members of guilds at war with its own
+//! (`state/guild/war.rs`). The blow follows the rules of a hit on a monster and of a monster's hit
+//! on a player.
 
 use tera_assets::effects::{AbnormalityEffectType, PassivityEffectType as Effect};
 use tera_datacenter::TargetAbnormality;
@@ -274,6 +275,7 @@ pub(super) fn strike(
     };
     let players = visit.online().clone();
     let mut online = players.lock();
+    let deadly = online.can_kill(own_id, opponent_id);
     let Some(target) = online.players.get_mut(&opponent_id) else {
         return Ok(None);
     };
@@ -500,9 +502,9 @@ pub(super) fn strike(
     let unharmed = damage > 0 && immunity.blocks_hit_damage();
     let damage = if unharmed { 0 } else { damage - absorbed };
     let damage = target.limit_damage(damage);
-    // A duel never kills: the beaten player keeps one HP. A battleground does.
+    // A duel never kills: the beaten player keeps one HP. A battleground and a war do.
     let beaten = damage >= before;
-    let killed = beaten && target.side.is_some();
+    let killed = beaten && deadly;
     target.hp = (before - damage).max(i64::from(!killed));
     let applied = before - target.hp;
     target.struck(categories, applied);
@@ -701,6 +703,9 @@ pub(super) fn strike(
     if applied > 0 || absorbed > 0 || !landed.is_empty() {
         online.note_rival_hit(opponent_id, own_id);
     }
+    if killed {
+        online.note_war_kill(opponent_id, own_id);
+    }
     for &id in &landed {
         online.note_duel_debuff(opponent_id, id);
         online.note_group_duel_debuff(opponent_id, id);
@@ -768,7 +773,8 @@ pub(super) fn strike(
 
 /// Damage the opponent `source` throws back at the attacker `id` (passivity 203). It is no hit:
 /// no shield keeps it away and nothing reflects it again, but an immunity against damage does.
-/// It can decide the duel, which leaves one HP, or kill in a battleground.
+/// It can decide the duel, which leaves one HP, or kill in a battleground
+/// or a war.
 fn recoil(
     online: &mut crate::online::Online,
     id: i32,
@@ -776,6 +782,7 @@ fn recoil(
     damage: i64,
 ) -> io::Result<Vec<Vec<u8>>> {
     let thrower = crate::online::character_id(source);
+    let deadly = thrower.is_some_and(|by| online.can_kill(by, id));
     let thrower = thrower.and_then(|by| Some(online.players.get(&by)?.name.clone()));
     let Some(player) = online.players.get_mut(&id).filter(|player| player.hp > 0) else {
         return Ok(Vec::new());
@@ -788,7 +795,7 @@ fn recoil(
     if damage <= 0 {
         return Ok(Vec::new());
     }
-    let killed = damage >= before && player.side.is_some();
+    let killed = damage >= before && deadly;
     player.hp = (before - damage).max(i64::from(!killed));
     player.suffer(before - player.hp);
     if killed {
@@ -813,6 +820,9 @@ fn recoil(
     }
     if let Some(by) = crate::online::character_id(source) {
         online.note_rival_hit(id, by);
+        if killed {
+            online.note_war_kill(id, by);
+        }
     }
     if killed {
         let Some(player) = online.players.get(&id) else {

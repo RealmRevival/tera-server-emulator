@@ -14,6 +14,7 @@ mod manage;
 pub(crate) mod quests;
 mod search;
 pub(crate) mod skills;
+pub(crate) mod wars;
 
 use std::{io, sync::Arc};
 use tokio::time::Instant;
@@ -280,6 +281,7 @@ pub async fn login(ctx: &ServerContext, player: i32) -> io::Result<Frames> {
         if hall.has_quests(guild.id, player)? {
             own.push(hall.board(&guild, player)?);
         }
+        own.extend(hall.war_news(guild.id)?);
         if !guild.announcement.is_empty() {
             own.push(
                 S_GUILD_ANNOUNCE {
@@ -388,6 +390,15 @@ pub async fn dispatch(
         | opcode::C_REQUEST_FINISH_GUILD_QUEST
         | opcode::C_GET_GUILD_QUEST_WEEKLY_REWARD
         | opcode::C_SHOW_GUILD_QUEST_LIST => quests::dispatch(ctx, player, code, packet).await,
+        opcode::C_OPEN_GUILD_WAR_WINDOW
+        | opcode::C_VIEW_GUILD_WAR
+        | opcode::C_CHECK_TO_DECLARE_GUILD_WAR
+        | opcode::C_DECLARE_GUILD_WAR
+        | opcode::C_CHECK_TO_OPPOSITE_DECLARE_GUILD_WAR
+        | opcode::C_OPPOSITE_DECLARE_GUILD_WAR
+        | opcode::C_WITHDRAW_GUILD_WAR
+        | opcode::C_REQUEST_GUILD_WAR_PENALTY_INFO
+        | opcode::C_GIVE_UP_GUILD_WAR => wars::dispatch(ctx, player, code, packet).await,
         opcode::C_REQUEST_GUILD_PERK_LIST => {
             in_hall(ctx, move |hall| {
                 let guild = hall.own_guild(player)?;

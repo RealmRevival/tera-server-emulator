@@ -48,6 +48,16 @@ pub(super) fn escaped(text: &str, most: usize) -> String {
 impl Hall<'_> {
     pub(super) fn manage(&mut self, player: i32, code: u16, packet: &[u8]) -> io::Result<()> {
         match code {
+            opcode::C_LEAVE_GUILD | opcode::C_BANISH_GUILD_MEMBER if self.war_holds(player)? => {
+                self.tell(
+                    player,
+                    &system_message("SMT_GUILDWAR_CANT_GUILDLEAVE", &[])?,
+                );
+            }
+            opcode::C_DESTROY_GUILD if self.at_war(player)?.is_some() => {
+                let refusal = system_message("SMT_GUILDWAR_CANT_BREAKUP_GUILD", &[])?;
+                self.tell(player, &refusal);
+            }
             opcode::C_LEAVE_GUILD => {
                 let left = self.store.leave_guild(player, self.now());
                 if let Ok(departure) = left.map_err(io::Error::other)? {
@@ -109,6 +119,20 @@ impl Hall<'_> {
             _ => {}
         }
         Ok(())
+    }
+
+    /// The own guild of `player`, if it is at war.
+    fn at_war(&self, player: i32) -> io::Result<Option<Guild>> {
+        let guild = self.own_guild(player)?;
+        let online = self.players.lock();
+        Ok(guild.filter(|guild| !online.guilds.wars_of(guild.id).is_empty()))
+    }
+
+    /// Whether a war keeps everybody in the guild of `player`: without one of its two last
+    /// members it would end.
+    fn war_holds(&self, player: i32) -> io::Result<bool> {
+        let guild = self.at_war(player)?;
+        Ok(guild.is_some_and(|guild| guild.members.len() <= 2))
     }
 
     fn add_rank(&mut self, player: i32, name: &str) -> io::Result<()> {
@@ -196,6 +220,7 @@ impl Hall<'_> {
     /// Shows those who are left the guild, or its end.
     pub(super) fn after_departure(&self, departure: &Departure) -> io::Result<()> {
         if departure.disbanded {
+            self.end_wars_of(departure)?;
             let end = [S_DESTROY_GUILD {}.encode()?];
             for &member in &departure.members {
                 self.tell(member, &end);

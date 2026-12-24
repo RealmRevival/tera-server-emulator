@@ -841,6 +841,42 @@ CREATE TABLE IF NOT EXISTS guild_log (
     second TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_guild_log ON guild_log(guild_id, id);
+-- Wars between guilds. A side that stands by its declaration (`declared`, `answered`) pays for the
+-- war every hour; `over` and `target_over` tell that it declared beyond its count of the week.
+CREATE TABLE IF NOT EXISTS guild_wars (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    declarer_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    target_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    started INTEGER NOT NULL,
+    upkeep_at INTEGER NOT NULL,
+    declared INTEGER NOT NULL DEFAULT 1,
+    answered INTEGER NOT NULL DEFAULT 0,
+    kills INTEGER NOT NULL DEFAULT 0,
+    target_kills INTEGER NOT NULL DEFAULT 0,
+    spent INTEGER NOT NULL DEFAULT 0,
+    target_spent INTEGER NOT NULL DEFAULT 0,
+    over INTEGER NOT NULL DEFAULT 0,
+    target_over INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (declarer_id, target_id)
+);
+CREATE INDEX IF NOT EXISTS idx_guild_wars ON guild_wars(target_id);
+-- Until when a guild cannot declare war on another one again.
+CREATE TABLE IF NOT EXISTS guild_war_rests (
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    other_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    until INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, other_id)
+);
+-- Which guild declared a war, withdrew or surrendered, and to whom.
+CREATE TABLE IF NOT EXISTS guild_war_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    other_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    kind INTEGER NOT NULL,
+    at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guild_war_log ON guild_war_log(guild_id, at);
+CREATE INDEX IF NOT EXISTS idx_guild_war_log_other ON guild_war_log(other_id);
 -- The skills a guild learned, and the points each of them took.
 CREATE TABLE IF NOT EXISTS guild_perks (
     guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,

@@ -804,7 +804,7 @@ impl Online {
         self.tell(viewer, &hide.encode()?);
         let neutral = S_CHANGE_RELATION {
             Target: game_id(other),
-            Relation: RELATION_NEUTRAL,
+            Relation: self.relation_at_rest(viewer, other, RELATION_NEUTRAL),
         };
         self.tell(viewer, &neutral.encode()?);
         Ok(())

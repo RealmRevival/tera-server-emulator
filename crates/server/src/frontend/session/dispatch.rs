@@ -826,6 +826,7 @@ async fn settle_death(
     frames.extend(handlers::crafting::cancel(active)?);
     frames.extend(handlers::dismantling::end_on_death(active)?);
     frames.extend(crystals::settle_death(ctx.db.clone(), ctx.catalog.clone(), active).await?);
+    handlers::guild::wars::settle_death(ctx, active.character().Id).await?;
     // On top of the window that is open by now.
     frames.extend(crate::retry::offer(&ctx.db, &ctx.npcs, active).await?);
     out.send_all(frames).await?;

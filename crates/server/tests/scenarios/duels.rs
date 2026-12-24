@@ -2,8 +2,8 @@
 use super::*;
 
 const DUEL: i32 = 11;
-const JAB: u32 = 10100;
-const FINISHER: u32 = 10200;
+pub(super) const JAB: u32 = 10100;
+pub(super) const FINISHER: u32 = 10200;
 const BLOCK: u32 = 20100;
 const SHOVE: u32 = 170_100;
 const THROW: u32 = 10300;
@@ -36,7 +36,24 @@ async fn duelists_in(
     tokio::task::JoinHandle<()>,
     tempfile::TempDir,
 ) {
-    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    duelists_after(temp, "").await
+}
+
+/// The same with a database that `sql` has changed before they log in.
+pub(super) async fn duelists_after(
+    temp: tempfile::TempDir,
+    sql: &str,
+) -> (
+    TestClient,
+    TestClient,
+    tokio::task::JoinHandle<()>,
+    tempfile::TempDir,
+) {
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    connection.execute_batch(sql).unwrap();
+    drop(connection);
     let skill = |id: u32, multiplier: f32| {
         format!(
             r#"{{"TemplateId": 10101, "SkillId": {id}, "AttackRange": 300.0, "AttackAngle": 360.0,
@@ -151,7 +168,7 @@ async fn put_on(client: &mut TestClient, passivity: u32) {
     client.receive_next::<S_PLAYER_STAT_UPDATE>().await;
 }
 
-fn swing(skill: u32) -> C_START_SKILL {
+pub(super) fn swing(skill: u32) -> C_START_SKILL {
     C_START_SKILL {
         SkillId: (1u64 << 28) | u64::from(skill),
         X: 16260.0,

@@ -967,7 +967,8 @@ packet S_USER_PAPERDOLL_INFO {
     bool Zoom = false;
 }
 
-# Relation of a creature to the viewer: 1 neutral, 2 party, 5 duel opponent, 6 guild.
+# Relation of a creature to the viewer: 1 neutral, 2 party, 5 duel opponent, 6 guild, 8 other team,
+# 28 guild at war (Inferred).
 packet S_CHANGE_RELATION {
     uint64 Target;
     int32 Relation;

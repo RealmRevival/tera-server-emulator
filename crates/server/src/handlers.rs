@@ -104,6 +104,7 @@ type GuildAdvertListPacket = RawPacket<{ opcode::C_REQUEST_GUILD_WANTED_WRITING_
 type GuildApplyListPacket = RawPacket<{ opcode::C_GUILD_APPLY_LIST }>;
 type GuildPerkListPacket = RawPacket<{ opcode::C_REQUEST_GUILD_PERK_LIST }>;
 type LeaveGuildPacket = RawPacket<{ opcode::C_LEAVE_GUILD }>;
+type GuildWarWindowPacket = RawPacket<{ opcode::C_OPEN_GUILD_WAR_WINDOW }>;
 type DestroyGuildPacket = RawPacket<{ opcode::C_DESTROY_GUILD }>;
 type ExitPacket = RawPacket<{ opcode::C_EXIT }>;
 type CancelExitPacket = RawPacket<{ opcode::C_CANCEL_EXIT }>;
@@ -723,6 +724,15 @@ impl Registry {
             C_GUILD_APPLY_LIST => GuildApplyListPacket => Guild,
             C_GUILD_APPLY_LIST_PAGE => C_GUILD_APPLY_LIST_PAGE => Guild,
             C_ACCEPT_GUILD_APPLY => C_ACCEPT_GUILD_APPLY => Guild,
+            C_OPEN_GUILD_WAR_WINDOW => GuildWarWindowPacket => Guild,
+            C_VIEW_GUILD_WAR => C_VIEW_GUILD_WAR => Guild,
+            C_CHECK_TO_DECLARE_GUILD_WAR => C_CHECK_TO_DECLARE_GUILD_WAR => Guild,
+            C_DECLARE_GUILD_WAR => C_DECLARE_GUILD_WAR => Guild,
+            C_CHECK_TO_OPPOSITE_DECLARE_GUILD_WAR => C_CHECK_TO_OPPOSITE_DECLARE_GUILD_WAR => Guild,
+            C_OPPOSITE_DECLARE_GUILD_WAR => C_OPPOSITE_DECLARE_GUILD_WAR => Guild,
+            C_WITHDRAW_GUILD_WAR => C_WITHDRAW_GUILD_WAR => Guild,
+            C_REQUEST_GUILD_WAR_PENALTY_INFO => C_REQUEST_GUILD_WAR_PENALTY_INFO => Guild,
+            C_GIVE_UP_GUILD_WAR => C_GIVE_UP_GUILD_WAR => Guild,
             C_REQUEST_GUILD_PERK_LIST => GuildPerkListPacket => Guild,
             C_REQUEST_LEARN_GUILD_PERK => C_REQUEST_LEARN_GUILD_PERK => Guild,
             C_REQUEST_GUILD_INCENTIVE => C_REQUEST_GUILD_INCENTIVE => Guild,

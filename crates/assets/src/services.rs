@@ -1031,6 +1031,40 @@ pub fn guild_weekly_reward(size: i32, step: i32) -> Option<GuildReward> {
         .copied()
 }
 
+/// What wars cost a guild of one size, in guild funds (`quest/guild_wars.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GuildWarTerms {
+    pub size: i32,
+    pub declare: i64,
+    /// What each side that declared pays every hour.
+    pub upkeep: i64,
+    /// The declarations of a week at these prices; the prices after them.
+    pub a_week: i32,
+    pub declare_over: i64,
+    pub upkeep_over: i64,
+    /// The share of its expenses that a guild of each size pays it for surrendering.
+    pub compensation: [f64; 4],
+}
+
+/// The terms for a guild of `size`.
+pub fn guild_war_terms(size: i32) -> &'static GuildWarTerms {
+    static TABLE: OnceLock<Vec<GuildWarTerms>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::GUILD_WARS)
+            .map(|row| GuildWarTerms {
+                size: row.get(0),
+                declare: row.get(1),
+                upkeep: row.get(2),
+                a_week: row.get(3),
+                declare_over: row.get(4),
+                upkeep_over: row.get(5),
+                compensation: std::array::from_fn(|size| row.get(6 + size)),
+            })
+            .collect()
+    });
+    &table[size.clamp(0, table.len() as i32 - 1) as usize]
+}
+
 /// A ranking of the leaderboard window (`services/leaderboards.tsv`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Leaderboard {

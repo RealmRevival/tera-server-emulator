@@ -73,6 +73,7 @@ mod glyphs;
 mod gm;
 mod group_duels;
 mod guardian;
+mod guild_wars;
 mod guilds;
 mod haggling;
 mod healing;

@@ -8,7 +8,6 @@ C_PETITION_CREATE	-	nobody receives petitions
 C_USER_REPORT	-	nobody receives reports
 C_CHAT_REPORT	-	nobody receives reports
 C_PARCEL_REPORT	-	nobody receives reports
-C_CHECK_TO_DECLARE_GUILD_WAR	-	wars between guilds are missing
 C_REQUEST_GUILD_COOP_DUNGEON_INFO	-	the dungeon for whole guilds is missing
 C_INVITE_FRIEND_CODE	-	codes that invite friends are missing
 C_PRECONFIRM_INVITE_CODE	-	codes that invite friends are missing

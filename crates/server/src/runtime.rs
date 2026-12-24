@@ -204,6 +204,11 @@ async fn run(
     } = config;
     let fallback_usage = Arc::new(fallbacks::Usage::default());
     let players = online::Players::default();
+    let wars = crate::persistence::with_database(db.clone(), |store| {
+        store.guilds_at_war().map_err(io::Error::other)
+    });
+    let wars = wars.await?;
+    players.lock().guilds.load_wars(wars);
     let parties = party::Parties::default();
     let private = solo_zones.into_iter().chain(catalog.encounter_zones());
     parties.lock().make_private(private);

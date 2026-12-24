@@ -183,7 +183,8 @@ impl Online {
         (packet.X, packet.Y, packet.Z) = (source.x, source.y, source.z);
         packet.Heading = source.heading;
         if self.are_rivals(viewer, actor) {
-            packet.Relation = crate::battlegrounds::RELATION_RIVAL;
+            let rival = crate::battlegrounds::RELATION_RIVAL;
+            packet.Relation = self.relation_at_rest(viewer, actor, rival);
         }
         let soaring = source.soaring.clone();
         let viewer = self.players.get_mut(&viewer).unwrap();

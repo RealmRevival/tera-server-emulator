@@ -666,3 +666,123 @@ packet C_CHANGE_GUILDGROUP {
 packet C_REQUEST_UPDATE_ANNOUNCE {
     string Text;
 }
+
+# Wars between guilds. Emblems are names of pictures, see `S_GUILD_NAME`.
+
+packet C_CHECK_TO_DECLARE_GUILD_WAR {
+    string Name;
+}
+
+# Allowed false: the client shows `Text` alone.
+packet S_CHECK_TO_DECLARE_GUILD_WAR {
+    string Text;
+    string OwnEmblem;
+    string OtherEmblem;
+    bool Allowed;
+    int32 Cost;
+    int32 ThisWeek;
+    int32 PerWeek;
+}
+
+packet C_DECLARE_GUILD_WAR {
+    string Name;
+}
+
+packet S_START_GUILD_WAR {
+    string Declarer;
+    string DeclarerEmblem;
+    string Target;
+    string TargetEmblem;
+}
+
+# What it costs to answer the declaration of a guild.
+packet C_CHECK_TO_OPPOSITE_DECLARE_GUILD_WAR {
+    int32 GuildId;
+}
+
+packet S_CHECK_TO_OPPOSITE_DECLARE_GUILD_WAR {
+    int32 GuildId;
+    int32 Cost;
+}
+
+packet C_OPPOSITE_DECLARE_GUILD_WAR {
+    int32 GuildId;
+}
+
+packet C_WITHDRAW_GUILD_WAR {
+    int32 GuildId;
+}
+
+# What the own guild pays for surrendering.
+packet C_REQUEST_GUILD_WAR_PENALTY_INFO {
+    int32 GuildId;
+}
+
+packet S_GUILD_WAR_PENALTY_INFO {
+    int32 GuildId;
+    int64 Amount;
+}
+
+packet C_GIVE_UP_GUILD_WAR {
+    int32 GuildId;
+}
+
+# Upkeep is for an hour. Over: the guild declared beyond its count of the week.
+struct GuildWarEntry {
+    string DeclarerName;
+    string DeclarerEmblem;
+    string TargetName;
+    string TargetEmblem;
+    int64 DeclarerId;
+    bool DeclarerDeclared;
+    int32 DeclarerKills;
+    int64 DeclarerSpent;
+    int32 DeclarerUpkeep;
+    bool DeclarerOver;
+    int64 TargetId;
+    bool TargetDeclared;
+    int32 TargetKills;
+    int64 TargetSpent;
+    int32 TargetUpkeep;
+    bool TargetOver;
+    int64 Started;
+}
+
+packet S_OPEN_GUILD_WAR_WINDOW {
+    array<GuildWarEntry> Wars;
+    int32 ThisWeek;
+    int32 PerWeek;
+}
+
+packet C_VIEW_GUILD_WAR {
+    int32 Page;
+}
+
+# Kind: 0 declared, 1 withdrew, 2 surrendered.
+struct GuildWarHistoryEntry {
+    string Name;
+    string Emblem;
+    string OtherName;
+    string OtherEmblem;
+    int32 Kind;
+    int64 At;
+}
+
+packet S_VIEW_GUILD_WAR {
+    array<GuildWarHistoryEntry> Entries;
+    int32 Page;
+    int32 Pages;
+}
+
+# The funds or the state of a war changed; an open window asks for the wars again.
+packet S_NOTIFY_GUILD_WAR_STATUS_CHANGE {
+}
+
+# After the login: the wars to look at.
+packet S_NOTIFY_GUILD_WAR_INFO {
+    int32 Wars;
+}
+
+packet S_TOTAL_GUILD_WAR_DATA {
+    int32 Wars;
+}

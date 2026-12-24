@@ -347,7 +347,7 @@ pub(crate) async fn deed(
     .await
 }
 
-/// Ends quests whose time is over, until `closing` changes.
+/// Ends quests whose time is over and collects the price of the wars, until `closing` changes.
 pub(crate) async fn sweep(
     db: Database,
     players: Players,
@@ -374,10 +374,10 @@ pub(crate) async fn sweep(
                 news.push(S_FAIL_GUILD_QUEST { QuestId: quest.id }.encode()?);
                 hall.tell_quests(guild, &news)?;
             }
-            Ok(())
+            hall.charge_wars()
         });
         if let Err(error) = swept.await {
-            tracing::warn!("Guild quests: {error}");
+            tracing::warn!("Guild quests and wars: {error}");
         }
     }
 }

@@ -132,7 +132,7 @@ fn settled(db: &Connection, character: i32, now: i64) -> Result<QuestAnswer<Seat
     Ok(Ok(seat))
 }
 
-fn accounts(db: &Connection, guild: i32) -> Result<usize> {
+pub(super) fn accounts(db: &Connection, guild: i32) -> Result<usize> {
     db.prepare_cached(
         "SELECT COUNT(DISTINCT c.account_name)
          FROM guild_members m JOIN characters c ON c.id = m.character_id

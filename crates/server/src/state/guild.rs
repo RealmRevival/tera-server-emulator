@@ -4,6 +4,7 @@
 //! still holds the store when it updates this registry, so both change in the same order.
 
 mod founding;
+pub(crate) mod war;
 
 use std::{
     collections::{BTreeSet, HashMap, VecDeque},
@@ -96,6 +97,10 @@ pub struct Guilds {
     /// The last monsters whose death counted for guild quests: a scripted death is told to
     /// everybody who fought.
     counted: VecDeque<u64>,
+    /// Guilds at war with each other; whoever began it comes first.
+    wars: Vec<[i32; 2]>,
+    /// Who died in a war, by whom, until the session of the dead has counted it.
+    slain: HashMap<i32, i32>,
 }
 
 impl Guilds {
@@ -268,6 +273,7 @@ impl Online {
     /// Puts a guild and rank over a character, or takes them away, for everyone who sees it.
     pub(crate) fn set_guild(&mut self, id: i32, tag: Option<GuildTag>) -> io::Result<()> {
         let frame = guild_name(id, tag.as_ref())?;
+        let foes = self.war_sights(Some(id));
         if let Some(player) = self.players.get_mut(&id) {
             let avatar = Arc::make_mut(&mut player.avatar);
             (avatar.GuildName, avatar.GuildRank, avatar.GuildLogo) = tag
@@ -292,7 +298,7 @@ impl Online {
                 session.send(frame.clone());
             }
         }
-        Ok(())
+        self.show_war_sights(&foes, Some(id))
     }
 
     /// The character logs out: its guild hears of it, and a founding it asked for ends.
@@ -300,6 +306,7 @@ impl Online {
         let id = character.Id;
         self.links.forget_reader(id);
         self.cancel_founding(id)?;
+        self.guilds.take_slayer(id);
         let Some(Session {
             tag: Some(tag),
             entered: true,
