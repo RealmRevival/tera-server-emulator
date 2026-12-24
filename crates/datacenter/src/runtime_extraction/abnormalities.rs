@@ -63,6 +63,9 @@ pub(super) struct Abnormality {
     /// HP change when the abnormality finishes (type 221).
     #[serde(skip_serializing_if = "Option::is_none")]
     hp_on_end: Option<crate::HpChange>,
+    /// HP change when the abnormality begins or is renewed (type 260).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hp_at_once: Option<crate::HpChange>,
     /// Cooldown multiplier of the skills in `by_skill_category` (type 208, methods 0 and 3).
     #[serde(skip_serializing_if = "Option::is_none")]
     cooldown_scale: Option<f32>,
@@ -249,6 +252,17 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                             method: method as u8,
                             value,
                             of_maximum: variation(id, kind, value) == Some(1.0),
+                        });
+                    }
+                    if kind == Effect::HpAtOnce.id()
+                        && matches!(method, 2 | 3)
+                        && let Ok(value) = attrs.text("value").trim().parse::<f64>()
+                        && value.is_finite()
+                    {
+                        abnormality.hp_at_once = Some(crate::HpChange {
+                            method: method as u8,
+                            value,
+                            of_maximum: true,
                         });
                     }
                     if let Some(target) = linked(attrs.text("value"), id) {

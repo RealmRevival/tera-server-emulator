@@ -243,7 +243,7 @@ pub(super) async fn resolve_skill_hits(
     let area_reaction = |body: Option<crate::game::hit_area::Body>| {
         crate::npcs::area_reaction(&reach.areas, xyz, heading, body?, spec.reaction)
     };
-    let strength = [tera_assets::class_reactions(visit.character().Class).abnormality_strength; 4];
+    let strength = visit.debuff_strength();
     // Slices sharing a positive `Targeting@id` strike each
     // target once per cast; `-1` hits are independent. Catalogs without IDs keep one hit per
     // cast unless the skill authors on-hit effects or air reactions. A second hit looks for its
@@ -1081,6 +1081,7 @@ pub(super) async fn resolve_skill_hits(
     }
     if landed {
         frames.extend(visit.restore_on_hit(&restores, &struck_ids, &blows, cast)?);
+        frames.extend(visit.restore_by_use(skill_categories, true, cast)?);
         frames.extend(visit.hp_on_hit(&catalog, skill_categories, &struck_ids, cast)?);
         for cut in &cooldown_cuts {
             // Every struck target counts, unless the passivity has to rest or works once per use.
@@ -1407,6 +1408,42 @@ impl Visit {
             vitals.hp = (vitals.hp + change.round() as i64).clamp(1, vitals.max_hp.max(before));
         }
         if vitals.hp == before {
+            return Ok(Vec::new());
+        }
+        self.apply_vitals(vitals)
+    }
+
+    /// Gives back what passivities promise for each use of a skill with `categories`: MP as it
+    /// begins, or HP once it has struck something (`hp`).
+    pub(crate) fn restore_by_use(
+        &mut self,
+        categories: &[i32],
+        hp: bool,
+        action: Option<u32>,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let ids = self.active_passivity_ids();
+        let restores = self
+            .catalog_handle()
+            .passive_use_restores(&ids, categories, hp);
+        let mut vitals = self.vitals();
+        if restores.is_empty() || vitals.hp <= 0 {
+            return Ok(Vec::new());
+        }
+        let before = (vitals.hp, vitals.mp);
+        for restore in restores {
+            // However many targets and strikes the use has.
+            if !self.combat.may_judge(restore.passivity, true, action, 0) {
+                continue;
+            }
+            if hp {
+                let gain = restore.amount(vitals.max_hp);
+                vitals.hp = (vitals.hp + gain).min(vitals.max_hp.max(vitals.hp));
+            } else {
+                let gain = restore.amount(i64::from(vitals.max_mp)) as i32;
+                vitals.mp = (vitals.mp + gain).min(vitals.max_mp.max(vitals.mp));
+            }
+        }
+        if (vitals.hp, vitals.mp) == before {
             return Ok(Vec::new());
         }
         self.apply_vitals(vitals)

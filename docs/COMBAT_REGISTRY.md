@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 97/213 | 13329/15151 effect rows | `█████████████████░░░` 87% |
-| Passivity effects | 106/154 | 23869/24263 passivities | `███████████████████░` 98% |
+| Abnormality effects | 102/213 | 13412/15151 effect rows | `█████████████████░░░` 88% |
+| Passivity effects | 121/154 | 23968/24263 passivities | `███████████████████░` 98% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **99** / 213 total authored types (102 catalogued in `AbnormalityEffectType`).
+Implemented: **104** / 213 total authored types (107 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -43,6 +43,7 @@ Implemented: **99** / 213 total authored types (102 catalogued in `AbnormalityEf
 | `30` | `Condition` | Missing |
 | `31` | `GatheringSkill` | Missing |
 | `33` | `StaminaRecovery` | Implemented |
+| `35` | `GatheringTime` | Implemented |
 | `36` | `MonsterCritPower` | Implemented |
 | `40` | `MonsterGold` | Implemented |
 | `41` | `QuestGold` | Implemented |
@@ -61,6 +62,7 @@ Implemented: **99** / 213 total authored types (102 catalogued in `AbnormalityEf
 | `113` | `BlockValue` | Implemented |
 | `151` | `HpOnHit` | Implemented |
 | `162` | `DamageDealtMultiplier` | Implemented |
+| `164` | `HealingGiven` | Implemented |
 | `167` | `CritChance` | Implemented |
 | `169` | `LinkedCooldownReset` | Implemented |
 | `181` | `StaminaAtOnce` | Implemented |
@@ -78,6 +80,7 @@ Implemented: **99** / 213 total authored types (102 catalogued in `AbnormalityEf
 | `229` | `Rebirth` | Implemented |
 | `230` | `SkillMpCost` | Implemented |
 | `232` | `Fear` | Implemented |
+| `233` | `DamageShared` | Implemented |
 | `234` | `CategoryImmunity` | Implemented |
 | `235` | `SkillAttackSpeed` | Implemented |
 | `236` | `SkillChargeSpeed` | Implemented |
@@ -90,6 +93,7 @@ Implemented: **99** / 213 total authored types (102 catalogued in `AbnormalityEf
 | `249` | `CrystalImmunity` | Implemented |
 | `253` | `Undivided` | Implemented |
 | `255` | `LootChance` | Implemented |
+| `260` | `HpAtOnce` | Implemented |
 | `261` | `SkillCooldownReset` | Implemented |
 | `262` | `StaminaOnEnd` | Implemented |
 | `264` | `Companion` | Implemented |
@@ -108,6 +112,7 @@ Implemented: **99** / 213 total authored types (102 catalogued in `AbnormalityEf
 | `360` | `BiteWait` | Implemented |
 | `361` | `FishingGameLevel` | Implemented |
 | `362` | `Bait` | Implemented |
+| `364` | `GatheringTool` | Implemented |
 | `367` | `FreeDungeonEntry` | Implemented |
 | `335` | `AwakeningStat` | Missing |
 | `1001` | `PhysicalAttack` | Implemented |
@@ -123,7 +128,7 @@ Implemented: **99** / 213 total authored types (102 catalogued in `AbnormalityEf
 
 ## Passivity effect types
 
-Implemented: **107** / 154 total authored types (110 catalogued in `PassivityEffectType`).
+Implemented: **122** / 154 total authored types (124 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -136,6 +141,12 @@ Implemented: **107** / 154 total authored types (110 catalogued in `PassivityEff
 | `7` | `CritResist` | Implemented |
 | `8` | `ImpactFactor` | Implemented |
 | `9` | `BalanceFactor` | Implemented |
+| `10` | `WeakeningChance` | Implemented |
+| `11` | `PeriodicChance` | Implemented |
+| `12` | `StunChance` | Implemented |
+| `14` | `WeakeningResist` | Implemented |
+| `15` | `PeriodicResist` | Implemented |
+| `16` | `StunResist` | Implemented |
 | `17` | `CombatRunSpeed` | Implemented |
 | `18` | `PeaceRunSpeed` | Implemented |
 | `19` | `CritPower` | Implemented |
@@ -145,15 +156,19 @@ Implemented: **107** / 154 total authored types (110 catalogued in `PassivityEff
 | `26` | `MaxStamina` | Implemented |
 | `51` | `HpRegeneration` | Implemented |
 | `52` | `MpRegeneration` | Implemented |
+| `65` | `GatheringTalent` | Implemented |
+| `67` | `GatheringTime` | Implemented |
 | `71` | `SkillCooldownScale` | Implemented |
 | `72` | `SkillMpCostDelta` | Implemented |
 | `73` | `SkillHpCostScale` | Implemented |
+| `74` | `SkillResistance` | Implemented |
 | `75` | `DamageWhileCasting` | Implemented |
 | `76` | `SkillCooldownReset` | Implemented |
 | `77` | `SkillRangeScale` | Implemented |
 | `80` | `AbnormalityForParty` | Implemented |
 | `82` | `SkillStaminaCostDelta` | Implemented |
 | `102` | `IncomingDamageRate` | Implemented |
+| `103` | `ReactionTaken` | Implemented |
 | `105` | `CritChanceTaken` | Implemented |
 | `106` | `AbnormalityWhenHit` | Implemented |
 | `109` | `DamageReduction` | Implemented |
@@ -216,16 +231,20 @@ Implemented: **107** / 154 total authored types (110 catalogued in `PassivityEff
 | `221` | `ChargeHpCost` | Implemented |
 | `224` | `AbnormalityOnCrit` | Implemented |
 | `225` | `TargetAbnormalityOnCrit` | Implemented |
+| `226` | `HpOnSkillHit` | Implemented |
 | `227` | `SummonBonus` | Implemented |
 | `228` | `ReceivedAbnormality` | Implemented |
+| `229` | `SeveralTargets` | Implemented |
 | `231` | `StaminaOnHitScale` | Implemented |
+| `232` | `MpOnSkillUse` | Implemented |
 | `236` | `AbnormalityOnSkill` | Implemented |
 | `240` | `OwnSkillAbnormality` | Implemented |
 | `241` | `AbnormalityOnMount` | Missing |
-| `247` | `ComboHotkeyTrigger` | Missing |
+| `247` | `ComboHotkeyTrigger` | Implemented |
 | `248` | `AbnormalityWhileCharging` | Implemented |
 | `252` | `AbnormalityOnPerfectBlock` | Implemented |
 | `255` | `AbnormalityByResource` | Implemented |
+| `261` | `PerfectBlockTime` | Implemented |
 | `262` | `AbnormalityOnKill` | Implemented |
 | `1001` | `PhysicalAttack` | Implemented |
 | `1002` | `MagicalAttack` | Implemented |

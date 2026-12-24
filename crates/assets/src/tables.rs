@@ -209,6 +209,7 @@ tables! {
     GATHERING_GIFTS => "gathering/gifts.tsv",
     GATHERING_KINDS => "gathering/kinds.tsv",
     GATHERING_NODES => "gathering/nodes.tsv",
+    GATHERING_TOOLS => "gathering/tools.tsv",
     COMPLETE_BUTTONS => "quest/complete_buttons.tsv",
     DUNGEON_QUESTS => "quest/dungeon_quests.tsv",
     FIXED_POSES => "quest/fixed_poses.tsv",

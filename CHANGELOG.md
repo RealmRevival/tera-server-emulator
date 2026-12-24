@@ -35,6 +35,10 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Guilds rise in level when their members do, and the guild master spends the points on skills that strengthen every member, speed up mounts or make room for more members.
 - Partners wear the clothes that are made for them, and everybody sees it.
 - A Companion Appearance Change Voucher gives a pet or partner the look of another one, which is used up.
+- More options of gear work: HP when a skill strikes, MP when a skill is used, and jewels that make debuffs likelier or resist them. Amans resist periodic damage, Barakas stuns.
+- Fish Soup and the fish buffets raise healing, and Veil of Shadows of the Reaper heals as it begins.
+- Sickles, picks, extractors and Gatherfaster Scrolls make gathering faster, and so do the talents of High Elves, Amans and Popori.
+- With Pledge of Protection the Lancer takes a fifth of the damage of the party members around it.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

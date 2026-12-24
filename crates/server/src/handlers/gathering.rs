@@ -9,7 +9,10 @@ use std::{
     time::Duration,
 };
 
-use tera_assets::{GiftBag, constant, gift_bags, node_kind, node_sets};
+use tera_assets::{
+    GiftBag, constant, effects::AbnormalityEffectType, gathering_tool, gift_bags, node_kind,
+    node_sets,
+};
 use tera_database::{ProductionRules, SavedQuest};
 use tera_datacenter::{GatheringNode, QuestPosition, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
@@ -397,6 +400,7 @@ pub fn dispatch(visit: &mut Visit, code: u16, packet: &[u8]) -> io::Result<Vec<V
         let duration = Duration::from_millis(u64::from(
             tera_assets::collection_timing(node.template_id).gather_ms,
         ));
+        let duration = own_time(visit, duration, None);
         visit.gathering.attempt = Some(Attempt {
             target: AttemptTarget::Quest(slot),
             finishes: Instant::now() + duration,
@@ -480,6 +484,29 @@ pub fn on_movement(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     Ok(Vec::new())
 }
 
+/// How long the player gathers what takes `duration` with nothing: the tool in use takes seconds
+/// off it, and then talents, accessories and scrolls their shares, which add up. Nodes of quests
+/// have no `skill` that tools are for.
+fn own_time(visit: &Visit, duration: Duration, skill: Option<i32>) -> Duration {
+    let catalog = visit.catalog_handle();
+    let tools = visit
+        .active_abnormalities()
+        .into_iter()
+        .filter(|&(id, _)| skill.is_some_and(|skill| gathering_tool(id).contains(&skill)));
+    // The client data counts in hundredths of a second.
+    let saved: f64 = tools
+        .filter_map(|(id, _)| {
+            catalog.abnormality_effect_value(id, AbnormalityEffectType::GatheringTool)
+        })
+        .map(|points| f64::from(points) / 100.0)
+        .sum();
+    let share = catalog.passive_gathering_share(&visit.active_passivity_ids(), skill)
+        + (1.0 - visit.boost(AbnormalityEffectType::GatheringTime));
+    let left = (duration.as_secs_f64() - saved).max(0.0) * (1.0 - share).max(0.0);
+    let least = constant("least_gathering_sec").min(duration.as_secs_f64());
+    Duration::from_millis((left.max(least) * 1_000.0).round() as u64)
+}
+
 fn begin_shared(visit: &mut Visit, node: SharedNode) -> io::Result<Vec<Vec<u8>>> {
     let Some(kind) = node_kind(node.collection) else {
         return Ok(Vec::new());
@@ -492,6 +519,7 @@ fn begin_shared(visit: &mut Visit, node: SharedNode) -> io::Result<Vec<Vec<u8>>>
     }
     let now = Instant::now();
     let duration = Duration::from_millis(u64::from(kind.gather_ms));
+    let duration = own_time(visit, duration, Some(kind.skill));
     let (player, until) = (visit.character().Id, now + duration + GRACE);
     let begun = visit
         .online()
@@ -1038,7 +1066,7 @@ mod tests {
                 self.players.clone(),
                 self.parties.clone(),
                 Arc::default(),
-                Arc::default(),
+                self.catalog.clone(),
                 account.into(),
                 &select,
             );
@@ -1097,6 +1125,35 @@ mod tests {
             .iter()
             .find(|node| [node.X, node.Y, node.Z] == [x, y, z]);
         (visit, node.unwrap().clone())
+    }
+
+    #[tokio::test]
+    async fn tools_scrolls_and_talents_make_gathering_faster() {
+        // A sickle, a pick, a scroll, and a sickle nobody has that leaves no time at all.
+        let world = World::new(&[(
+            "abnormalities.json",
+            r#"[{"Id":70300,"Kind":1,"DurationMs":60000,"TooltipValues":[{"EffectType":364,"Value":200.0}]},
+                {"Id":70310,"Kind":2,"DurationMs":60000,"TooltipValues":[{"EffectType":364,"Value":200.0}]},
+                {"Id":4660,"Kind":3,"DurationMs":60000,"TooltipValues":[{"EffectType":35,"Value":0.6}]},
+                {"Id":70305,"Kind":4,"DurationMs":60000,"TooltipValues":[{"EffectType":364,"Value":1400.0}]}]"#,
+        )]);
+        let (mut alice, node) = beside(&world, "first", 1).await;
+        // The root is a plant, so the pick does nothing for it.
+        for (id, wanted) in [
+            (70_310, 15_000),
+            (70_300, 13_000),
+            (4_660, 7_800),
+            (70_305, 2_000),
+        ] {
+            alice.apply_abnormality(id, 60_000).unwrap();
+            let begun = all::<S_COLLECTION_PICKSTART>(&pick(&mut alice, node.GameId));
+            assert_eq!(begun[0].Duration, wanted, "with {id}");
+            cancel(&mut alice, 0).unwrap();
+        }
+        // Ten seconds are ten, whatever is in the hand, for a node that only a quest needs.
+        let all_day = Duration::from_secs(10);
+        let faster = own_time(&alice, all_day, None);
+        assert_eq!(faster, Duration::from_secs(6));
     }
 
     #[tokio::test]

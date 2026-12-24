@@ -51,6 +51,8 @@ pub enum AbnormalityEffectType {
     GatheringSkill = 31,
     /// Multiplies the recovery or decay of the class resource; `0` stops it.
     StaminaRecovery = 33,
+    /// Multiplies the time gathering takes.
+    GatheringTime = 35,
     /// Added to the critical power of the holder's hits on monsters.
     MonsterCritPower = 36,
     /// Gold picked up from monsters.
@@ -87,6 +89,8 @@ pub enum AbnormalityEffectType {
     HpOnHit = 151,
     /// Multiplies the damage the holder deals (`method` 3), e.g. potions of power and glyphs.
     DamageDealtMultiplier = 162,
+    /// Multiplies the healing by the skills of its holder.
+    HealingGiven = 164,
     /// Critical chance of the holder's hits: `method` 2 adds, 3 is a share.
     CritChance = 167,
     /// Ends the cooldown of the skills in category `value`, for another skill of a glyph.
@@ -121,6 +125,8 @@ pub enum AbnormalityEffectType {
     SkillMpCost = 230,
     /// Makes its holder drop what it does and run; the value is how far before it turns.
     Fear = 232,
+    /// Whoever gives it takes a share of the damage of its holder.
+    DamageShared = 233,
     /// Keeps away the debuffs of the category its value names, or all of them (`0`).
     CategoryImmunity = 234,
     /// Attack speed of the skill categories the abnormality names (chained and basic attacks).
@@ -147,6 +153,8 @@ pub enum AbnormalityEffectType {
     Undivided = 253,
     /// Chance of loot, averaged over the party that made the kill.
     LootChance = 255,
+    /// Changes the HP of its holder when it begins or is renewed.
+    HpAtOnce = 260,
     /// Starts or ends the cooldown of the skills in category `value`
     /// (`combat/abnormality_cooldowns.tsv`).
     SkillCooldownReset = 261,
@@ -185,6 +193,8 @@ pub enum AbnormalityEffectType {
     FishingGameLevel = 361,
     /// The bait on the hook.
     Bait = 362,
+    /// Hundredths of a second that a tool takes off gathering (`gathering/tools.tsv`).
+    GatheringTool = 364,
     /// Runs in dungeons cost its holder no adventure coins.
     FreeDungeonEntry = 367,
     AwakeningStat = 335,
@@ -238,6 +248,7 @@ impl AbnormalityEffectType {
         Self::Condition,
         Self::GatheringSkill,
         Self::StaminaRecovery,
+        Self::GatheringTime,
         Self::MonsterCritPower,
         Self::MonsterGold,
         Self::QuestGold,
@@ -256,6 +267,7 @@ impl AbnormalityEffectType {
         Self::BlockValue,
         Self::HpOnHit,
         Self::DamageDealtMultiplier,
+        Self::HealingGiven,
         Self::CritChance,
         Self::LinkedCooldownReset,
         Self::StaminaAtOnce,
@@ -273,6 +285,7 @@ impl AbnormalityEffectType {
         Self::Rebirth,
         Self::SkillMpCost,
         Self::Fear,
+        Self::DamageShared,
         Self::CategoryImmunity,
         Self::SkillAttackSpeed,
         Self::SkillChargeSpeed,
@@ -285,6 +298,7 @@ impl AbnormalityEffectType {
         Self::CrystalImmunity,
         Self::Undivided,
         Self::LootChance,
+        Self::HpAtOnce,
         Self::SkillCooldownReset,
         Self::StaminaOnEnd,
         Self::Companion,
@@ -303,6 +317,7 @@ impl AbnormalityEffectType {
         Self::BiteWait,
         Self::FishingGameLevel,
         Self::Bait,
+        Self::GatheringTool,
         Self::FreeDungeonEntry,
         Self::AwakeningStat,
         Self::PhysicalAttack,
@@ -344,6 +359,7 @@ impl AbnormalityEffectType {
             30 => Some(Self::Condition),
             31 => Some(Self::GatheringSkill),
             33 => Some(Self::StaminaRecovery),
+            35 => Some(Self::GatheringTime),
             36 => Some(Self::MonsterCritPower),
             40 => Some(Self::MonsterGold),
             41 => Some(Self::QuestGold),
@@ -362,6 +378,7 @@ impl AbnormalityEffectType {
             113 => Some(Self::BlockValue),
             151 => Some(Self::HpOnHit),
             162 => Some(Self::DamageDealtMultiplier),
+            164 => Some(Self::HealingGiven),
             167 => Some(Self::CritChance),
             169 => Some(Self::LinkedCooldownReset),
             181 => Some(Self::StaminaAtOnce),
@@ -379,6 +396,7 @@ impl AbnormalityEffectType {
             229 => Some(Self::Rebirth),
             230 => Some(Self::SkillMpCost),
             232 => Some(Self::Fear),
+            233 => Some(Self::DamageShared),
             234 => Some(Self::CategoryImmunity),
             235 => Some(Self::SkillAttackSpeed),
             236 => Some(Self::SkillChargeSpeed),
@@ -391,6 +409,7 @@ impl AbnormalityEffectType {
             249 => Some(Self::CrystalImmunity),
             253 => Some(Self::Undivided),
             255 => Some(Self::LootChance),
+            260 => Some(Self::HpAtOnce),
             261 => Some(Self::SkillCooldownReset),
             262 => Some(Self::StaminaOnEnd),
             264 => Some(Self::Companion),
@@ -409,6 +428,7 @@ impl AbnormalityEffectType {
             360 => Some(Self::BiteWait),
             361 => Some(Self::FishingGameLevel),
             362 => Some(Self::Bait),
+            364 => Some(Self::GatheringTool),
             367 => Some(Self::FreeDungeonEntry),
             335 => Some(Self::AwakeningStat),
             1001 => Some(Self::PhysicalAttack),
@@ -456,6 +476,7 @@ impl AbnormalityEffectType {
             Self::Condition => "Condition",
             Self::GatheringSkill => "GatheringSkill",
             Self::StaminaRecovery => "StaminaRecovery",
+            Self::GatheringTime => "GatheringTime",
             Self::MonsterCritPower => "MonsterCritPower",
             Self::MonsterGold => "MonsterGold",
             Self::QuestGold => "QuestGold",
@@ -474,6 +495,7 @@ impl AbnormalityEffectType {
             Self::BlockValue => "BlockValue",
             Self::HpOnHit => "HpOnHit",
             Self::DamageDealtMultiplier => "DamageDealtMultiplier",
+            Self::HealingGiven => "HealingGiven",
             Self::CritChance => "CritChance",
             Self::LinkedCooldownReset => "LinkedCooldownReset",
             Self::StaminaAtOnce => "StaminaAtOnce",
@@ -491,6 +513,7 @@ impl AbnormalityEffectType {
             Self::Rebirth => "Rebirth",
             Self::SkillMpCost => "SkillMpCost",
             Self::Fear => "Fear",
+            Self::DamageShared => "DamageShared",
             Self::CategoryImmunity => "CategoryImmunity",
             Self::SkillAttackSpeed => "SkillAttackSpeed",
             Self::SkillChargeSpeed => "SkillChargeSpeed",
@@ -503,6 +526,7 @@ impl AbnormalityEffectType {
             Self::CrystalImmunity => "CrystalImmunity",
             Self::Undivided => "Undivided",
             Self::LootChance => "LootChance",
+            Self::HpAtOnce => "HpAtOnce",
             Self::SkillCooldownReset => "SkillCooldownReset",
             Self::StaminaOnEnd => "StaminaOnEnd",
             Self::Companion => "Companion",
@@ -521,6 +545,7 @@ impl AbnormalityEffectType {
             Self::BiteWait => "BiteWait",
             Self::FishingGameLevel => "FishingGameLevel",
             Self::Bait => "Bait",
+            Self::GatheringTool => "GatheringTool",
             Self::FreeDungeonEntry => "FreeDungeonEntry",
             Self::AwakeningStat => "AwakeningStat",
             Self::PhysicalAttack => "PhysicalAttack",
@@ -639,6 +664,11 @@ impl AbnormalityEffectType {
                 | Self::Fear
                 | Self::ForcedReaction
                 | Self::HeavyStun
+                | Self::HealingGiven
+                | Self::HpAtOnce
+                | Self::GatheringTime
+                | Self::GatheringTool
+                | Self::DamageShared
         )
     }
 }
@@ -657,6 +687,18 @@ pub enum PassivityEffectType {
     CritResist = 7,
     ImpactFactor = 8,
     BalanceFactor = 9,
+    /// Strength of own weakening debuffs.
+    WeakeningChance = 10,
+    /// Strength of own debuffs that hurt over time.
+    PeriodicChance = 11,
+    /// Strength of own stuns.
+    StunChance = 12,
+    /// Resistance to weakening effects.
+    WeakeningResist = 14,
+    /// Resistance to periodic damage.
+    PeriodicResist = 15,
+    /// Resistance to stuns.
+    StunResist = 16,
     /// Run speed added in combat.
     CombatRunSpeed = 17,
     /// Run speed added out of combat (the class speed passives).
@@ -673,9 +715,15 @@ pub enum PassivityEffectType {
     HpRegeneration = 51,
     /// MP recovered every few seconds.
     MpRegeneration = 52,
+    /// Multiplies the time gathering takes for the kind of node in its condition value.
+    GatheringTalent = 65,
+    /// Multiplies the time gathering takes.
+    GatheringTime = 67,
     SkillCooldownScale = 71,
     SkillMpCostDelta = 72,
     SkillHpCostScale = 73,
+    /// Resistance to reactions while a skill runs.
+    SkillResistance = 74,
     /// Changes the damage taken while the skill runs.
     DamageWhileCasting = 75,
     SkillCooldownReset = 76,
@@ -686,6 +734,8 @@ pub enum PassivityEffectType {
     SkillStaminaCostDelta = 82,
     /// Multiplies damage taken under the condition (frontal hits, HP above a share).
     IncomingDamageRate = 102,
+    /// Chance that a hit staggers its holder or throws it down.
+    ReactionTaken = 103,
     /// Chance to be struck critically.
     CritChanceTaken = 105,
     /// A hit the character takes brings an abnormality on itself.
@@ -792,11 +842,17 @@ pub enum PassivityEffectType {
     AbnormalityOnCrit = 224,
     /// Abnormality on the target of a critical hit.
     TargetAbnormalityOnCrit = 225,
+    /// HP for each use of a skill that strikes something.
+    HpOnSkillHit = 226,
     /// Damage, defence and time of what a skill summons.
     SummonBonus = 227,
     ReceivedAbnormality = 228,
+    /// The share of its damage that a skill keeps against several targets.
+    SeveralTargets = 229,
     /// Raises the class resource that hits of the skill give.
     StaminaOnHitScale = 231,
+    /// A share of the maximum MP for each use of a skill.
+    MpOnSkillUse = 232,
     /// A skill of the category brings an abnormality, like 209.
     AbnormalityOnSkill = 236,
     /// Changes what own skills put on somebody: strength (method 1), milliseconds (2), stacks (3).
@@ -810,6 +866,8 @@ pub enum PassivityEffectType {
     AbnormalityOnPerfectBlock = 252,
     /// Brings an abnormality while enough of the class resource is left.
     AbnormalityByResource = 255,
+    /// Lengthens the time in which a block is perfect.
+    PerfectBlockTime = 261,
     /// Abnormality on the holder whose hit kills.
     AbnormalityOnKill = 262,
     PhysicalAttack = 1001,
@@ -836,6 +894,12 @@ impl PassivityEffectType {
         Self::CritResist,
         Self::ImpactFactor,
         Self::BalanceFactor,
+        Self::WeakeningChance,
+        Self::PeriodicChance,
+        Self::StunChance,
+        Self::WeakeningResist,
+        Self::PeriodicResist,
+        Self::StunResist,
         Self::CombatRunSpeed,
         Self::PeaceRunSpeed,
         Self::CritPower,
@@ -845,15 +909,19 @@ impl PassivityEffectType {
         Self::MaxStamina,
         Self::HpRegeneration,
         Self::MpRegeneration,
+        Self::GatheringTalent,
+        Self::GatheringTime,
         Self::SkillCooldownScale,
         Self::SkillMpCostDelta,
         Self::SkillHpCostScale,
+        Self::SkillResistance,
         Self::DamageWhileCasting,
         Self::SkillCooldownReset,
         Self::SkillRangeScale,
         Self::AbnormalityForParty,
         Self::SkillStaminaCostDelta,
         Self::IncomingDamageRate,
+        Self::ReactionTaken,
         Self::CritChanceTaken,
         Self::AbnormalityWhenHit,
         Self::DamageReduction,
@@ -916,9 +984,12 @@ impl PassivityEffectType {
         Self::ChargeHpCost,
         Self::AbnormalityOnCrit,
         Self::TargetAbnormalityOnCrit,
+        Self::HpOnSkillHit,
         Self::SummonBonus,
         Self::ReceivedAbnormality,
+        Self::SeveralTargets,
         Self::StaminaOnHitScale,
+        Self::MpOnSkillUse,
         Self::AbnormalityOnSkill,
         Self::OwnSkillAbnormality,
         Self::AbnormalityOnMount,
@@ -926,6 +997,7 @@ impl PassivityEffectType {
         Self::AbnormalityWhileCharging,
         Self::AbnormalityOnPerfectBlock,
         Self::AbnormalityByResource,
+        Self::PerfectBlockTime,
         Self::AbnormalityOnKill,
         Self::PhysicalAttack,
         Self::MagicalAttack,
@@ -950,6 +1022,12 @@ impl PassivityEffectType {
             7 => Some(Self::CritResist),
             8 => Some(Self::ImpactFactor),
             9 => Some(Self::BalanceFactor),
+            10 => Some(Self::WeakeningChance),
+            11 => Some(Self::PeriodicChance),
+            12 => Some(Self::StunChance),
+            14 => Some(Self::WeakeningResist),
+            15 => Some(Self::PeriodicResist),
+            16 => Some(Self::StunResist),
             17 => Some(Self::CombatRunSpeed),
             18 => Some(Self::PeaceRunSpeed),
             19 => Some(Self::CritPower),
@@ -959,15 +1037,19 @@ impl PassivityEffectType {
             26 => Some(Self::MaxStamina),
             51 => Some(Self::HpRegeneration),
             52 => Some(Self::MpRegeneration),
+            65 => Some(Self::GatheringTalent),
+            67 => Some(Self::GatheringTime),
             71 => Some(Self::SkillCooldownScale),
             72 => Some(Self::SkillMpCostDelta),
             73 => Some(Self::SkillHpCostScale),
+            74 => Some(Self::SkillResistance),
             75 => Some(Self::DamageWhileCasting),
             76 => Some(Self::SkillCooldownReset),
             77 => Some(Self::SkillRangeScale),
             80 => Some(Self::AbnormalityForParty),
             82 => Some(Self::SkillStaminaCostDelta),
             102 => Some(Self::IncomingDamageRate),
+            103 => Some(Self::ReactionTaken),
             105 => Some(Self::CritChanceTaken),
             106 => Some(Self::AbnormalityWhenHit),
             109 => Some(Self::DamageReduction),
@@ -1030,9 +1112,12 @@ impl PassivityEffectType {
             221 => Some(Self::ChargeHpCost),
             224 => Some(Self::AbnormalityOnCrit),
             225 => Some(Self::TargetAbnormalityOnCrit),
+            226 => Some(Self::HpOnSkillHit),
             227 => Some(Self::SummonBonus),
             228 => Some(Self::ReceivedAbnormality),
+            229 => Some(Self::SeveralTargets),
             231 => Some(Self::StaminaOnHitScale),
+            232 => Some(Self::MpOnSkillUse),
             236 => Some(Self::AbnormalityOnSkill),
             240 => Some(Self::OwnSkillAbnormality),
             241 => Some(Self::AbnormalityOnMount),
@@ -1040,6 +1125,7 @@ impl PassivityEffectType {
             248 => Some(Self::AbnormalityWhileCharging),
             252 => Some(Self::AbnormalityOnPerfectBlock),
             255 => Some(Self::AbnormalityByResource),
+            261 => Some(Self::PerfectBlockTime),
             262 => Some(Self::AbnormalityOnKill),
             1001 => Some(Self::PhysicalAttack),
             1002 => Some(Self::MagicalAttack),
@@ -1070,6 +1156,12 @@ impl PassivityEffectType {
             Self::CritResist => "CritResist",
             Self::ImpactFactor => "ImpactFactor",
             Self::BalanceFactor => "BalanceFactor",
+            Self::WeakeningChance => "WeakeningChance",
+            Self::PeriodicChance => "PeriodicChance",
+            Self::StunChance => "StunChance",
+            Self::WeakeningResist => "WeakeningResist",
+            Self::PeriodicResist => "PeriodicResist",
+            Self::StunResist => "StunResist",
             Self::CombatRunSpeed => "CombatRunSpeed",
             Self::PeaceRunSpeed => "PeaceRunSpeed",
             Self::CritPower => "CritPower",
@@ -1079,15 +1171,19 @@ impl PassivityEffectType {
             Self::MaxStamina => "MaxStamina",
             Self::HpRegeneration => "HpRegeneration",
             Self::MpRegeneration => "MpRegeneration",
+            Self::GatheringTalent => "GatheringTalent",
+            Self::GatheringTime => "GatheringTime",
             Self::SkillCooldownScale => "SkillCooldownScale",
             Self::SkillMpCostDelta => "SkillMpCostDelta",
             Self::SkillHpCostScale => "SkillHpCostScale",
+            Self::SkillResistance => "SkillResistance",
             Self::DamageWhileCasting => "DamageWhileCasting",
             Self::SkillCooldownReset => "SkillCooldownReset",
             Self::SkillRangeScale => "SkillRangeScale",
             Self::AbnormalityForParty => "AbnormalityForParty",
             Self::SkillStaminaCostDelta => "SkillStaminaCostDelta",
             Self::IncomingDamageRate => "IncomingDamageRate",
+            Self::ReactionTaken => "ReactionTaken",
             Self::CritChanceTaken => "CritChanceTaken",
             Self::AbnormalityWhenHit => "AbnormalityWhenHit",
             Self::DamageReduction => "DamageReduction",
@@ -1150,9 +1246,12 @@ impl PassivityEffectType {
             Self::ChargeHpCost => "ChargeHpCost",
             Self::AbnormalityOnCrit => "AbnormalityOnCrit",
             Self::TargetAbnormalityOnCrit => "TargetAbnormalityOnCrit",
+            Self::HpOnSkillHit => "HpOnSkillHit",
             Self::SummonBonus => "SummonBonus",
             Self::ReceivedAbnormality => "ReceivedAbnormality",
+            Self::SeveralTargets => "SeveralTargets",
             Self::StaminaOnHitScale => "StaminaOnHitScale",
+            Self::MpOnSkillUse => "MpOnSkillUse",
             Self::AbnormalityOnSkill => "AbnormalityOnSkill",
             Self::OwnSkillAbnormality => "OwnSkillAbnormality",
             Self::AbnormalityOnMount => "AbnormalityOnMount",
@@ -1160,6 +1259,7 @@ impl PassivityEffectType {
             Self::AbnormalityWhileCharging => "AbnormalityWhileCharging",
             Self::AbnormalityOnPerfectBlock => "AbnormalityOnPerfectBlock",
             Self::AbnormalityByResource => "AbnormalityByResource",
+            Self::PerfectBlockTime => "PerfectBlockTime",
             Self::AbnormalityOnKill => "AbnormalityOnKill",
             Self::PhysicalAttack => "PhysicalAttack",
             Self::MagicalAttack => "MagicalAttack",
@@ -1285,6 +1385,21 @@ impl PassivityEffectType {
                 | Self::AbnormalityOnSkill
                 | Self::OwnSkillAbnormality
                 | Self::AbnormalityOnKill
+                | Self::HpOnSkillHit
+                | Self::MpOnSkillUse
+                | Self::WeakeningChance
+                | Self::PeriodicChance
+                | Self::StunChance
+                | Self::WeakeningResist
+                | Self::PeriodicResist
+                | Self::StunResist
+                | Self::SkillResistance
+                | Self::ReactionTaken
+                | Self::SeveralTargets
+                | Self::PerfectBlockTime
+                | Self::ComboHotkeyTrigger
+                | Self::GatheringTalent
+                | Self::GatheringTime
         )
     }
 }

@@ -216,6 +216,7 @@ pub(super) fn strike_opponent(
     let sheet = visit.strike_sheet(categories);
     let vitals = visit.vitals();
     let reaction_strength = visit.reaction_strength();
+    let debuff_strength = visit.debuff_strength();
     let mut chance = crate::damage::SplitMix(
         ((u64::from(hit_id) << 32) ^ target_gid ^ blow.skill_id).rotate_left(41),
     );
@@ -511,7 +512,7 @@ pub(super) fn strike_opponent(
                 breaks_immunity: false,
                 id,
                 landing: effect.landing,
-                strength: [tera_assets::class_reactions(class).abnormality_strength; 4],
+                strength: debuff_strength,
                 shift: blow_shift,
                 crowd: blow.crowd,
             };
@@ -581,7 +582,7 @@ pub(super) fn strike_opponent(
                 breaks_immunity: false,
                 id,
                 landing: Default::default(),
-                strength: [tera_assets::class_reactions(class).abnormality_strength; 4],
+                strength: debuff_strength,
                 shift: Default::default(),
                 crowd: 1.0,
             };

@@ -264,6 +264,29 @@ pub struct HitRestore {
     pub when: HitCondition,
 }
 
+/// HP or MP that a skill gives back once for each use, by a passivity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UseRestore {
+    pub passivity: i32,
+    /// HP for a use that strikes something (226), otherwise MP for every use (232).
+    pub hp: bool,
+    /// A share of the maximum, or points.
+    pub share: bool,
+    pub value: f64,
+}
+
+impl UseRestore {
+    pub fn amount(&self, max: i64) -> i64 {
+        // Shares are decimals in single precision; 0.004 of 100,000 is 400.
+        let amount = if self.share {
+            max as f64 * decimals(self.value) + 1e-6
+        } else {
+            self.value
+        };
+        amount.trunc() as i64
+    }
+}
+
 impl HitRestore {
     /// What one struck target of `targets` gives a character with `max` HP or MP.
     pub fn amount(&self, max: i64, targets: u32) -> i64 {
@@ -316,7 +339,7 @@ impl RuntimeCatalog {
     pub fn passive_stat_effect(&self, id: i32, level: i32) -> Option<crate::StatEffect> {
         let effect = self.passivities.get(&id)?;
         let kind = match effect.r#type {
-            kind @ (1..=9 | 19 | 20 | 21 | 168 | 1001..=1010) => kind,
+            kind @ (1..=9 | 14..=16 | 19 | 20 | 21 | 168 | 1001..=1010) => kind,
             17 => 25,
             18 => 27,
             25 => 24,
@@ -496,6 +519,51 @@ impl RuntimeCatalog {
                     balanced: effect.balanced,
                     once: effect.once,
                     when: effect.on_hit()?,
+                })
+            })
+            .collect()
+    }
+
+    /// What passivities make of the strength `own` of a class for debuffs of each property:
+    /// weakening (10), periodic damage (11) and stuns (12). Nothing changes that of others.
+    pub fn passive_debuff_strength(&self, passivities: &[i32], own: f64) -> [f64; 4] {
+        [Some(10), Some(11), Some(12), None].map(|kind| {
+            let known = passivities.iter().filter_map(|id| self.passivities.get(id));
+            let counts = known.filter(|effect| {
+                Some(effect.r#type) == kind && effect.condition == 0 && effect.value.is_finite()
+            });
+            let added: f64 = counts
+                .map(|effect| match effect.method {
+                    2 => effect.value,
+                    3 => (effect.value - 1.0) * own,
+                    _ => 0.0,
+                })
+                .sum();
+            (own + added).max(0.0)
+        })
+    }
+
+    /// HP (226) or MP (232) that each use of a skill with `categories` gives back once.
+    pub fn passive_use_restores(
+        &self,
+        passivities: &[i32],
+        categories: &[i32],
+        hp: bool,
+    ) -> Vec<UseRestore> {
+        let kind = if hp { 226 } else { 232 };
+        self.matching(passivities, categories)
+            .filter(|effect| effect.r#type == kind && effect.value > 0.0)
+            .filter_map(|effect| {
+                let share = match (hp, effect.method) {
+                    (true, 3) | (false, 2) => true,
+                    (true, 2) => false,
+                    _ => return None,
+                };
+                Some(UseRestore {
+                    passivity: effect.id,
+                    hp,
+                    share,
+                    value: effect.value,
                 })
             })
             .collect()
@@ -932,6 +1000,21 @@ impl RuntimeCatalog {
         self.summed_shares(169, Some(25), passivities, categories)
     }
 
+    /// The share of its time that gathering with `skill` saves by talents of a race (65) and
+    /// accessories (67): the sum of `1 − value`.
+    pub fn passive_gathering_share(&self, passivities: &[i32], skill: Option<i32>) -> f64 {
+        let known = passivities.iter().filter_map(|id| self.passivities.get(id));
+        let faster = known.filter(|effect| {
+            effect.method == 3
+                && match effect.r#type {
+                    65 => effect.condition == 42 && skill == Some(effect.condition_value as i32),
+                    67 => effect.condition == 0,
+                    _ => false,
+                }
+        });
+        faster.map(|effect| 1.0 - effect.value).sum()
+    }
+
     /// Multiplier of the time that work of `profession` takes (204): `1 + Σ (value − 1)`.
     pub fn passive_crafting_time(&self, passivities: &[i32], profession: i32) -> f64 {
         let kind = tera_assets::effects::PassivityEffectType::CraftingTime.id();
@@ -1168,6 +1251,71 @@ mod tests {
             prob: 1.0,
             ..Passivity::default()
         }
+    }
+
+    #[test]
+    fn jewels_and_races_change_the_odds_of_debuffs() {
+        let mut catalog = RuntimeCatalog::default();
+        // Cruel, twice, and an Aman's talent against periodic damage.
+        for (id, kind, method, value) in [
+            (1, 10, 3, 1.05),
+            (2, 10, 3, 1.05),
+            (3, 12, 2, 5.0),
+            (19_401, 15, 2, 10.0),
+        ] {
+            let effect = passive(id, kind, method, value, 0, None);
+            catalog.passivities.insert(id, effect);
+        }
+        let near = |value: f64, wanted: f64| assert!((value - wanted).abs() < 1e-4, "{value}");
+        let [weakening, periodic, stun, other] = catalog.passive_debuff_strength(&[1, 2, 3], 100.0);
+        near(weakening, 110.0);
+        near(periodic, 100.0);
+        near(stun, 105.0);
+        near(other, 100.0);
+        let resist = catalog.passive_stat_effect(19_401, 1).unwrap();
+        assert_eq!((resist.kind, resist.method, resist.value), (15, 2, 10.0));
+    }
+
+    #[test]
+    fn talents_save_time_for_their_own_kind_of_node() {
+        let mut catalog = RuntimeCatalog::default();
+        // A Popori's plants, an Aman's ore and an accessory.
+        for (id, kind, value, condition, skill) in [
+            (19_500, 65, 0.85, 42, 1.0),
+            (19_402, 65, 0.85, 42, 2.0),
+            (3_000_455, 67, 0.95, 0, 0.0),
+        ] {
+            let mut effect = passive(id, kind, 3, value, condition, None);
+            effect.condition_value = skill;
+            catalog.passivities.insert(id, effect);
+        }
+        let all = [19_500, 19_402, 3_000_455];
+        let saves = |skill| catalog.passive_gathering_share(&all, skill);
+        for (skill, wanted) in [
+            (Some(1), 0.2),
+            (Some(2), 0.2),
+            (Some(4), 0.05),
+            (None, 0.05),
+        ] {
+            assert!((saves(skill) - wanted).abs() < 1e-6, "{skill:?}");
+        }
+    }
+
+    #[test]
+    fn a_use_of_a_skill_gives_a_share_back() {
+        let mut catalog = RuntimeCatalog::default();
+        // Texts of the client: 0.4% of all HP, 0.6% of all MP.
+        for (id, kind, method, value) in [(420_010, 226, 3, 0.004), (410_040, 232, 2, 0.006)] {
+            let effect = passive(id, kind, method, value, i32::from(kind == 226), Some(9999));
+            catalog.passivities.insert(id, effect);
+        }
+        let gives = |hp, categories: &[i32]| {
+            let restores = catalog.passive_use_restores(&[420_010, 410_040], categories, hp);
+            let amounts = restores.iter().map(|restore| restore.amount(100_000));
+            amounts.collect::<Vec<_>>()
+        };
+        assert_eq!(gives(true, &[9999]), [400]);
+        assert_eq!(gives(false, &[9999]), [600]);
     }
 
     #[test]

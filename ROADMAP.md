@@ -82,6 +82,26 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] The tasks that keep 6370, 50540, 61903, 210601 and 320501 from beginning by themselves; 61903 comes first, since eleven fishing quests wait behind it.
 - [ ] Mounts beyond summoning, the rest of companions, and the rest of guilds.
 
+### 6. Effects that still do nothing
+
+Ranked by what players would notice, with who carries them ([registry](docs/COMBAT_REGISTRY.md)). Counted are abnormalities or passivities that somebody can get.
+
+- [ ] Noctenium infusion (abnormality effects 108, 168, 203, 282, 317; quest and Vanguard rewards, elixirs): its bonus for single skills. The elixir's own 4% to 12% work.
+- [ ] Frightened players (232): three debuffs of bosses, Fearsome Shout in duels. Reversed movement keys (213) and freezing (340) are left to the client, the server checks neither.
+- [ ] Pledge of Protection of the Lancer (233): damage over time and duels, which are not shared yet.
+- [ ] More damage from whoever gave the debuff (231): Mana Burst and the Curse of Kaprima, 16 debuffs of bosses. It needs the giver of a debuff on the player.
+- [ ] Skill damage (22): Bloodshed of the Berserker, Egg Tteokguk, a weapon; the stat is known, what it multiplies is **Unknown**.
+- [ ] Invisibility (254) and the end of a running skill (220): potions, Shrouded Escape, eight bosses. Together with being ignored (216).
+- [ ] The chance for the Joy of Gathering (370: five Speedy Gathering buffs) and a scroll for gathering skills (31).
+- [ ] Item experience (339, 25 scrolls): there is no item experience yet.
+- [ ] Overcharge damage of the Berserker and the Archer (passivity 222: two class passives, three glyphs).
+- [ ] Enchanting blessings (291) and stamina that does not fall (207).
+- [ ] Something for each hit (161): Mangle of the Warrior and two items.
+- [ ] Mechanics of bosses: 271, 295, 311 and airborne players (274), 5 to 15 debuffs each.
+- [ ] Shove immunity (287, 55 buffs) and the equipment lock (338, 51 buffs): both only take something away, and hardly anybody would miss it.
+- [ ] Cards (passivities 116, 117, 1101, 1102) wait for the card system; two options of skill polishing need 83 and 260.
+- [x] Nothing to do for the server: 190, 244, 330 and 331 only change what the client shows (**Inferred**: no rule for them is known). For the size and shape of characters (192, 193), inner armour (265, 266) and wings (297) that is not looked into yet.
+
 ## Release and sessions
 
 - [ ] On desktop, start with a database of v0.4.0-alpha: characters, gear, quests and mail should be there, and `tera.db.before-upgrade` beside it.

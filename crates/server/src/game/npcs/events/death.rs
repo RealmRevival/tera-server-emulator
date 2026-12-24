@@ -121,6 +121,7 @@ impl SpawnedNpc {
         self.abnormalities.clear();
         self.abnormality_levels.clear();
         self.abnormality_damage.clear();
+        self.hp_changes.clear();
         self.abnormality_frames.clear();
         self.left_behind.clear();
         self.aftermath.clear();

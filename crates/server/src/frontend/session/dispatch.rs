@@ -363,6 +363,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 {
                                     active.receive_aura(holder, effect, Some(lasts), links)?
                                 }
+                                online::WorkEvent::SuffersForAnother(damage) => {
+                                    active.suffer_for_another(damage)?
+                                }
                                 online::WorkEvent::AuraGone { holder, effect } => {
                                     active.aura_gone(holder, effect)?
                                 }

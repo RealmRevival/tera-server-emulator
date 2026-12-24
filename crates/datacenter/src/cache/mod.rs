@@ -71,7 +71,7 @@ pub use passive_triggers::PassiveTrigger;
 pub(crate) use passivities::Passivity;
 pub use passivities::{
     ConditionalPassive, CooldownCut, HitCondition, HitRestore, PassiveRegeneration,
-    ReceivedAbnormality, Reflection, SkillCosts, SkillReach, SummonBonus,
+    ReceivedAbnormality, Reflection, SkillCosts, SkillReach, SummonBonus, UseRestore,
 };
 pub use polishing::{PolishingEffect, PolishingScroll, SkillPolishing};
 pub use recipes::{Material, Recipe};

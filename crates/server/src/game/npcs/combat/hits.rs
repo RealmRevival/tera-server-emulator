@@ -136,6 +136,7 @@ pub(super) fn resolve_attack_hit(
     for player_id in struck {
         let areas = &areas_on[&player_id][..];
         let power = impact.power_of(areas);
+        let protectors = online.protectors_of(player_id);
         let Some(target) = online.players.get_mut(&player_id) else {
             continue;
         };
@@ -312,6 +313,18 @@ pub(super) fn resolve_attack_hit(
                 player: player_id,
                 damage: thrown_back,
             });
+        }
+        // Whoever protects the target takes its share of the whole, before any shield.
+        let mut damage = damage;
+        if !immunity.blocks_hit_damage() {
+            let whole = damage;
+            for (share, mailbox) in protectors {
+                let part = ((whole as f64 * share + 1e-6) as i64).min(damage);
+                let taken = crate::online::WorkEvent::SuffersForAnother(part);
+                if part > 0 && mailbox.try_send(taken).is_ok() {
+                    damage -= part;
+                }
+            }
         }
         // The loss follows the attack: the shield meets it last.
         let loss = (-fixed).max(0);

@@ -398,6 +398,8 @@ pub enum WorkEvent {
         lasts: std::time::Duration,
         links: Vec<crate::stat_sheet::LinkedStat>,
     },
+    /// The player takes this damage in place of somebody it protects.
+    SuffersForAnother(i64),
     /// The player has `effect` from `holder` no more.
     AuraGone {
         holder: i32,
@@ -918,6 +920,26 @@ pub struct Online {
 }
 
 impl Online {
+    /// Who takes a share of the damage of the player `id` now: how much, and where they hear of it.
+    pub(crate) fn protectors_of(&self, id: i32) -> Vec<(f64, mpsc::Sender<WorkEvent>)> {
+        let Some(player) = self.players.get(&id) else {
+            return Vec::new();
+        };
+        let now = tokio::time::Instant::now();
+        let at = [player.x, player.y, player.z];
+        let willing = player.incoming_stats.protectors.iter();
+        willing
+            .filter(|protector| protector.until > now)
+            .filter_map(|protector| {
+                let other = self.players.get(&protector.player)?;
+                let near = tera_datacenter::distance_squared([other.x, other.y, other.z], at)
+                    < protector.radius * protector.radius;
+                (other.hp > 0 && near && self.same_space(other, player))
+                    .then(|| (protector.share, other.work_mailbox.clone()))
+            })
+            .collect()
+    }
+
     pub fn same_space(&self, first: &Player, second: &Player) -> bool {
         first.zone == second.zone
             && first.instance == second.instance

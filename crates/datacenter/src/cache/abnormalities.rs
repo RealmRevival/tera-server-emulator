@@ -122,6 +122,8 @@ pub(crate) struct AbnormalityEntry {
     #[serde(default)]
     hp_on_end: Option<HpChange>,
     #[serde(default)]
+    hp_at_once: Option<HpChange>,
+    #[serde(default)]
     cooldown_scale: Option<f32>,
     #[serde(default)]
     charge_speed: Option<f32>,
@@ -602,6 +604,13 @@ impl RuntimeCatalog {
         self.abnormalities
             .get(&id)
             .and_then(|entry| entry.hp_on_end)
+    }
+
+    /// HP change abnormality `id` makes when it begins or is renewed (effect 260).
+    pub fn abnormality_hp_at_once(&self, id: u32) -> Option<crate::HpChange> {
+        self.abnormalities
+            .get(&id)
+            .and_then(|entry| entry.hp_at_once)
     }
 
     /// Abnormalities that come with `id` (effect 264).

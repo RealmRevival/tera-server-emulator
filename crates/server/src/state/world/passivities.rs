@@ -283,6 +283,14 @@ impl Visit {
         self.end_abnormalities(|id| ending.contains(&id))
     }
 
+    /// How strong the character's debuffs are for each of their properties: weakening, periodic
+    /// damage, stuns and others.
+    pub(crate) fn debuff_strength(&self) -> [f64; 4] {
+        let own = tera_assets::class_reactions(self.character().Class).abnormality_strength;
+        let ids = self.active_passivity_ids();
+        self.catalog.passive_debuff_strength(&ids, own)
+    }
+
     /// Puts abnormality `id` of an own passivity on the character. A debuff has to land like
     /// that of anyone else.
     fn receive_own(
@@ -294,12 +302,11 @@ impl Visit {
         let Some(duration_ms) = self.catalog.abnormality_duration(id) else {
             return Ok(Vec::new());
         };
-        let strength = tera_assets::class_reactions(self.character().Class).abnormality_strength;
         let attempt = Attempt {
             breaks_immunity: false,
             id,
             landing: Default::default(),
-            strength: [strength; 4],
+            strength: self.debuff_strength(),
             shift: Default::default(),
             crowd: 1.0,
         };
