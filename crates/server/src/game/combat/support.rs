@@ -2,8 +2,8 @@
 //! What a player's skill does for its caster's side: HP and MP at the time and in the area of
 //! its targetings.
 //!
-//! The server chooses the targets. An ally is every player in the same space who is no duel
-//! opponent; party areas reach the party alone. Lock-on skills work only on the targets the
+//! The server chooses the targets. An ally is every player in the same space who is no
+//! rival; party areas reach the party alone. Lock-on skills work only on the targets the
 //! server accepted, and only while they stand in the area. Areas of `second_hit` targetings
 //! follow around whom another one struck or helped, and projectiles bring theirs along.
 
@@ -343,7 +343,8 @@ fn locked_enemies(
     let online = visit.online().lock();
     found.extend(
         online
-            .duel_opponent(visit.character().Id)
+            .rivals(visit.character().Id)
+            .into_iter()
             .filter(|opponent| opponent.targetable() && locked(opponent.game_id()))
             .map(|opponent| {
                 let at = opponent.place(Instant::now());
@@ -803,7 +804,6 @@ fn reached(
     let (space, now) = (visit.world_space(), Instant::now());
     let mut found: Vec<Candidate> = {
         let online = visit.online().lock();
-        let opponent = online.duel_opponent(own_id).map(|player| player.id);
         online
             .players
             .within(space)
@@ -812,7 +812,7 @@ fn reached(
                     player.hp <= 0
                 } else {
                     player.targetable()
-                }) && Some(player.id) != opponent
+                }) && !online.are_rivals(own_id, player.id)
                     && if itself || player.id == own_id {
                         player.id == own_id && !area.others_only
                     } else {

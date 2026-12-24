@@ -305,10 +305,9 @@ impl Visit {
         let Some(own) = online.players.get(&own_id).map(|player| player.place(now)) else {
             return HashSet::new();
         };
-        let opponent = online.duel_opponent(own_id).map(|player| player.id);
         party
             .into_iter()
-            .filter(|&id| id != own_id && Some(id) != opponent)
+            .filter(|&id| id != own_id && !online.are_rivals(own_id, id))
             .filter_map(|id| online.players.get(&id))
             .filter(|player| player.hp > 0 && space.contains_player(player))
             .filter(|player| {

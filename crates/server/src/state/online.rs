@@ -89,6 +89,8 @@ pub struct Player {
     /// selectors.
     pub recent_skills: std::collections::VecDeque<SkillUse>,
     pub duel: Option<crate::duel::Duel>,
+    /// The team it fights for in a battleground.
+    pub side: Option<crate::battlegrounds::Side>,
     /// The resurrection the dead player is asked about. The living have none.
     pub resurrection: Option<tera_assets::Resurrection>,
     /// The player has chosen how to get up and is about to; nobody can offer it anything more.
@@ -432,6 +434,8 @@ pub enum WorkEvent {
     Reacted,
     /// The player's duel is over: its runemarks go.
     DuelEnded,
+    /// The player's battleground match wants something of it.
+    Battleground(crate::battlegrounds::Call),
     /// A hit on the player starts its passivities; `perfect` is what the skill that blocked it
     /// perfectly brings.
     Answers {
@@ -1006,6 +1010,7 @@ pub struct Online {
     /// What friends see of the characters that play.
     pub(crate) presence: HashMap<i32, Presence>,
     pub duels: crate::duel::Requests,
+    pub battlegrounds: crate::battlegrounds::Battlegrounds,
     pub trades: crate::trade::Trades,
     /// Items that somebody has linked in the chat.
     pub(crate) links: ItemLinks,

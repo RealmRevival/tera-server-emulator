@@ -175,6 +175,7 @@ tables! {
     SHOP_NPCS => "services/shop_npcs.tsv",
     REPUTATION_MERCHANTS_PLACE => "services/reputation_merchants_place.tsv",
     TRADE_BROKER => "services/trade_broker.tsv",
+    BATTLEGROUNDS => "services/battlegrounds.tsv",
     DUNGEONS => "services/dungeons.tsv",
     DUNGEON_CLEARS => "services/dungeon_clears.tsv",
     DUNGEON_LOOT => "services/dungeon_loot.tsv",

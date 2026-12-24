@@ -227,6 +227,22 @@ pub(super) async fn party(
         session.out.send_all(frames).await?;
         return Ok(Handled);
     }
+    let in_match = ctx.players.lock().battlegrounds.is_over(player) == Some(false);
+    if in_match {
+        match code {
+            // "Give up" on the scoreboard. A party is left like any other.
+            opcode::C_LEAVE_PARTY => {
+                let now = tokio::time::Instant::now();
+                ctx.players.lock().give_battleground_up(player, now);
+            }
+            opcode::C_DISMISS_PARTY | opcode::C_BAN_PARTY_MEMBER | opcode::C_VOTE_DISMISS_PARTY => {
+                let refusal = social::system_message("SMT_BF_CANT_BAN_PARTY_MEMBER", &[])?;
+                session.out.send_all(refusal).await?;
+                return Ok(Handled);
+            }
+            _ => {}
+        }
+    }
     let frames = crate::handlers::party::dispatch(
         ctx.db.clone(),
         (&ctx.players, &ctx.parties, &ctx.npcs),

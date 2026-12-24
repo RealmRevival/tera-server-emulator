@@ -75,7 +75,9 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Boxes on desktop: the window with one and with several boxes, a full bag, a box without a window. Boxes without known chances (21 of quests, two others) and boxes with a choice stay shut; rare finds are not announced yet.
 - [ ] What nothing can use yet and shops hold back: cards, dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
-- [ ] Battlegrounds (over 70 quest tasks need battleground wins, 36 of them for Vanguard requests; the pool in `state/matching.rs` is ready for them), then raids.
+- [x] Champions' Skyring (37, 38), the frame for all battlegrounds of rounds.
+- [ ] Battlegrounds on desktop: prompt, doors, clock, scoreboard, result, and what the dead see.
+- [ ] More battlegrounds (over 70 quest tasks need battleground wins, 36 of them for Vanguard requests): Shore Hold, Gridiron, Fraywind Canyon, then Corsairs' Stronghold with its vehicles. Equalized gear opens Mark V (40). Then raids.
 - [ ] Fishing on desktop: the bait switch, the charge and where the bait lands, both ways to catch a fish, a second player who watches. Then the mission "Let's Go Fishing" at level 68.
 - [ ] The [Fishing] quests from 61902 on: they want dishes, so they wait for crafting. Besides, 61903 has a step without a known way on.
 - [x] Quests that begin at once, whether or not they have a giver.

@@ -825,15 +825,13 @@ fn schedule_user_slug(
         usize::MAX,
     );
     let path = (range, launch.radius + PROJECTILE_BODY_ALLOWANCE);
-    targets.extend(duels::opponent_in_path(visit, (start, dir), path));
+    targets.extend(rivals::in_path(visit, (start, dir), path));
     if !launch.ignores_walls {
-        let opponent = duels::opponent_body(visit);
-        let (zone, registry) = (visit.location().0, npcs.lock());
+        let rivals = rivals::bodies(visit);
+        let (zone, space, registry) = (visit.location().0, visit.world_space(), npcs.lock());
         targets.retain(|&(target, _)| {
-            let body = match opponent {
-                Some((id, body)) if id == target => Some(body),
-                _ => registry.hit_body(visit.world_space(), target),
-            };
+            let body =
+                rivals::body_of(&rivals, target).or_else(|| registry.hit_body(space, target));
             body.is_none_or(|body| {
                 let [x, y, z] = body.center;
                 crate::game::terrain::sees(zone, start, [x, y, z + body.height * 0.5])

@@ -6,6 +6,7 @@
 //! a malformed table is a build defect, so parsing panics with the file and line.
 
 mod area;
+mod battlegrounds;
 mod combat;
 mod crafting;
 pub mod effects;
@@ -23,6 +24,7 @@ pub mod tables;
 mod tests;
 
 pub use area::*;
+pub use battlegrounds::*;
 pub use combat::*;
 pub use crafting::*;
 pub use enchanting::*;

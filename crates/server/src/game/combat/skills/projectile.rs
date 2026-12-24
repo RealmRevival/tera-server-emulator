@@ -41,9 +41,9 @@ pub(super) fn aim_projectile(
     let width = projectile.radius;
     let npc = registry.projectile_target(space, &visit.visible_npcs, origin, dir, length, width);
     drop(registry);
-    let opponent = duels::opponent_in_path(visit, (origin, dir), (length, radius));
+    let rivals = rivals::in_path(visit, (origin, dir), (length, radius));
     npc.into_iter()
-        .chain(opponent)
+        .chain(rivals)
         .min_by(|(_, a), (_, b)| a.total_cmp(b))
 }
 
@@ -87,18 +87,21 @@ pub(super) fn shot_targets(
     let space = visit.world_space();
     let most = area.max_targets.max(1) as usize;
     let Aim { xyz, heading, dest } = aim;
-    let opponent = duels::opponent_body(visit);
+    let rivals = rivals::bodies(visit);
     let mut targets = match &cast.shot_at {
         Some(crosshair) => {
             let ways = arrow_ways(crosshair, xyz, heading);
             let registry = npcs.lock();
             let on_its_way = |&target: &u64| {
-                ways.iter().any(|&way| match opponent {
-                    Some((id, body)) if id == target => {
-                        crate::game::hit_area::on_way(body, (xyz, way), CROSSHAIR_ALLOWANCE)
-                    }
-                    _ => registry.stands_on_way(space, target, (xyz, way), CROSSHAIR_ALLOWANCE),
-                })
+                ways.iter()
+                    .any(|&way| match rivals::body_of(&rivals, target) {
+                        Some(body) => {
+                            crate::game::hit_area::on_way(body, (xyz, way), CROSSHAIR_ALLOWANCE)
+                        }
+                        None => {
+                            registry.stands_on_way(space, target, (xyz, way), CROSSHAIR_ALLOWANCE)
+                        }
+                    })
             };
             let targets = crosshair.targets.iter().copied();
             targets.filter(on_its_way).collect()
@@ -120,7 +123,7 @@ pub(super) fn shot_targets(
                 most,
             );
             let path = (area.radius, PROJECTILE_BODY_ALLOWANCE);
-            met.extend(duels::opponent_in_path(visit, from, path));
+            met.extend(rivals::in_path(visit, from, path));
             met.sort_by(|(_, a), (_, b)| a.total_cmp(b));
             met.into_iter().map(|(target, _)| target).collect()
         }
@@ -129,17 +132,12 @@ pub(super) fn shot_targets(
     targets.retain(|&target| {
         registry
             .hit_body(space, target)
-            .or(opponent
-                .filter(|&(id, _)| id == target)
-                .map(|(_, body)| body))
+            .or(rivals::body_of(&rivals, target))
             .is_none_or(|body| crate::game::hit_area::in_sight(space.zone_id(), area, xyz, body))
     });
     // The nearest first: an arrow goes through as many as it can.
     let away = |target: &u64| {
-        let body = match opponent {
-            Some((id, body)) if id == *target => Some(body),
-            _ => registry.hit_body(space, *target),
-        };
+        let body = rivals::body_of(&rivals, *target).or_else(|| registry.hit_body(space, *target));
         body.map_or(0.0, |body| dist_sq(xyz, body.center).sqrt() - body.radius)
     };
     targets.sort_by(|a, b| away(a).total_cmp(&away(b)));

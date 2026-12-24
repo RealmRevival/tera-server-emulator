@@ -5,6 +5,8 @@
 //! is on its way at once; lone players and smaller parties wait for others. Waiting and the run
 //! of a party belong to the party directory (`state/party/queue.rs`, `matched.rs`).
 
+pub(crate) mod battlegrounds;
+
 use std::io;
 
 use tera_assets::effects::AbnormalityEffectType;
@@ -13,11 +15,11 @@ use tera_datacenter::{Composition, MatchRole, MatchedDungeon, RoleCounts};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    dungeons, online::Player, party::Content, persistence::with_database, session::ServerContext,
-    social::system_message, world::Visit,
+    battlegrounds::BATTLEGROUND, dungeons, online::Player, party::Content,
+    persistence::with_database, session::ServerContext, social::system_message, world::Visit,
 };
 
-/// `MatchRequest@Type` of dungeons; battlegrounds have 1.
+/// `MatchRequest@Type` of dungeons; [`crate::battlegrounds::BATTLEGROUND`] is the other one.
 const DUNGEON: i32 = 0;
 /// `MatchListDungeon@Status` when a member may not enter.
 const SOMEBODY_BARRED: i32 = 4;
@@ -27,8 +29,27 @@ type Frames = io::Result<Vec<Vec<u8>>>;
 pub async fn dispatch(ctx: &ServerContext, visit: &mut Visit, code: u16, packet: &[u8]) -> Frames {
     match code {
         opcode::C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => list(ctx, visit).await,
-        opcode::C_MATCH_ADD => request(ctx, visit, C_MATCH_ADD::decode(packet)?).await,
-        opcode::C_MATCH_DEL => withdraw(ctx, visit, C_MATCH_DEL::decode(packet)?),
+        opcode::C_MATCH_ADD => {
+            let asked = C_MATCH_ADD::decode(packet)?;
+            let mut contents = asked.Contents.iter();
+            if !asked.Contents.is_empty() && contents.all(|it| it.Type == BATTLEGROUND) {
+                battlegrounds::request(ctx, visit, asked).await
+            } else {
+                request(ctx, visit, asked).await
+            }
+        }
+        opcode::C_MATCH_DEL => {
+            let asked = C_MATCH_DEL::decode(packet)?;
+            if asked.Contents.iter().any(|it| it.Type == BATTLEGROUND) {
+                battlegrounds::withdraw(ctx, visit, &asked)
+            } else {
+                withdraw(ctx, visit, asked)
+            }
+        }
+        opcode::C_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST => battlegrounds::list(ctx, visit).await,
+        opcode::C_ENTER_BATTLE_FIELD => battlegrounds::enter(ctx, visit).await,
+        opcode::C_BATTLE_FIELD_BOARD_REQUEST => battlegrounds::board(visit),
+        opcode::C_BATTLE_FIELD_REWARD => battlegrounds::leave(ctx, visit).await,
         opcode::C_REPLY_INTER_PARTY_MAKE => {
             let answer = C_REPLY_INTER_PARTY_MAKE::decode(packet)?;
             let me = visit.character().Id;

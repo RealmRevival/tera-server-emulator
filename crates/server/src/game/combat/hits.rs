@@ -308,15 +308,18 @@ pub(super) async fn resolve_skill_hits(
         let registry = npcs.lock();
         found.retain(|&(id, _)| meets(id, &registry.abnormality_ids(id)));
     }
-    let rival_meets = condition.is_none()
-        || visit.duel_opponent().is_some_and(|(id, _)| {
-            let held = {
-                let online = visit.online().lock();
-                let opponent = online.duel_opponent(char_id);
-                opponent.map_or_else(Vec::new, |opponent| opponent.held_abnormalities())
-            };
-            meets(id, &held)
-        });
+    let rivals: Vec<(u64, [f32; 3])> = {
+        let mut rivals = visit.rivals();
+        if condition.is_some() {
+            let online = visit.online().lock();
+            rivals.retain(|&(id, _)| {
+                let rival = crate::online::character_id(id);
+                let rival = rival.and_then(|id| online.players.get(&id));
+                rival.is_some_and(|rival| meets(id, &rival.held_abnormalities()))
+            });
+        }
+        rivals
+    };
     let taken = explicit_target != 0 && found.iter().any(|&(id, _)| id == explicit_target);
     let crowd = tera_assets::multi_hit_landing(template_id, raw_skill_id, found.len() as u32);
     let reaction_strength = visit.reaction_strength();
@@ -354,21 +357,20 @@ pub(super) async fn resolve_skill_hits(
             Some(active.action_id) == action_id && active.hit_targets.contains(&(group, target))
         })
     };
-    let rival = visit
-        .duel_opponent()
-        .filter(|&(id, _)| {
-            rival_meets
-                && !struck_already(id)
-                && !reach.areas.is_empty()
-                && !reach.explicit_only
-                && duels::opponent_in_areas(visit, &reach, xyz, heading).is_some()
-        })
-        .is_some();
+    let rivals_struck = if reach.areas.is_empty() || reach.explicit_only {
+        0
+    } else {
+        let touched = rivals::in_reach(visit, &reach, xyz, heading).into_iter();
+        let meets = |id| rivals.iter().any(|&(rival, _)| rival == id);
+        touched
+            .filter(|&(id, ..)| meets(id) && !struck_already(id))
+            .count()
+    };
     let struck: Vec<_> = found
         .iter()
         .map(|&(id, area)| (!struck_already(id)).then_some(area))
         .collect();
-    let places = target_count::places(&struck, usize::from(rival));
+    let places = target_count::places(&struck, rivals_struck);
     let spread = (
         skill_info.map_or_else(Default::default, |skill| skill.spread),
         tera_assets::target_count_exception(template_id, raw_skill_id),
@@ -1093,25 +1095,33 @@ pub(super) async fn resolve_skill_hits(
     if let (Some(action_id), Some(skill)) = (action_id, skill_info) {
         schedule_second_hits(visit, skill, (action_id, skill_id), &spec, &struck_at, at);
     }
-    let opponent = visit.duel_opponent().filter(|_| rival_meets);
-    let marked = opponent.and_then(|(id, _)| visit.marked(&marking, id));
-    let mut opponent_hit = None;
-    if let Some(((opponent, at), marked)) = opponent.zip(marked) {
+    let monsters = struck.iter().flatten().count();
+    let mut rival_hits: Vec<rivals::RivalHit> = Vec::new();
+    for (rival, at) in rivals {
+        let Some(marked) = visit.marked(&marking, rival) else {
+            continue;
+        };
+        // The first one counts beside the monsters; an area takes no more than it can.
+        let before = monsters + rival_hits.len();
+        if !rival_hits.is_empty() && reach.max_targets > 0 && before >= reach.max_targets {
+            break;
+        }
         let mut strong = strong;
         strong.power *= marked.share;
         let place = Crowd {
-            before: struck.iter().flatten().count(),
-            targets: struck.iter().flatten().count() + 1,
+            before,
+            targets: monsters + rivals_struck.max(rival_hits.len() + 1),
             in_flight: false,
         };
         let contact = crate::skill_effects::Contact {
             categories: skill_categories,
             other: None,
         };
-        opponent_hit = duels::strike_opponent(
+        let hit = rivals::strike(
             (&catalog, &npcs),
             visit,
-            &duels::Blow {
+            rival,
+            &rivals::Blow {
                 action_id,
                 cast,
                 skill_id,
@@ -1132,7 +1142,7 @@ pub(super) async fn resolve_skill_hits(
             },
             &mut frames,
         )?;
-        if let Some(hit) = &opponent_hit {
+        if let Some(hit) = hit {
             let more = if hit.critical {
                 catalog.passive_weak_point_gain(&active_passivities, skill_categories, None)
             } else {
@@ -1141,21 +1151,20 @@ pub(super) async fn resolve_skill_hits(
             met.push(runemarks::Met {
                 more,
                 blocked: hit.blocked,
-                ..runemarks::Met::plain(opponent, at, marked)
+                ..runemarks::Met::plain(rival, at, marked)
             });
+            if !hit.blocked {
+                followed.push(rival);
+            }
+            rival_hits.push(hit);
         }
-    }
-    if let Some(hit) = &opponent_hit
-        && !hit.blocked
-    {
-        followed.extend(opponent.map(|(id, _)| id));
     }
     if brings_late && let Some(skill) = skill_info {
         let cast = (cast.unwrap_or_default(), skill_id);
         schedule_late_debuffs(visit, skill, cast, &spec, &followed, at);
     }
     frames.extend(visit.mark(skill_info, raw_skill_id, &met)?);
-    reached |= opponent_hit.is_some();
+    reached |= !rival_hits.is_empty();
     if let Some(skill) = skill_info.filter(|_| !spec.second_hit) {
         frames.extend(visit.strike_own_marks(skill, &reach)?);
     }
@@ -1167,7 +1176,7 @@ pub(super) async fn resolve_skill_hits(
         visit.combat.edge.spend();
         frames.push(visit.build_stat_update().encode()?);
     }
-    if let Some(blow) = opponent_hit.and_then(|hit| hit.hurt) {
+    for blow in rival_hits.into_iter().filter_map(|hit| hit.hurt) {
         blows.push(LandedHit {
             attack: Attack {
                 categories: skill_categories,

@@ -1124,6 +1124,7 @@ pub(crate) mod testing {
             mission: None,
             recent_skills: Default::default(),
             duel: None,
+            side: None,
         };
         (player, inbox, work_inbox)
     }

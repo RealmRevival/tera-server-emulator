@@ -174,6 +174,7 @@ async fn run(
         trace_work_travel,
         movement_checks,
         small_parties,
+        full_battlegrounds,
         guild_emblems,
         timing_path,
         fallback_path,
@@ -215,6 +216,9 @@ async fn run(
     let sim_parties = parties.clone();
     let mut sim_close = closing.subscribe();
     let clock = db.lock().clock();
+    // GF asks for one player of each team at least.
+    let patience = (!full_battlegrounds)
+        .then(|| Duration::from_secs_f64(tera_assets::constant("battleground_patience_sec")));
     let started = tokio::time::Instant::now();
     clock.count_by(move || started.elapsed());
     let sim_task = tokio::spawn(async move {
@@ -286,6 +290,28 @@ async fn run(
                                 .expire_rolls(&sim_players.lock(), now)
                                 .unwrap_or_default()
                         };
+                        let (doors, ended_matches) = {
+                            let mut parties = sim_parties.lock();
+                            let mut online = sim_players.lock();
+                            if online.battlegrounds.is_idle() {
+                                Default::default()
+                            } else {
+                                let now = tokio::time::Instant::now();
+                                if let Err(error) = online.tick_battlegrounds(&mut parties, patience, now) {
+                                    tracing::warn!("Battlegrounds: {error}");
+                                }
+                                let doors = online.battlegrounds.take_doors();
+                                let inside: std::collections::HashSet<u64> =
+                                    online.instances.values().map(|&(_, copy)| copy).collect();
+                                let ended = online.battlegrounds.take_ended(|copy| inside.contains(&copy));
+                                (doors, ended)
+                            }
+                        };
+                        if !doors.is_empty() || !ended_matches.is_empty() {
+                            let mut npcs = sim_npcs.lock();
+                            npcs.move_doors(&sim_players.lock(), &doors);
+                            ended_matches.into_iter().for_each(|copy| npcs.forget_copy(copy));
+                        }
                         if !ended_copies.is_empty() {
                             let mut npcs = sim_npcs.lock();
                             ended_copies.into_iter().for_each(|copy| npcs.forget_copy(copy));

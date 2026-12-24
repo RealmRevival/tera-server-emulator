@@ -130,6 +130,9 @@ pub async fn dispatch(
             }
             // The offer is gone; the time until the character revives on its own goes on.
             visit.take_resurrection();
+            if visit.in_battleground() {
+                return Ok(Vec::new());
+            }
             Ok(vec![visit.death_window().encode()?])
         }
         opcode::C_REQUEST_ABNORMALITY_TOOLTIP_VALUE => {

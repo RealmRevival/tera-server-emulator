@@ -820,3 +820,11 @@ CREATE TABLE IF NOT EXISTS character_dungeon_run_kills (
     FOREIGN KEY (character_id, continent_id, copy)
         REFERENCES character_dungeon_runs(character_id, continent_id, copy) ON DELETE CASCADE
 );
+-- How often a character has been paid today for a small match against somebody of an account.
+CREATE TABLE IF NOT EXISTS battleground_meetings (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    opponent_account TEXT NOT NULL,
+    day INTEGER NOT NULL,
+    paid INTEGER NOT NULL,
+    PRIMARY KEY (character_id, opponent_account)
+);

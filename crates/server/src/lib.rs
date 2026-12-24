@@ -25,6 +25,8 @@ use handlers::{
     ingame_store, inventory, item_sections, lobby, merchant, quests, services, social, teleports,
     work_objects,
 };
-use state::{actors, duel, followers, guild, matching, online, party, seat, trade, world};
+use state::{
+    actors, battlegrounds, duel, followers, guild, matching, online, party, seat, trade, world,
+};
 
 const NPC_TICK_MS: u64 = 200;

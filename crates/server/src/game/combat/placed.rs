@@ -630,7 +630,8 @@ pub(super) fn touched(
             .map(|(at, facing, _)| (at, facing))
             .collect()
     };
-    touched.extend(duels::opponent_in_areas(visit, reach, xyz, heading));
+    let rivals = rivals::in_reach(visit, reach, xyz, heading).into_iter();
+    touched.extend(rivals.map(|(_, at, facing)| (at, facing)));
     touched
 }
 

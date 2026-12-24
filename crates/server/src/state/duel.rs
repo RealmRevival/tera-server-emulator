@@ -98,10 +98,10 @@ impl Online {
         else {
             return Some("SMT_DUEL_NO_TARGET");
         };
-        if own.duel.is_some() || own.hp <= 0 {
+        if own.duel.is_some() || own.side.is_some() || own.hp <= 0 {
             return Some("SMT_DUEL_ME_BUSY");
         }
-        if other.duel.is_some() || other.hp <= 0 {
+        if other.duel.is_some() || other.side.is_some() || other.hp <= 0 {
             return Some("SMT_DUEL_TARGET_BUSY");
         }
         let distance = (own.x - other.x)

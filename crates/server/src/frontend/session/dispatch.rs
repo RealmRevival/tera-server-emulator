@@ -406,6 +406,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     crate::inventory::initial(ctx.db.clone(), ctx.catalog.clone(), active).await?
                                 }
                                 online::WorkEvent::DuelEnded => active.clear_runemarks()?,
+                                online::WorkEvent::Battleground(call) => {
+                                    // What the match told everybody comes first.
+                                    send_queued(&mut session.out, active).await?;
+                                    crate::handlers::matching::battlegrounds::answer(&ctx, active, call).await?
+                                }
                                 online::WorkEvent::Answers { triggers, perfect, strike_back } => {
                                     // The frames of the hit were queued first here too.
                                     send_queued(&mut session.out, active).await?;

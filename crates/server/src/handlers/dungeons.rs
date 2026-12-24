@@ -189,6 +189,9 @@ pub async fn on_arrival(
         })
         .await?;
     }
+    if let Some(frames) = crate::handlers::matching::battlegrounds::arrive(visit)? {
+        return Ok(frames);
+    }
     let matched = visit.copy_in(zone);
     if matched.is_none() {
         let back = with_database(db.clone(), move |store| {

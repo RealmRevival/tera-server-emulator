@@ -49,7 +49,6 @@ use crate::{
     world::Visit,
 };
 
-mod duels;
 mod edge;
 mod elements;
 mod hits;
@@ -57,6 +56,7 @@ pub(crate) mod loot;
 mod motes;
 mod placed;
 mod revive;
+mod rivals;
 mod runemarks;
 mod skills;
 mod strike_back;
@@ -72,7 +72,9 @@ use loot::*;
 pub(crate) use loot::{loot_item_popup, take_drop};
 use placed::{Place, Placed, Placement};
 use revive::*;
-pub(crate) use revive::{death_window, offer_resurrection, return_and_revive, revival_time};
+pub(crate) use revive::{
+    death_window, offer_resurrection, recover, return_and_revive, revival_time,
+};
 use skills::*;
 pub(crate) use strike_back::strike_back;
 pub(crate) use support::{cleanse, raise_by_scroll, withdraw_resurrection};
