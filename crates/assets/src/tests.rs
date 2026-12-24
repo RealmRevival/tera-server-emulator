@@ -1061,3 +1061,27 @@ fn nobody_is_placed_where_players_arrive() {
     }
     assert!(close.is_empty(), "{close:#?}");
 }
+
+#[test]
+fn every_block_of_the_brawler_can_be_perfect_and_counter_stops_no_player() {
+    let perfect = |template, skill| {
+        let block = crate::perfect_block(template, skill);
+        block.map(|block| (block.window_ms, block.abnormality))
+    };
+    const BRAWLER: u32 = 10_111;
+    for skill in [10_100, 20_101, 20_110, 40_100, 180_130] {
+        assert_eq!(perfect(BRAWLER, skill), Some((500, 10_153_507)), "{skill}");
+    }
+    // Stand Fast I never is, II is for half a second and Onslaught always.
+    let lancer = [20_100, 20_200, 30_100].map(|skill| perfect(10_102, skill));
+    assert_eq!(lancer, [None, Some((500, 0)), Some((0, 0))]);
+    assert_eq!(perfect(10_101, 320_100), Some((500, 100_294)));
+
+    let monsters_only = |skill| crate::blocks_monsters_only(BRAWLER, skill);
+    assert!(monsters_only(20_101) && monsters_only(21_204));
+    assert!(!monsters_only(20_110) && !monsters_only(20_112) && !monsters_only(40_100));
+    assert!(!crate::blocks_monsters_only(10_102, 20_101));
+
+    assert_eq!(crate::strike_back_allowance(3026, 1000), 400.0);
+    assert_eq!(crate::strike_back_allowance(3026, 2), 0.0);
+}

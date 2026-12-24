@@ -198,7 +198,7 @@ impl ReactionGauge {
     }
 }
 
-/// Block stance of a held defence skill (`Property@defence` in the GF skill data).
+/// Block of a held defence skill, or of one that blocks while it strikes.
 #[derive(Clone, Copy, Debug)]
 pub struct BlockStance {
     /// The action that holds the block.
@@ -219,6 +219,10 @@ pub struct BlockStance {
     pub perfect: PerfectStance,
     /// The abnormality a perfect block brings; `0` for none.
     pub perfect_gift: u32,
+    /// The abnormality that lets the skill block, and without which it does not.
+    pub lent_by: Option<u32>,
+    /// It stops no attack of a player.
+    pub monsters_only: bool,
 }
 
 /// When a block is perfect.
@@ -230,7 +234,16 @@ pub enum PerfectStance {
     Always,
 }
 
-/// What blocked hits cost a player: stamina, and the block they ended.
+/// A perfect block close enough to the attacker that its skill may strike back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StrikeBack {
+    /// The action skill ID of the block, and its action.
+    pub blocking: u64,
+    pub action_id: u32,
+    pub attacker: u64,
+}
+
+/// What blocked hits cost a player: stamina, and the Shield Wall they ended.
 #[derive(Clone, Debug, Default)]
 pub struct BlockToll {
     /// The skill that was held, once for each attack it has stopped.
@@ -346,6 +359,7 @@ pub enum WorkEvent {
     Answers {
         triggers: Vec<tera_datacenter::PassiveTrigger>,
         perfect: Option<u32>,
+        strike_back: Option<StrikeBack>,
     },
     /// A blocked hit cost stamina or ended the block: book [`Player::block_toll`].
     BlockedHit,

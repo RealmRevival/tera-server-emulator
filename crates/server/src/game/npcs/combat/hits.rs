@@ -247,6 +247,15 @@ pub(super) fn resolve_attack_hit(
             },
             hurt: damage > 0 || fixed < 0,
             block: None,
+            attacker: block::strikes_back(
+                target_xyz,
+                npc_xyz,
+                tera_assets::strike_back_allowance(
+                    npc.template.key.hunting_zone_id,
+                    npc.template.key.template_id,
+                ),
+            )
+            .then_some(npc_gid),
         };
         let damage = if blocks {
             let blocked = target.block_hit(block::Hit {

@@ -33,6 +33,11 @@ struct World {
 }
 
 async fn world(debuff_ms: u32, connections: usize) -> World {
+    world_with((4, 3019), debuff_ms, connections).await
+}
+
+/// The same with this hunting zone and template as the monster before the Archer.
+async fn world_with((zone, template): (u32, u32), debuff_ms: u32, connections: usize) -> World {
     let mark = |json: String| json.replacen('{', r#"{"Categories":[335],"#, 1);
     let find = |id: u32, power: f32| {
         format!(
@@ -58,7 +63,7 @@ async fn world(debuff_ms: u32, connections: usize) -> World {
         ward,
         slow,
     ];
-    // Neither of them ever leaves its place.
+    // 4:3019 and 10:9821 never leave their place.
     let npc = |zone: u32, template: u32| {
         format!(
             "{zone}\t{template}\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t100\t1\t0\t0\t0\t{}\n",
@@ -86,17 +91,18 @@ async fn world(debuff_ms: u32, connections: usize) -> World {
             "passivities.json",
             // A strike at the weak side, as 16039 has it, and one from behind.
             r#"[{"Id":1,"Type":152,"Method":3,"Value":1.15,"Condition":40,"ConditionValue":2.0},
-                {"Id":2,"Type":152,"Method":3,"Value":1.5,"Condition":24,"ConditionValue":2.0}]"#
+                {"Id":2,"Type":152,"Method":3,"Value":1.5,"Condition":24,"ConditionValue":2.0},
+                {"Id":3,"Type":6,"Method":3,"Value":0.1,"Condition":0}]"#
                 .into(),
         ),
         (
             "npcs.tsv",
-            format!("header\n{}{}", npc(4, 3019), npc(10, 9821)),
+            format!("header\n{}{}", npc(zone, template), npc(10, 9821)),
         ),
         (
             "spawns.tsv",
             format!(
-                "header\n5\t4\t3019\t{}\t{}\t{Z}\n5\t10\t9821\t{}\t{}\t{Z}\n",
+                "header\n5\t{zone}\t{template}\t{}\t{}\t{Z}\n5\t10\t9821\t{}\t{}\t{Z}\n",
                 MONSTER[0],
                 MONSTER[1],
                 MONSTER[0] + 600.0,
@@ -140,6 +146,7 @@ async fn console(client: &mut TestClient, line: &str) {
 struct Seen {
     /// Damage of the hits; a critical one counts as an ordinary one.
     hits: Vec<f64>,
+    critical: Vec<bool>,
     opened: Vec<S_DIRECTION_WEAKNESS_BEGIN>,
     /// The monsters whose weak side has gone.
     closed: Vec<u64>,
@@ -152,6 +159,7 @@ impl Seen {
         match field_u16(packet, 2).unwrap() {
             opcode::S_EACH_SKILL_RESULT => {
                 let hit = S_EACH_SKILL_RESULT::decode(packet).unwrap();
+                self.critical.push(hit.Crit);
                 self.hits
                     .push(hit.Value as f64 / if hit.Crit { 2.0 } else { 1.0 });
             }
@@ -345,5 +353,28 @@ async fn a_weak_side_is_shown_again_after_a_teleport_and_gone_after_a_relog() {
     let kept: Vec<_> = client.abnormalities.iter().map(|it| it.Id).collect();
     assert!(!kept.contains(&BUFF), "{kept:?}");
     drop(client);
+    it.server.await.unwrap();
+}
+
+/// A strike at the weak side counts as one from behind for the critical chance too, which is
+/// five times as high from there with this monster.
+#[tokio::test]
+async fn a_strike_at_the_weak_side_is_critical_as_often_as_one_from_behind() {
+    const ROUNDS: usize = 8;
+    let mut it = world_with((5, 7000), 60_000, 1).await;
+    let client = &mut it.client;
+    // With a tenth of its critical factor the Archer has a chance of about a third in front and
+    // is certain of it from behind.
+    console(client, "/@passive_on 3").await;
+    let (mut in_front, mut weak) = (Vec::new(), Vec::new());
+    for _ in 0..ROUNDS {
+        in_front.extend(from_place(client, ARROW, FRONT).await.critical);
+        let opened = from_place(client, FIND_WEAKNESS, FRONT).await.opened;
+        let place = beside(&opened[0], 0.0);
+        weak.extend(from_place(client, ARROW, place).await.critical);
+    }
+    assert_eq!((in_front.len(), &weak[..]), (ROUNDS, &[true; ROUNDS][..]));
+    assert!(in_front.contains(&false), "{in_front:?}");
+    drop(it.client);
     it.server.await.unwrap();
 }

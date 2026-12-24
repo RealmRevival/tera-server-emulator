@@ -29,6 +29,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Enraged monsters fight with patterns of their own: other attacks, other chances, and some call helpers.
 - Bosses without a pattern of their own, such as Hellen and Kethro, keep the enraged versions of their attacks for their rage.
 - Monsters no longer stand idle while their attacks rest: they strike a plain blow. Dungeons from level 20 to 29 become somewhat harder.
+- Skills that strike while they guard block attacks from the front, above all those of the Brawler: Counter, Ground Pounder, Counterpunch, Rampage and Growing Fury. A block right after the start is perfect, gives Rage and strikes back.
+- A blow that a block can no longer pay for hurts and empties the resource, but the block and the skill that blocks go on.
 
 ## [0.6.0-alpha] - 2026-12-23
 

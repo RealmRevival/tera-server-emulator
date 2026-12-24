@@ -705,6 +705,29 @@ impl RuntimeCatalog {
         total
     }
 
+    /// The passivities that scale the strikes after a perfect block, with their own factor (type
+    /// 252, method 1). Its other form brings an abnormality.
+    pub fn passive_strike_back<'a>(
+        &'a self,
+        passivities: &'a [i32],
+    ) -> impl Iterator<Item = (i32, f64)> + 'a {
+        let known = |&id: &i32| Some((id, self.passivities.get(&id)?));
+        passivities
+            .iter()
+            .filter_map(known)
+            .filter(|(_, effect)| effect.r#type == 252 && effect.method == 1 && effect.value > 0.0)
+            .map(|(id, effect)| (id, effect.value))
+    }
+
+    /// How much longer after its start a block with a skill of `categories` is perfect, in
+    /// milliseconds (type 261).
+    pub fn passive_perfect_block_ms(&self, passivities: &[i32], categories: &[i32]) -> u32 {
+        self.matching(passivities, categories)
+            .filter(|effect| effect.r#type == 261 && effect.method == 2 && effect.value > 0.0)
+            .map(|effect| effect.value as u32)
+            .sum()
+    }
+
     /// Self-abnormalities triggered when a skill with `categories` blocks an attack (type 210).
     pub fn passive_block_abnormalities(
         &self,
@@ -1400,6 +1423,20 @@ mod tests {
         assert_eq!(catalog.passive_max_stamina(&ids), 500);
         near(catalog.passive_block_mp(&ids, &[9]), 0.03);
         near(catalog.passive_block_mp(&ids, &[1]), 0.0);
+        // A longer perfect block, and one that strikes back harder; the other form of the latter
+        // gives an abnormality.
+        for effect in [
+            passive(30, 261, 2, 200.0, 0, Some(2002)),
+            passive(31, 252, 1, 1.0, 25, None),
+            passive(32, 252, 4, 201_820.0, 0, None),
+        ] {
+            catalog.passivities.insert(effect.id, effect);
+        }
+        let blocks = [30, 31, 32];
+        assert_eq!(catalog.passive_perfect_block_ms(&blocks, &[2002]), 200);
+        assert_eq!(catalog.passive_perfect_block_ms(&blocks, &[92_002]), 0);
+        let back: Vec<_> = catalog.passive_strike_back(&blocks).collect();
+        assert_eq!(back, [(31, 1.0)]);
         let given = catalog.passive_block_abnormalities(&ids, &[9]);
         let given: Vec<_> = given.iter().map(|trigger| trigger.abnormality).collect();
         assert_eq!(given, [201_811]);

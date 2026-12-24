@@ -97,6 +97,8 @@ pub struct Struck<'a> {
     pub hurt: bool,
     /// Whether a block that stopped it was perfect.
     pub block: Option<bool>,
+    /// Who struck, unless a perfect block cannot strike back at it.
+    pub attacker: Option<u64>,
 }
 
 /// Whether `trigger` answers a hit on its holder.
@@ -138,9 +140,27 @@ pub fn answers_of(
         .filter(|trigger| answers_blow(trigger, blow, &held))
         .copied()
         .collect();
-    let gift = player.block.map(|stance| stance.perfect_gift);
-    let perfect = gift.filter(|&id| id != 0 && blow.block == Some(true));
-    (!triggers.is_empty() || perfect.is_some()).then_some(WorkEvent::Answers { triggers, perfect })
+    // Each blocked hit counts, also several of one attack.
+    let stance = player.block.filter(|_| blow.block == Some(true));
+    let perfect = stance
+        .map(|stance| stance.perfect_gift)
+        .filter(|&id| id != 0);
+    let blocking = player.action.as_ref().map(|action| action.skill_id);
+    let strike_back =
+        stance
+            .zip(blocking)
+            .zip(blow.attacker)
+            .map(|((stance, blocking), attacker)| crate::online::StrikeBack {
+                blocking,
+                action_id: stance.action_id,
+                attacker,
+            });
+    let answered = !triggers.is_empty() || perfect.is_some() || strike_back.is_some();
+    answered.then_some(WorkEvent::Answers {
+        triggers,
+        perfect,
+        strike_back,
+    })
 }
 
 /// Whether `trigger` answers the reaction its holder has fallen into.

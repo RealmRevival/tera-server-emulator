@@ -49,17 +49,7 @@ pub(super) fn player(
     });
     let cancel = fields(doc, first_child(doc, action, "Cancel")?)?;
     let property = fields(doc, first_child(doc, Some(skill), "Property")?)?;
-    let defence = property
-        .authored_flag("defence")
-        .then(|| -> io::Result<_> {
-            let block = fields(doc, first_child(doc, Some(skill), "Defence")?)?;
-            Ok(crate::combat::SkillDefence {
-                all_direction: block.authored_flag("allDirection"),
-                stamina_drain: stamina_drain(doc, skill)?,
-                ally_zone: ally_zone(doc, skill)?,
-            })
-        })
-        .transpose()?;
+    let defence = defence(doc, skill)?;
     let connect = first_child(doc, Some(skill), "ConnectSkill")?;
     let connect_next_skill_id = attrs.number("connectNextSkill");
     let redirect_skill_id = if kind == "change" {
@@ -621,4 +611,24 @@ fn leads_to(
     linked.sort_unstable();
     linked.dedup();
     Ok(linked)
+}
+
+/// How `skill` blocks: held up like a shield (`Property@defence`), or while it strikes or runs
+/// (`Defence@superArmor`).
+pub(super) fn defence(
+    doc: &Document,
+    skill: Element<'_>,
+) -> io::Result<Option<crate::combat::SkillDefence>> {
+    let property = fields(doc, first_child(doc, Some(skill), "Property")?)?;
+    let block = fields(doc, first_child(doc, Some(skill), "Defence")?)?;
+    let held = property.authored_flag("defence");
+    if !held && !block.authored_flag("superArmor") {
+        return Ok(None);
+    }
+    Ok(Some(crate::combat::SkillDefence {
+        striking: !held,
+        all_direction: block.authored_flag("allDirection"),
+        stamina_drain: stamina_drain(doc, skill)?,
+        ally_zone: ally_zone(doc, skill)?,
+    }))
 }

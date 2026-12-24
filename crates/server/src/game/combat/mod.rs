@@ -58,6 +58,7 @@ mod placed;
 mod revive;
 mod runemarks;
 mod skills;
+mod strike_back;
 mod support;
 mod triggers;
 mod weak_direction;
@@ -72,6 +73,7 @@ use placed::{Place, Placed, Placement};
 use revive::*;
 pub(crate) use revive::{death_window, offer_resurrection, return_and_revive, revival_time};
 use skills::*;
+pub(crate) use strike_back::strike_back;
 pub(crate) use support::{cleanse, raise_by_scroll, withdraw_resurrection};
 
 /// Packed skill IDs carry the skill type in the high nibble above the template ID.
@@ -409,6 +411,8 @@ struct HitSpec {
     reaction: Option<tera_datacenter::AreaReaction>,
     /// Set for a `second_hit` around a struck target; it starts no further one.
     second_hit: bool,
+    /// It answers an attack that a perfect block has stopped.
+    strikes_back: bool,
     /// How many targets this arrow or piercing shell struck before this one, for the rule that
     /// damage falls with their number.
     nth: u32,
@@ -445,6 +449,7 @@ impl HitSpec {
             targeting_id: 0,
             reaction: None,
             second_hit: false,
+            strikes_back: false,
             nth: 0,
             harmless: false,
             exploding: None,

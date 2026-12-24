@@ -329,6 +329,43 @@ fn apply_cast_abnormalities(
     Ok(())
 }
 
+/// The block that `skill` holds up from its start to its end, if it is one that blocks or an
+/// abnormality lets it (effect 283).
+fn block_stance(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    skill: &tera_datacenter::PlayerSkill,
+    action_id: u32,
+) -> Option<crate::online::BlockStance> {
+    let lent_by = match skill.defence {
+        Some(_) => None,
+        None => Some(visit.block_lender(&skill.categories)?),
+    };
+    let defence = skill.defence.unwrap_or_default();
+    let (template_id, skill_id) = (skill.template_id, skill.skill_id);
+    let perfect = tera_assets::perfect_block(template_id, skill_id);
+    let longer = catalog.passive_perfect_block_ms(&visit.active_passivity_ids(), &skill.categories);
+    Some(crate::online::BlockStance {
+        action_id,
+        all_direction: defence.all_direction,
+        succeeded: false,
+        zone: defence.ally_zone,
+        wall: tera_assets::shield_wall(template_id, skill_id),
+        stamina: 0,
+        max_stamina: 0,
+        perfect: match perfect {
+            None => PerfectStance::Never,
+            Some(PerfectBlock { window_ms: 0, .. }) => PerfectStance::Always,
+            Some(PerfectBlock { window_ms, .. }) => PerfectStance::Until(
+                Instant::now() + Duration::from_millis(u64::from(window_ms + longer)),
+            ),
+        },
+        perfect_gift: perfect.map_or(0, |block| block.abnormality),
+        lent_by,
+        monsters_only: tera_assets::blocks_monsters_only(template_id, skill_id),
+    })
+}
+
 /// Builds the filtered list of authored impacts (with scaled delays and per-area reach) and
 /// returns `(base_mult, impacts)`.
 fn build_cast_impacts(
@@ -1134,7 +1171,10 @@ pub(in crate::game::combat) async fn play_skill(
         visit.combat.fired_locks.action_id = action_id;
     }
     visit.combat.locked_targets.clear();
-    let block = skill_info.as_ref().and_then(|skill| skill.defence);
+    let block = skill_info
+        .as_ref()
+        .and_then(|skill| skill.defence)
+        .filter(|block| !block.striking);
     let first_delay = if cast.held_input && block.is_some() {
         // A block lasts until it is released or its stamina runs out; the hour is only a cap.
         HELD_BLOCK_LIMIT_MS
@@ -1188,29 +1228,10 @@ pub(in crate::game::combat) async fn play_skill(
                 }
             }),
     );
-    visit.set_block_stance(
-        skill_info
-            .as_ref()
-            .and_then(|skill| skill.defence)
-            .map(|defence| crate::online::BlockStance {
-                action_id,
-                all_direction: defence.all_direction,
-                succeeded: false,
-                zone: defence.ally_zone,
-                wall: tera_assets::shield_wall(template_id, player_skill_id),
-                stamina: 0,
-                max_stamina: 0,
-                perfect: match tera_assets::perfect_block(template_id, player_skill_id) {
-                    None => PerfectStance::Never,
-                    Some(PerfectBlock { window_ms: 0, .. }) => PerfectStance::Always,
-                    Some(PerfectBlock { window_ms, .. }) => PerfectStance::Until(
-                        Instant::now() + Duration::from_millis(u64::from(window_ms)),
-                    ),
-                },
-                perfect_gift: tera_assets::perfect_block(template_id, player_skill_id)
-                    .map_or(0, |block| block.abnormality),
-            }),
-    );
+    let stance = skill_info
+        .as_ref()
+        .and_then(|skill| block_stance(&catalog, visit, skill, action_id));
+    visit.set_block_stance(stance);
     let action_length: u64 = stage_durations
         .iter()
         .map(|&duration| duration.max(0) as u64)
