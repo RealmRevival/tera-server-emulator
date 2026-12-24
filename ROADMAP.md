@@ -74,6 +74,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Reputation shops on desktop: the dressing room, both windows of Highwatch, a second purchase, the button of the request window.
 - [ ] Gathering on desktop: the nodes in the world, the bar, the points, two players at one node. Then proficiency, the buff after a pick, kits, and items that restore points.
 - [ ] Crafting on desktop: a design, a series, an additive, walking away. Then the proficiency tests for grades 1 and 2 (they need fishing for two professions) and extraction.
+- [ ] Ways to enchantment scrolls, which work but nobody can get: into dungeon 3035 ("Velik's Call", for characters that begin at a high level) and to the quests 55120 to 55131. Then the bar and the result on desktop.
 - [ ] Cubes on desktop: buy a Warlord cube, put five pieces of jewellery in, watch the result, and close the window halfway; the window of a noctenium refiner. Then the chances of the 24 cubes with several lists (`docs/STATUS.md`).
 - [ ] Boxes on desktop: the window with one and with several boxes, a full bag, a box without a window. Boxes without known chances (21 of quests, two others) and boxes with a choice stay shut; rare finds are not announced yet.
 - [ ] What nothing can use yet and shops hold back: dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).

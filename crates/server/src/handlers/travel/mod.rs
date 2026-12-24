@@ -225,6 +225,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         fusion,
         gear,
         cube,
+        scroll,
         travel: _,
         pegasus_map: _,
         merchant: _,
@@ -271,6 +272,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
             cube.as_ref().map_or(0, |open| open.kind),
             cube.map(|open| open.id),
         ),
+        (crate::handlers::enchant_scrolls::CONTRACT, scroll),
     ] {
         if let Some(id) = open {
             frames.push(enchanting::cancelled(visit, kind, id)?);
