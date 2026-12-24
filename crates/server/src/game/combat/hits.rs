@@ -1236,7 +1236,8 @@ pub(super) async fn resolve_skill_hits(
             }
         }
     }
-    if !struck_npcs.is_empty() {
+    // The journal is in the database, which may be busy: no hit waits for it without need.
+    if !struck_npcs.is_empty() && catalog.asks_to_hit_with(raw_skill_id) {
         frames.extend(
             crate::quests::credit_objectives(db.clone(), catalog.clone(), visit, move |_, task| {
                 struck_npcs

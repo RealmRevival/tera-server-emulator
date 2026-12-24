@@ -295,6 +295,8 @@ pub struct RuntimeCatalog {
     reputations: Vec<Reputation>,
     /// See [`RuntimeCatalog::open_requests`], by place; worked out on first use.
     open_requests: std::sync::OnceLock<Vec<usize>>,
+    /// The skills that tasks ask to hit somebody with.
+    skills_to_hit_with: std::sync::OnceLock<std::collections::HashSet<u32>>,
     /// See [`RuntimeCatalog::requested_kills`].
     requested_kills: std::sync::OnceLock<HashMap<QuestNpc, u32>>,
     /// See [`RuntimeCatalog::offered_dungeons`], by place; worked out on first use.

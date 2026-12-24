@@ -155,6 +155,53 @@ async fn everybody_struck_first_starts_a_second_hit() {
 }
 
 #[tokio::test]
+async fn a_hit_does_not_wait_for_the_database() {
+    let skill = r#"[{"TemplateId":10101,"SkillId":31130,"AttackRange":100.0,
+        "StageDurationsMs":[600],"TotalAtk":10.0,"Impacts":[
+        {"DelayMs":100,"Power":10.0,"TargetingId":1,
+         "Areas":[{"Radius":120.0,"MaxTargets":20,"Atk":1.0}]}]}]"#;
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    std::fs::write(
+        temp.path().join("npcs.tsv"),
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         38\t34\t300930\t70\t900000000\t1.0\t0\tTarget\n",
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("spawns.tsv"),
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         5\t38\t34\t16320.0\t1253.0\t-4410.0\n",
+    )
+    .unwrap();
+    std::fs::write(temp.path().join("player_skills.json"), skill).unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    client.receive::<S_SPAWN_NPC>().await;
+    // What the entry still writes is done.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Somebody else's work keeps the database busy until the hit has arrived.
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (hold, held) = std::sync::mpsc::channel();
+    let busy = std::thread::spawn(move || {
+        let _store = db.lock();
+        hold.send(()).unwrap();
+        released
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the hit waited for the database");
+    });
+    held.recv().unwrap();
+    client.send(cast(31_130)).await;
+    let frames = until::<S_EACH_SKILL_RESULT>(&mut client).await;
+    assert!(decoded::<S_EACH_SKILL_RESULT>(&frames)[0].Value > 0);
+    release.send(()).ok();
+    busy.join().unwrap();
+    drop(client);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn a_cut_does_not_stop_a_second_hit_that_comes_later() {
     // One-Inch Punch: the other 80% come half a second after the strike.
     let punch = r#"[

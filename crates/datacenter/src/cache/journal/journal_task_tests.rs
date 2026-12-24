@@ -369,6 +369,21 @@ fn quests_open_and_begin_by_their_conditions() {
     assert!(!begins(&format!(r#"{itself}"Festival":true,"#), 1));
 }
 
+#[test]
+fn the_catalog_knows_which_skills_tasks_ask_to_hit_with() {
+    let directory = tempfile::tempdir().unwrap();
+    // The second task asks to learn a skill, not to hit with it.
+    let quests = r#"[{"QuestId":1,"IsMission":false,"Tasks":[
+        {"Id":1,"Kind":20,"Objectives":[
+            {"Targets":[{"HuntingZoneId":2,"TemplateId":7}],"SkillId":500,"RequiredCount":1},
+            {"SkillId":501,"RequiredCount":3}]},
+        {"Id":2,"Kind":15,"Objectives":[{"SkillId":502,"RequiredCount":1}]}]}]"#;
+    std::fs::write(directory.path().join("quests.json"), quests).unwrap();
+    let catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+    let asked = [500, 501, 502, 0].map(|skill| catalog.asks_to_hit_with(skill));
+    assert_eq!(asked, [true, true, false, false]);
+}
+
 /// A quest that begins by itself waits for a giver in the open world, but for the two listed.
 #[test]
 fn two_quests_begin_by_themselves_beside_their_giver() {
