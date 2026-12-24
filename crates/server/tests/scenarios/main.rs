@@ -74,6 +74,7 @@ mod healing;
 mod held_monsters;
 mod inventory;
 mod journal;
+mod journeys;
 mod kill_shares;
 mod kit;
 mod landing;
