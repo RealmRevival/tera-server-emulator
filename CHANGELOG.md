@@ -15,12 +15,18 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Guards, travellers, workers and animals fill towns and roads: about 2,300 people who stood nowhere before.
 - Towns are inhabited: over 700 merchants, bankers, brokers, trainers and travel guides stand where they belong, and every large map sells potions.
 
+### Changed
+- 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
+
 ### Fixed
 - Trainers open the window for learning skills.
 - Find Weakness of the Archer shows the weak side of a monster, and a charged arrow or Thunderbolt from there strikes harder.
 - Kaia's Soul, Mahtnan and Frost Flower gear counts with its real strength for the item level. The gear from the level 65 quest "The Well-meaning Barakas" now opens dungeons and Vanguard requests.
 - Hits no longer arrive late while the server is busy saving.
 - Villagers with nothing to say no longer open an empty window, and untranslated names are no longer shown.
+- Enraged monsters fight with patterns of their own: other attacks, other chances, and some call helpers.
+- Bosses without a pattern of their own, such as Hellen and Kethro, keep the enraged versions of their attacks for their rage.
+- Monsters no longer stand idle while their attacks rest: they strike a plain blow. Dungeons from level 20 to 29 become somewhat harder.
 
 ## [0.6.0-alpha] - 2026-12-23
 

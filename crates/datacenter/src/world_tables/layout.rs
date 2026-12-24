@@ -69,6 +69,14 @@ const TABLES: &[(&str, &str)] = &[
         "npc/combat_ai/phase_triggers.tsv",
     ),
     (
+        "npcCombatAi_profiles_phases_rage_triggers",
+        "npc/combat_ai/rage_triggers.tsv",
+    ),
+    (
+        "npcCombatAi_profiles_phases_rage_works",
+        "npc/combat_ai/rage_works.tsv",
+    ),
+    (
         "npcCombatAi_profiles_phases_works",
         "npc/combat_ai/phase_works.tsv",
     ),

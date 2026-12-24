@@ -483,13 +483,45 @@ fn a_repeated_gift_comes_until_its_time_is_over() {
     assert_eq!(ms(200, 0), [100, 300, 500, 700]);
 }
 
+fn blow(skill_id: u32) -> tera_datacenter::NpcAttackSkill {
+    let text = format!(r#"{{"SkillId":{skill_id},"TotalAtk":10.0,"DurationMs":1000}}"#);
+    serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn an_npc_without_ai_keeps_the_enraged_versions_of_its_attacks_for_its_rage() {
+    let mut pack = Pack::new();
+    let npc = pack.npc(1);
+    let mut picked = |skills: &[u32], harmless: u32, enraged: bool| {
+        npc.attack_skills = skills.iter().map(|&id| blow(id)).collect();
+        for skill in &mut npc.attack_skills {
+            skill.motion_only = skill.skill_id == harmless;
+        }
+        npc.enraged_until = enraged.then(|| Instant::now() + Duration::from_secs(60));
+        let turns = (0..8).filter_map(|turn| {
+            npc.attacks_started = turn;
+            Some(npc.select_attack(20.0, 150.0, None)?.skill_id)
+        });
+        turns.collect::<std::collections::BTreeSet<_>>()
+    };
+    // 1102 has no enraged version, 2105 is the version of nothing, and 3101 is another attack.
+    let all = [1101, 1102, 2101, 2105, 3101];
+    assert_eq!(picked(&all, 0, false), [1101, 1102, 2105, 3101].into());
+    assert_eq!(picked(&all, 0, true), [1102, 2101, 2105, 3101].into());
+    // Only one of the two hurts. The enraged blow of a roar still waits for the rage, and a
+    // blow whose enraged version is a roar stays.
+    let pair = [1101, 1103, 2103];
+    assert_eq!(picked(&pair, 1103, false), [1101].into());
+    assert_eq!(picked(&pair, 1103, true), [1101, 2103].into());
+    assert_eq!(picked(&pair, 2103, true), [1101, 1103].into());
+}
+
 #[test]
 fn an_npc_without_ai_blows_itself_up_only_if_it_has_nothing_else() {
     let mut pack = Pack::new();
     let catalog = pack.catalog.clone();
     let skill = |skill_id: u32, gifts: Vec<NpcGift>| {
-        let text = format!(r#"{{"SkillId":{skill_id},"TotalAtk":10.0,"DurationMs":1000}}"#);
-        let mut skill: tera_datacenter::NpcAttackSkill = serde_json::from_str(&text).unwrap();
+        let mut skill = blow(skill_id);
         skill.gifts = gifts;
         skill
     };

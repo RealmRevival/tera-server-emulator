@@ -573,6 +573,12 @@ impl NpcRegistry {
     }
 }
 
+/// The number of the enraged version of an NPC's attack, if it has one: 1,000 more. Inferred
+/// from the authored AIs, which play 99 of 100 such skills in rage only.
+fn enraged_version(skill_id: u32) -> Option<u32> {
+    (1_001..2_000).contains(&skill_id).then(|| skill_id + 1_000)
+}
+
 impl SpawnedNpc {
     /// Whether it has arrows for its enemies.
     pub(super) fn shoots(&self) -> bool {
@@ -665,11 +671,26 @@ impl SpawnedNpc {
                 skill.deals_damage() && !ends_fight(skill, target_max_hp, self.max_hp)
             })
         };
+        // Skill 2xxx is what an enraged NPC plays instead of its skill 1xxx.
+        let enraged = self.is_enraged(Instant::now());
+        let of_its_mood = || {
+            damaging().filter(|skill| {
+                if enraged {
+                    let version = enraged_version(skill.skill_id);
+                    !damaging().any(|other| Some(other.skill_id) == version)
+                } else {
+                    let is_version = |other: &NpcAttackSkill| {
+                        enraged_version(other.skill_id) == Some(skill.skill_id)
+                    };
+                    !self.attack_skills.iter().any(is_version)
+                }
+            })
+        };
         let last = |skill: &NpcAttackSkill| {
             skill.is_inescapable() || self.suicides.contains(&skill.skill_id)
         };
-        let spared = damaging().any(|skill| !last(skill));
-        let attacks = || damaging().filter(move |skill| !(spared && last(skill)));
+        let spared = of_its_mood().any(|skill| !last(skill));
+        let attacks = || of_its_mood().filter(move |skill| !(spared && last(skill)));
         let in_range: Vec<&NpcAttackSkill> = attacks()
             .filter(|skill| {
                 skill.attack_range <= 0.0 || distance <= skill.attack_range.max(attack_range)

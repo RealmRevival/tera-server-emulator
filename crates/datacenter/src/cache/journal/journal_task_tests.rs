@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use std::collections::BTreeSet;
+
 use super::*;
 
 fn quest(json: &str) -> JournalQuest {
@@ -650,4 +652,43 @@ fn gf_quests_stay_at_the_tasks_outside_their_dungeons() {
         .flat_map(|&(quest, tasks)| tasks.iter().map(move |&task| (quest, task)))
         .collect();
     assert_eq!(stays, expected);
+}
+
+/// The elite monsters the main story asks for and the bosses that end a dungeon fight with their
+/// own patterns. Without any they would go through all their attacks in turn.
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn gf_bosses_of_the_story_and_of_dungeons_have_their_own_patterns() {
+    let mut catalog = RuntimeCatalog::load(&gf_catalog()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let missions = catalog.quests.values().filter(|quest| quest.is_mission);
+    let hunted = missions
+        .flat_map(|quest| &quest.tasks)
+        .filter(|task| task.kind() == TaskKind::Kill)
+        .flat_map(|task| &task.objectives)
+        .flat_map(|goal| goal.targets.iter().copied());
+    let last = tera_assets::dungeon_clears().iter().map(|clear| QuestNpc {
+        hunting_zone_id: clear.hunting_zone_id,
+        template_id: clear.template_id,
+    });
+    let without: BTreeSet<_> = hunted
+        .chain(last)
+        .filter(|&npc| {
+            catalog.combat.npc(npc).is_some_and(|npc| npc.elite)
+                && !catalog.combat.npc_attack_skills(npc).is_empty()
+                && catalog.combat.npc_ai(npc, 0).flatten().is_none()
+        })
+        .map(|npc| (npc.hunting_zone_id, npc.template_id))
+        .collect();
+    // The skills Harnovog (783, 983, 3018) and Massive Ghilliedhu (451) would choose from are not in
+    // the data, and the two of 3012 are stones.
+    let known = [
+        (451, 501),
+        (783, 3000),
+        (983, 3000),
+        (3012, 6001),
+        (3012, 6002),
+        (3018, 3000),
+    ];
+    assert_eq!(without, BTreeSet::from(known));
 }
