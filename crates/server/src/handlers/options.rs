@@ -116,6 +116,12 @@ pub async fn dispatch(
             let request = C_RANDOM_OPTION_CHANGE_USE_TOKEN::decode(packet)?;
             tokens::r#use(db, catalog, visit, request).await.map(Some)
         }
+        opcode::C_RANDOM_OPTION_CHANGE_RESET => {
+            let request = C_RANDOM_OPTION_CHANGE_RESET::decode(packet)?;
+            tokens::take_back(db, catalog, visit, request.ContractId)
+                .await
+                .map(Some)
+        }
         opcode::C_CHANGE_ITEM_PASSIVE_LIST => {
             let request = C_CHANGE_ITEM_PASSIVE_LIST::decode(packet)?;
             // The request names no contract. It ends the open one, whatever comes of it.
@@ -263,6 +269,7 @@ async fn choose(
             template: item.template,
             options,
             costs: &[(&costs.materials, changed * costs.materials_per_line)],
+            returnable: false,
         };
         store
             .change_options(owner, &change)

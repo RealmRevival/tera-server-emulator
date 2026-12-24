@@ -872,6 +872,22 @@ packet S_RANDOM_OPTION_CHANGE_USE_TOKEN {
     uint64 DbId;
 }
 
+# The options from before the last draw. The client offers to take that draw back while it can be.
+packet S_RANDOM_OPTION_CHANGE_VIEW_REVERT_INFO {
+    array<ItemPassivityEntry> Options;
+    uint64 DbId;
+    bool Possible;
+}
+
+# Takes the last draw back.
+packet C_RANDOM_OPTION_CHANGE_RESET {
+    int32 ContractId;
+}
+
+packet S_RANDOM_OPTION_CHANGE_RESET {
+    bool Success;
+}
+
 # A token turns a piece of gear into another one, contract 85. Both are instances in the bag.
 packet C_REQUEST_EQUIPMENT_INHERITANCE {
     int32 ContractId;

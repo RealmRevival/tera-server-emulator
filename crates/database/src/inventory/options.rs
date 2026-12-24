@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Changing the options of an item in the bag, for what it costs.
 
-use rusqlite::{Error, Result, TransactionBehavior, params};
+use rusqlite::{Connection, Error, OptionalExtension, Result, TransactionBehavior, params};
 
 use super::{
     Container, Item,
@@ -20,6 +20,36 @@ pub struct OptionChange<'a> {
     pub options: [Vec<i32>; 2],
     /// Each an amount to take from the bag, of any of the kinds.
     pub costs: &'a [(&'a [u32], u32)],
+    /// The change can be taken back once.
+    pub returnable: bool,
+}
+
+/// What a piece of gear is: its kind and both sets of options.
+pub type Drawn = (u32, [Vec<i32>; 2]);
+
+fn listed(options: &[Vec<i32>; 2]) -> String {
+    let list = |set: &Vec<i32>| set.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
+    options.each_ref().map(list).join(";")
+}
+
+fn read_list(text: &str) -> [Vec<i32>; 2] {
+    let mut sets = text.split(';');
+    [(); 2].map(|()| {
+        let set = sets.next().unwrap_or_default().split(',');
+        set.filter_map(|id| id.parse().ok()).collect()
+    })
+}
+
+/// What `item` was before its last draw, if it still is what that made of it.
+fn before_draw(connection: &Connection, item: &Item) -> Result<Option<Drawn>> {
+    let now = (item.template, listed(&item.state.options));
+    let row = connection.query_row(
+        "SELECT old_item,old_options FROM item_last_draws
+         WHERE instance=?1 AND new_item=?2 AND new_options=?3",
+        params![item.db_id, now.0, now.1],
+        |row| Ok((row.get(0)?, read_list(&row.get::<_, String>(1)?))),
+    );
+    row.optional()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,8 +97,62 @@ impl Store {
         };
         state.traits.unidentified = 0;
         write(&tx, item.db_id, &state)?;
+        // A draw takes the place of the one before it, and any other change settles that.
+        tx.execute(
+            "DELETE FROM item_last_draws WHERE instance=?1",
+            [item.db_id],
+        )?;
+        if change.returnable {
+            tx.execute(
+                "INSERT INTO item_last_draws(instance,old_item,old_options,new_item,new_options)
+                 VALUES (?1,?2,?3,?4,?5)",
+                params![
+                    item.db_id,
+                    item.template,
+                    listed(&item.state.options),
+                    change.template,
+                    listed(&change.options)
+                ],
+            )?;
+        }
         tx.commit()?;
         Ok(OptionOutcome::Changed)
+    }
+
+    /// What the item `id` of `owner` becomes when its last draw is taken back; `None` when there
+    /// is none, or something else has changed it since.
+    pub fn draw_to_take_back(&self, owner: i32, id: i64) -> Result<Option<Drawn>> {
+        match read_item(&self.connection, owner, id)? {
+            Some(item) => before_draw(&self.connection, &item),
+            None => Ok(None),
+        }
+    }
+
+    /// Takes the last draw of the item `id` in the bag back, once. Tokens and locks stay spent.
+    pub fn take_back_draw(&mut self, owner: i32, id: i64) -> Result<Option<Drawn>> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let item = read_item(&tx, owner, id)?;
+        let in_bag = |item: &Item| item.position.container == Container::Inventory;
+        let Some(item) = item.filter(in_bag) else {
+            return Ok(None);
+        };
+        let Some((old, options)) = before_draw(&tx, &item)? else {
+            return Ok(None);
+        };
+        tx.execute(
+            "UPDATE inventory_items SET item_id=?2 WHERE db_id=?1",
+            params![id, old],
+        )?;
+        let state = ItemState {
+            options: options.clone(),
+            ..item.state
+        };
+        write(&tx, id, &state)?;
+        tx.execute("DELETE FROM item_last_draws WHERE instance=?1", [id])?;
+        tx.commit()?;
+        Ok(Some((old, options)))
     }
 }
 
@@ -160,6 +244,7 @@ mod tests {
             template: 11,
             options: [vec![1, 2], vec![3, 4]],
             costs,
+            returnable: false,
         };
         // Four scrolls of either kind, and then one that is missing: nothing is taken.
         let short: &[(&[u32], u32)] = &[(&[20, 21], 4), (&[22], 1)];
@@ -179,6 +264,85 @@ mod tests {
         // The same request again was worked out for an item that is no more.
         let outcome = db.change_options(1, &change(&sword, &[])).unwrap();
         assert_eq!(outcome, OptionOutcome::BadItem);
+    }
+
+    #[test]
+    fn a_draw_is_taken_back_once_unless_something_else_happened() {
+        let (mut db, sword) = store();
+        let old = [vec![5, 6], vec![7]];
+        let known = ItemState {
+            options: old.clone(),
+            ..Default::default()
+        };
+        assert!(db.set_item_state(1, sword.db_id, &known).unwrap());
+        let id = sword.db_id;
+        let draw = |db: &mut Store, returnable| {
+            let item = db.item(1, id).unwrap().unwrap();
+            let change = OptionChange {
+                item: &item,
+                template: 11,
+                options: [vec![1, 2], vec![]],
+                costs: &[(&[20, 21], 1)],
+                returnable,
+            };
+            assert_eq!(db.change_options(1, &change), Ok(OptionOutcome::Changed));
+        };
+        let of = |db: &Store| {
+            let item = db.item(1, id).unwrap().unwrap();
+            (item.template, item.state.options, item.enchant)
+        };
+        draw(&mut db, true);
+        assert_eq!(db.draw_to_take_back(1, id), Ok(Some((SWORD, old.clone()))));
+        // Nobody else, and only once; the scroll stays spent.
+        assert_eq!(db.take_back_draw(2, id), Ok(None));
+        assert_eq!(db.take_back_draw(1, id), Ok(Some((SWORD, old.clone()))));
+        assert_eq!(of(&db), (SWORD, old.clone(), 3));
+        assert_eq!(db.take_back_draw(1, id), Ok(None));
+        assert_eq!(bag(&db), [(SWORD, 1), (20, 1), (21, 3)]);
+
+        // Worn and taken off it stays, but the bank, a trade and any other change settle it.
+        let settled = [
+            (
+                "UPDATE inventory_items SET container=14,slot=1 WHERE db_id=?1",
+                true,
+            ),
+            (
+                "UPDATE inventory_items SET container=100,slot=0 WHERE db_id=?1",
+                false,
+            ),
+            (
+                "UPDATE inventory_items SET character_id=0 WHERE db_id=?1",
+                false,
+            ),
+            (
+                "UPDATE item_options SET passivity=9 WHERE instance=?1 AND line=0",
+                false,
+            ),
+            (
+                "UPDATE inventory_items SET item_id=12 WHERE db_id=?1",
+                false,
+            ),
+        ];
+        for (sql, stays) in settled {
+            db.connection
+                .execute("UPDATE inventory_items SET item_id=10 WHERE db_id=?1", [id])
+                .unwrap();
+            assert!(db.set_item_state(1, id, &known).unwrap());
+            draw(&mut db, true);
+            db.connection.execute(sql, [id]).unwrap();
+            db.connection
+                .execute(
+                    "UPDATE inventory_items SET character_id=1,container=0,slot=0 WHERE db_id=?1",
+                    [id],
+                )
+                .unwrap();
+            assert_eq!(db.take_back_draw(1, id).unwrap().is_some(), stays, "{sql}");
+            db.grant_loot(1, 20, 1, 0).unwrap().unwrap();
+        }
+        // A choice of the player is no draw, and settles the one before it.
+        draw(&mut db, true);
+        draw(&mut db, false);
+        assert_eq!(db.take_back_draw(1, id), Ok(None));
     }
 
     #[test]
@@ -250,6 +414,7 @@ mod tests {
                 template: SWORD,
                 options: [vec![1], vec![2]],
                 costs: &[(&[20], 1)],
+                returnable: false,
             };
             let outcome = db.change_options(1, &change).unwrap();
             assert_eq!(outcome, OptionOutcome::BadItem, "{sql}");
