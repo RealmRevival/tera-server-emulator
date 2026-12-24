@@ -115,6 +115,22 @@ pub(super) async fn run(
                 Outcome::fail(format!("Territory {territory} has no event spawns."))
             })
         }
+        "startfieldevent" | "endfieldevent" => {
+            let mission = (int(args, 0) as i32, int(args, 1) as i32);
+            let start = name == "startfieldevent";
+            let found = {
+                let mut npcs = ctx.npcs.lock();
+                let mut online = ctx.players.lock();
+                npcs.gm_mission(&mut online, &ctx.catalog, mission, start)
+            };
+            let (map, id) = mission;
+            Ok(if found {
+                let what = if start { "runs from now on" } else { "is over" };
+                Outcome::done(format!("Mission {id} of map {map} {what}."), Vec::new())
+            } else {
+                Outcome::fail(format!("Map {map} has no mission {id}."))
+            })
+        }
         _ => Ok(Outcome::unhandled()),
     }
 }

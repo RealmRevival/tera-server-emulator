@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Guardian Legion missions ("field events" in packet names), their points and rewards.
+# Layouts: GF 115.02 client readers and writers.
+
+# 4 bytes: the map was opened.
+packet C_REQUEST_ONGOING_FIELD_EVENT_LIST {
+}
+
+# 22 bytes and the text. The client turns Seconds into the time left. Inferred: Progress.
+struct OngoingMissionEntry {
+    string State;
+    int32 Map;
+    int32 Mission;
+    int32 Seconds;
+    int32 Progress = 0;
+}
+
+packet S_ONGOING_FIELD_EVENT_LIST {
+    array<OngoingMissionEntry> Missions;
+}
+
+# 20 bytes: go to a mission from the map.
+packet C_TRY_TELEPORT_FIELD_EVENT {
+    stamp Stamp;
+    int32 Map;
+    int32 Mission;
+}
+
+# 4 bytes: the client has seen nobody at the keyboard for the time its data allows.
+packet C_FIELD_EVENT_BAN {
+}
+
+struct MissionGuideEntry {
+    int32 Guide;
+}
+
+# 20 bytes and the guides that are shown. Kind is the type of the mission in the client's data.
+packet S_FIELD_EVENT_ON_ENTER {
+    array<MissionGuideEntry> Guides;
+    int32 Kind = 0;
+    int32 Map;
+    int32 Mission;
+}
+
+# 4 bytes.
+packet S_FIELD_EVENT_ON_LEAVE {
+}
+
+# 12 bytes and the guides. Change: 1 shows them, 2 takes them away, 3 marks them as done.
+packet S_FIELD_EVENT_GUIDE {
+    array<MissionGuideEntry> Guides;
+    int32 Change;
+}
+
+# 12 bytes: the client shows Done / Whole in percent.
+packet S_FIELD_EVENT_PROGRESS_INFO {
+    int32 Done;
+    int32 Whole = 1000;
+}
+
+# 12 bytes. The client reads only the seconds that are left.
+packet S_FIELD_EVENT_PROGRESS_TIMER {
+    int32 Unk1 = 0;
+    int32 Seconds;
+}
+
+# 8 bytes: a line of the dialogue sheet with its picture.
+packet S_EVENT_DIALOG {
+    int32 Dialog;
+}
+
+# 4 bytes: claim the next reward.
+packet C_REQUEST_FIELD_POINT_REWARD {
+}
+
+# 20 bytes. Points toward the next reward and what it costs, the last claimed reward of today (-1
+# for none), and how many the points have reached.
+packet S_FIELD_POINT_INFO {
+    int32 Points;
+    int32 Cost;
+    int32 Claimed;
+    int32 Reached;
+}
+
+# 28 bytes. List: 0 for the ordinary list, others are extra. Kind: 0 an item, 2 reputation.
+struct MissionRewardEntry {
+    int32 List = 0;
+    int32 Kind;
+    int32 Item = 0;
+    int32 Reputation = 0;
+    int64 Amount;
+}
+
+# 12 bytes and the goods. The client shows the reward Times times in a row.
+struct MissionRewardsEntry {
+    array<MissionRewardEntry> Goods;
+    int32 Times;
+}
+
+packet S_FIELD_POINT_REWARD_INFO_LIST {
+    array<MissionRewardsEntry> Rewards;
+}

@@ -358,6 +358,32 @@ pub fn dungeon_clears() -> &'static [DungeonClear] {
     })
 }
 
+/// A part of the reward for points of Guardian Legion missions
+/// (`services/guardian_rewards.tsv`): an item or points of a reputation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuardianRewardPart {
+    pub min_level: i32,
+    pub max_level: i32,
+    /// The item and its amount.
+    pub item: Option<(u32, u32)>,
+    /// The reputation and its points.
+    pub reputation: Option<(i32, i32)>,
+}
+
+pub fn guardian_rewards() -> &'static [GuardianRewardPart] {
+    static TABLE: OnceLock<Vec<GuardianRewardPart>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::GUARDIAN_REWARDS)
+            .map(|row| GuardianRewardPart {
+                min_level: row.get(0),
+                max_level: row.get(1),
+                item: (row.text(2) != "-").then(|| (row.get(2), row.get(3))),
+                reputation: (row.text(4) != "-").then(|| (row.get(4), row.get(5))),
+            })
+            .collect()
+    })
+}
+
 /// The clear condition of `continent_id` that kills of the NPC meet, if any.
 pub fn dungeon_clear(
     continent_id: i32,

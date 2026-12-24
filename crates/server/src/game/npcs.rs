@@ -42,6 +42,8 @@ pub use gm::GmNpcAction;
 pub use player_summons::SummonRequest;
 mod loot;
 pub(crate) use loot::roll_loot_bags;
+mod missions;
+pub use missions::MissionRefusal;
 mod movement;
 mod perception;
 mod player_summons;
@@ -363,6 +365,12 @@ pub struct SpawnedNpc {
     recovers_at: Option<Instant>,
     /// Where the target was at the last step toward it.
     chased: Option<[f32; 3]>,
+    /// The Guardian Legion mission whose scene it belongs to.
+    mission: Option<usize>,
+    /// It does nothing but what the steps of its scene tell it.
+    on_orders: bool,
+    /// The skill it has been told to use now.
+    ordered: Option<u32>,
 }
 
 impl SpawnedNpc {
@@ -699,6 +707,7 @@ pub struct NpcRegistry {
     catalog: Option<Arc<RuntimeCatalog>>,
     events: events::EventRuntime,
     geo: geo::GeoRuntime,
+    missions: missions::Missions,
     npc_hits: Vec<fights::PendingNpcHit>,
     /// Projectiles that leave their NPCs now, and those that have.
     launched: Vec<combat::Launched>,

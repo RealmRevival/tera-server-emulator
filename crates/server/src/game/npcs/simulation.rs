@@ -276,6 +276,34 @@ impl NpcRegistry {
             if npc.active_attack.is_none() && (npc.effects.held || npc.effects.frightened) {
                 continue;
             }
+            if npc.on_orders {
+                if npc.ordered.is_some() {
+                    // The next order cuts what is left of the last skill.
+                    npc.drop_attack();
+                    let near = by_space.get(&npc.space).into_iter().flatten();
+                    let near = near.map(|&(id, xyz)| (id, xyz, dist_sq_2d(xyz, npc.xyz)));
+                    if let Some((player, xyz, distance)) = near.min_by(|a, b| a.2.total_cmp(&b.2)) {
+                        npc.start_attack(
+                            (&online, &npc_index, catalog.as_deref()),
+                            now,
+                            (player, None, xyz),
+                            (distance.sqrt(), 0.0),
+                            (next_action_id, impact_deadlines),
+                            fallback_usage,
+                        );
+                    }
+                } else {
+                    npc.advance_attack(
+                        &mut online,
+                        now,
+                        impact_deadlines.is_some(),
+                        next_hit_id,
+                        (&npc_index, npc_hits, recoils, launched),
+                        (catalog.as_deref(), timing),
+                    );
+                }
+                continue;
+            }
             npc.heed_new_target(&online, now);
             npc.heed_the_time(&online, now);
             if npc.advance_reaction(&online, now) {

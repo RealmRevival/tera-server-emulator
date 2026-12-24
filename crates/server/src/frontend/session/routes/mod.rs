@@ -137,6 +137,14 @@ pub(super) async fn run(
             session.out.send_all(frames).await?;
             Ok(Handled)
         }
+        Handler::Guardian => {
+            let Some(active) = entered(&mut session.visit) else {
+                return Ok(Pass);
+            };
+            let frames = crate::handlers::guardian::dispatch(ctx, active, code, packet).await?;
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
         Handler::Party => party(session, ctx, code, packet).await,
         Handler::Matching => {
             let Some(active) = entered(&mut session.visit) else {
@@ -430,6 +438,7 @@ async fn world_visit(
         replies.extend(journal::initial(db.clone(), catalog.clone(), v).await?);
         replies.extend(v.switch_notices()?);
         replies.extend(crate::handlers::vanguard::enter(db.clone(), catalog, v).await?);
+        replies.extend(crate::handlers::guardian::enter(db.clone(), catalog, v).await?);
         replies.extend(crate::handlers::glyphs::settle(db.clone(), catalog, v).await?);
         replies.extend(crate::handlers::ep::settle(db.clone(), catalog, v).await?);
         // Push the achievement list on every spawn; the GF window

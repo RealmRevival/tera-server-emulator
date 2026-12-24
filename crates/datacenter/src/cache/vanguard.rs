@@ -169,7 +169,7 @@ impl RuntimeCatalog {
 
     /// The requests a player can finish here. Held back are, whatever their kind,
     /// - those with a task the server does not have (battlegrounds, missions of the Guardian
-    ///   Legion),
+    ///   Legion that are still missing),
     /// - those for plants that grow nowhere a player gets to,
     /// - those of festivals, which nobody ends (`services/festival_requests.tsv`),
     /// - hunts for monsters that nobody can meet, standing there or brought by an event, or only
@@ -229,8 +229,8 @@ impl RuntimeCatalog {
         wanted.get(&npc).copied()
     }
 
-    /// Whether every objective is a hunt for a monster that is `spawned` on an `open` map, asks
-    /// for plants that grow on one, or for fish.
+    /// Whether every objective is a hunt for a monster that players can meet for the request, or
+    /// asks for plants that grow on an `open` map, for fish, or for points of Guardian Legion missions.
     fn can_be_done(
         &self,
         request: &VanguardRequest,
@@ -259,6 +259,12 @@ impl RuntimeCatalog {
                     plants.peek().is_some() && plants.all(grows)
                 }
                 TaskKind::Fish => true,
+                TaskKind::GuardianPoints => {
+                    let mut missions = self.combat.dungeon_events().missions().iter();
+                    missions.any(|it| {
+                        tera_assets::mission_counts(request.quest_id, (it.zone_id, it.id))
+                    })
+                }
                 _ => false,
             })
     }
@@ -318,6 +324,16 @@ mod tests {
         // What the open one collects is worth nothing to anybody else.
         assert_eq!(catalog.merchant_pays(46_734, None).unwrap_or(0), 0);
         assert!(!catalog.items.is_tradable(46_734));
+        // Points of the Guardian Legion: each asks for two missions of its own, and only the
+        // training of 98334 is there.
+        for (request, open) in [
+            (98332, false),
+            (98333, false),
+            (98334, true),
+            (98342, false),
+        ] {
+            assert_eq!(!closed.contains(&request), open, "{request}");
+        }
         // Pit of Petrax has an entrance, but asks for level 99.
         assert!(closed.contains(&98321) && closed.contains(&98322));
         // Hunts of the kind `Field` in the dungeon Echoes of Aranea, and a training camp.

@@ -83,6 +83,8 @@ pub const IMPLEMENTED: &[&str] = &[
     "clearware",
     "despawnallnpc",
     "spawnallnpc",
+    "startfieldevent",
+    "endfieldevent",
     "dungeon_flag",
     "leave_dungeon",
     "reset_dungeon_enter_count",

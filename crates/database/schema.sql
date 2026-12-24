@@ -774,6 +774,14 @@ CREATE TABLE IF NOT EXISTS account_production (
     counted_at INTEGER NOT NULL
 );
 
+-- Points of Guardian Legion missions of an account, and the rewards it claimed on `day`.
+CREATE TABLE IF NOT EXISTS account_guardian_points (
+    account_name TEXT PRIMARY KEY,
+    day INTEGER NOT NULL,
+    points INTEGER NOT NULL,
+    claimed INTEGER NOT NULL
+);
+
 -- Adventure coins. Without a row a character has all its level holds. `since` is the time from
 -- which on the next ones grow, `most` the maximum at that time.
 CREATE TABLE IF NOT EXISTS character_coins (

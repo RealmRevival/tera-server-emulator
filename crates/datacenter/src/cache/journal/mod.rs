@@ -678,6 +678,14 @@ impl JournalTask {
         wanted.map(|wanted| (0, wanted)).into_iter().collect()
     }
 
+    /// Credits of a claimed reward (`kind` [`TaskKind::GuardianReward`]) or of earned points
+    /// ([`TaskKind::GuardianPoints`]) of Guardian Legion missions.
+    pub fn guardian_credits(&self, kind: TaskKind) -> Vec<(i32, i32)> {
+        let wanted = self.objectives.first().map(|goal| goal.required_count);
+        let wanted = wanted.filter(|&wanted| self.kind() == kind && wanted > 0);
+        wanted.map(|wanted| (0, wanted)).into_iter().collect()
+    }
+
     pub fn social_credits(&self, emote_id: u32) -> Vec<(i32, i32)> {
         if self.kind() != TaskKind::Social || emote_id == 0 {
             return Vec::new();

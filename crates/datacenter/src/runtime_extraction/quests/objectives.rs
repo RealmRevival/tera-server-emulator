@@ -199,6 +199,20 @@ pub(super) fn task_objectives(
                 ..Objective::default()
             }],
         ),
+        "수호자임무보상획득Task" => (
+            Kind::GuardianReward,
+            vec![Objective {
+                required_count: body.number_at("횟수")?.max(1),
+                ..Objective::default()
+            }],
+        ),
+        "수호자임무점수획득Task" => (
+            Kind::GuardianPoints,
+            vec![Objective {
+                required_count: body.number_at("획득점수")?.max(1),
+                ..Objective::default()
+            }],
+        ),
         "반복Task" => (Kind::RepeatHunt, repeat_hunt(body)?.into_iter().collect()),
         "채집Task" => (Kind::GatherDeliver, gather_delivery(body)?),
         "조건Task" => condition(body)?,

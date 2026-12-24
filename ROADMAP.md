@@ -315,7 +315,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Quests and world content
 
-- [ ] Remaining quest task kinds: battleground wins (`전장승리`, 76 GF condition tasks, needs battlegrounds), Dark Rift (`검은틈Task`), guardian missions and minigames. The other kinds run; what is left of them misses its data (see [Priorities](#1-play-the-main-story-through)).
+- [ ] Remaining quest task kinds: battleground wins (`전장승리`, 76 GF condition tasks, needs battlegrounds), Dark Rift (`검은틈Task`) and minigames. The other kinds run; what is left of them misses its data (see [Priorities](#1-play-the-main-story-through)).
+- [ ] Guardian Legion missions: "Tuwangi Reflexes Training" runs with schedule, points, rewards and quests. Next "Crack the Crustacean" and "Eyes Wide Open" (points by a player's own damage), then "Bad Day at Bleakrock", the two medium, two flying and the large one, more channels and the ranking.
 - [ ] Quest givers and targets without a place in the world (664 side quests cannot be finished, most for this reason). Sort out first which belong to retired content.
 - [ ] Territory-triggered acceptance, timed expiry and reset.
 - [ ] Remaining movement tracker conflicts, missing territories, absolute-height fences and timed objectives.

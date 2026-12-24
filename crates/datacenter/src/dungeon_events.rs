@@ -18,6 +18,12 @@ const STOREY: f32 = 200.0;
 /// the only ones outside stand 250 away, and the nearest of another territory more than 350.
 const FENCE_DRIFT: f32 = 300.0;
 
+mod missions;
+pub use missions::{
+    FieldMission, GuideChange, MissionGuide, MissionPlace, MissionPoint, MissionPointToggle,
+    MissionSchedule, NpcSkillOrder,
+};
+
 /// One event group of a zone (continent) and the tasks it runs in order.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -97,6 +103,10 @@ pub enum DungeonEventTrigger {
     /// Started when the number of players in the space becomes `value`
     /// (`userCountInDungeon`).
     UserCountInDungeon(u32),
+    /// Started when so many seconds of a mission are left (`progressTimer`).
+    MissionTimer(u32),
+    /// Started when the progress of a mission reaches so many percent (`progress`).
+    MissionProgress(u32),
     /// Started when a named event gauge comes to satisfy the comparison (`eventGage`).
     EventGauge {
         name: String,
@@ -249,6 +259,17 @@ pub enum DungeonEventAction {
     /// Moves the players of the space (`setPos` with a position, same zone; `teleport` to
     /// another continent).
     MovePlayers(EventMove),
+    /// Shows, hides or completes guides of a mission (`guide`).
+    Guide(MissionGuide),
+    /// Turns a way to earn points in a mission on or off (`point`).
+    MissionPoint(MissionPointToggle),
+    /// Adds to the progress of a mission, whose whole is 100,000 (`progress`).
+    MissionProgress(i32),
+    /// Shows those who take part in a mission a line of the client's dialogue sheet
+    /// (`eventDialog`).
+    Dialog(i32),
+    /// Lets the matching NPCs use a skill at once, whatever they do (`aiCombatWork`).
+    NpcSkill(NpcSkillOrder),
     /// Only waits (a leading `empty` task).
     Wait,
 }
@@ -610,6 +631,9 @@ pub struct DungeonEvents {
     territories: HashMap<u32, EventTerritory>,
     /// Territories by the dungeons of [`EventTerritory::placed_in`].
     placed: HashMap<i32, Vec<u32>>,
+    /// The missions, whose events are in `events` but in no zone: they run only with theirs.
+    missions: Vec<FieldMission>,
+    by_mission: Vec<std::ops::Range<usize>>,
 }
 
 impl DungeonEvents {

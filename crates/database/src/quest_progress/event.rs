@@ -3,6 +3,12 @@
 use super::*;
 
 impl QuestEvent<'_> {
+    /// Lets the event count as `amount` of what an objective asks for, instead of as one.
+    pub fn counting(mut self, amount: i32) -> Self {
+        self.amount = amount.max(1);
+        self
+    }
+
     fn transition(&mut self) -> Result<rusqlite::Savepoint<'_>> {
         let tx = match &mut self.transaction {
             Some(tx) => tx,
@@ -41,6 +47,7 @@ impl QuestEvent<'_> {
             return Ok(None);
         }
         let now = self.store.clock().now();
+        let amount = self.amount;
         let tx = self.transition()?;
         if let Some((template, instance)) = item {
             let owned: bool = tx.query_row(
@@ -70,10 +77,10 @@ impl QuestEvent<'_> {
             changed += tx.execute(
                 "INSERT INTO quest_objective_progress
                  (character_id,quest_id,task_id,objective_index,progress)
-                 VALUES (?1,?2,?3,?4,1)
+                 VALUES (?1,?2,?3,?4,MIN(?6,?5))
                  ON CONFLICT(character_id,quest_id,task_id,objective_index)
-                 DO UPDATE SET progress=progress+1 WHERE progress<?5",
-                params![owner, quest, step, index, required],
+                 DO UPDATE SET progress=MIN(progress+?6,?5) WHERE progress<?5",
+                params![owner, quest, step, index, required, amount],
             )?;
         }
         if changed == 0 {

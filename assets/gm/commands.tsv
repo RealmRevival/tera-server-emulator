@@ -439,7 +439,7 @@ dr_time	std	events	in		<seconds>	Set the Dark Rift defence time.
 dr_user_count	std	events	in			Set the Dark Rift quest user count.
 end_gmevent	std	events	in			End the GM event.
 endfe	std	events	in			End a field event (short form).
-endfieldevent	std	events	in			End a field event.
+endfieldevent	std	events	in	map:int:1:100000:7001;mission:int:1:1000:2	<map> <mission>	End a field event.
 enter_gmevent	std	events	in			Enter the GM event.
 ferotation	std	events	in			Rotate field events.
 festival_end	std	events	in		<festival>	Close a festival.
@@ -476,7 +476,7 @@ start_eventgroup	std	events	in			Start an event group.
 start_gmevent	std	events	in			Start a GM event.
 start_promotion	std	events	in			Start a promotion.
 startfe	std	events	in			Start a field event (short form).
-startfieldevent	std	events	in			Start a field event.
+startfieldevent	std	events	in	map:int:1:100000:7001;mission:int:1:1000:2	<map> <mission>	Start a field event.
 change_user	std	server	in		<class> <race> <gender>	Change your class, race and gender.
 charin	std	server	in			Bring a character into the world.
 charout	std	server	in			Kick a character out of the world.

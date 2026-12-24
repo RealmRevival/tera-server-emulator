@@ -421,6 +421,10 @@ pub enum TaskKind {
     Defend = 24,
     /// Catch fish (`낚시성공Task`), whatever they are.
     Fish = 25,
+    /// Claim rewards of Guardian Legion missions (`수호자임무보상획득Task`).
+    GuardianReward = 26,
+    /// Earn points in Guardian Legion missions (`수호자임무점수획득Task`).
+    GuardianPoints = 27,
 }
 
 impl Serialize for TaskKind {
@@ -458,6 +462,8 @@ impl TaskKind {
             23 => ConditionEnchant,
             24 => Defend,
             25 => Fish,
+            26 => GuardianReward,
+            27 => GuardianPoints,
             _ => Unsupported,
         }
     }

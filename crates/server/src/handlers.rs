@@ -27,6 +27,7 @@ pub(crate) mod fishing;
 pub(crate) mod gathering;
 pub(crate) mod glyphs;
 pub(crate) mod gm;
+pub(crate) mod guardian;
 pub(crate) mod guild;
 pub(crate) mod ingame_store;
 pub(crate) mod interactions;
@@ -160,6 +161,8 @@ pub enum Handler {
     EpInfo,
     /// Vanguard requests and reputation.
     Vanguard,
+    /// Guardian Legion missions, their points and rewards.
+    Guardian,
     Party,
     Matching,
     Guild,
@@ -205,6 +208,7 @@ impl Handler {
             Self::Polishing => "session.route.polishing",
             Self::EpInfo => "session.route.ep_info",
             Self::Vanguard => "session.route.vanguard",
+            Self::Guardian => "session.route.guardian",
             Self::Companions => "session.route.companions",
             Self::Party => "session.route.party",
             Self::Matching => "session.route.matching",
@@ -445,6 +449,10 @@ impl Registry {
             C_EVENT_MATCHING_DUNGEON_DETAIL_INFO => C_EVENT_MATCHING_DUNGEON_DETAIL_INFO => Vanguard,
             C_NPCGUILD_LIST => C_NPCGUILD_LIST => Vanguard,
             C_REQUEST_REPUTATION_STORE_TELEPORT => C_REQUEST_REPUTATION_STORE_TELEPORT => Vanguard,
+            C_REQUEST_ONGOING_FIELD_EVENT_LIST => C_REQUEST_ONGOING_FIELD_EVENT_LIST => Guardian,
+            C_TRY_TELEPORT_FIELD_EVENT => C_TRY_TELEPORT_FIELD_EVENT => Guardian,
+            C_FIELD_EVENT_BAN => C_FIELD_EVENT_BAN => Guardian,
+            C_REQUEST_FIELD_POINT_REWARD => C_REQUEST_FIELD_POINT_REWARD => Guardian,
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,
             C_APPLY_TITLE => C_APPLY_TITLE => Services,
             C_SKILL_LEARN_LIST => SkillLearnListPacket => Services,

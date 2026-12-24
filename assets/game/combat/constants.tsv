@@ -127,3 +127,5 @@ guild_quests_at_once	15
 guild_weekly_tokens_small	900
 guild_weekly_tokens_medium	1300
 guild_weekly_tokens_large	1700
+guardian_reward_points	100000
+guardian_rewards_a_day	40

@@ -146,7 +146,7 @@ fn forget_request(tx: &Transaction<'_>, owner: i32, quest: i32) -> Result<()> {
 }
 
 /// Each item goes into the bag as a whole, or by mail as a whole. `None` when neither takes one.
-fn pay_items(
+pub(crate) fn pay_items(
     tx: &Transaction<'_>,
     owner: i32,
     items: &[(u32, u32)],
@@ -408,7 +408,11 @@ impl Store {
     }
 }
 
-fn add_reputation(tx: &Transaction<'_>, owner: i32, pay: ReputationPay) -> Result<ReputationPaid> {
+pub(crate) fn add_reputation(
+    tx: &Transaction<'_>,
+    owner: i32,
+    pay: ReputationPay,
+) -> Result<ReputationPaid> {
     let before: i32 = tx
         .query_row(
             "SELECT points FROM character_reputations WHERE character_id=?1 AND reputation_id=?2",

@@ -14,6 +14,7 @@ mod dungeon_returns;
 mod ep;
 mod friends;
 mod gm;
+mod guardian;
 mod guilds;
 mod inventory;
 mod journal;
@@ -45,6 +46,7 @@ pub use crests::Crests;
 pub use dungeon_returns::Place;
 pub use ep::{EpChange, EpCost, EpDay, EpState};
 pub use friends::{AskFriend, EndedFriend, Friend, FriendKind, FriendLimits, Peer};
+pub use guardian::{GuardianClaim, GuardianPaid, GuardianPoints, GuardianReward, GuardianRules};
 pub use guilds::{
     AUTHORITY_QUESTS, Advert, Adverts, Application, Applied, Departure, FoundGuild, FoundGuilds,
     Guild, GuildAnswer, GuildGrowth, GuildLimits, GuildMember, GuildRank, GuildRefusal,

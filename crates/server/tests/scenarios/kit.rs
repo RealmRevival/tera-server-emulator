@@ -29,7 +29,8 @@ impl Setup {
         Self { temp, db, sql }
     }
 
-    /// Adds a file of the catalog. `gameplay.json` holds the rules of the operator.
+    /// Adds a file of the catalog. `gameplay.json` holds the rules of the operator, and
+    /// `content.json` what the tables of `assets/world` hold in the game.
     pub fn file(self, name: &str, text: impl AsRef<[u8]>) -> Self {
         put(&self.temp, name, text);
         self
@@ -83,6 +84,8 @@ impl Setup {
         if rules.exists() {
             catalog.load_gameplay_rules(&rules).unwrap();
         }
+        let content = self.temp.path().join("content.json");
+        catalog.load_world_content(&content).unwrap();
         let catalog = Arc::new(catalog);
         let (address, server) =
             host_test_world_reporting(self.db.clone(), catalog, None, connections, report).await;

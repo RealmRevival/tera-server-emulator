@@ -535,6 +535,7 @@ impl Walker {
                     quests::engine::Scope {
                         only: Some((quest, step)),
                         item: None,
+                        ..Default::default()
                     },
                     |_, _| {
                         Ok(Some(quests::engine::Finish {
