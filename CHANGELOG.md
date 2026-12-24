@@ -83,6 +83,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Every mount runs at its own speed instead of all at the same.
 - Skill manuals ask for their level, and a second one of a known skill stays in the bag.
 - Others see the mount of a rider they come near, and whoever flies sees the world below.
+- Lag, teleports and boosts on a flying mount no longer end the connection as a speed hack, and a flying mount without energy has to come down.
 
 ## [0.6.0-alpha] - 2026-12-23
 

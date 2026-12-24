@@ -48,9 +48,9 @@ mod presence;
 pub(crate) use presence::{KillScene, Teammate};
 mod progression;
 mod settings;
-mod speed_check;
 mod stats;
 mod switches;
+mod way;
 pub(crate) use stats::{USER_AT_PEACE, USER_FLYING};
 #[cfg(test)]
 mod tests;
@@ -83,8 +83,8 @@ pub struct Visit {
     has_moved: bool,
     /// When the client last reported to be moving, unless it reported a stop since.
     moving_at: Option<Instant>,
-    /// Movement speed check.
-    speed_check: speed_check::SpeedCheck,
+    /// How far it can have come.
+    way: way::Way,
     /// When a player falling below a floating island is recalled if no report comes first.
     pub fall_recall_at: Option<tokio::time::Instant>,
     /// When a dead player revives on its own.
@@ -721,7 +721,7 @@ impl Visit {
                 phase: VisitPhase::Selected,
                 has_moved: false,
                 moving_at: None,
-                speed_check: Default::default(),
+                way: Default::default(),
                 reaction_report: Default::default(),
                 fall_recall_at: None,
                 revives_at: None,
@@ -893,6 +893,7 @@ impl Visit {
                 damage_guard: self.damage_guard,
                 flying: self.flight.is_some(),
                 soaring: None,
+                unseated: false,
                 reaction: None,
                 reaction_gauge: Default::default(),
                 action: None,
@@ -1097,6 +1098,7 @@ impl Visit {
                 self.arrived_by_travel = self.phase == VisitPhase::Transferring
                     && !std::mem::take(&mut self.reviving_here);
                 self.phase = VisitPhase::Present;
+                self.way.begin(Instant::now());
                 self.publish()?;
                 let [x, y, z] = self.state.xyz;
                 let mut frames = vec![
@@ -1134,18 +1136,24 @@ impl Visit {
                     .chain(destination)
                     .all(|value| value.is_finite() && value.abs() <= 1_000_000.0)
                 {
-                    let in_shuttle = request.InShuttle != 0;
-                    self.go_by_ground(xyz, movement::is_fall(request.MoveType));
+                    // Nothing carries whom the server has in the air.
+                    let in_shuttle = request.InShuttle != 0 && !self.airborne();
                     let reaction = self
                         .reaction_report
                         .swap(false, std::sync::atomic::Ordering::Relaxed);
-                    let xyz = self.check_movement(
+                    let carried = in_shuttle || reaction;
+                    let (xyz, leg, on_a_floor) = self.check_movement(
                         xyz,
                         destination,
                         request.MoveType,
                         in_shuttle,
-                        reaction,
+                        carried,
                     )?;
+                    let mut frames = self.missed_fall_off()?;
+                    let falls = self.falls();
+                    if !reaction {
+                        frames.extend(self.go_by_ground(xyz, leg, on_a_floor, request.MoveType)?);
+                    }
                     self.moving_at =
                         (request.MoveType != movement::MOVE_STOP && !reaction).then(Instant::now);
                     self.state.xyz = xyz;
@@ -1170,16 +1178,20 @@ impl Visit {
                     self.has_moved = true;
                     let recalled = self.fall_recall(xyz)?;
                     if !recalled.is_empty() {
-                        return Ok(recalled);
+                        frames.extend(recalled);
+                        return Ok(frames);
                     }
-                    let carried = in_shuttle || reaction;
-                    return self.fall_damage(xyz[2], request.MoveType, carried);
+                    // Who fell off its mount has paid for that.
+                    if !falls {
+                        frames.extend(self.fall_damage(xyz[2], request.MoveType, carried)?);
+                    }
+                    return Ok(frames);
                 }
                 Ok(vec![])
             }
             // Climbing: the client finds the climbable wall; the server confirms the start and
             // the end and relays the climber's position to the space.
-            opcode::C_START_CLIMBING if self.entered() => {
+            opcode::C_START_CLIMBING if self.entered() && !self.airborne() => {
                 let (_, [x, y, z]) = self.location();
                 let frame = S_START_CLIMBING {
                     GameId: self.game_id() as i64,
@@ -1196,7 +1208,7 @@ impl Visit {
                 self.broadcast_space_except(&frame);
                 Ok(vec![frame])
             }
-            opcode::C_BROADCAST_CLIMBING if self.entered() => {
+            opcode::C_BROADCAST_CLIMBING if self.entered() && !self.airborne() => {
                 let request = C_BROADCAST_CLIMBING::decode(packet)?;
                 let xyz = [request.X, request.Y, request.Z];
                 if xyz
@@ -1206,6 +1218,7 @@ impl Visit {
                     return Ok(Vec::new());
                 }
                 let heading = self.heading();
+                self.go(xyz, true)?;
                 self.set_action_position(xyz, heading);
                 self.broadcast_space_except(
                     &S_BROADCAST_CLIMBING {
@@ -1218,7 +1231,7 @@ impl Visit {
                 );
                 Ok(Vec::new())
             }
-            opcode::C_END_CLIMBING if self.entered() => {
+            opcode::C_END_CLIMBING if self.entered() && !self.airborne() => {
                 let request = C_END_CLIMBING::decode(packet)?;
                 let xyz = [request.X, request.Y, request.Z];
                 if xyz
@@ -1227,6 +1240,7 @@ impl Visit {
                 {
                     return Ok(Vec::new());
                 }
+                self.go(xyz, true)?;
                 self.set_action_position(xyz, request.Heading);
                 let frame = S_START_CLIMBING {
                     GameId: self.game_id() as i64,
@@ -1257,7 +1271,9 @@ impl Visit {
                 }
                 let heading =
                     (request.DirY.atan2(request.DirX) * (32_768.0 / std::f32::consts::PI)) as i16;
-                let (counts, frames) = self.soar(xyz, request.Type)?;
+                let mut frames = self.missed_fall_off()?;
+                let (counts, told) = self.soar(xyz, request.Type)?;
+                frames.extend(told);
                 if !counts {
                     return Ok(frames);
                 }

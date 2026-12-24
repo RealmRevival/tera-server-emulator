@@ -426,6 +426,8 @@ pub(super) async fn tick(
                 // What still flies when its owner dies strikes nobody, like other projectiles.
                 // Whether traps on the ground go on is unknown; they do.
                 Beat::Strike(_) if placed.flight.is_some() && visit.vitals().hp <= 0 => {}
+                // What somebody in the air has left on the ground does nothing.
+                Beat::Strike(_) | Beat::Gift(_) if visit.airborne() => {}
                 Beat::Strike(index) => {
                     if strike(
                         db,

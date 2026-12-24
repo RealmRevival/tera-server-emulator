@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Riding, and the energy of a mount that flies.
+//! Riding, and mounts that fly.
 //!
 //! The client moves its rider through the air by itself and lets it take off only with energy
-//! left, which it learns from the server alone. The server works the energy out from the time
-//! spent in the air and on the ground, and how far the rider can have come from the time as
-//! well; the client never tells it either.
+//! left, which it learns from the server alone. The server holds what the client cannot be
+//! asked: whether the player is on the ground, in the air on its mount or falling off it, how
+//! much energy is left, and from how high a fall began. Reports move the player; they change
+//! that state only where the ground below allows it.
 
 use tera_datacenter::{Mount, Wings};
 use tokio::time::Instant;
 
+use super::way::{Account, Leg, TOLERANCE, holds};
 use super::*;
+use crate::game::terrain::{Footing, footing};
 
 /// Kinds of flying in `C_PLAYER_FLYING_LOCATION`: level, with a boost, on the way down, and
 /// landing.
@@ -19,80 +22,149 @@ const DESCENT: i32 = 7;
 const LANDING: i32 = 8;
 /// How often the client hears of its energy while that changes.
 const BEAT: Duration = Duration::from_secs(1);
-/// Emulator choices. How much faster than its mount a rider may seem, as for runners, and in
-/// level flight, where some mounts are faster than on the ground.
-const TOLERANCE: f32 = 1.1;
-const LEVEL_TOLERANCE: f32 = 1.3;
-/// So many seconds of the highest speed can come at once, after messages that were late.
-const SAVED_UP: f32 = 2.0;
-/// Whoever is put back three times within ten seconds is disconnected, like a runner who is too
-/// fast. Reports that were on their way when it was put back count as one.
-const PUT_BACK: u32 = 3;
-const PUT_BACK_WITHIN: Duration = Duration::from_secs(10);
-const PUT_BACK_ONCE: Duration = Duration::from_secs(1);
-/// Without energy a mount glides so far for each unit of height it loses, and this far more. In
-/// the client it sinks by 30 degrees at least, which is 1.7.
-const GLIDE: f32 = 2.5;
-const GLIDE_MORE: f32 = 500.0;
+/// Emulator choices. Ground so far below is near enough to land on: the client lands on slopes
+/// and steps, and its reports come from a little before.
+const LANDS_ABOVE: f32 = 100.0;
+/// Who goes down goes so much of the least slope and sinks so much of the least speed.
+const NEARLY: f32 = 0.8;
+/// Without energy a mount may stay as high as it is for so long: the client has to hear of it,
+/// and its reports have to come back.
+const GRACE: Duration = Duration::from_secs(6);
+/// Who has not come down by itself after so long, and this much a second, is put on the ground.
+const FALLS_WITHIN: Duration = Duration::from_secs(10);
+const FALLS_AT_LEAST: f32 = 300.0;
+/// A boost costs by the second for so long after a report. What a longer silence was is known
+/// only from the way that turns out to have been flown.
+const BOOSTS_ON: Duration = Duration::from_secs(2);
+/// The largest debt of energy, as a share of all there is.
+const DEBT: f32 = 1.0;
 /// How far a player must be able to walk away from the place below it, or it is a roof.
-const WAY_OUT: f32 = 300.0;
+const WAY_OUT: f32 = 400.0;
 
-/// The energy of a rider for flying, and how far it can be. Both outlast the mount.
+/// Whether the player is on the ground, whatever its client says.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum State {
+    #[default]
+    Grounded,
+    /// On its mount, flying in this way.
+    Soaring(i32),
+    /// It left the saddle in the air.
+    Falling {
+        /// The height at which it began.
+        top: f32,
+        /// When it has to have come down.
+        until: Instant,
+        /// The client says that it stands, where no floor is known.
+        stands: bool,
+    },
+}
+
+/// The energy of a rider for flying, and where it is. Both outlast the mount.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Flying {
-    /// Spent energy, as it was at `since`.
+    state: State,
+    /// Spent energy, as it was at `since`. It can be more than there is: a boost that the
+    /// client kept to itself is a debt.
     spent: f32,
     since: Option<Instant>,
     /// When the client heard of its energy last.
     told: Option<Instant>,
-    /// How the rider flies now; `None` on the ground.
-    kind: Option<i32>,
+    /// When the client reported last.
+    reported: Option<Instant>,
+    /// Seconds of a boost paid since then.
+    boosted: f32,
+    /// The way that costs nothing but the time: what level flight could have gone.
+    level: Account,
+    /// The height at which the energy ended, and when.
+    empty: Option<(f32, Instant)>,
     /// The client knows that nothing is left.
     exhausted: bool,
-    /// The height at which the energy ended, and the way over ground since then.
-    glide: Option<(f32, f32)>,
-    /// How far the rider can have come, as it was at `way_since`.
-    way: f32,
-    way_since: Option<Instant>,
-    /// How often it was put back, since when, and when last.
-    put_back: Option<(u32, Instant, Instant)>,
+    /// The player walks or swims where no ground is near. No energy comes back there.
+    loose: bool,
     /// Where the rider took off.
-    from: [f32; 3],
-    /// It left the saddle in the air and has not come down yet.
-    falls: bool,
+    from: Option<[f32; 3]>,
 }
 
 impl Flying {
-    /// Moves the energy on to `now`.
-    fn settle(&mut self, wings: &Wings, now: Instant) {
-        let seconds = self
-            .since
-            .replace(now)
-            .map_or(0.0, |since| now.duration_since(since).as_secs_f32());
-        let cost = match self.kind {
-            None => -wings.recovery,
-            Some(DESCENT) => wings.descent_cost,
-            Some(BOOST) => wings.cost + wings.boost_cost,
-            Some(_) => wings.cost,
-        };
-        self.spent = (self.spent + cost * seconds).clamp(0.0, wings.energy);
+    fn soars(&self) -> bool {
+        matches!(self.state, State::Soaring(_))
     }
 
-    /// Moves the way it can have come on to `now`, at `speed` on the ground.
-    fn go_on(&mut self, mount: &Mount, wings: &Wings, speed: f32, now: Instant) {
-        let most = wings.speed * SAVED_UP;
-        let Some(since) = self.way_since.replace(now) else {
-            self.way = most;
-            return;
-        };
-        let speed = match self.kind {
-            None => speed * TOLERANCE,
-            Some(BOOST | DESCENT) => wings.speed * TOLERANCE,
-            Some(_) => mount.speed as f32 * LEVEL_TOLERANCE,
-        };
-        let seconds = now.duration_since(since).as_secs_f32();
-        self.way = (self.way + speed * seconds).min(most);
+    fn falls(&self) -> bool {
+        matches!(self.state, State::Falling { .. })
     }
+
+    /// Moves the energy on to `now`, for somebody at the height `z`.
+    fn settle(&mut self, wings: &Wings, z: f32, now: Instant) {
+        let since = self.since.replace(now).unwrap_or(now);
+        let seconds = now.duration_since(since).as_secs_f32();
+        let cost = match self.state {
+            State::Grounded if !self.loose => -wings.recovery * seconds,
+            State::Grounded | State::Falling { .. } => 0.0,
+            State::Soaring(DESCENT) => wings.descent_cost * seconds,
+            State::Soaring(kind) => {
+                let until = self.reported.unwrap_or(since) + BOOSTS_ON;
+                let boosted = match kind {
+                    BOOST => now.min(until).saturating_duration_since(since),
+                    _ => Duration::ZERO,
+                };
+                self.boosted += boosted.as_secs_f32();
+                wings.cost * seconds + wings.boost_cost * boosted.as_secs_f32()
+            }
+        };
+        // The time takes nothing that is not there.
+        let most = wings.energy.max(self.spent);
+        self.spent = (self.spent + cost).clamp(0.0, most);
+        self.runs_dry(wings, z, now);
+    }
+
+    fn runs_dry(&mut self, wings: &Wings, z: f32, now: Instant) {
+        self.spent = self.spent.min(wings.energy * (1.0 + DEBT));
+        if self.soars() && self.spent >= wings.energy {
+            self.empty.get_or_insert((z, now));
+        }
+    }
+
+    /// Pays for what the last way was more than the client had said before: a boost, or a
+    /// descent that did not go down.
+    fn pay(&mut self, wings: &Wings, (from, to): ([f32; 3], [f32; 3]), leg: Leg, share: f32) {
+        let boosted = std::mem::take(&mut self.boosted);
+        let pace = wings.level_speed * share * TOLERANCE;
+        self.level
+            .fill(pace, holds(pace), (leg.seconds - boosted).max(0.0));
+        if goes_down(wings, from, to) {
+            return;
+        }
+        if self.state == State::Soaring(DESCENT) {
+            self.spent += (wings.cost - wings.descent_cost) * leg.seconds;
+        }
+        let beyond = (leg.way - boosted * wings.speed * TOLERANCE).max(0.0);
+        let missing = self.level.take(beyond, holds(pace));
+        let faster = wings.speed - wings.level_speed;
+        if missing > 0.0 && faster > 0.0 {
+            self.spent += missing * wings.boost_cost / faster;
+        }
+    }
+
+    /// The height at which a mount without energy can still be, or no limit.
+    fn ceiling(&self, wings: &Wings, now: Instant) -> f32 {
+        self.empty.map_or(f32::INFINITY, |(height, since)| {
+            let late = now.saturating_duration_since(since + GRACE);
+            height - wings.sinks * NEARLY * late.as_secs_f32()
+        })
+    }
+}
+
+/// Whether nobody can stand there, whatever its client says.
+fn hangs(below: Footing) -> bool {
+    matches!(below, Footing::Air | Footing::Void)
+}
+
+/// Whether the way from `from` to `to` is one that a mount goes without a push.
+fn goes_down(wings: &Wings, from: [f32; 3], to: [f32; 3]) -> bool {
+    let sunk = from[2] - to[2];
+    let way = (to[0] - from[0]).hypot(to[1] - from[1]).hypot(sunk);
+    sunk > 0.0 && sunk >= way * wings.slope * NEARLY
 }
 
 pub(crate) fn riding_forbidden() -> io::Result<Vec<Vec<u8>>> {
@@ -121,19 +193,62 @@ impl Visit {
             .map(|speed| speed + self.catalog.passive_mount_speed(guild))
     }
 
+    /// The speed the player may have. What slows the rider on the ground slows it in the air.
+    pub(super) fn pace(&self, in_the_air: bool) -> f32 {
+        let run = self.run_speed();
+        match self.mount().and_then(|it| Some((it.speed, it.wings?))) {
+            Some((speed, wings)) if in_the_air => wings.speed * run / (speed as f32).max(1.0),
+            _ => run,
+        }
+    }
+
     /// Whether the player is in the air on its mount.
     pub(crate) fn soaring(&self) -> bool {
-        self.flying.kind.is_some()
+        self.flying.soars()
     }
 
     /// Whether the player is in the air at all: on its mount, fallen off it, or on a Pegasus.
     pub(crate) fn airborne(&self) -> bool {
-        self.flying() || self.soaring() || self.flying.falls
+        self.flying() || self.soaring() || self.falls()
+    }
+
+    /// Whether the player has left the saddle in the air and has not come down yet.
+    pub(super) fn falls(&self) -> bool {
+        self.flying.falls()
     }
 
     /// Whether the player rides the mount of `skill`.
     pub(crate) fn rides(&self, skill: u32) -> bool {
         self.mount_id != 0 && self.mount_skill == skill
+    }
+
+    /// Gets a rider off who lost HP while its session had no room to hear of it.
+    pub(super) fn missed_fall_off(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        if self.mount_id == 0 {
+            return Ok(Vec::new());
+        }
+        let id = self.character().Id;
+        let mut online = self.online.lock();
+        let player = online.players.get_mut(&id);
+        let missed = player.is_some_and(|player| std::mem::take(&mut player.unseated));
+        drop(online);
+        if missed {
+            self.set_mount(0, 0)
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
+    fn footing(&self, at: [f32; 3]) -> Footing {
+        footing(self.state.zone, at, LANDS_ABOVE)
+    }
+
+    /// Moves the energy of a rider on to now.
+    fn settle_energy(&mut self) {
+        if let Some(wings) = self.wings() {
+            self.flying
+                .settle(&wings, self.state.xyz[2], Instant::now());
+        }
     }
 
     /// What the client has to know of a mount the player has just got on.
@@ -148,163 +263,246 @@ impl Visit {
             frames.extend(self.apply_abnormality(mount.effect, lasts)?);
         }
         if let Some(wings) = mount.wings {
-            self.flying.settle(&wings, Instant::now());
+            self.settle_energy();
             self.flying.exhausted = false;
             frames.push(self.energy_left(&wings)?);
         }
         Ok(frames)
     }
 
-    /// Ends what came with the mount the player gets off.
+    /// Ends what came with the mount the player gets off. In the air that is a fall.
     pub(super) fn fold_wings(&mut self) -> io::Result<Vec<Vec<u8>>> {
         let Some(mount) = self.mount().copied() else {
             return Ok(Vec::new());
         };
-        if let Some(wings) = mount.wings {
-            self.flying.settle(&wings, Instant::now());
+        self.settle_energy();
+        if self.soaring() {
+            let top = self.state.xyz[2];
+            let height = (top - self.ground_place()[2]).max(0.0);
+            let lasts = FALLS_WITHIN + Duration::from_secs_f32(height / FALLS_AT_LEAST);
+            self.come_to(State::Falling {
+                top,
+                until: Instant::now() + lasts,
+                stands: false,
+            });
         }
-        self.flying.falls |= self.soaring();
-        self.touch_ground(self.state.xyz);
         if mount.effect == 0 {
             return Ok(Vec::new());
         }
         self.end_abnormalities(|id| id == mount.effect)
     }
 
-    /// The flight, if there was one, ends at `at`.
-    fn touch_ground(&mut self, at: [f32; 3]) {
-        if let Some(wings) = self.wings().filter(|_| self.soaring()) {
-            self.flying.settle(&wings, Instant::now());
-        }
-        if self.flying.kind.take().is_none() {
-            return;
-        }
+    /// The flight ends in `state`.
+    fn come_to(&mut self, state: State) {
+        self.settle_energy();
+        self.flying.since = Some(Instant::now());
+        self.flying.state = state;
+        self.flying.empty = None;
         self.flying.exhausted = false;
-        self.flying.glide = None;
-        // The way through the air is no run, but the runs before and after it stay one.
-        if self.movement_checks {
-            self.speed_check.land(at, Instant::now());
-        }
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             player.soaring = None;
         }
     }
 
-    /// The player walks, rides or falls to `to`: whatever its client said last, it does not fly.
-    pub(super) fn go_by_ground(&mut self, to: [f32; 3], falling: bool) {
-        let from = self.state.xyz;
-        self.touch_ground(from);
-        self.flying.falls &= falling;
-        if let Some((mount, wings)) = self.mount().and_then(|it| Some((*it, it.wings?))) {
-            // What it goes on the ground it cannot fly in the same time.
-            let speed = self.run_speed();
-            self.flying.go_on(&mount, &wings, speed, Instant::now());
-            let went = (to[0] - from[0]).hypot(to[1] - from[1]);
-            self.flying.way = (self.flying.way - went).max(0.0);
+    /// Whatever carried the player, the server has put it somewhere else, on its feet.
+    pub(super) fn stand(&mut self) {
+        self.come_to(State::Grounded);
+        self.flying.loose = false;
+        self.flying.from = None;
+    }
+
+    /// Takes the way of a report out of what the player can have gone. A player who is faster
+    /// than that is disconnected.
+    pub(super) fn go(&mut self, to: [f32; 3], whole: bool) -> io::Result<Option<Leg>> {
+        if !self.movement_checks {
+            return Ok(None);
+        }
+        let report = way::Report {
+            here: self.state.xyz,
+            to,
+            whole,
+            in_the_air: self.soaring() || (whole && self.wings().is_some()),
+            now: Instant::now(),
+        };
+        let casting = self.combat.active_skill_id().is_some();
+        let mut way = std::mem::take(&mut self.way);
+        let gone = way.go(report, casting, || self.pace(report.in_the_air));
+        self.way = way;
+        gone.map(Some).map_err(|far| {
+            tracing::warn!(
+                character = self.character().Id,
+                way = far.way,
+                missing = far.missing,
+                in_the_air = report.in_the_air,
+                "Disconnecting a speed hack"
+            );
+            io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                "disconnected by the speed check",
+            )
+        })
+    }
+
+    /// Pays for the way a winged mount has gone, on the ground as well: flights cut into short
+    /// hops are no cheaper.
+    fn pay_way(&mut self, to: [f32; 3], leg: Option<Leg>) {
+        let Some(wings) = self.wings() else {
+            return;
+        };
+        let now = Instant::now();
+        self.settle_energy();
+        if let Some(leg) = leg {
+            let full = match self.way.pace() {
+                (pace, true) => pace / wings.speed.max(1.0),
+                (pace, false) => pace / self.mount_speed().unwrap_or(1) as f32,
+            };
+            self.flying
+                .pay(&wings, (self.state.xyz, to), leg, full.max(0.0));
+            self.flying.runs_dry(&wings, self.state.xyz[2], now);
+        }
+        self.flying.boosted = 0.0;
+        self.flying.reported = Some(now);
+    }
+
+    /// The player says that it walks, rides, swims or falls at `to`. It comes down only where
+    /// the ground is, and pays for a fall once.
+    pub(super) fn go_by_ground(
+        &mut self,
+        to: [f32; 3],
+        leg: Option<Leg>,
+        on_a_floor: bool,
+        move_type: i32,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        self.pay_way(to, leg);
+        let swims = movement::is_swimming(move_type);
+        let stands = !movement::is_fall(move_type);
+        match self.flying.state {
+            State::Grounded => {
+                if self.flying.spent > 0.0 || self.flying.loose {
+                    self.flying.loose = !on_a_floor && hangs(self.footing(to));
+                }
+                Ok(Vec::new())
+            }
+            State::Soaring(_) if stands => {
+                let below = self.footing(to);
+                if swims || below != Footing::Air {
+                    self.come_to(State::Grounded);
+                    // Only the client knows where water is, so nothing is gained by saying so.
+                    self.flying.loose = hangs(below);
+                }
+                Ok(Vec::new())
+            }
+            State::Falling { top, until, .. } => {
+                let below = self.footing(to);
+                self.flying.state = State::Falling {
+                    top,
+                    until,
+                    stands: stands && below == Footing::Void,
+                };
+                let lands = matches!(below, Footing::Ground | Footing::Unknown);
+                if !swims && !(stands && lands) {
+                    return Ok(Vec::new());
+                }
+                self.come_to(State::Grounded);
+                self.falling_from = None;
+                // Water breaks a fall. The server does not know where any is.
+                if swims {
+                    return Ok(Vec::new());
+                }
+                self.pay_fall(top - to[2])
+            }
+            State::Soaring(_) => Ok(Vec::new()),
         }
     }
 
-    /// Whatever carried the player, it stands somewhere else now.
-    pub(super) fn stand(&mut self) {
-        self.flying.falls = false;
+    /// A player who fell off its mount and stands on the ground has come down before it does
+    /// anything else.
+    pub(crate) fn settle_fall(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let at = self.state.xyz;
+        let State::Falling { top, .. } = self.flying.state else {
+            return Ok(Vec::new());
+        };
+        if self.footing(at) != Footing::Ground {
+            return Ok(Vec::new());
+        }
+        self.come_to(State::Grounded);
+        self.falling_from = None;
+        self.pay_fall(top - at[2])
+    }
+
+    /// Puts a player who has not come down by itself on the ground, where the fall costs what
+    /// it would have.
+    fn put_down(&mut self, top: f32, stands: bool) -> io::Result<Vec<Vec<u8>>> {
+        let here = self.state.xyz;
+        let place = if stands { here } else { self.ground_place() };
+        self.stand();
+        let mut frames = Vec::new();
+        if place != here {
+            frames.push(self.move_at_once(place)?);
+        }
+        frames.extend(self.pay_fall(top - place[2])?);
+        Ok(frames)
     }
 
     fn energy_left(&mut self, wings: &Wings) -> io::Result<Vec<u8>> {
         self.flying.told = Some(Instant::now());
         S_PLAYER_CHANGE_FLIGHT_ENERGY {
-            Energy: wings.energy - self.flying.spent,
+            Energy: (wings.energy - self.flying.spent).max(0.0),
         }
         .encode()
     }
 
     /// Follows the client through the air: whether the player is where it says, and what the
-    /// client hears. A report does not count without a mount that flies, on the way up without
-    /// energy, or farther away than the mount can be. Nobody lands who has not taken off.
+    /// client hears. A report does not count without a mount that flies, or on the way up
+    /// without energy. Nobody lands who has not taken off, or far above the ground.
     pub(super) fn soar(&mut self, xyz: [f32; 3], kind: i32) -> io::Result<(bool, Vec<Vec<u8>>)> {
-        let refused = Ok((false, Vec::new()));
-        let Some((mount, wings)) = self.mount().and_then(|it| Some((*it, it.wings?))) else {
-            return refused;
+        let Some(wings) = self.wings() else {
+            return Ok((false, Vec::new()));
         };
+        let grounded = !self.soaring();
         if self.vitals().hp <= 0
             || self.reacting().is_some()
-            || (kind == LANDING && !self.soaring())
+            || self.falls()
+            || (kind == LANDING && grounded)
         {
-            return refused;
+            return Ok((false, Vec::new()));
         }
-        let now = Instant::now();
+        self.settle_energy();
         let from = self.state.xyz;
-        self.flying.settle(&wings, now);
-        let empty = self.flying.spent >= wings.energy;
-        let rises = xyz[2] > from[2];
-        if empty && (rises || ![DESCENT, LANDING].contains(&kind)) {
+        let below = (kind == LANDING).then(|| self.footing(xyz));
+        let lands = below.is_some_and(|below| below != Footing::Air);
+        let empty = |flying: &Flying| flying.spent >= wings.energy;
+        if empty(&self.flying) && (grounded || (xyz[2] > from[2] && !lands)) {
             return Ok((false, self.exhaust(&wings)?));
         }
-        let over_ground = (xyz[0] - from[0]).hypot(xyz[1] - from[1]);
-        let speed = self.run_speed();
-        self.flying.go_on(&mount, &wings, speed, now);
-        if self.movement_checks {
-            let away = over_ground.hypot(xyz[2] - from[2]);
-            if away > self.flying.way {
-                return Ok((false, self.put_back(away, now)?));
-            }
-            self.flying.way -= away;
+        let leg = self.go(xyz, true)?;
+        self.pay_way(xyz, leg);
+        if empty(&self.flying) && xyz[2] > from[2] && !lands {
+            return Ok((false, self.exhaust(&wings)?));
         }
-        if empty {
-            let (height, way) = self.flying.glide.get_or_insert((from[2], 0.0));
-            *way += over_ground;
-            if *way > GLIDE_MORE + GLIDE * (*height - xyz[2]) {
-                // No mount glides that far.
-                return Ok((false, self.set_mount(0, 0)?));
-            }
+        if xyz[2] > self.flying.ceiling(&wings, Instant::now()) && !lands {
+            // No mount stays up that long.
+            return Ok((false, self.set_mount(0, 0)?));
         }
-        if kind == LANDING {
-            self.touch_ground(xyz);
+        if lands {
+            self.come_to(State::Grounded);
+            self.flying.loose = below == Some(Footing::Void);
             return Ok((true, Vec::new()));
         }
-        let took_off = self.flying.kind.is_none();
         // Down is what goes down, whatever the client calls it.
-        let sinks = xyz[2] < from[2];
-        let kind = if kind == DESCENT && !sinks {
-            LEVEL
-        } else {
-            kind
+        let kind = match (kind, self.flying.state) {
+            (LANDING, State::Soaring(kind)) => kind,
+            (DESCENT, _) if !goes_down(&wings, from, xyz) => LEVEL,
+            _ => kind,
         };
-        self.flying.kind = Some(kind);
-        if !took_off {
+        self.flying.state = State::Soaring(kind);
+        if !grounded {
             return Ok((true, Vec::new()));
         }
-        self.flying.from = from;
-        Ok((true, vec![self.energy_left(&wings)?]))
-    }
-
-    /// Puts a flier who is farther away than its mount can be back where it was.
-    fn put_back(&mut self, away: f32, now: Instant) -> io::Result<Vec<Vec<u8>>> {
-        let character = self.character().Id;
-        let (times, first) = match self.flying.put_back {
-            Some((_, _, last)) if now.duration_since(last) < PUT_BACK_ONCE => return Ok(Vec::new()),
-            Some((times, first, _)) if now.duration_since(first) < PUT_BACK_WITHIN => {
-                (times + 1, first)
-            }
-            _ => (1, now),
-        };
-        self.flying.put_back = Some((times, first, now));
-        tracing::info!(character, away, "Flight farther than the mount can be");
-        if times >= PUT_BACK {
-            tracing::warn!(character, "Disconnecting a flight hack");
-            return Err(io::Error::new(
-                io::ErrorKind::ConnectionAborted,
-                "disconnected by the speed check",
-            ));
+        if !self.flying.loose || self.flying.from.is_none() {
+            self.flying.from = Some(from);
         }
-        let [x, y, z] = self.state.xyz;
-        let back = S_INSTANT_MOVE {
-            GameId: self.game_id(),
-            X: x,
-            Y: y,
-            Z: z,
-            Heading: self.state.heading,
-        };
-        Ok(vec![back.encode()?])
+        Ok((true, vec![self.energy_left(&wings)?]))
     }
 
     /// Shows the player's flight to everyone near, also to those it only now comes near.
@@ -345,28 +543,53 @@ impl Visit {
         ])
     }
 
-    /// When the client hears of its energy next: not on a mount without wings, and not once
-    /// everything is back.
+    /// When the flight needs attention next, whether or not the client reports: its energy
+    /// changes, a mount without any has to be lower, or a fall has to be over.
     pub(crate) fn energy_deadline(&self) -> Option<Instant> {
-        self.wings()?;
-        let changes = if self.soaring() {
-            !self.flying.exhausted
-        } else {
-            self.flying.spent > 0.0
-        };
-        changes.then_some(self.flying.told.or(self.flying.since)? + BEAT)
+        /// Later than the moment itself by more than a height is rounded.
+        const JUST_AFTER: Duration = Duration::from_millis(10);
+        let flying = &self.flying;
+        if let State::Falling { until, .. } = flying.state {
+            return Some(until);
+        }
+        let wings = self.wings()?;
+        let beat = flying.told.or(flying.since)? + BEAT;
+        match flying.state {
+            State::Soaring(_) if flying.exhausted => {
+                let (height, since) = flying.empty?;
+                let above = (height - self.state.xyz[2]).max(0.0);
+                let lasts = above / (wings.sinks * NEARLY).max(1.0);
+                Some(since + GRACE + Duration::from_secs_f32(lasts) + JUST_AFTER)
+            }
+            State::Soaring(_) => Some(beat),
+            _ => (flying.spent > 0.0 && !flying.loose).then_some(beat),
+        }
     }
 
-    /// Tells the client what is left. Without any the mount only glides down.
+    /// Does what [`Visit::energy_deadline`] waited for.
     pub(crate) fn beat_wings(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let now = Instant::now();
+        if let State::Falling { top, until, stands } = self.flying.state {
+            return if now < until {
+                Ok(Vec::new())
+            } else {
+                self.put_down(top, stands)
+            };
+        }
         let Some(wings) = self.wings() else {
             return Ok(Vec::new());
         };
-        self.flying.settle(&wings, Instant::now());
-        if self.soaring() && self.flying.spent >= wings.energy {
-            return self.exhaust(&wings);
+        self.settle_energy();
+        if self.flying.empty.is_none() {
+            return Ok(vec![self.energy_left(&wings)?]);
         }
-        Ok(vec![self.energy_left(&wings)?])
+        if self.state.xyz[2] > self.flying.ceiling(&wings, now) {
+            return self.set_mount(0, 0);
+        }
+        if self.flying.exhausted {
+            return Ok(Vec::new());
+        }
+        self.exhaust(&wings)
     }
 
     /// Where a player who dies or leaves the world is found: on the ground below, when it is in
@@ -376,7 +599,7 @@ impl Visit {
     pub(crate) fn ground_place(&self) -> [f32; 3] {
         use crate::game::terrain::{ground_below, walk_reachable};
         let (zone, [x, y, z]) = (self.state.zone, self.state.xyz);
-        if !self.soaring() && !self.flying.falls {
+        if !self.soaring() && !self.falls() {
             return [x, y, z];
         }
         let below = ground_below(zone, [x, y, z]).map(|ground| [x, y, ground]);
@@ -384,19 +607,42 @@ impl Visit {
             let mut ways = (0..8).map(|way| (way as f32 * std::f32::consts::FRAC_PI_4).sin_cos());
             ways.any(|(sin, cos)| {
                 let away = [x + WAY_OUT * cos, y + WAY_OUT * sin, z];
-                walk_reachable(zone, [x, y, z], away, true).reached
+                // A slope ends higher or lower than it began.
+                let end = walk_reachable(zone, [x, y, z], away, true).end;
+                (end[0] - away[0]).hypot(end[1] - away[1]) < 1.0
             })
         };
-        below.filter(leads_away).unwrap_or(self.flying.from)
+        below
+            .filter(leads_away)
+            .or(self.flying.from)
+            .unwrap_or([x, y, z])
     }
 
     /// What is left of `hp` once a player who leaves the world while it falls off its mount has
     /// come down. That alone never kills it.
     pub(crate) fn hp_after_fall(&self, hp: i64, max_hp: i64) -> i64 {
-        if !self.flying.falls || hp <= 0 {
+        let State::Falling { top, .. } = self.flying.state else {
+            return hp;
+        };
+        if hp <= 0 {
             return hp;
         }
-        let height = self.state.xyz[2] - self.ground_place()[2];
-        (hp - movement::fall_cost(height, max_hp)).max(1)
+        (hp - movement::fall_cost(top - self.ground_place()[2], max_hp)).max(1)
+    }
+}
+
+/// What tests look at.
+#[cfg(test)]
+impl Visit {
+    pub(crate) fn flying_is_over(&self) -> bool {
+        self.flying.empty.is_some()
+    }
+
+    pub(crate) fn energy_spent(&self) -> f32 {
+        self.flying.spent
+    }
+
+    pub(crate) fn flying_from(&self) -> Option<[f32; 3]> {
+        self.flying.from
     }
 }

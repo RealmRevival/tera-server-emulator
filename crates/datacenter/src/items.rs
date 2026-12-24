@@ -109,8 +109,14 @@ pub struct Wings {
     pub boost_cost: f32,
     /// Instead of `cost`, on the way down.
     pub descent_cost: f32,
+    /// In level flight without a boost.
+    pub level_speed: f32,
     /// The highest speed.
     pub speed: f32,
+    /// How steep it goes down at least, as height by way.
+    pub slope: f32,
+    /// The height it loses at least in a second on the way down.
+    pub sinks: f32,
 }
 
 fn is_no_effect(effect: &u32) -> bool {

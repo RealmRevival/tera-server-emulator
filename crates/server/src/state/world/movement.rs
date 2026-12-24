@@ -138,12 +138,6 @@ impl Visit {
         xyz: [f32; 3],
         heading: i16,
     ) -> io::Result<Vec<Vec<u8>>> {
-        // Measure the speed check window before teleporting; the
-        // teleport's own jump never counts.
-        if self.movement_checks {
-            let run_speed = f64::from(self.run_speed());
-            let _ = self.speed_check.flush(|| run_speed);
-        }
         let mut frames = crate::fishing::stop(self)?;
         // The client loads the map on foot.
         frames.extend(self.set_mount(0, 0)?);
@@ -167,6 +161,8 @@ impl Visit {
         self.state.zone = zone;
         self.state.xyz = xyz;
         self.state.heading = heading;
+        // What the client reports after loading the map comes from there.
+        self.way.arrived(None);
         let id = self.character().Id;
         let copy = self.parties.lock().moved(id, zone)?;
         let mut online = self.online.lock();
@@ -193,8 +189,11 @@ impl Visit {
         if self.mount_id == vehicle_id && (vehicle_id == 0 || self.mount_skill == skill_id) {
             return Ok(Vec::new());
         }
-        // A run-speed change: the speed check measures the window at the old speed first.
-        self.flush_speed_check()?;
+        // Nobody gets on in the air.
+        if vehicle_id != 0 && self.airborne() {
+            return Ok(Vec::new());
+        }
+        self.pace_changed();
         let mut frames = self.fold_wings()?;
         self.mount_id = vehicle_id;
         self.mount_skill = skill_id;
@@ -342,8 +341,6 @@ const SWIM_MOVE_TYPES: [i32; 2] = [8, 9];
 const FALL_DAMAGE_HEIGHT: f32 = 400.0;
 const FALL_DAMAGE_UNIT: f32 = 30.0;
 const FALL_DAMAGE_RATE: f64 = 0.03;
-/// Move types whose destination keeps its height (skipping ground snapping).
-const UNSNAPPED_MOVE_TYPES: [i32; 2] = [8, 9];
 
 /// The HP a fall from `height` costs.
 pub(super) fn fall_cost(height: f32, max_hp: i64) -> i64 {
@@ -355,6 +352,11 @@ pub(super) fn fall_cost(height: f32, max_hp: i64) -> i64 {
 /// Whether a report of this kind comes from somebody who falls.
 pub(super) fn is_fall(move_type: i32) -> bool {
     FALL_MOVE_TYPES.contains(&move_type)
+}
+
+/// Whether a report of this kind comes from somebody in the water. Its height is its own.
+pub(super) fn is_swimming(move_type: i32) -> bool {
+    SWIM_MOVE_TYPES.contains(&move_type)
 }
 
 fn horizontal(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -372,21 +374,20 @@ impl Visit {
         (i32::from(base) + self.run_speed_bonus()) as f32
     }
 
-    /// Checks a movement report and returns the position to
-    /// keep. Distances beyond the client–server gap are only logged; the height snaps to the
-    /// floor within reach; the speed check samples the position and disconnects a speed hack
-    /// (an error that closes the session), putting the player back first. Positions inside a
-    /// reaction (`reaction`) are not sampled.
+    /// Checks a movement report and returns the position to keep, its way, and whether a floor is
+    /// in reach there. The height snaps to that floor. Distances beyond the client–server gap
+    /// are only logged. A player who is faster than it can be is disconnected (an error that
+    /// closes the session). Shuttles and reactions (`carried`) move the player by themselves.
     pub(super) fn check_movement(
         &mut self,
         mut xyz: [f32; 3],
         destination: [f32; 3],
         move_type: i32,
         in_shuttle: bool,
-        reaction: bool,
-    ) -> io::Result<[f32; 3]> {
+        carried: bool,
+    ) -> io::Result<([f32; 3], Option<way::Leg>, bool)> {
         let zone = self.state.zone;
-        if self.movement_checks && !in_shuttle && !reaction && self.has_moved {
+        if self.movement_checks && !carried && self.has_moved {
             let moved = horizontal(self.state.xyz, xyz);
             let ahead = horizontal(xyz, destination);
             let least = POSITION_GAP_MIN_SPEED * POSITION_GAP;
@@ -409,78 +410,50 @@ impl Visit {
                 }
             }
         }
-        if !in_shuttle
-            && !UNSNAPPED_MOVE_TYPES.contains(&move_type)
-            && let Some(floor) = crate::game::terrain::snap_z(zone, xyz)
-        {
+        let floor = (!in_shuttle && !is_swimming(move_type))
+            .then(|| crate::game::terrain::snap_z(zone, xyz))
+            .flatten();
+        if let Some(floor) = floor {
             xyz[2] = floor;
         }
-        if in_shuttle || reaction {
-            // Boarding and reactions measure the window; their positions are not sampled.
-            self.flush_speed_check()?;
-        } else if self.movement_checks {
-            // The run speed is only worked out when a window is measured.
-            let mut check = std::mem::take(&mut self.speed_check);
-            let verdict = check.sample(xyz, tokio::time::Instant::now(), || {
-                f64::from(self.run_speed())
-            });
-            self.speed_check = check;
-            self.speed_verdict(verdict)?;
-        }
-        Ok(xyz)
+        let leg = if carried || self.flying() {
+            self.way.arrived(Some(xyz));
+            None
+        } else {
+            self.go(xyz, false)?
+        };
+        Ok((xyz, leg, floor.is_some()))
     }
 
-    /// Measures the speed check's window, as skill starts, reactions and mount changes do.
-    pub(crate) fn flush_speed_check(&mut self) -> io::Result<()> {
-        if !self.movement_checks {
-            return Ok(());
-        }
-        let run_speed = f64::from(self.run_speed());
-        let verdict = self.speed_check.flush(|| run_speed);
-        self.speed_verdict(verdict)
+    /// Something has changed how fast the player is.
+    pub(crate) fn pace_changed(&mut self) {
+        self.way.pace_changed();
     }
 
-    /// Measures the run so far and starts the next one where the player is now, so that a jump
-    /// from there counts.
-    pub(crate) fn restart_speed_check(&mut self) -> io::Result<()> {
-        self.flush_speed_check()?;
-        if self.movement_checks {
-            let start = self.state.xyz;
-            let _ = self
-                .speed_check
-                .sample(start, tokio::time::Instant::now(), || 0.0);
-        }
-        Ok(())
+    /// The player starts a skill, which may carry it farther than the server knows.
+    pub(crate) fn carried_by_skill(&mut self) {
+        self.way.cast();
     }
 
-    fn speed_verdict(&mut self, verdict: speed_check::Verdict) -> io::Result<()> {
-        match verdict {
-            speed_check::Verdict::Fine => Ok(()),
-            speed_check::Verdict::Suspicious {
-                window_speed,
-                average,
-            } => {
-                tracing::info!(
-                    character = self.character().Id,
-                    window_speed,
-                    average,
-                    "Movement faster than the run speed"
-                );
-                Ok(())
-            }
-            speed_check::Verdict::Punish { back_to, average } => {
-                tracing::warn!(
-                    character = self.character().Id,
-                    average,
-                    "Disconnecting a speed hack"
-                );
-                self.set_action_position(back_to, self.state.heading);
-                Err(io::Error::new(
-                    io::ErrorKind::ConnectionAborted,
-                    "disconnected by the speed check",
-                ))
-            }
+    /// The server has put the player where it is now, and the client may not know it yet.
+    pub(crate) fn moved_by_server(&mut self) {
+        self.way.moved(self.state.xyz, Instant::now());
+    }
+
+    /// Puts the player somewhere else on its map, for everybody to see.
+    pub(super) fn move_at_once(&mut self, to: [f32; 3]) -> io::Result<Vec<u8>> {
+        self.set_action_position(to, self.state.heading);
+        self.moved_by_server();
+        let moved = S_INSTANT_MOVE {
+            GameId: self.game_id(),
+            X: to[0],
+            Y: to[1],
+            Z: to[2],
+            Heading: self.state.heading,
         }
+        .encode()?;
+        self.broadcast_space_except(&moved);
+        Ok(moved)
     }
 
     /// Follows a fall through the movement reports and applies its damage on landing: past
@@ -492,7 +465,7 @@ impl Visit {
         move_type: i32,
         carried: bool,
     ) -> io::Result<Vec<Vec<u8>>> {
-        if carried || SWIM_MOVE_TYPES.contains(&move_type) {
+        if carried || is_swimming(move_type) {
             self.falling_from = None;
             return Ok(Vec::new());
         }
@@ -503,8 +476,13 @@ impl Visit {
         let Some(top) = self.falling_from.take() else {
             return Ok(Vec::new());
         };
+        self.pay_fall(top - z)
+    }
+
+    /// The damage of a fall from `height`.
+    pub(super) fn pay_fall(&mut self, height: f32) -> io::Result<Vec<Vec<u8>>> {
         let mut vitals = self.vitals();
-        let damage = fall_cost(top - z, vitals.max_hp);
+        let damage = fall_cost(height, vitals.max_hp);
         if damage <= 0 || vitals.hp <= 0 {
             return Ok(Vec::new());
         }
@@ -581,17 +559,7 @@ impl Visit {
         if fall.recall_continent != self.state.zone {
             return self.teleport_to(fall.recall_continent, fall.recall, self.state.heading);
         }
-        let _ = self.speed_check.flush(|| 0.0);
-        self.set_action_position(fall.recall, self.state.heading);
-        let moved = S_INSTANT_MOVE {
-            GameId: self.game_id(),
-            X: fall.recall[0],
-            Y: fall.recall[1],
-            Z: fall.recall[2],
-            Heading: self.state.heading,
-        }
-        .encode()?;
-        self.broadcast_space_except(&moved);
-        Ok(vec![moved])
+        self.stand();
+        Ok(vec![self.move_at_once(fall.recall)?])
     }
 }

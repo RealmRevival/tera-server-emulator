@@ -1105,6 +1105,7 @@ pub(crate) mod testing {
             displayed_followers: Default::default(),
             flying: false,
             soaring: None,
+            unseated: false,
             reaction_gauge: Default::default(),
             instance: None,
             action: None,

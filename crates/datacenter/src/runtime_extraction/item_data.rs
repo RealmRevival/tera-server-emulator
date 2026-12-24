@@ -637,6 +637,11 @@ fn mounts(doc: &Document) -> io::Result<HashMap<u32, Mount>> {
     let mut wings = HashMap::new();
     for sheet in sheets(doc, "FlyingData")? {
         let common = fields(doc, Some(sheet))?;
+        let slope = common
+            .float("descentMaxDegree", 0.0)
+            .to_radians()
+            .sin()
+            .abs();
         for entry in doc.children(sheet)? {
             let row = fields(doc, Some(entry))?;
             let flight = Wings {
@@ -645,9 +650,12 @@ fn mounts(doc: &Document) -> io::Result<HashMap<u32, Mount>> {
                 cost: row.float("basicCost", 0.0),
                 boost_cost: row.float("boostCost", 0.0),
                 descent_cost: row.float("descentCost", 0.0),
+                level_speed: row.float("forwardSpeed", 0.0),
                 speed: row
                     .float("fastSpeed", 0.0)
                     .max(row.float("descentMaxSpeed", 0.0)),
+                slope,
+                sinks: row.float("descentSpeed", 0.0) * slope,
             };
             wings.insert(row.integer("id", 0), flight);
         }
@@ -1077,11 +1085,11 @@ mod tests {
             vec![
                 node(
                     "FlyingData",
-                    "maxFlightEnergy=1000.0 recoveryEnergy=100.0",
+                    "maxFlightEnergy=1000.0 recoveryEnergy=100.0 descentMaxDegree=-90.0",
                     vec![node(
                         "Data",
-                        "id=2 basicCost=26.0 boostCost=100.0 descentCost=13.0 fastSpeed=510.0 \
-                         descentMaxSpeed=500.0",
+                        "id=2 basicCost=26.0 boostCost=100.0 descentCost=13.0 forwardSpeed=270.0 \
+                         fastSpeed=510.0 descentMaxSpeed=500.0 descentSpeed=250.0",
                         Vec::new(),
                     )],
                 ),
@@ -1118,7 +1126,10 @@ mod tests {
             cost: 26.0,
             boost_cost: 100.0,
             descent_cost: 13.0,
+            level_speed: 270.0,
             speed: 510.0,
+            slope: 1.0,
+            sinks: 250.0,
         };
         let tulpar = Mount {
             speed: 270,

@@ -862,7 +862,7 @@ pub fn npc_quest_key(template: &NpcTemplate) -> QuestNpc {
 }
 
 #[cfg(test)]
-mod tick_bench;
+pub(crate) mod tick_bench;
 
 #[cfg(test)]
 pub(crate) fn bench_player(id: i32, zone: i32) -> crate::online::Player {

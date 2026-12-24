@@ -886,6 +886,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             damage_guard: Default::default(),
             flying: false,
             soaring: None,
+            unseated: false,
             reaction: None,
             reaction_gauge: Default::default(),
             instance: None,

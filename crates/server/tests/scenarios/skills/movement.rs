@@ -224,16 +224,17 @@ async fn a_single_far_movement_report_is_only_logged() {
     assert!(
         instant_moves(&frames_within(&mut client, Duration::from_millis(300)).await).is_empty()
     );
-    // 5,000 units in an instant: the gap is only logged; the
-    // speed check disconnects only over a sustained window (see its unit tests).
-    client.send(step(X + 5_040.0)).await;
-    client.send(step(X + 5_080.0)).await;
+    // 1,000 units in an instant can be what a stalled connection held back: the gap is only
+    // logged.
+    client.send(step(X + 1_040.0)).await;
+    client.send(step(X + 1_080.0)).await;
     assert!(
         instant_moves(&frames_within(&mut client, Duration::from_millis(300)).await).is_empty()
     );
-
-    drop(client);
+    // 5,000 cannot, and the connection ends.
+    client.send(step(X + 6_080.0)).await;
     server.await.unwrap();
+    drop(client);
 }
 
 #[tokio::test]

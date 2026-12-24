@@ -135,6 +135,7 @@ pub(super) fn player(
         damage_guard: Default::default(),
         flying: false,
         soaring: None,
+        unseated: false,
         reaction: None,
         reaction_gauge: Default::default(),
         instance: None,

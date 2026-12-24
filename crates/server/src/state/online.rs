@@ -65,6 +65,8 @@ pub struct Player {
     pub flying: bool,
     /// Where and how it flies on its own mount, as its viewers were told last.
     pub soaring: Option<Vec<u8>>,
+    /// It lost HP in the saddle, and its session had no room to hear of it.
+    pub unseated: bool,
     /// The stagger or knockdown it is in, or was in last.
     pub reaction: Option<Reaction>,
     pub reaction_gauge: ReactionGauge,
@@ -616,7 +618,7 @@ impl Player {
             return;
         }
         if self.avatar.Mount != 0 {
-            let _ = self.work_mailbox.try_send(WorkEvent::Unseated);
+            self.unseated |= self.work_mailbox.try_send(WorkEvent::Unseated).is_err();
         }
         if self.abnormality_damage.is_empty() {
             return;

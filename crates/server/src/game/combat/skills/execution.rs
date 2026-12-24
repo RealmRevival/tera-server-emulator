@@ -1027,7 +1027,15 @@ pub(in crate::game::combat) async fn play_skill(
     mut cast: SkillCast,
 ) -> io::Result<Vec<Vec<u8>>> {
     let requested_skill_id = cast.skill_id;
-    let mut frames = Vec::new();
+    let mut frames = visit.settle_fall()?;
+    // Nobody casts in the air, on a mount or fallen off it.
+    if visit.airborne() || (!frames.is_empty() && visit.vitals().hp <= 0) {
+        let refused = S_CANNOT_START_SKILL {
+            SkillId: cast.skill_id,
+        };
+        frames.push(refused.encode()?);
+        return Ok(frames);
+    }
     let is_shot = catalog
         .combat
         .is_lock_on_shot(visit.template_id(), skill_template(cast.skill_id));
@@ -1059,9 +1067,7 @@ pub(in crate::game::combat) async fn play_skill(
         .as_ref()
         .filter(|_| !free_mp)
         .map_or(0, |skill| skill.lock_mp);
-    // Measure the speed check window first, so the
-    // skill's own movement never counts.
-    visit.flush_speed_check()?;
+    visit.carried_by_skill();
     frames.extend(reactions::replaced_by_skill(
         visit,
         skill_info.as_ref().is_some_and(|skill| skill.gets_up),
@@ -1069,6 +1075,7 @@ pub(in crate::game::combat) async fn play_skill(
     let template_id = visit.template_id();
     let (mut xyz, mut heading, mut dest) = resolve_cast_origin(visit, &cast);
     cancel_previous_skill(visit, template_id, &mut frames)?;
+    let mut caught = false;
     // Backstab appears behind its target before the action starts (`S_INSTANT_MOVE`).
     if let Some((spot, facing)) = skill_info
         .as_ref()
@@ -1088,6 +1095,7 @@ pub(in crate::game::combat) async fn play_skill(
         .encode()?;
         visit.broadcast_space_except(&moved);
         frames.push(moved);
+        caught = true;
     }
     // A dash rushes toward its target for its distance over `Dash@speed`.
     let rush = skill_info.as_ref().and_then(|skill| {
@@ -1102,6 +1110,9 @@ pub(in crate::game::combat) async fn play_skill(
         heading = rush.heading;
     }
     visit.set_action_position(xyz, heading);
+    if caught {
+        visit.moved_by_server();
+    }
 
     // Skills without attack power that only affect their caster (self buffs) keep the stance.
     let self_buff_only = skill_info.as_ref().is_some_and(|s| {

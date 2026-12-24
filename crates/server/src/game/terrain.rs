@@ -183,6 +183,38 @@ pub fn ground_below(continent: i32, [x, y, z]: [f32; 3]) -> Option<f32> {
     })
 }
 
+/// What is below somebody who may stand or fly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Footing {
+    /// Nothing is known about this place.
+    Unknown,
+    /// Ground to stand on.
+    Ground,
+    /// Ground, but far below.
+    Air,
+    /// No floor at all, over a chasm or something the data lacks.
+    Void,
+}
+
+/// What is below `xyz`: ground counts up to `depth` below it, and a little above, since the
+/// client stands on slopes a bit deeper than the data has them.
+pub fn footing(continent: i32, [x, y, z]: [f32; 3], depth: f32) -> Footing {
+    const SUNK: f32 = 40.0;
+    let Some(geo) = GEO.get() else {
+        return Footing::Unknown;
+    };
+    geo.with(continent, |ground| {
+        if !ground.known(x, y) {
+            return Footing::Unknown;
+        }
+        match ground.floor_below(x, y, z + SUNK) {
+            Some(floor) if floor >= z - depth => Footing::Ground,
+            Some(_) => Footing::Air,
+            None => Footing::Void,
+        }
+    })
+}
+
 /// The height of the ground under `target` as an area around `center` sees it
 /// ([`tera_datacenter::terrain::ground::Ground::ground_from`]). Without data the target stands
 /// on the ground.
@@ -287,7 +319,9 @@ impl WorldGeo {
 
 /// Installs a continent for the tests of this process and returns its ID: a floor at height 0
 /// from -2000 to 2000 with a wall 400 high across `x = 1000`, from `y = -200` to 200, and a
-/// storey 300 above it from -1500 to -1000 without a way up. Other continents stay without data.
+/// storey 300 above it from -1500 to -1000 without a way up. A slope of 27 degrees, which rises
+/// in none of the eight main directions, has its middle at 1400, 1300 and 200 up. Other
+/// continents stay without data.
 #[cfg(test)]
 pub fn walled_continent() -> i32 {
     use tera_datacenter::terrain::collision::{CollisionMesh, Placement};
@@ -315,6 +349,20 @@ pub fn walled_continent() -> i32 {
         [-1_000.0, -1_500.0, 300.0],
         [-1_500.0, -1_500.0, 300.0],
     ]);
+    let (sin, cos) = std::f32::consts::FRAC_PI_8.sin_cos();
+    let slope = quad(
+        [
+            [-400.0, 400.0],
+            [400.0, 400.0],
+            [400.0, -400.0],
+            [-400.0, -400.0],
+        ]
+        .map(|[along, across]: [f32; 2]| {
+            let x = 1_400.0 + along * cos - across * sin;
+            let y = 1_300.0 + along * sin + across * cos;
+            [x, y, (along + 400.0) / 2.0]
+        }),
+    );
     let placed = |mesh| Placement {
         mesh,
         matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
@@ -325,8 +373,8 @@ pub fn walled_continent() -> i32 {
         let directory = tempfile::tempdir().unwrap();
         std::fs::create_dir(directory.path().join("collision")).unwrap();
         let file = format!("collision/{CONTINENT}.bin");
-        let meshes = vec![floor, wall, storey];
-        ContinentCollision::new(meshes, (0..3).map(placed).collect())
+        let meshes = vec![floor, wall, storey, slope];
+        ContinentCollision::new(meshes, (0..4).map(placed).collect())
             .write(&directory.path().join(file))
             .unwrap();
         assert_eq!(install(directory.path()).unwrap(), (0, 1, 0));

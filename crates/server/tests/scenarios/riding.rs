@@ -15,6 +15,18 @@ async fn stable(dir: &tempfile::TempDir, level: i32) -> (Database, std::net::Soc
     stable_with(dir, level, 150.0).await
 }
 
+/// Both books. The winged mount has so much energy.
+fn books(energy: f32) -> String {
+    format!(
+        r#"[{{"TemplateId":{HORSE_BOOK},"Category":"skillbook","LinkSkillId":{HORSE},"VehicleId":1,
+            "Mount":{{"Speed":250}},"RequiredLevel":11}},
+        {{"TemplateId":{WINGS_BOOK},"Category":"skillbook","LinkSkillId":{WINGS},"VehicleId":206,
+            "Mount":{{"Speed":270,"Effect":{SOARING},"Wings":{{"Energy":{energy:?},"Recovery":1000.0,
+            "Cost":100.0,"BoostCost":100.0,"DescentCost":10.0,"LevelSpeed":270.0,
+            "Speed":500.0,"Slope":0.5,"Sinks":125.0}}}},"RequiredLevel":11}}]"#
+    )
+}
+
 async fn stable_with(
     dir: &tempfile::TempDir,
     level: i32,
@@ -30,17 +42,7 @@ async fn stable_with(
         .exchange(1, &[(HORSE_BOOK, 2), (WINGS_BOOK, 1)], 0)
         .unwrap()
         .unwrap();
-    std::fs::write(
-        dir.path().join("item_use.json"),
-        format!(
-            r#"[{{"TemplateId":{HORSE_BOOK},"Category":"skillbook","LinkSkillId":{HORSE},"VehicleId":1,
-                "Mount":{{"Speed":250}},"RequiredLevel":11}},
-            {{"TemplateId":{WINGS_BOOK},"Category":"skillbook","LinkSkillId":{WINGS},"VehicleId":206,
-                "Mount":{{"Speed":270,"Effect":{SOARING},"Wings":{{"Energy":{energy:?},"Recovery":1000.0,
-                "Cost":100.0,"BoostCost":100.0,"DescentCost":10.0,"Speed":500.0}}}},"RequiredLevel":11}}]"#
-        ),
-    )
-    .unwrap();
+    put(dir, "item_use.json", books(energy));
     std::fs::write(
         dir.path().join("abnormalities.json"),
         format!(
@@ -180,8 +182,6 @@ async fn a_mount_flies_until_its_energy_is_spent_and_then_only_glides_down() {
     alice.send(fly(2, 100.0)).await;
     let up = boris.receive_next::<S_USER_FLYING_LOCATION>().await;
     assert_eq!((up.GameId, up.Z), (player_game_id(1), z + 100.0));
-    // Farther than any mount flies.
-    alice.send(fly(2, 50_000.0)).await;
     // The energy goes by the time, and the client hears of it.
     alice.receive_next::<S_PLAYER_CHANGE_FLIGHT_ENERGY>().await;
     let less = alice.receive_next::<S_PLAYER_CHANGE_FLIGHT_ENERGY>().await;
@@ -375,4 +375,114 @@ async fn whoever_loses_hp_in_the_saddle_is_thrown_off() {
     let hp = alice.receive_next::<S_CREATURE_CHANGE_HP>().await;
     assert!(hp.Diff < 0 && hp.CurHp > 0, "{} left", hp.CurHp);
     until(&mut alice, opcode::S_UNMOUNT_VEHICLE).await;
+}
+
+#[tokio::test]
+async fn a_trap_does_nothing_while_its_owner_flies() {
+    // The trap goes off after half a minute, when the fight is long over.
+    let skills = r#"[
+        {"TemplateId":10106,"SkillId":90100,"AttackRange":10.0,"StageDurationsMs":[300],
+          "Placements":[{"SkillId":90120,"DelayMs":100,"Distance":18.0}]},
+        {"TemplateId":10106,"SkillId":90120,"TotalAtk":10.0,"LifeMs":40000,
+          "Impacts":[{"DelayMs":30000,"TargetingId":-1,"Power":10.0,
+              "Areas":[{"Radius":250.0,"MaxTargets":10,"Atk":1.0}]}]}]"#;
+    for flies in [false, true] {
+        let setup = Setup::new()
+            .level(11)
+            .sql("UPDATE characters SET class=5 WHERE id=1")
+            .bag(1, &[(1, WINGS_BOOK, 40, 1)])
+            .file("item_use.json", books(100_000.0))
+            .file("player_skills.json", skills)
+            .file(
+                "npcs.tsv",
+                "header\n827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
+            )
+            .file(
+                "spawns.tsv",
+                "header\n5\t827\t5017\t16440.0\t1253.0\t-4410.0\n",
+            );
+        let world = setup.host(1).await;
+        let mut alice = world.alice().await;
+        let [x, y, z] = [alice.entry.X, alice.entry.Y, alice.entry.Z];
+        read(&mut alice, WINGS_BOOK).await;
+        alice
+            .send(C_START_SKILL {
+                SkillId: (1 << 28) | 90_100,
+                X: x,
+                Y: y,
+                Z: z,
+                DestX: x + 70.0,
+                DestY: y,
+                DestZ: z,
+                ..Default::default()
+            })
+            .await;
+        until(&mut alice, opcode::S_SPAWN_PROJECTILE).await;
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        ride(&mut alice, WINGS).await;
+        until(&mut alice, opcode::S_MOUNT_VEHICLE).await;
+        if flies {
+            fly_to(&mut alice, [x, y, z], [x, y, z + 200.0]).await;
+        }
+        let mut strikes = 0;
+        loop {
+            match field_u16(&alice.read().await, 2).unwrap() {
+                opcode::S_EACH_SKILL_RESULT => strikes += 1,
+                opcode::S_DESPAWN_PROJECTILE => break,
+                _ => {}
+            }
+        }
+        assert_eq!(strikes, i32::from(!flies));
+        drop(alice);
+        world.end().await;
+    }
+}
+
+#[tokio::test]
+async fn nobody_casts_in_the_air() {
+    let skills = r#"[{"TemplateId":10101,"SkillId":11100,"IsNonDamaging":true,
+        "StageDurationsMs":[900]}]"#;
+    let setup = Setup::new()
+        .level(11)
+        .bag(1, &[(1, WINGS_BOOK, 40, 1)])
+        .file("item_use.json", books(100_000.0))
+        .file("player_skills.json", skills);
+    let world = setup.host(1).await;
+    let mut alice = world.alice().await;
+    let [x, y, z] = [alice.entry.X, alice.entry.Y, alice.entry.Z];
+    read(&mut alice, WINGS_BOOK).await;
+    ride(&mut alice, WINGS).await;
+    fly_to(&mut alice, [x, y, z], [x, y, z + 200.0]).await;
+    let cast = C_START_SKILL {
+        SkillId: (1 << 28) | 11_100,
+        X: x,
+        Y: y,
+        Z: z + 200.0,
+        ..Default::default()
+    };
+    alice.send(cast).await;
+    let refused = alice.receive_next::<S_CANNOT_START_SKILL>().await;
+    assert_eq!(refused.SkillId, (1 << 28) | 11_100);
+    drop(alice);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn a_flight_farther_than_any_mount_goes_ends_the_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, mut alice, mut boris) = riders(&dir, 11).await;
+    read(&mut alice, WINGS_BOOK).await;
+    ride(&mut alice, WINGS).await;
+    until(&mut alice, opcode::S_MOUNT_VEHICLE).await;
+    alice
+        .send(C_PLAYER_FLYING_LOCATION {
+            Type: 2,
+            X: alice.entry.X,
+            Y: alice.entry.Y,
+            Z: alice.entry.Z + 50_000.0,
+            ..Default::default()
+        })
+        .await;
+    let gone = boris.receive_next::<S_DESPAWN_USER>().await;
+    assert_eq!(gone.GameId, player_game_id(1));
 }

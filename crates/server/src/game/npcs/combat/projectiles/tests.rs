@@ -261,6 +261,38 @@ fn projectiles_for_everyone_spare_riders_the_dead_and_other_spaces() {
 }
 
 #[test]
+fn what_follows_a_player_lets_go_of_a_flier_out_of_reach() {
+    let soar = |lair: &Lair, up: f32| {
+        lair.change(1, |flier| {
+            flier.soaring = Some(Vec::new());
+            flier.z = up;
+        });
+    };
+    let highest = |lair: &Lair| lair.places().iter().map(|at| at[2]).fold(0.0, f32::max);
+    for (up, follows) in [(20.0, true), (3_000.0, false)] {
+        // What appears at its target does not appear at one up there.
+        let blast = r#"{"DelayMs":100,"TargetingId":-1,"Areas":AREAS}]},"LifeMs":100"#;
+        let mut lair = Lair::new(r#""Homing":true"#, blast);
+        let _inbox = lair.player(1, [100.0, 0.0, 0.0]);
+        soar(&lair, up);
+        lair.launch();
+        assert_eq!(!lair.places().is_empty(), follows, "{up} above");
+    }
+    // What is under way flies straight on when its target rises.
+    let mut lair = Lair::new(
+        r#""Homing":true,"Speed":200.0,"Range":3000.0,"Height":20.0"#,
+        BOLT,
+    );
+    let _inbox = lair.player(1, [900.0, 0.0, 0.0]);
+    lair.launch();
+    lair.until(500);
+    soar(&lair, 3_000.0);
+    lair.until(3_000);
+    assert!(highest(&lair) < 100.0, "{:?}", lair.places());
+    assert_eq!(lair.places().len(), 1);
+}
+
+#[test]
 fn what_lies_is_shown_again_to_who_comes_back() {
     let mist = r#"{"DelayMs":0,"TargetingId":-1,"Areas":AREAS}]},"LifeMs":60000"#;
     let mut lair = Lair::new(r#""Homing":true"#, mist);
