@@ -18,14 +18,18 @@ pub struct KillScene {
     pub space: WorldSpace,
     pub owners: crate::party::DropOwners,
     pub teammates: Vec<Teammate>,
+    /// How much more likely loot is, by what the party carries.
+    pub loot_chance: f64,
 }
 
 impl Visit {
     pub fn kill_scene(&self) -> KillScene {
+        let teammates = self.party_teammates_in_space();
         KillScene {
             space: self.world_space(),
             owners: self.drop_owners(),
-            teammates: self.party_teammates_in_space(),
+            loot_chance: self.party_loot_chance(&teammates),
+            teammates,
         }
     }
 

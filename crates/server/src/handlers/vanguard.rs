@@ -10,6 +10,7 @@ mod reputation;
 
 use std::{io, sync::Arc, time::Duration};
 
+use tera_assets::effects::AbnormalityEffectType;
 use tera_database::{
     NewParcel, PaidItems, QuestEffects, QuestItemMode, QuestStart, ReputationPay, RequestReport,
     RequestState, SavedQuest, Store,
@@ -470,12 +471,22 @@ struct Paid {
     last: bool,
 }
 
+/// What the player's abnormalities make of the pay. Its gold and experience have no boost: those
+/// are for monsters and for quests.
+#[derive(Clone, Copy)]
+struct Boosts {
+    reputation: f64,
+    ep: f64,
+    polishing: f64,
+}
+
 /// Pays the request `id` of `owner` and counts it. `None` when it is not ready.
 fn pay(
     store: &mut Store,
     catalog: &RuntimeCatalog,
     (owner, class): (i32, i32),
     id: i32,
+    boosts: Boosts,
 ) -> io::Result<Option<Paid>> {
     let vanguard = catalog.vanguard();
     let Some(request) = vanguard.request(id) else {
@@ -503,7 +514,7 @@ fn pay(
                 let known = catalog.reputation(pay.reputation);
                 reputation.extend(known.map(|known| ReputationPay {
                     reputation: pay.reputation,
-                    points: pay.amount as i32,
+                    points: (pay.amount as f64 * boosts.reputation + 1e-3) as i32,
                     most: known.most_points,
                 }));
             }
@@ -516,7 +527,7 @@ fn pay(
         sum(request, PayKind::Money),
         class,
     );
-    let ep = ep_pay(store, catalog, owner, current.level, request)?;
+    let ep = ep_pay(store, catalog, owner, current.level, request, boosts.ep)?;
     // What was gathered is handed over. Whoever has thrown some of it away would never get rid
     // of the request, and none of it can be sold, so the report takes what is left.
     let mut handed_over = crate::quests::effects::task_item_changes(request.quest_id, report);
@@ -527,7 +538,8 @@ fn pay(
         items: handed_over,
         progression: Some(progression),
         ep: ep.as_ref().map(|(state, _)| state.clone()),
-        polishing_exp: sum(request, PayKind::SkillPolishingExp),
+        polishing_exp: (sum(request, PayKind::SkillPolishingExp) as f64 * boosts.polishing + 1e-3)
+            as i64,
         ..Default::default()
     };
     let given = store
@@ -560,6 +572,7 @@ fn ep_pay(
     owner: i32,
     level: i32,
     request: &VanguardRequest,
+    boost: f64,
 ) -> io::Result<Option<(tera_database::EpState, crate::game::ep::Gain)>> {
     let exp = sum(request, PayKind::ElitePointExp);
     if exp <= 0 || level < super::ep::from_level() {
@@ -567,7 +580,7 @@ fn ep_pay(
     }
     let mut state = store.ep(owner).map_err(io::Error::other)?;
     let today = crate::game::ep::day(store.clock().now());
-    let offer = crate::game::ep::Offer::Limited(exp);
+    let offer = crate::game::ep::Offer::Limited(exp).boosted(boost);
     let gain = crate::game::ep::gain(catalog.ep(), &mut state, today, offer);
     Ok(gain.map(|gain| (state, gain)))
 }
@@ -582,7 +595,12 @@ async fn report(
     let who = (visit.character().Id, visit.character().Class);
     let previous_level = visit.character().Level;
     let known = catalog.clone();
-    let paid = with_database(db.clone(), move |store| pay(store, &known, who, id)).await?;
+    let boosts = Boosts {
+        reputation: visit.boost(AbnormalityEffectType::Reputation),
+        ep: visit.boost(AbnormalityEffectType::EpExp),
+        polishing: visit.boost(AbnormalityEffectType::PolishingExp),
+    };
+    let paid = with_database(db.clone(), move |store| pay(store, &known, who, id, boosts)).await?;
     let (Some(paid), Some(request)) = (paid, catalog.vanguard().request(id)) else {
         return Ok(Vec::new());
     };

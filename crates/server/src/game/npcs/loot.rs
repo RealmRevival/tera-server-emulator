@@ -1,14 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use super::GOLD_ITEM_ID;
 use tera_datacenter::NpcLootBag;
+
+/// A chance in basis points with the boosts of the party. Gold has a boost of its own, when it
+/// is picked up.
+pub(crate) fn likelier(chance_bp: u32, boost: f64, gold: bool) -> u32 {
+    if gold {
+        return chance_bp;
+    }
+    // A chance never falls below its own.
+    (f64::from(chance_bp) * boost.max(1.0))
+        .round()
+        .min(10_000.0) as u32
+}
+
 /// Rolls monster loot: each bag drops on its own chance (basis points) and then
-/// yields one item picked by weight, with an amount uniform in its range.
+/// yields one item picked by weight, with an amount uniform in its range. `boost` multiplies the
+/// chance of items.
 pub(crate) fn roll_loot_bags(
     bags: &[NpcLootBag],
+    boost: f64,
     mut rand: impl FnMut() -> u64,
 ) -> Vec<(u32, i32)> {
     let mut drops = Vec::new();
     for bag in bags {
-        if bag.items.is_empty() || (rand() % 10_000) as u32 >= bag.chance_bp {
+        let gold = bag.items.iter().any(|item| item.item_id == GOLD_ITEM_ID);
+        if bag.items.is_empty() || (rand() % 10_000) as u32 >= likelier(bag.chance_bp, boost, gold)
+        {
             continue;
         }
         let total: u64 = bag
@@ -38,7 +56,6 @@ pub(crate) fn roll_loot_bags(
 
 #[cfg(test)]
 mod tests {
-    use super::super::GOLD_ITEM_ID;
     use super::*;
     use std::collections::HashSet;
 
@@ -69,13 +86,30 @@ mod tests {
         // Gold: chance roll 499 < 500 drops, amount 100 + 7 % 11. Bag 2: weight 3_000 picks the
         // second item, amount 2 + 5 % 3. The zero-chance bag never drops.
         let mut rolls = [499, 0, 7, 9_999, 3_000, 5, 0].into_iter();
-        let drops = roll_loot_bags(&bags, || rolls.next().unwrap());
+        let drops = roll_loot_bags(&bags, 1.0, || rolls.next().unwrap());
         assert_eq!(drops, [(GOLD_ITEM_ID, 107), (6551, 4)]);
 
         // A failed chance roll consumes no further numbers and drops nothing.
         let mut rolls = [500, 10_000, 2_999, 0, 0].into_iter();
-        let drops = roll_loot_bags(&bags, || rolls.next().unwrap());
+        let drops = roll_loot_bags(&bags, 1.0, || rolls.next().unwrap());
         assert_eq!(drops, [(8001, 1)]);
+    }
+
+    #[test]
+    fn a_boost_makes_items_likelier_but_not_gold() {
+        let bags = [
+            bag(500, &[(GOLD_ITEM_ID, 100, 100, 10_000)]),
+            bag(500, &[(8001, 1, 1, 10_000)]),
+        ];
+        let drops = |boost: f64, roll: u64| {
+            let mut rolls = [500, roll, 0, 0].into_iter();
+            roll_loot_bags(&bags, boost, || rolls.next().unwrap())
+        };
+        assert_eq!(drops(1.0, 500), []);
+        assert_eq!(drops(1.2, 599), [(8001, 1)]);
+        assert_eq!(drops(1.2, 600), []);
+        assert_eq!(likelier(9_000, 2.0, false), 10_000);
+        assert_eq!(likelier(500, 0.5, false), 500);
     }
 
     #[test]

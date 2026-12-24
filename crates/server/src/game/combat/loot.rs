@@ -5,6 +5,7 @@ use super::*;
 use tera_assets::COMMON_TEMPLATE;
 
 use crate::{online::KillShare, party::Pickup, world::KillScene};
+use tera_assets::effects::AbnormalityEffectType;
 
 /// The popup for a new item that no monster dropped.
 pub(crate) fn loot_item_popup(
@@ -80,7 +81,7 @@ pub(crate) async fn pick_up(
     }
 }
 
-/// This player's part of the gold a party member picked up.
+/// This player's part of the gold a party member picked up, with the boosts of its own.
 pub(crate) async fn take_gold(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -88,6 +89,7 @@ pub(crate) async fn take_gold(
     amount: u32,
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
+    let amount = own_gold(visit, amount);
     with_database(db.clone(), move |store| {
         store
             .grant_loot(owner, GOLD_ITEM_ID, amount, GOLD_ITEM_ID)
@@ -101,6 +103,12 @@ pub(crate) async fn take_gold(
     Ok(frames)
 }
 
+/// `amount` of picked up gold with what the player's boosts add.
+pub(crate) fn own_gold(visit: &Visit, amount: u32) -> u32 {
+    let boosted = visit.boosted(i64::from(amount), AbnormalityEffectType::MonsterGold);
+    u32::try_from(boosted).unwrap_or(u32::MAX)
+}
+
 /// Grants a drop already removed from the registry (pickup, or the GM `lootitem`).
 pub(crate) async fn take_drop(
     db: Database,
@@ -110,8 +118,11 @@ pub(crate) async fn take_drop(
     drop: crate::npcs::LootDrop,
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
-    let amount = u32::try_from(drop.amount).unwrap_or(0);
     let item_id = drop.item_id;
+    let mut amount = u32::try_from(drop.amount).unwrap_or(0);
+    if item_id == GOLD_ITEM_ID {
+        amount = own_gold(visit, amount);
+    }
     // Motes and other `IMMEDIATE` drops apply their linked skill's effect on pickup and never
     // enter the inventory.
     if let Some(effect) = catalog.items.pickup_effect(item_id).cloned() {
@@ -153,7 +164,7 @@ pub(crate) async fn take_drop(
     {
         let mut frames = visit.show_pickup(&drop)?;
         frames.extend(
-            crate::handlers::polishing::gain(db, &catalog, visit, gives.of(drop.amount)).await?,
+            crate::handlers::polishing::found(db, &catalog, visit, gives.of(drop.amount)).await?,
         );
         return Ok(frames);
     }
@@ -186,7 +197,7 @@ pub(crate) async fn take_drop(
     if item_id == GOLD_ITEM_ID {
         frames.extend(system_message(
             "SMT_LOOTED_MONEY",
-            &[("Money", &drop.amount.to_string())],
+            &[("Money", &amount.to_string())],
         )?);
     } else {
         let grade = catalog.unidentified_grade(item_id, true).unwrap_or(0);
@@ -278,9 +289,9 @@ pub(crate) async fn on_monster_killed(
     // paid may have taken the killer away from there.
     let space = scene.space;
     let killer_name = visit.character().Name.clone();
-    let drop_frames =
-        npcs.lock()
-            .spawn_loot(space, npc_id, xyz, &scene.owners, &killer_name, template)?;
+    let drop_frames = npcs
+        .lock()
+        .spawn_loot(npc_id, xyz, scene, &killer_name, template)?;
     for drop_frame in drop_frames {
         visit.broadcast_in(space, &drop_frame);
         if visit.entered() && visit.world_space() == space {
@@ -378,6 +389,7 @@ async fn gain_exp(
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let previous_level = visit.character().Level;
+    let gained_exp = visit.boosted(gained_exp, AbnormalityEffectType::HuntingExp);
 
     let progression = with_database(db.clone(), move |store| {
         let current = store

@@ -29,11 +29,14 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The daily Vanguard request for shells from the fisheries of Exodor (level 70) is handed out.
 - Mystics make motes: Arun's Vitae heals whoever takes it and removes debuffs, Arun's Tears gives MP. The longer the key is held, the farther ahead the mote lies.
 - Kezzel's Gorge can be entered from level 68 on, and its Vanguard request is handed out.
+- Boosts do what they say: more experience and gold from monsters, more gold from quests, more reputation, skill advancement and EP experience, likelier loot, and faster crafting with Midnight Oil and Artisan Potions. Humans, Castanics and Barakas are faster at the craft of their race.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
 - About forty more quests begin by themselves as soon as the level or the quest before allows it, instead of waiting for their giver. The journal holds 30 ordinary quests; missions take no place in it.
 - A blow that a block can no longer pay for hurts and empties the resource, but no longer ends the block at once: a block that is held up lasts up to half a second longer, and a skill that blocks while it strikes goes on to its end.
+- A stunned monster drops the attack it is in the middle of instead of finishing it.
+- Frightened monsters run away and this way and that, for example from Fearsome Shout. Before, fear did nothing.
 
 ### Fixed
 - Trainers open the window for learning skills.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::*;
+use super::{loot::likelier, *};
 
 impl LootDrop {
     /// How a client sees it: with the time its owners still have it for themselves, and `falling`
@@ -31,13 +31,19 @@ impl LootDrop {
 impl NpcRegistry {
     pub fn spawn_loot(
         &mut self,
-        space: WorldSpace,
         source_npc: u64,
         xyz: [f32; 3],
-        owners: &DropOwners,
+        scene: &crate::world::KillScene,
         killer_name: &str,
         template: &NpcTemplate,
     ) -> io::Result<Vec<Vec<u8>>> {
+        let crate::world::KillScene {
+            space,
+            owners,
+            loot_chance: chance,
+            ..
+        } = scene;
+        let (space, chance) = (*space, *chance);
         if owners.players.is_empty() {
             return Ok(Vec::new());
         }
@@ -48,7 +54,13 @@ impl NpcRegistry {
                     continue;
                 }
                 let roll = (self.next_rand() % 10_000) as u32;
-                if roll >= rule.chance_basis_points {
+                if roll
+                    >= likelier(
+                        rule.chance_basis_points,
+                        chance,
+                        rule.item_id == GOLD_ITEM_ID,
+                    )
+                {
                     continue;
                 }
                 let span = (rule.max_amount - rule.min_amount + 1) as u64;
@@ -56,7 +68,7 @@ impl NpcRegistry {
                 to_spawn.push((rule.item_id, amount, [xyz[0] + 20.0, xyz[1], xyz[2]]));
             }
         } else {
-            let rolled = roll_loot_bags(&template.loot_bags, || self.next_rand());
+            let rolled = roll_loot_bags(&template.loot_bags, chance, || self.next_rand());
             for (index, (item_id, amount)) in rolled.into_iter().enumerate() {
                 // Spread the drops around the corpse so they do not stack on one spot.
                 let angle = index as f32 * 1.8;

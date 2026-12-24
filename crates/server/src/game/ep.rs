@@ -86,6 +86,16 @@ fn reduction(gained: i64, limit: i64) -> f64 {
     share.clamp(least, 1.0)
 }
 
+impl Offer {
+    /// The offer with what boosts add to it.
+    pub(crate) fn boosted(self, factor: f64) -> Self {
+        match self {
+            Self::Limited(exp) => Self::Limited((exp as f64 * factor + 1e-3) as i64),
+            Self::Level(share) => Self::Level(share * factor),
+        }
+    }
+}
+
 /// Adds what `offer` comes to on `day`; `None` when that is nothing.
 pub(crate) fn gain(ep: &EpSystem, state: &mut EpState, day: i64, offer: Offer) -> Option<Gain> {
     let level = ep.level(state.exp);

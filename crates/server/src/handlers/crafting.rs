@@ -5,7 +5,10 @@
 
 use std::{io, sync::Arc, time::Duration};
 
-use tera_assets::{Profession, additive_chance, constant, craft_result, professions};
+use tera_assets::{
+    Profession, additive_chance, constant, craft_result, effects::AbnormalityEffectType,
+    professions,
+};
 use tera_database::{Lesson, Work, Worked};
 use tera_datacenter::{JournalTask, Recipe, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
@@ -323,7 +326,11 @@ async fn begin(
     if let Some(reason) = refusal(work(db, visit, recipe, plan, None).await?) {
         return Ok(Err(reason));
     }
-    let duration = Duration::from_millis(constant("crafting_ms") as u64);
+    let own = visit
+        .catalog_handle()
+        .passive_crafting_time(&visit.active_passivity_ids(), recipe.profession);
+    let faster = visit.boost(AbnormalityEffectType::CraftingTime) * own;
+    let duration = Duration::from_millis((constant("crafting_ms") * faster).round() as u64);
     visit.contracts.crafting = Some(Crafting {
         recipe: recipe.id,
         additive,
@@ -491,6 +498,16 @@ mod tests {
             };
             file("crafting_recipes.json", &recipes());
             file(
+                "abnormalities.json",
+                r#"[{"Id":901,"DurationMs":3600000,"IsBuff":true,
+                    "TooltipValues":[{"EffectType":26,"Value":0.5}]}]"#,
+            );
+            file(
+                "passivities.json",
+                r#"[{"Id":801,"Type":204,"Method":3,"Value":0.9,"Condition":1,"ConditionValue":6.0},
+                    {"Id":802,"Type":204,"Method":3,"Value":0.5,"Condition":1,"ConditionValue":21.0}]"#,
+            );
+            file(
                 "item_metadata.json",
                 r#"{"equipment":{},"categories":{},"cooldowns":{},
                     "max_stacks":{"204050":10000,"366":100,"367":100,"5275":100}}"#,
@@ -526,7 +543,7 @@ mod tests {
                 Players::default(),
                 crate::party::Parties::default(),
                 Arc::default(),
-                Arc::default(),
+                catalog.clone(),
                 "first".into(),
                 &select,
             )
@@ -609,6 +626,19 @@ mod tests {
         assert_eq!(world.learn(SAPPHIRE_DESIGN).await, grade.unwrap());
         let held = [RUBY_DESIGN, SAPPHIRE_DESIGN].map(|item| world.held(item));
         assert_eq!(held, [1, 1]);
+    }
+
+    #[tokio::test]
+    async fn oil_and_the_talent_of_a_race_make_work_faster() {
+        let mut world = World::new(&[(RUBY_DESIGN, 1), (KIT, 220)]).await;
+        world.learn(RUBY_DESIGN).await;
+        let own = |ids: &[i32], profession| world.catalog.passive_crafting_time(ids, profession);
+        // Only that of the profession counts.
+        assert!((own(&[801, 802], 6) - 0.9).abs() < 1e-9);
+        assert!((own(&[801, 802], 23) - 1.0).abs() < 1e-9);
+        world.visit.apply_abnormality(901, 60_000).unwrap();
+        let bar = &all::<S_START_PRODUCE>(&world.ask(RUBY, 0).await)[0];
+        assert_eq!(bar.DurationMs, 5_000);
     }
 
     #[tokio::test]

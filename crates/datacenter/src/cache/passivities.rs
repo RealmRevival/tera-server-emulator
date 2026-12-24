@@ -914,6 +914,20 @@ impl RuntimeCatalog {
         self.summed_shares(169, Some(25), passivities, categories)
     }
 
+    /// Multiplier of the time that work of `profession` takes (204): `1 + Σ (value − 1)`.
+    pub fn passive_crafting_time(&self, passivities: &[i32], profession: i32) -> f64 {
+        let kind = tera_assets::effects::PassivityEffectType::CraftingTime.id();
+        let known = passivities.iter().filter_map(|id| self.passivities.get(id));
+        let faster = known.filter(|effect| {
+            effect.r#type == kind
+                && effect.method == 3
+                && effect.condition == 1
+                && effect.condition_value as i32 == profession
+        });
+        let sum: f64 = faster.map(|effect| effect.value - 1.0).sum();
+        (1.0 + sum).max(0.0)
+    }
+
     /// `1 + Σ (value − 1)` of the method 3 passivities of one type for a skill: shares of the
     /// same effect add up instead of multiplying.
     fn summed_shares(

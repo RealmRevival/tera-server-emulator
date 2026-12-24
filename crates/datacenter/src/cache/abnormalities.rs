@@ -457,7 +457,8 @@ impl RuntimeCatalog {
 
     /// The abnormality that whoever puts abnormality `id` on somebody gets itself (effect 352).
     pub fn abnormality_for_caster(&self, id: u32) -> Option<u32> {
-        let own = self.effect_value(id, tera_assets::effects::AbnormalityEffectType::ForCaster)?;
+        let own = self
+            .abnormality_effect_value(id, tera_assets::effects::AbnormalityEffectType::ForCaster)?;
         (own > 0.0).then_some(own as u32)
     }
 
@@ -465,11 +466,12 @@ impl RuntimeCatalog {
     /// (effect 357), and how many degrees wide that is.
     pub fn abnormality_weak_direction(&self, id: u32) -> Option<(i32, f32)> {
         let effect = tera_assets::effects::AbnormalityEffectType::WeakDirection;
-        let category = self.effect_value(id, effect)? as i32;
+        let category = self.abnormality_effect_value(id, effect)? as i32;
         Some((category, self.abnormalities.get(&id)?.weak_arc?))
     }
 
-    fn effect_value(
+    /// The first value that abnormality `id` has for `effect`.
+    pub fn abnormality_effect_value(
         &self,
         id: u32,
         effect: tera_assets::effects::AbnormalityEffectType,

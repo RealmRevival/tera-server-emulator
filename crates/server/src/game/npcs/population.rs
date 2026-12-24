@@ -182,6 +182,7 @@ impl SpawnedNpc {
                 && self.active_attack.is_none()
                 && self.air_reaction.is_none()
                 && self.reaction.is_none()
+                && self.fear.is_none()
                 && self.abnormalities.is_empty()
                 && self.abnormality_frames.is_empty()
                 && self.effects == Default::default()

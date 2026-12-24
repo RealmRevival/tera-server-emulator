@@ -189,6 +189,13 @@ impl World {
         write("vanguard.json", &vanguard());
         write("ep.json", super::ep::EP);
         write(
+            "abnormalities.json",
+            r#"[{"Id":901,"DurationMs":3600000,"IsBuff":true,"TooltipValues":[
+                {"EffectType":42,"Value":1.5},{"EffectType":289,"Value":2.0},
+                {"EffectType":47,"Value":1.1},{"EffectType":47,"Value":1.1},
+                {"EffectType":41,"Value":3.0},{"EffectType":23,"Value":3.0}]}]"#,
+        );
+        write(
             "player_skills.json",
             r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
                 "DamageMultiplier":1.0,"StageDurationsMs":[100]},
@@ -399,6 +406,24 @@ async fn a_request_pays_experience_for_enhancement_points() {
     let again = report(&mut alice, HIGH).await;
     assert!(all::<S_PLAYER_CHANGE_EP>(&again).is_empty());
     assert_eq!(world.db.lock().ep(1).unwrap().exp, 361);
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn boosts_raise_the_points_of_a_request_but_not_its_gold() {
+    let world = World::new([65, 1], &[16280.0, 16290.0], 1).await;
+    let (mut alice, _) = world.alice().await;
+    kit::console(&mut alice, "/@abnormality 901 3600000").await;
+    assert_eq!(alice.receive_next::<S_ABNORMALITY_BEGIN>().await.Id, 901);
+    slay(&mut alice).await;
+    let before = world.money(1);
+    let paid = report(&mut alice, HIGH).await;
+    assert_eq!(one::<S_PLAYER_CHANGE_EP>(&paid).Gained, 120);
+    assert_eq!(world.points(1), [(VANGUARD, 60)]);
+    assert_eq!(world.db.lock().skill_polishing(1).unwrap().exp, 275);
+    assert_eq!(one::<S_PLAYER_CHANGE_EXP>(&paid).GainedTotalExp, 500);
+    assert_eq!(world.money(1) - before, 60_000);
     drop(alice);
     world.server.await.unwrap();
 }

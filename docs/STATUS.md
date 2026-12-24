@@ -396,6 +396,14 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - Scenarios cover volleys, shells that burst once or wait for a second press, the edge of a big body, second hits in a crowd and after a cut, blades that strike on their way and hand over to another, delayed shots, a stab that turns into another skill, a guard that strikes and a charge that goes off by itself. They also cover a shot at locked targets without a lock in three packets, a guard pressed again and again, a blade whose owner dies, and a flight cut short by its life. Walls have no scenario, since tests have no terrain. All headless.
 - A hit asks the journal in the database only when some task wants its skill (`RuntimeCatalog::asks_to_hit_with`). Before, every hit on a monster did, and came late while something else was being saved; a scenario strikes with the database held. A hit that kills still waits: its loot, experience and quests are stored before it is shown.
 
+## Monsters without control (2026-12-24)
+
+- **A stun, a petrification or a forced reaction (effects 211, 212, 246, 340) breaks off the attack a monster is in the middle of**, with the rest of its chain. Before, the attack still struck. **Confirmed.** Bosses resist them as before; whether an effect lands is decided earlier.
+- **Fear (232) makes monsters run**, above all from Fearsome Shout and from the curses of the Mystic: 150 units straight away from whoever scared them, then again and again in a random direction, until the fear is over or something throws them down. While they run they neither attack nor choose a target. **Confirmed:** the directions, the length, 31 runs at most and a pause of a second where there is no way. The layouts of `S_FEARMOVE_STAGE` and `S_FEARMOVE_END` are **Confirmed** in the client, the reason in the second one is taken over and not read there. Monsters that never walk stand still.
+- **An emulator choice:** a monster that stuns itself finishes the skill that does it (a dozen skills, such as 982:3501).
+- **Open:** frightened players. The server tells their client nothing, so only the abnormality shows.
+- Encrypted scenarios cover three kinds of lost control, a debuff that takes none, and a flight from its first run to its end. Unverified on desktop.
+
 ## Pushes and pulls (2026-12-23)
 
 - Unit tests cover the way of every kind of push, a wall, large monsters, how long a push takes, how far a slow one gets, which reports of a pulled client count and at which height, fixed objects, the leash, and a player who moved, fell or died before the end. Scenarios stop a pulled player and a pushed duelist at a gate, let a player pull a monster into its next strike and fail with a boss, a monster pull a player whose client stays silent, and a duelist push another. All headless.
@@ -925,6 +933,15 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - **Few recipes can be started today.** Players can fill about 100 of the 1,158, but can get the start item of only 33, and 19 of those serve only a quest. Those that matter most turn 20 Dark Shard Feedstock into an improved one (98713 for weapons, 98714 for armor; 103 kinds of monsters drop the start items). The rest are dishes, fragments (Legacy Essence, Water Core), the Intelligence Report, the Core Conundrum and the Velika Banquet Souvenir. The others work as soon as their items can be had.
 - 17 recipes can fail, and 13 items start one; nobody can get these items yet.
 - A unit test covers the transaction, encrypted scenarios a success, a failure, early and repeated requests, breaking off, a mail that holds the material, a quest item, the wrong place, and what may happen while the bar runs: a trade, death, the bank, another map and a logout. The test that looks for free gold follows all recipes.
+## Boosts (2026-12-24)
+
+- **What works now:** scrolls, food and other items that add to experience for kills (effect 23), gold of monsters (40), gold of quests (41), reputation points (42), skill polishing experience (47), the chance of loot (255) and experience for enhancement points (289), and oils and potions that speed up crafting (26). 196 abnormalities of items have one of them; before, they ran down without doing anything.
+- **Confirmed:** each abnormality adds its share once, whatever its stacks, and the shares add up: 20% and 100% make 220%. Experience for kills and gold count for each member of the party with its own boosts, after the shares are divided. The boost for quests leaves the gold of monsters alone, and the other way round. Vanguard requests pay their gold and experience without a boost, but their points for reputation, polishing and enhancement with one. Items that give polishing or enhancement experience give what they say.
+- **Confirmed:** for loot only the strongest boost of a player counts, and the chance is raised by the average of the living party; one of five with "doubled" gives 20% more. **Inferred:** gold does not become likelier, since it has a boost of its own.
+- The work of humans on processing, of Castanics on weapons and of Barakas on etchings takes 10% less time (passivity 204, on their characters from the start). Oils count on top of that.
+- **Not covered:** rewards of single steps of a quest (two quests pay some: 4601 and 59904) and quests that a veteran skips keep their amount. Item experience (339) needs item experience first. Enchanting blessings (291) are open.
+- Encrypted scenarios cover a kill alone and in a party, the gold of both, the luck of one member, a quest and a request; unit tests cover the chance of loot and the time of a piece of work. Unverified on desktop.
+
 ## Enhancement points (2026-12-23)
 
 - **What it is:** from level 65 on a character has a second kind of level, up to 443, whose levels give up to 500 points for 399 perks. Catalog format 135 carries the client's own data (`EpData`, `EpExp`, `EpPerk`): levels, points, perks with cost, conditions and effects at each of their 17,022 levels, five pages and the price of one (500 gold). Two new tables hold what a character has.

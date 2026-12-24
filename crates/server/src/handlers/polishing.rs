@@ -10,7 +10,7 @@ use std::{
     },
 };
 
-use tera_assets::{PolishingSource, skill_polishing_progress};
+use tera_assets::{PolishingSource, effects::AbnormalityEffectType, skill_polishing_progress};
 use tera_database::{OwnedPolishing, PolishingOutcome, PolishingPurchase, PolishingState};
 use tera_datacenter::{PolishingEffect, RuntimeCatalog, SkillPolishing};
 use tera_protocol::{opcode, packets::*, wire::Packet};
@@ -405,7 +405,18 @@ pub(crate) async fn gained(
     Ok(frames)
 }
 
-/// Gives `amount` experience: from a pickup or a GM.
+/// Gives `amount` experience that somebody picked up, with the boosts of the player.
+pub(crate) async fn found(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    amount: i64,
+) -> io::Result<Vec<Vec<u8>>> {
+    let amount = visit.boosted(amount, AbnormalityEffectType::PolishingExp);
+    gain(db, catalog, visit, amount).await
+}
+
+/// Gives `amount` experience.
 pub(crate) async fn gain(
     db: Database,
     catalog: &RuntimeCatalog,

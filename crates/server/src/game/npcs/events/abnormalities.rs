@@ -113,6 +113,12 @@ impl SpawnedNpc {
             stunned: self
                 .running(now)
                 .any(|id| catalog.abnormality_has_effect(id, AbnormalityEffectType::Stun)),
+            held: self
+                .running(now)
+                .any(|id| catalog.abnormality_takes_control(id)),
+            frightened: self
+                .running(now)
+                .any(|id| crate::game::landing::frightens(catalog, id)),
             silenced: self
                 .running(now)
                 .any(|id| catalog.abnormality_blocks_skill(id, &[])),
@@ -309,6 +315,14 @@ impl SpawnedNpc {
         }
         self.note_caster(id, by);
         self.fill_shield(id, catalog);
+        if let Some(length) = catalog.abnormality_effect_value(id, AbnormalityEffectType::Fear) {
+            self.fear
+                .get_or_insert_with(|| super::super::fear::Fear::new(by.source, length));
+        }
+        // An emulator choice: a monster that stuns itself finishes the skill that does it.
+        self.cut_short |= by.source != self.game_id
+            && (catalog.abnormality_takes_control(id)
+                || crate::game::landing::frightens(catalog, id));
         for (index, tick) in catalog.abnormality_ticks(id).iter().enumerate() {
             if tick.resource == tera_datacenter::TickResource::Hp {
                 let first = tick.first_after(Duration::from_millis(duration_ms));

@@ -14,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-use tera_assets::{EpItem, constant};
+use tera_assets::{EpItem, constant, effects::AbnormalityEffectType};
 use tera_database::{EpChange, EpCost, EpState};
 use tera_datacenter::{EpOwner, EpPage, EpSystem, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
@@ -383,13 +383,15 @@ async fn expand(
     Ok(frames)
 }
 
-/// Gives a character the experience of `offer`, as far as it has EP and the day lets it.
+/// Gives a character the experience of `offer` with its boosts, as far as it has EP and the day
+/// lets it.
 pub(crate) async fn gain(
     db: Database,
     catalog: &Arc<RuntimeCatalog>,
     visit: &mut Visit,
     offer: Offer,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let offer = offer.boosted(visit.boost(AbnormalityEffectType::EpExp));
     let gained = take(db, catalog, visit, EpCost::default(), offer).await?;
     gained.map_or_else(|| Ok(Vec::new()), |gain| shown(catalog, visit, gain))
 }

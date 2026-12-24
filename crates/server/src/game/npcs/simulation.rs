@@ -267,10 +267,14 @@ impl NpcRegistry {
                     finished.push(npc.game_id);
                     continue;
                 }
-                // A stunned NPC makes no new decision; an attack already under way finishes.
-                if npc.active_attack.is_none() && npc.effects.stunned {
-                    continue;
-                }
+            }
+            if std::mem::take(&mut npc.cut_short) {
+                npc.drop_everything(&online, now);
+            }
+            npc.run_scared(&online, &npc_index, now);
+            // Without control it begins nothing. A skill that takes its own caster's control goes on.
+            if npc.active_attack.is_none() && (npc.effects.held || npc.effects.frightened) {
+                continue;
             }
             npc.heed_new_target(&online, now);
             npc.heed_the_time(&online, now);

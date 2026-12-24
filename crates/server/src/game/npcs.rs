@@ -33,6 +33,7 @@ mod combat_ai;
 mod debug;
 mod event_triggers;
 mod events;
+mod fear;
 mod fights;
 mod geo;
 mod gifts;
@@ -151,8 +152,13 @@ impl WorldSpace {
 /// What an NPC's running abnormalities allow it this tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NpcEffects {
-    /// A stun (type 211): no new decision; an attack under way finishes.
+    /// A stun (type 211).
     pub stunned: bool,
+    /// Anything that takes control of it, stuns among them (types 211, 212, 246 and 340): it
+    /// drops what it does and stands.
+    pub held: bool,
+    /// Fear (type 232): it drops what it does and runs.
+    pub frightened: bool,
     /// A skill restraint without categories (type 210): no new attack.
     pub silenced: bool,
     /// Multiplier of the distance its skill stages move it (type 28).
@@ -169,6 +175,8 @@ impl Default for NpcEffects {
     fn default() -> Self {
         Self {
             stunned: false,
+            held: false,
+            frightened: false,
             silenced: false,
             skill_move_rate: 1.0,
             run_speed: None,
@@ -281,6 +289,10 @@ pub struct SpawnedNpc {
     death_skill: Option<u32>,
     /// What it still does although it is dead.
     last_act: Option<LastAct>,
+    /// Its flight while it is frightened.
+    fear: Option<fear::Fear>,
+    /// Somebody else has just taken control of it, which breaks off what it does.
+    cut_short: bool,
     /// What its skills left to do for others this tick.
     aftermath: Vec<gifts::Aftermath>,
     /// Frames of abnormalities that ended in between, for the next that begins or the next tick.

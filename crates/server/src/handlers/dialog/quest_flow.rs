@@ -7,6 +7,7 @@ use crate::quests::{
     effects::reward_item_changes,
     engine::{self, Finish, Scope},
 };
+use tera_assets::effects::AbnormalityEffectType;
 use tera_database::{QuestItemChange, QuestItemMode};
 
 pub(crate) enum QuestOrigin {
@@ -157,8 +158,11 @@ pub(super) async fn complete_quest(
         .map(|task| (task.id, task_item_changes(quest_id, task)));
     let item_changes = reward_item_changes(reward, class);
     let gained_exp = reward.exp.max(0);
-    let money_reward = reward.money.max(0);
-    let polishing_exp = reward.skill_polishing_exp;
+    let money_reward = visit.boosted(reward.money.max(0), AbnormalityEffectType::QuestGold);
+    let polishing_exp = visit.boosted(
+        reward.skill_polishing_exp,
+        AbnormalityEffectType::PolishingExp,
+    );
     let previous_level = visit.character().Level;
     let mut seeker = starts::Seeker::of(visit);
     // A repeatable quest pays its reward and restarts at its first task.
