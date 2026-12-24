@@ -175,6 +175,8 @@ tables! {
     GUILD_REWARDS => "quest/guild_rewards.tsv",
     ACE_DUNGEONS => "services/ace_dungeons.tsv",
     ACE_TASKS => "services/ace_tasks.tsv",
+    DUNGEON_RETRIES => "services/dungeon_retries.tsv",
+    DUNGEON_RETRY_PLACES => "services/dungeon_retry_places.tsv",
     LEADERBOARDS => "services/leaderboards.tsv",
     LOGIN_REWARDS => "services/login_rewards.tsv",
     RETURN_GIFTS => "services/return_gifts.tsv",

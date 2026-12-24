@@ -1600,3 +1600,14 @@ Verification logs from the retired C# implementation (up to 2026-12-03) are kept
 - **Medals bring little gold:** all six entries of a day with two random tasks at the best grade are 1,716 medals, and the best that merchants pay for what they buy is 5 gold for a glyph box of 500 medals, 17 gold a day. An ignored test on a local GF catalog computes it over everything the goods open to, trade for or become; another one finds a use for each of the 24 goods.
 - **The combo counter** (`combat/combo.rs`) counts every strike that costs somebody HP once; four seconds without one or a blow end it.
 - Unit tests cover bounds, bonus, sizes, forged choices and the store. Encrypted scenarios cover list, both ways in, live counts, two paid copies and the refused third entry, coming back, a relog, the level, and the shop with a purchase, a double click, goods it does not sell, a foreign contract and too few medals. The timers run against the real scripts of all three dungeons. Unverified on desktop.
+
+## Getting up for gold in dungeons (2026-12-24)
+
+- **What works** (`handlers/retry.rs`, `services/dungeon_retries.tsv`, `services/dungeon_retry_places.tsv`; no new catalog, no change of the database): GF calls it "Neophyte Resuscitation". Whoever dies in one of 88 dungeons is offered to get up where it lies, each player for itself, in a party as well as alone. It gets all HP and MP, a battle elixir for its class for half an hour, and five seconds of invincibility. Nothing is worn out. The fight goes on as it is: a boss that has given up is whole again.
+- Whoever declines sees the ordinary window, and the offer comes again after five seconds.
+- **Confirmed in GF:** the nine kinds of retry with their limits (uses in one copy, clears of the character), the elixir their window shows, the text of the window with its five seconds, the layouts, and the request (type 6 of `C_REVIVE_NOW`).
+- **Inferred:** the prices (3 to 250 gold; 500 in 9681, half as much again with each use), which dungeon has which kind, and which abnormalities a class gets. GF ships none of these. The effects of the abnormalities are GF's.
+- **Emulator choice:** the offer comes on top of the ordinary window instead of before it; after the player has declined it once, both are open anyway.
+- **Not to be had for less:** price and revival are one transaction, and a second click finds a living character. The uses belong to the copy of the dungeon, so going out and in gives none back. A forged request gets the ordinary window.
+- **Unknown:** the purpose of `S_CAN_DUNGEON_RETRY`, which nothing here sends.
+- Unit tests cover the prices and the tables. Encrypted scenarios cover the offer, a refusal and the second offer, two clicks at once, the elixir and the invincibility against a monster that kills with one blow, the growing price, too little gold, the way back, leaving and coming back, too many clears and a forged request. Unverified on desktop.

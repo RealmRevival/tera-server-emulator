@@ -77,7 +77,8 @@ pub(crate) use loot::{loot_item_popup, take_drop};
 use placed::{Place, Placed, Placement};
 use revive::*;
 pub(crate) use revive::{
-    death_window, offer_resurrection, recover, return_and_revive, revival_time, watch_prompt,
+    death_window, get_up_for, offer_resurrection, recover, return_and_revive, revival_time,
+    watch_prompt,
 };
 use skills::*;
 pub(crate) use strike_back::strike_back;

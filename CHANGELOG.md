@@ -91,6 +91,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - "Restyle Accessories" works: move, turn and scale hats, masks and wings.
 - The TERA Store has vouchers for a new name, race and gender.
 - After an option scroll you can take the draw back once, until you store, trade or send the item.
+- Neophyte Resuscitation: whoever dies in one of 88 dungeons can get up on the spot for gold, with all HP and MP, a battle elixir and five seconds of invincibility.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

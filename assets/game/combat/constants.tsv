@@ -152,3 +152,4 @@ guild_incentive_fee_percent	20
 guild_incentive_leader_shares	5
 guild_incentive_member_shares	1
 guild_fund_copper	10000
+dungeon_retry_again_sec	5

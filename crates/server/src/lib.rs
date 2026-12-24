@@ -22,8 +22,8 @@ use game::{
 };
 use handlers::{
     ace, channels, companions, consumables, dialog, dungeons, enchanting, fishing, gathering, gm,
-    ingame_store, inventory, item_sections, lobby, merchant, quests, services, social, teleports,
-    work_objects,
+    ingame_store, inventory, item_sections, lobby, merchant, quests, retry, services, social,
+    teleports, work_objects,
 };
 use state::{
     actors, battlegrounds, duel, followers, group_duel, guild, matching, online, party, seat,

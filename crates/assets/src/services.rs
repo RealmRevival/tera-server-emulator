@@ -1139,6 +1139,64 @@ pub fn ace_grade(task: i32, value: i32) -> Option<&'static AceGrade> {
     grades.find(|grade| grade.task == task && value >= grade.value)
 }
 
+/// How the dead get up where they lie in a dungeon, for gold (`services/dungeon_retries.tsv`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DungeonRetry {
+    pub id: i32,
+    /// Offered to characters with fewer clears of the dungeon.
+    pub clears_below: u32,
+    /// How often in one copy.
+    pub uses: u32,
+    gold: f64,
+    /// What each use multiplies the price by.
+    growth: f64,
+    /// The abnormalities for fighters, casters and healers.
+    gifts: [Vec<u32>; 3],
+}
+
+impl DungeonRetry {
+    /// The price in copper after `used` times, in whole gold.
+    pub fn price(&self, used: u32) -> i64 {
+        (self.gold * self.growth.powi(used as i32)) as i64 * 10_000
+    }
+
+    /// What a character of `class` gets along with its life.
+    pub fn gifts(&self, class: i32) -> &[u32] {
+        &self.gifts[match class {
+            4 | 11 => 1,
+            6 | 7 => 2,
+            _ => 0,
+        }]
+    }
+}
+
+/// The retry of the dungeon `continent_id` (`services/dungeon_retry_places.tsv`).
+pub fn dungeon_retry(continent_id: i32) -> Option<&'static DungeonRetry> {
+    static TABLE: OnceLock<HashMap<i32, DungeonRetry>> = OnceLock::new();
+    static PLACES: OnceLock<HashMap<i32, i32>> = OnceLock::new();
+    let retries = TABLE.get_or_init(|| {
+        let ids = |text: &str| text.split(',').map(|id| id.parse().expect("id")).collect();
+        rows(crate::tables::DUNGEON_RETRIES)
+            .map(|row| {
+                let retry = DungeonRetry {
+                    id: row.get(0),
+                    clears_below: row.get(1),
+                    uses: row.get(2),
+                    gold: row.get(3),
+                    growth: row.get(4),
+                    gifts: [5, 6, 7].map(|column| ids(row.text(column))),
+                };
+                (retry.id, retry)
+            })
+            .collect()
+    });
+    let places = PLACES.get_or_init(|| {
+        let places = rows(crate::tables::DUNGEON_RETRY_PLACES);
+        places.map(|row| (row.get(0), row.get(1))).collect()
+    });
+    retries.get(places.get(&continent_id)?)
+}
+
 /// The present of one day of accumulated logins (`services/login_rewards.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoginReward {

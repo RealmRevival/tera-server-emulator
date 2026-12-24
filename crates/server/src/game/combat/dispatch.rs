@@ -122,7 +122,8 @@ pub async fn dispatch(
             Ok(Vec::new())
         }
         opcode::C_TRY_LOOT_DROPITEM => handle_loot(db, catalog, npcs, visit, packet).await,
-        opcode::C_REVIVE_NOW => handle_revive(db, catalog, visit, packet).await,
+        opcode::C_REVIVE_NOW => handle_revive(db, catalog, &npcs, visit, packet).await,
+        opcode::C_CANCEL_DUNGEON_RETRY => crate::retry::decline(visit),
         opcode::C_CANCEL_REVIVE => {
             C_CANCEL_REVIVE::decode(packet)?;
             if visit.vitals().hp > 0 {

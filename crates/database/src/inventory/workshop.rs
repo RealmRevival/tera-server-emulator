@@ -137,10 +137,21 @@ impl Store {
             params![owner,item.db_id,item.template,bound,item.position.slot])?==1))
     }
 
-    pub fn revive_with_wear(&mut self, owner: i32, hp: i64, mp: i32, points: u32) -> Result<()> {
+    /// Gets a character up with `hp` and `mp`, while what it wears loses `points`, for a `price`:
+    /// all of it or nothing. False when it has too little money.
+    pub fn revive(
+        &mut self,
+        owner: i32,
+        (hp, mp): (i64, i32),
+        points: u32,
+        price: i64,
+    ) -> Result<bool> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if price > 0 && changes::change_balance(&tx, owner, -price)?.is_none() {
+            return Ok(false);
+        }
         tx.execute(
             "UPDATE characters SET hp=?2,mp=?3 WHERE id=?1",
             params![owner, hp, mp],
@@ -153,7 +164,8 @@ impl Store {
                 params![owner, points.min(100)],
             )?;
         }
-        tx.commit()
+        tx.commit()?;
+        Ok(true)
     }
 
     pub fn repair_item(&mut self, owner: i32, item: &Item, rate: i64) -> Result<bool> {
