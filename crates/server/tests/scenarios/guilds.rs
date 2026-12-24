@@ -1722,3 +1722,135 @@ async fn a_server_can_do_without_new_emblems() {
     read_message(&mut alice, "SMT_GUILDSETTING_SUCCESS_MSG", &[]).await;
     world.end(vec![alice, boris]).await;
 }
+
+/// Lets the founders be members for longer than a week.
+fn settle_in(world: &GuildWorld) {
+    world.sql("UPDATE guild_joined SET joined = joined - 14 * 86400");
+}
+
+/// The quest `id` on the board the client gets next.
+fn on_board(board: &S_GUILD_QUEST_LIST, id: i32) -> &GuildQuestEntry {
+    let mut quests = board.Quests.iter();
+    quests.find(|quest| quest.QuestId == id).unwrap()
+}
+
+/// Reads boards until quest `id` has `status`.
+async fn board_with(client: &mut TestClient, id: i32, status: i32) -> S_GUILD_QUEST_LIST {
+    loop {
+        let board = client.receive_next::<S_GUILD_QUEST_LIST>().await;
+        if on_board(&board, id).Status == status {
+            return board;
+        }
+    }
+}
+
+const FISH_QUEST: i32 = 10_004;
+
+#[tokio::test]
+async fn members_do_guild_quests_that_pay_the_guild() {
+    let world = GuildWorld::host(2).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let own: i32 = alice_guild(&world);
+    let tab = || C_REQUEST_GUILD_INFO {
+        GuildId: own,
+        Kind: 6,
+    };
+    // Who joined this week can only look.
+    boris.send(tab()).await;
+    let board = boris.receive_next::<S_GUILD_QUEST_LIST>().await;
+    assert!(board.Newcomer);
+    assert_eq!((board.Tokens, board.MostTokens), (0, 1_300));
+    assert_eq!(on_board(&board, FISH_QUEST).Title, "@GuildQuest:10004001");
+    let accept = || C_REQUEST_START_GUILD_QUEST {
+        QuestId: FISH_QUEST,
+    };
+    boris.send(accept()).await;
+    board_with(&mut boris, FISH_QUEST, 0).await;
+
+    settle_in(&world);
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    boris.send(accept()).await;
+    for client in [&mut alice, &mut boris] {
+        let started = client.receive_next::<S_START_GUILD_QUEST>().await;
+        assert_eq!((started.Started, started.QuestId), (true, FISH_QUEST));
+        let board = board_with(client, FISH_QUEST, 1).await;
+        assert_eq!(on_board(&board, FISH_QUEST).Goals[0].Goal, 50);
+        assert_eq!(on_board(&board, FISH_QUEST).OccupiedBy, "Wolves");
+        // What runs comes first.
+        assert_eq!(board.Quests[0].QuestId, FISH_QUEST);
+    }
+
+    // Handing it in before the goal changes nothing, and Boris may not give it up.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let finish = || C_REQUEST_FINISH_GUILD_QUEST {
+        QuestId: FISH_QUEST,
+    };
+    boris.send(finish()).await;
+    board_with(&mut boris, FISH_QUEST, 1).await;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    boris
+        .send(C_REQUEST_CANCEL_GUILD_QUEST {
+            QuestId: FISH_QUEST,
+        })
+        .await;
+    board_with(&mut boris, FISH_QUEST, 1).await;
+
+    world.sql("UPDATE guild_quests SET value = 50");
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    // Two hands at once, one pay.
+    alice.send(finish()).await;
+    boris.send(finish()).await;
+    let paid = alice.receive_next::<S_GUILD_MONEY_INFO_CHANGED>().await;
+    assert_eq!(paid.Funds, 415);
+    let grown = alice.receive_next::<S_GUILD_LEVEL_INFO_CHANGED>().await;
+    assert_eq!((grown.Level, grown.Exp), (1, 30));
+    let board = board_with(&mut alice, FISH_QUEST, 0).await;
+    assert_eq!((board.Tokens, board.Funds, board.Exp), (20, 415, 30));
+    // Both have read every answer to what they sent.
+    boris.frames_so_far().await;
+    let more = alice.frames_so_far().await;
+    let codes = more.iter().map(|frame| field_u16(frame, 2).unwrap());
+    let twice = codes.filter(|&code| code == opcode::S_GUILD_MONEY_INFO_CHANGED);
+    assert_eq!(twice.count(), 0);
+
+    // The tokens of the week bring each member a box, once.
+    world.sql("UPDATE guild_tokens SET tokens = 260");
+    let reward = || C_GET_GUILD_QUEST_WEEKLY_REWARD { Step: 0 };
+    for _ in 0..2 {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        boris.send(reward()).await;
+        let board = boris.receive_next::<S_GUILD_QUEST_LIST>().await;
+        assert!(board.Rewards[0].Taken && !board.Rewards[0].Free);
+    }
+    let boxes = world
+        .db
+        .lock()
+        .items(2, tera_database::Container::Inventory)
+        .unwrap();
+    assert_eq!(boxes.iter().filter(|item| item.template == 574).count(), 1);
+    world.end(vec![alice, boris]).await;
+}
+
+#[tokio::test]
+async fn a_guild_quest_fails_when_its_time_is_over() {
+    let world = GuildWorld::host(2).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    settle_in(&world);
+    alice
+        .send(C_REQUEST_START_GUILD_QUEST {
+            QuestId: FISH_QUEST,
+        })
+        .await;
+    board_with(&mut boris, FISH_QUEST, 1).await;
+    world.sql("UPDATE guild_quests SET accepted = accepted - 721 * 60");
+    // The server looks every half a minute, which is as long as a client waits for an answer.
+    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+    let failed = boris.receive_next::<S_FAIL_GUILD_QUEST>().await;
+    assert_eq!(failed.QuestId, FISH_QUEST);
+    board_with(&mut boris, FISH_QUEST, 0).await;
+    world.end(vec![alice, boris]).await;
+}
+
+fn alice_guild(world: &GuildWorld) -> i32 {
+    world.db.lock().guild_of(1).unwrap().unwrap()
+}

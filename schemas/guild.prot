@@ -332,15 +332,148 @@ packet S_GUILD_ACCOUNT_LIMIT_INFO_CHANGED {
     int32 Accounts;
 }
 
+packet S_GUILD_MONEY_INFO_CHANGED {
+    int32 GuildId;
+    int64 Funds;
+}
+
+# Zone and target are 0 for any.
+struct GuildQuestGoalEntry {
+    int32 HuntingZoneId;
+    int32 TargetId;
+    int32 Value;
+    int32 Goal;
+}
+
+struct GuildQuestExtraEntry {
+    int32 Unk1;
+    int32 Unk2;
+}
+
+# Item 20000000 stands for funds, 20000001 for experience.
+struct GuildQuestPayEntry {
+    int32 TemplateId;
+    int64 Amount;
+}
+
+# Status 0 is free, 1 running, 2 at its goal. Type 2 is a rally of all guilds.
+struct GuildQuestEntry {
+    array<GuildQuestGoalEntry> Goals;
+    array<GuildQuestExtraEntry> Extras;
+    array<GuildQuestPayEntry> Pay;
+    string Title;
+    string Description;
+    string OccupiedBy;
+    int32 QuestId;
+    int32 Type;
+    int32 Tokens;
+    int32 Deed;
+    int32 Minutes;
+    int32 Status;
+    int32 Seconds;
+    int32 SortType;
+    int32 SortNumber;
+    bool Shown;
+}
+
+struct GuildRewardEntry {
+    int32 Step;
+    int32 Tokens;
+    bool Free;
+    bool Taken;
+}
+
+packet S_GUILD_QUEST_LIST {
+    array<GuildQuestEntry> Quests;
+    array<GuildRewardEntry> Rewards;
+    string Guild;
+    string LeaderName;
+    int32 GuildId;
+    int32 LeaderId;
+    int32 Level;
+    int64 Exp;
+    int64 NextLevelExp;
+    int64 Funds;
+    int32 Characters;
+    int32 Accounts;
+    int32 Size;
+    int64 Founded;
+    int32 Tokens;
+    int32 MostTokens;
+    bool Newcomer;
+}
+
+# Goal and value come the other way round than in the list.
+struct GuildQuestStatusEntry {
+    int32 HuntingZoneId;
+    int32 TargetId;
+    int32 Goal;
+    int32 Value;
+}
+
+packet S_UPDATE_GUILD_QUEST_STATUS {
+    array<GuildQuestStatusEntry> Goals;
+    int32 QuestId;
+    int32 Status;
+    int32 Seconds;
+}
+
+packet S_START_GUILD_QUEST {
+    string Guild;
+    bool Started;
+    int32 QuestId;
+}
+
+packet S_FINISH_GUILD_QUEST {
+    bool Finished;
+    int32 QuestId;
+}
+
+packet S_FAIL_GUILD_QUEST {
+    int32 QuestId;
+}
+
+struct ShownQuestEntry {
+    int32 QuestId;
+    bool Shown;
+}
+
+packet S_SHOW_GUILD_QUEST_LIST {
+    array<ShownQuestEntry> Quests;
+}
+
 # The window marks what is new when it gets this.
 packet S_RESULT_LEARN_GUILD_PERK {
     bool Learned;
 }
 
-# Kind 1: the window without a guild, 2: the own guild, 3: another guild, 5: the member list.
+# Kind 1: the window without a guild, 2: the own guild, 3: another guild, 5: the member list,
+# 6: the quests.
 packet C_REQUEST_GUILD_INFO {
     int32 GuildId;
     int32 Kind;
+}
+
+packet C_REQUEST_START_GUILD_QUEST {
+    int32 QuestId;
+}
+
+packet C_REQUEST_CANCEL_GUILD_QUEST {
+    int32 QuestId;
+}
+
+packet C_REQUEST_FINISH_GUILD_QUEST {
+    int32 QuestId;
+}
+
+packet C_GET_GUILD_QUEST_WEEKLY_REWARD {
+    int32 Step;
+}
+
+packet C_SHOW_GUILD_QUEST_LIST {
+    int32 Unk1;
+    int32 QuestId;
+    bool Shown;
 }
 
 # Previous is the rank that the new one replaces.

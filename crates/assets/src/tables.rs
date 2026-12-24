@@ -150,6 +150,8 @@ tables! {
     PEGASUS_ROUTES => "services/pegasus_routes.tsv",
     REUSABLE_TRAVEL_ITEMS => "services/reusable_travel_items.tsv",
     MERCHANT_ITEMS => "services/merchant_items.tsv",
+    GUILD_QUESTS => "quest/guild_quests.tsv",
+    GUILD_REWARDS => "quest/guild_rewards.tsv",
     GUILD_JOINING => "services/guild_joining.tsv",
     GUILD_MEMBER_LEVELS => "services/guild_member_levels.tsv",
     GUILD_MANAGERS => "services/guild_managers.tsv",

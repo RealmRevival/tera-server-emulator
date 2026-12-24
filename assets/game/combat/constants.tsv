@@ -123,3 +123,7 @@ profession_places	1
 profession_reset_item	6446
 guild_points_per_level	1
 guild_weekly_contribution	1000
+guild_quests_at_once	15
+guild_weekly_tokens_small	900
+guild_weekly_tokens_medium	1300
+guild_weekly_tokens_large	1700
