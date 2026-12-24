@@ -65,7 +65,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Ways into the dungeons outside the story: 25 Vanguard requests wait for them.
 - [ ] Adventure coins on desktop: lobby, profile, a run, and the window for too few. The higher maximum of accounts with a benefit.
 - [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
-- [ ] The 16 glyphs that do nothing yet (`docs/STATUS.md`): overcharge damage, thralls and totems, the HP of held charges, a perfect evasion.
+- [ ] The 12 glyphs that do nothing yet (`docs/STATUS.md`): thralls and totems, a perfect evasion.
 - [ ] Cards on desktop: the book, a preset, a set, a reward, all three kinds of fusion and the mileage shop. Then what cards do to flying and to the speed of mounts, and fragments of about forty monsters and dungeons whose chances are unknown (`docs/STATUS.md`).
 - [ ] Converted gear, second option sets and merging on desktop: an amplifier on a belt, both bars, switching on worn gear, the merging window from the bag. Then moving enchantments and options between gear (contracts 106 and 113): the packets, and which gear, price and amount GF allowed.
 - [ ] Glyphs on desktop: the window, sets, a glyph item, the notice after a level.
@@ -279,9 +279,9 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Places that do not fit the geometry (`geometry_report`): 127 monsters that cannot leave their spawn, revive point on 156, scroll point on 7011, arrivals on 13, 3, 7021, 2000 and 9507.
 - [ ] Action-specific hit cylinders and the projection geometry of other skill categories (walk reachability, path graphs, object-NPC body collision, height snapping, the speed check and fall recall are in place).
 - [x] Blocks by skills that strike (`Defence@superArmor`), and perfect blocks that strike back.
-- [ ] What abnormalities do when their holder blocks (effects 181 to 184), and the animation of a broken Shield Wall.
+- [ ] What effect 184 does when its holder blocks, and the animation of a broken Shield Wall.
 - [ ] Debuffs that skills name for players alone (`AbnormalityOnPvp`).
-- [ ] Overcharge of charged skills, and the passive skills that strengthen it (14081, 16026).
+- [ ] Skills that follow faster after an overcharged one, and perfect charges of the Slayer.
 - [ ] A free line before every attack of a monster, not only of those that shoot: whether walls shelter from the others too.
 - [x] Weak points for the Archer (Find Weakness).
 - [ ] The last strike of Binding Scythes, for which the hits of the Reaper on a chained target are counted (abnormality effect 174).
@@ -306,7 +306,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
   | Priest, Mystic | Plague of Exhaustion and Regression take no buffs off enemies | Which buffs may go |
 - [ ] Weak points in duels, and the Archer passives 16090 to 16093 (Weakness Exploited), which nobody can learn yet.
 - [x] Blocks by the punches of the Brawler, with perfect blocks (Concentrate, Pugilism Mastery).
-- [ ] Reclamation of the Valkyrie.
+- [x] Reclamation of the Valkyrie, skills that end hatred, Unbreakable and Summon: Group.
 - [ ] Item options run headless; confirm the tooltip on desktop. Unidentified gear and the window that chooses options run headless too; confirm on desktop that a right click opens it, or players need "Identify all gear" or `/@identify_items` to wear that gear. Missing: a source of the item later choices cost (94412, "[Event] Special Companion Pass", an event currency), taking back a draw of a reroll token (contract 108, the tokens work headless), the second set (86, 87), merging (96), masterwork, the lines of the 234 items of `RandomEquipmentTemplate`, and passivity types 10 to 12, 14 to 16, 169, 213, 220, 226 and 232.
 - [ ] Binding of gear runs headless; confirm the question and the bar on desktop. Missing: unbinding (contract 75).
 - [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 106 and 169, and crystal fusion (contract 70).

@@ -754,6 +754,8 @@ impl LootDrop {
 #[derive(Default)]
 pub struct NpcRegistry {
     initialized_spaces: HashSet<WorldSpace>,
+    /// Players whom no monster hates more for what they do (effect 216), as of the last tick.
+    unnoticed: HashSet<i32>,
     npcs: population::Population,
     drops: HashMap<u64, LootDrop>,
     next_action_id: u32,

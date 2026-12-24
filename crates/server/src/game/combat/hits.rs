@@ -206,7 +206,11 @@ pub(super) async fn resolve_skill_hits(
     let skill_info = catalog.combat.player_skill(template_id, raw_skill_id);
     let effects = skill_info.map_or(&[][..], |skill| skill.self_abnormalities.as_slice());
     // The Edge of this moment counts for every target of the strike.
-    let strong = spec.landing(&catalog, visit, skill_info);
+    let mut strong = spec.landing(&catalog, visit, skill_info);
+    let (shot, gain) = visit.combat.overcharged_shot;
+    if cast == Some(shot) {
+        strong.power *= 1.0 + gain;
+    }
     // Debuffs this targeting puts on the enemies it strikes.
     let mut debuffs: Vec<TargetAbnormality> = skill_info
         .map_or(&[][..], |skill| skill.target_abnormalities.as_slice())
@@ -276,6 +280,8 @@ pub(super) async fn resolve_skill_hits(
         || skill_info
             .is_some_and(|skill| skill.impacts.iter().any(|impact| !impact.areas.is_empty()));
     let level = i64::from(visit.character().Level.max(1));
+    let dispel = tera_assets::skill_dispel(template_id, raw_skill_id)
+        .filter(|_| !spec.second_hit && !spec.late && !spec.strikes_back);
     let condition =
         tera_assets::skill_target_condition(template_id, raw_skill_id, spec.targeting_index);
     let struck_before = |target: u64| {
@@ -475,7 +481,8 @@ pub(super) async fn resolve_skill_hits(
                 .get(crate::stat_sheet::Stat::Threat)
                 .max(0.0)
                 * catalog.passive_skill_threat_scale(&active_passivities, skill_categories)
-                * infused.aggro;
+                * infused.aggro
+                * visit.hatred_factor(skill_categories);
             // Mana Volley names one that lasts no time: it does nothing to its targets.
             let size = npcs.lock().attack_context(space, target_id, xyz, char_id);
             let size = size.map(|context| context.size);
@@ -486,7 +493,7 @@ pub(super) async fn resolve_skill_hits(
                 let area = area_reaction(npcs.lock().hit_body(space, target_id));
                 area.is_some_and(|area| area.works_on(size))
             });
-            let works = afflicts || pushes || brings_late;
+            let works = afflicts || pushes || brings_late || dispel.is_some();
             let Some(outcome) = npcs.lock().apply_attack_threat(
                 space,
                 target_id,
@@ -538,6 +545,7 @@ pub(super) async fn resolve_skill_hits(
             });
             let thrown =
                 push.and_then(|push| npcs.lock().react(space, target_id, &push, false, &mut roll));
+            strip(&npcs, visit, target_id, dispel, &mut frames);
             let mut notices = afflict(
                 &npcs,
                 visit,
@@ -779,7 +787,8 @@ pub(super) async fn resolve_skill_hits(
         };
         let threat_scale = sheet.get(crate::stat_sheet::Stat::Threat).max(0.0)
             * catalog.passive_skill_threat_scale(&active_passivities, skill_categories)
-            * infused.aggro;
+            * infused.aggro
+            * visit.hatred_factor(skill_categories);
         let (outcome, air_reaction, applied) = {
             let mut registry = npcs.lock();
             let Some(outcome) = registry.apply_attack_damage(
@@ -889,6 +898,7 @@ pub(super) async fn resolve_skill_hits(
         });
         let mut notices = Notices::default();
         if struck {
+            strip(&npcs, visit, outcome.npc_id, dispel, &mut frames);
             notices = afflict(
                 &npcs,
                 visit,
@@ -1221,6 +1231,11 @@ pub(super) async fn resolve_skill_hits(
     if landed {
         frames.extend(visit.restore_on_hit(&restores, &struck_ids, &blows, cast)?);
         frames.extend(visit.restore_by_use(skill_categories, true, cast)?);
+        let change = visit.resource_on_hit(skill_categories);
+        if change != 0 {
+            let pool = visit.class_resource();
+            frames.extend(visit.combat.change_stamina(pool, change)?);
+        }
         frames.extend(visit.hp_on_hit(&catalog, skill_categories, &struck_ids, cast)?);
         for cut in &cooldown_cuts {
             // Every struck target counts, unless the passivity has to rest or works once per use.
@@ -1444,6 +1459,26 @@ impl Notices {
             frames.push(frame);
         }
         frames.extend(self.caster);
+    }
+}
+
+/// Takes off the struck NPC what `dispel` covers, before the debuffs of the strike come.
+fn strip(
+    npcs: &WorldNpcs,
+    visit: &Visit,
+    target: u64,
+    dispel: Option<&tera_assets::Removal>,
+    frames: &mut Vec<Vec<u8>>,
+) {
+    let Some(&removal) = dispel else {
+        return;
+    };
+    let taken = npcs
+        .lock()
+        .strip(visit.world_space(), target, removal, visit.game_id());
+    for frame in taken {
+        visit.broadcast_npc_viewers(target, &frame);
+        frames.push(frame);
     }
 }
 

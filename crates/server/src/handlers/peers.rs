@@ -279,6 +279,8 @@ pub(crate) mod tests {
             pending_despawns: Vec::new(),
             visible_npcs: Default::default(),
             shield: 0,
+            great_shield: 0,
+            owed_damage: 0,
             barrier: Default::default(),
             abnormality_damage: Default::default(),
             damage_guard: Default::default(),

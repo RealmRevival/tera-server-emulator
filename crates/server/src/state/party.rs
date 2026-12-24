@@ -1115,6 +1115,8 @@ pub(crate) mod testing {
             incoming_stats: Default::default(),
             abnormalities: Default::default(),
             shield: Default::default(),
+            great_shield: 0,
+            owed_damage: 0,
             barrier: Default::default(),
             mailbox,
             work_mailbox,

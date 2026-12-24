@@ -305,10 +305,12 @@ impl SpawnedNpc {
         };
         let idle = self.aggro_target.is_none();
         for &(char_id, amount) in entries {
-            let seen = online
-                .players
-                .get(&char_id)
-                .is_some_and(|player| sees(self, &rule, [player.x, player.y, player.z]));
+            let player = online.players.get(&char_id);
+            if player.is_some_and(|player| player.incoming_stats.is_unnoticed()) {
+                continue;
+            }
+            let seen =
+                player.is_some_and(|player| sees(self, &rule, [player.x, player.y, player.z]));
             if rule.receive_only_in_sight && !seen {
                 continue;
             }
@@ -522,6 +524,36 @@ impl SpawnedNpc {
 }
 
 impl super::NpcRegistry {
+    /// Looks who draws no hatred for now.
+    pub(super) fn heed_unnoticed(&mut self, online: &Online) {
+        let players = online.players.values();
+        let unnoticed = players.filter(|player| player.incoming_stats.is_unnoticed());
+        self.unnoticed.clear();
+        self.unnoticed.extend(unnoticed.map(|player| player.id));
+    }
+
+    /// Lets the living monsters of `space` up to `level_limit` forget player `char_id`.
+    pub fn end_hatred_of(
+        &mut self,
+        online: &Online,
+        space: super::WorldSpace,
+        char_id: i32,
+        level_limit: i32,
+    ) {
+        for npc in self.npcs.within_mut(space) {
+            if !npc.alive || npc.template.level > level_limit {
+                continue;
+            }
+            npc.spread.remove(&char_id);
+            if npc.threat.contains_key(&char_id) {
+                if npc.aggro_target == Some(char_id) {
+                    npc.release_target(online);
+                }
+                npc.drop_aggro(char_id);
+            }
+        }
+    }
+
     /// Records that `helper_id` helped `helped_id`, who stands at `xyz`: every monster near
     /// enough that hates the helped player hates the helper by `amount` more.
     pub fn record_support_aggro(
@@ -531,6 +563,9 @@ impl super::NpcRegistry {
         (helped_id, xyz): (i32, [f32; 3]),
         amount: f64,
     ) {
+        if self.unnoticed.contains(&helper_id) {
+            return;
+        }
         for npc in self.npcs.within_mut(space) {
             if npc.alive
                 && !npc.template.is_villager
@@ -556,7 +591,7 @@ impl super::NpcRegistry {
         healed_id: i32,
         amount: f64,
     ) {
-        if amount <= 0.0 {
+        if amount <= 0.0 || self.unnoticed.contains(&healer_id) {
             return;
         }
         let threat = (amount * 0.5).max(1.0);

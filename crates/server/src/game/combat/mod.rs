@@ -104,6 +104,12 @@ pub struct CombatState {
     lock_mp: i32,
     /// Stages the last charge with [`tera_datacenter::PlayerSkill::charge_stages`] has begun.
     paid_stages: u32,
+    /// Steps of overcharging that the last charge has paid.
+    overcharge_steps: u32,
+    /// The share that overcharging adds to the shot that starts next.
+    next_shot_gain: f64,
+    /// The action that is such a shot, and its share.
+    overcharged_shot: (u32, f64),
     runemarks: runemarks::Runemarks,
     /// The weak side that Find Weakness has opened on a monster.
     weak_direction: Option<weak_direction::WeakDirection>,
@@ -129,6 +135,8 @@ pub struct CombatState {
     motes: Vec<motes::Pending>,
     /// How far the charge that was let go last had come, from 0 to 1.
     charged: f32,
+    /// What running actions, by their ID, still do besides striking and giving.
+    pending_calls: Vec<(u32, Call, tokio::time::Instant)>,
     /// The scroll the running cast reads, with its action and the time it takes effect.
     reading: Option<(u32, tokio::time::Instant, Reading)>,
     /// HP paid by the last cast that costs a share of it; its summon takes it over.
@@ -252,6 +260,12 @@ impl CombatState {
         true
     }
 
+    /// From when on passivity `id` may work again.
+    pub(crate) fn rested_at(&self, id: i32) -> Instant {
+        let rests = self.resting.get(&id).filter(|_| !self.no_cooldown);
+        rests.copied().unwrap_or_else(Instant::now)
+    }
+
     /// The number of the last skill or item motion.
     pub(crate) fn last_action(&self) -> u32 {
         self.next_action_id
@@ -348,6 +362,15 @@ struct PendingHit {
     launched_at: Option<tokio::time::Instant>,
     /// The projectile that brings it. Each strikes for itself, whatever others of its cast did.
     projectile: Option<u64>,
+}
+
+/// What some skills do at a time of their own.
+#[derive(Clone, Copy)]
+enum Call {
+    /// Monsters up to this level forget the caster.
+    Forget(i32),
+    /// The party may come to the caster.
+    Party,
 }
 
 /// For how many actions it is remembered whom passivities have judged that count once per use.
@@ -671,6 +694,7 @@ impl CombatState {
             self.pending_self_buffs.iter().map(|&(_, _, due)| due).min(),
             self.pending_summons.iter().map(|&(_, _, due)| due).min(),
             self.motes.iter().map(|mote| mote.at).min(),
+            self.pending_calls.iter().map(|&(_, _, due)| due).min(),
             self.reading.as_ref().map(|&(_, due, _)| due),
             self.stamina_due,
             self.stamina_changed.then(tokio::time::Instant::now),

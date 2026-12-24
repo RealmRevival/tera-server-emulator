@@ -271,6 +271,18 @@ fn apply_cast_abnormalities(
             ));
         }
     }
+    let after =
+        |ms: u32| now_stage + Duration::from_millis(scale_ms(ms as i32, speed).max(0) as u64);
+    if let Some((level, times)) = tera_assets::aggro_reset(cast.template_id, player_skill_id) {
+        let resets = times
+            .iter()
+            .map(|&ms| (action_id, Call::Forget(*level), after(ms)));
+        visit.combat.pending_calls.extend(resets);
+    }
+    if let Some(ms) = tera_assets::party_summon(cast.template_id, player_skill_id) {
+        let summon = (action_id, Call::Party, after(ms));
+        visit.combat.pending_calls.push(summon);
+    }
     if skill_info.is_some_and(|skill| skill.is_held) {
         frames.extend(visit.charging_started(categories)?);
     }
@@ -370,7 +382,6 @@ fn block_stance(
 /// Builds the filtered list of authored impacts (with scaled delays and per-area reach) and
 /// returns `(base_mult, impacts)`.
 fn build_cast_impacts(
-    catalog: &RuntimeCatalog,
     visit: &Visit,
     template_id: u32,
     player_skill_id: u32,
@@ -378,13 +389,7 @@ fn build_cast_impacts(
     speed: f32,
 ) -> (f32, Vec<CastImpact>) {
     // Only the outer radius grows; offsets, inner radii and heights stay.
-    let reached =
-        skill_info
-            .filter(|s| !s.categories.is_empty())
-            .map_or_else(Default::default, |s| {
-                let passivities = visit.active_passivity_ids();
-                catalog.passive_skill_reach(&passivities, &s.categories)
-            });
+    let reached = skill_info.map_or_else(Default::default, |s| visit.skill_reach(&s.categories));
     let range = reached.of(skill_info.map_or(240.0, |s| {
         if s.attack_range > 0.0 {
             s.attack_range
@@ -1228,6 +1233,10 @@ pub(in crate::game::combat) async fn play_skill(
     );
     visit.combat.next_action_id = visit.combat.next_action_id.wrapping_add(1).max(1);
     let action_id = visit.combat.next_action_id;
+    let gain = std::mem::take(&mut visit.combat.next_shot_gain);
+    if gain > 0.0 {
+        visit.combat.overcharged_shot = (action_id, gain);
+    }
     if let Some(mut debt) = debt {
         debt.action_id = action_id;
         visit.combat.debts.push(debt);
@@ -1489,9 +1498,19 @@ pub(in crate::game::combat) async fn play_skill(
         if !cast.held_input {
             support::schedule(visit, skill, action, now_stage, speed);
         } else if !skill.charge_stages.is_empty() {
-            costs::schedule_stages(visit, skill, action_id, now_stage, speed, free_mp);
+            let passivities = visit.active_passivity_ids();
+            let hp_scale = catalog
+                .passive_skill_costs(&passivities, &skill.categories)
+                .hp;
+            let price = (free_mp, hp_scale);
+            costs::schedule_stages(visit, skill, action_id, now_stage, speed, price);
             frames.extend(costs::tick(visit, now_stage)?);
-            support::schedule_stages(visit, skill, action, now_stage, speed);
+            let helps = |area: &tera_datacenter::FriendlyArea| {
+                area.side != tera_datacenter::FriendlySide::Caster
+            };
+            if skill.friendly.iter().any(helps) {
+                support::schedule_stages(visit, skill, action, now_stage, speed);
+            }
         }
     }
     let only_holds = cast.held_input && !skill_info.as_ref().is_some_and(strikes_while_held);
@@ -1506,7 +1525,6 @@ pub(in crate::game::combat) async fn play_skill(
         self_buff_only || only_holds || skill_info.as_ref().is_some_and(|s| s.is_non_damaging);
     if !non_damaging {
         let (base_mult, mut impacts) = build_cast_impacts(
-            &catalog,
             visit,
             template_id,
             player_skill_id,

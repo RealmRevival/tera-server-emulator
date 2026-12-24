@@ -157,13 +157,36 @@ pub fn answers_of(
                 action_id: stance.action_id,
                 attacker,
             });
-    let answered = !triggers.is_empty() || perfect.is_some() || strike_back.is_some();
+    let gifts = match (blow.block, catalog) {
+        (Some(_), Some(catalog)) => gifts_for_block(catalog, &own, blow.categories),
+        _ => Vec::new(),
+    };
+    let answered =
+        !triggers.is_empty() || perfect.is_some() || strike_back.is_some() || !gifts.is_empty();
     answered.then_some(WorkEvent::Answers {
         triggers,
         perfect,
         strike_back,
         from: blow.npc,
+        gifts,
     })
+}
+
+/// The abnormalities among `held` that have waited for a blocked hit of a skill with
+/// `categories`, each with what it gives (effect 182).
+fn gifts_for_block(catalog: &RuntimeCatalog, held: &[u32], categories: &[i32]) -> Vec<(u32, u32)> {
+    let effect = tera_assets::effects::AbnormalityEffectType::OnBlock.id() as u32;
+    let mut gifts = Vec::new();
+    for &id in held {
+        let asked = catalog.abnormality_categories(id);
+        if !asked.is_empty() && !asked.iter().any(|it| categories.contains(it)) {
+            continue;
+        }
+        let values = catalog.abnormality_tooltip_values(id).iter();
+        let given = values.filter(|value| value.effect_type == effect);
+        gifts.extend(given.map(|value| (id, value.value as u32)));
+    }
+    gifts
 }
 
 /// Whether `trigger` answers the reaction its holder has fallen into.

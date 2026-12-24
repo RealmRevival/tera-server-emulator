@@ -425,6 +425,14 @@ packet S_SPAWN_PROJECTILE {
     float EffectScale = 1.0f;
 }
 
+# A creature grows or shrinks to `Scale` times its size.
+packet S_ABNORMALITY_SCALE_UP {
+    uint64 Target;
+    float Scale;
+    # How long the client takes for it.
+    int32 Milliseconds;
+}
+
 # A projectile lays its chain around a creature it struck, to pull it.
 packet S_READY_PULL {
     uint64 Projectile;

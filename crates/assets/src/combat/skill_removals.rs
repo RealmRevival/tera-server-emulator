@@ -16,6 +16,9 @@ pub enum Removal {
     Whole(u32),
     /// One stack of one of them, which ends with its last.
     Stack(u32),
+    /// Every buff up to a level, but for stances and auras that nothing takes off
+    /// (`combat/skills/uncleansable.tsv`).
+    Buffs { level: i32 },
 }
 
 type Skill = (u16, u32, u32);

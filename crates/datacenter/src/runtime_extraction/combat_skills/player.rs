@@ -88,13 +88,16 @@ pub(super) fn player(
     )?;
     let max_charge_ms = charge_limit_ms(doc, skill, rate)?;
     let mut friendly = friendly_areas(doc, skill, rate, (template_id, skill_id), false)?;
-    let mut stages_of_charge = Vec::new();
-    if matches!(kind, "charge" | "movingCharge")
+    let (mut stages_of_charge, mut goes_on) = (Vec::new(), None);
+    if matches!(kind, "charge" | "movingCharge") {
+        stages_of_charge = charge_stages(doc, skill, rate, cost.integer("mp", 0).max(0))?;
+        goes_on = overcharge(doc, skill, rate)?;
+    }
+    if !stages_of_charge.is_empty()
         && friendly
             .iter()
             .any(|area| area.side != FriendlySide::Caster)
     {
-        stages_of_charge = charge_stages(doc, skill, rate)?;
         friendly = friendly_areas(doc, skill, rate, (template_id, skill_id), true)?;
         self_abnormalities.clear();
     }
@@ -248,6 +251,7 @@ pub(super) fn player(
             .transpose()?,
         friendly,
         charge_stages: stages_of_charge,
+        overcharge: goes_on,
         ally_abnormalities: if is_projectile {
             ally_abnormalities(doc, skill, rate)?
         } else {

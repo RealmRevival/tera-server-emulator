@@ -118,6 +118,33 @@ impl NpcRegistry {
         self.apply_attack(space, npc_id, source, None)
     }
 
+    /// Takes off an NPC what `removal` of `player` covers; returns the frames for its viewers.
+    pub fn strip(
+        &mut self,
+        space: WorldSpace,
+        npc_id: u64,
+        removal: tera_assets::Removal,
+        player: u64,
+    ) -> Vec<Vec<u8>> {
+        let Some(catalog) = self.catalog.clone() else {
+            return Vec::new();
+        };
+        let npc = self.npcs.get_mut(&npc_id);
+        match npc.filter(|npc| npc.space == space && npc.alive) {
+            Some(npc) => {
+                let by = super::events::Applied {
+                    catalog: &catalog,
+                    now: Instant::now(),
+                    source: player,
+                    caster: None,
+                    strength: 1.0,
+                };
+                npc.take_off(removal, by)
+            }
+            None => Vec::new(),
+        }
+    }
+
     /// Whether every attack on this NPC misses now.
     pub fn is_missed(&self, space: WorldSpace, npc_id: u64) -> bool {
         let npc = self.npcs.get(&npc_id).filter(|npc| npc.space == space);
@@ -186,7 +213,8 @@ impl NpcRegistry {
         let killed = npc.hp == 0;
         // Ambient spawns are only non-aggressive: like any monster without
         // `isAggressiveMonster`, they fight back once attacked.
-        let engages = !debug_passive(npc.template.key);
+        let engages =
+            !debug_passive(npc.template.key) && !self.unnoticed.contains(&attacker_char_id);
         let prev_aggro = npc.aggro_target;
         let mut cancelled_attack = None;
         if killed {

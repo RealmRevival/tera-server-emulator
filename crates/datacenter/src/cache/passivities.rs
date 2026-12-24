@@ -589,6 +589,15 @@ impl RuntimeCatalog {
             .collect()
     }
 
+    /// The passivities among `passivities` that rescue from a fatal hit of a monster (242), each
+    /// with the abnormality it brings.
+    pub fn passive_rescues(&self, passivities: &[i32]) -> Vec<(i32, u32)> {
+        self.matching(passivities, &[])
+            .filter(|effect| effect.r#type == 242 && effect.value > 0.0)
+            .map(|effect| (effect.id, effect.value as u32))
+            .collect()
+    }
+
     /// The passivities among `passivities` that give HP or MP back at intervals (51, 52).
     pub fn passive_regeneration(&self, passivities: &[i32]) -> Vec<PassiveRegeneration> {
         self.matching(passivities, &[])
@@ -1224,6 +1233,16 @@ impl RuntimeCatalog {
             .filter(|effect| effect.r#type == 210 && effect.method == 2 && effect.value > 0.0)
             .map(|effect| effect.value)
             .sum()
+    }
+
+    /// Multiplier of what overcharging adds to a skill with `categories` (type 222).
+    pub fn passive_overcharge_scale(&self, passivities: &[i32], categories: &[i32]) -> f64 {
+        self.summed_shares(222, Some(0), passivities, categories)
+    }
+
+    /// Multiplier on the damage of a fall (type 223).
+    pub fn passive_fall_damage(&self, passivities: &[i32]) -> f64 {
+        self.summed_shares(223, Some(0), passivities, &[])
     }
 
     /// Multiplier of the MP that skills give (type 166).

@@ -113,13 +113,48 @@ pub async fn tick(
                     .as_ref()
                     .filter(|action| action.action_id == action_id)
             {
+                let action_skill = skill_template(action.skill_id);
                 let skill = catalog
                     .combat
-                    .player_skill(visit.template_id(), skill_template(action.skill_id));
+                    .player_skill(visit.template_id(), action_skill);
                 let categories = skill.map_or(&[][..], |skill| &skill.categories);
+                let returns = skill.and_then(|skill| {
+                    tera_assets::runemark_return(skill.template_id, skill.skill_id)
+                });
+                if returns.is_some_and(|it| it.full_only == abnormality) && !visit.holds_all_marks()
+                {
+                    continue;
+                }
                 frames.extend(visit.receive_from_skill(abnormality, categories)?);
+                if returns.is_some_and(|it| it.comes_with == abnormality) {
+                    frames.extend(visit.take_marks_back(categories, action_skill)?);
+                }
                 if let Some(skill) = skill {
                     support::glyphs_help_caster(visit, skill, action_id, &mut frames)?;
+                }
+            }
+        }
+    }
+
+    let calls = visit.combat.pending_calls.iter();
+    if calls.into_iter().any(|&(_, _, due)| due <= now) {
+        let calls = std::mem::take(&mut visit.combat.pending_calls);
+        let (due, pending): (Vec<_>, _) = calls.into_iter().partition(|&(_, _, due)| due <= now);
+        visit.combat.pending_calls = pending;
+        for (action_id, call, _) in due {
+            let running = visit.combat.active_skill.as_ref();
+            if visit.vitals().hp <= 0 || running.map(|it| it.action_id) != Some(action_id) {
+                continue;
+            }
+            match call {
+                Call::Forget(level) => {
+                    let (id, space) = (visit.character().Id, visit.world_space());
+                    // The order of locks everywhere: NPCs first, then players.
+                    let mut registry = npcs.lock();
+                    registry.end_hatred_of(&visit.online().lock(), space, id, level);
+                }
+                Call::Party => {
+                    crate::teleports::call_party(visit);
                 }
             }
         }

@@ -8,6 +8,7 @@ use crate::{
     stat_sheet::LinkedStat,
 };
 use std::sync::atomic::Ordering;
+use tera_assets::effects::AbnormalityEffectType;
 
 /// What passivity `id` draws from the stats of its holder, if it is linked to one.
 fn drawn(id: i32, sheet: &StatSheet) -> Option<f64> {
@@ -58,10 +59,13 @@ impl Visit {
         })
     }
 
-    /// What passivities make of the reach of a skill with `categories`.
+    /// What passivities and the size of the character make of the reach of a skill with
+    /// `categories`.
     pub(crate) fn skill_reach(&self, categories: &[i32]) -> tera_datacenter::SkillReach {
-        self.catalog
-            .passive_skill_reach(&self.active_passivity_ids(), categories)
+        let passivities = self.active_passivity_ids();
+        let mut reach = self.catalog.passive_skill_reach(&passivities, categories);
+        reach.scale *= self.body_scale();
+        reach
     }
 
     /// What buffs and passivities add to the speed at which a skill with `categories` charges.
@@ -331,6 +335,13 @@ impl Visit {
             || !self.catalog.abnormality_skill_effects(id).is_empty()
             || self.catalog.abnormality_immunity(id) != 0
             || self.catalog.abnormality_block_scale(id).is_some()
+            || [
+                AbnormalityEffectType::Unnoticed,
+                AbnormalityEffectType::LastStand,
+                AbnormalityEffectType::PostponedDeath,
+            ]
+            .into_iter()
+            .any(|effect| self.catalog.abnormality_has_effect(id, effect))
     }
 
     /// Republishes stats after abnormalities changed: maximum HP and MP follow the stat sheet
@@ -622,10 +633,30 @@ impl Visit {
         strike
     }
 
+    /// Until when abnormalities with `effect` run.
+    fn running_until(&self, effect: AbnormalityEffectType) -> Vec<tokio::time::Instant> {
+        let mut running: Vec<_> = self.running_abnormalities().collect();
+        running.retain(|&(id, ..)| self.catalog.abnormality_has_effect(id, effect));
+        running.into_iter().map(|(_, until, _)| until).collect()
+    }
+
     pub(super) fn incoming_stats(&self) -> IncomingStats {
         let passivities = self.active_passivity_ids();
         let base = self.base_stat_sheet();
         IncomingStats {
+            rescues: self
+                .catalog
+                .passive_rescues(&passivities)
+                .into_iter()
+                .map(|(passivity, abnormality)| crate::stats::Rescue {
+                    from: self.combat.rested_at(passivity),
+                    passivity,
+                    abnormality,
+                })
+                .collect(),
+            unnoticed: self.running_until(AbnormalityEffectType::Unnoticed),
+            postponed: self.running_until(AbnormalityEffectType::PostponedDeath),
+            last_stands: self.running_until(AbnormalityEffectType::LastStand),
             guards: passivities
                 .iter()
                 .filter_map(|&id| self.catalog.conditional_passive(id))

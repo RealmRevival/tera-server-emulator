@@ -433,6 +433,11 @@ impl RuntimeCatalog {
                 .get(&id)
                 .is_some_and(|entry| entry.stats.kind == kind && entry.stats.level <= level),
             Removal::Whole(removed) | Removal::Stack(removed) => id == removed,
+            Removal::Buffs { level } => {
+                let entry = self.abnormalities.get(&id);
+                entry.is_some_and(|entry| entry.is_buff && entry.stats.level <= level)
+                    && !tera_assets::uncleansable(id)
+            }
         }
     }
 

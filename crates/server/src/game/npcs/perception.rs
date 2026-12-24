@@ -32,6 +32,7 @@ fn nearest_perceiving<'a>(
                     npc.space.contains_player(p)
                         && npc.can_reach(p)
                         && !super::is_invisible(p.id)
+                        && !p.incoming_stats.is_unnoticed()
                         && p.visible_npcs.contains(&npc.game_id)
                         && npc.has_line_of_sight([p.x, p.y, p.z])
                 })

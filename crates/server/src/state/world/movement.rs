@@ -502,7 +502,15 @@ impl Visit {
         if damage <= 0 || vitals.hp <= 0 {
             return Ok(Vec::new());
         }
+        let softer = self
+            .catalog
+            .passive_fall_damage(&self.active_passivity_ids());
+        let damage = (damage as f64 * softer).ceil() as i64;
         let damage = self.damage_guard.limit(damage, vitals.hp);
+        let damage = match self.online.lock().players.get_mut(&self.character().Id) {
+            Some(player) => player.spare(damage, vitals.hp),
+            None => damage,
+        };
         if damage <= 0 {
             return Ok(Vec::new());
         }

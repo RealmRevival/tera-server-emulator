@@ -26,11 +26,9 @@ use crate::{
 /// Glyphs in use that do nothing on this server yet; `docs/STATUS.md` says what is missing.
 const WITHOUT_EFFECT: &[i32] = &[
     // The type of their passivity is missing (31038: its data does not fit its text).
-    21083, 24006, 24049, 24062, 24095, 25060, 25073, 25082, 27014, 27078, 27081, 27099,
+    21083, 24062, 25060, 25073, 25082, 27014, 27078, 27081, 27099,
     31038, // They ask for a perfect evasion, which the server does not recognise.
-    33032, 33062,
-    // The HP a charge costs while it is held.
-    26063, // "No longer used", as their own text says.
+    33032, 33062, // "No longer used", as their own text says.
     25021, 27019, 28020,
 ];
 
@@ -433,7 +431,16 @@ impl Class<'_> {
         ))
         .or(yes(
             "HP",
-            (skill.hp_cost > 0 || skill.hp_cost_rate > 0.0) && differs(costs.hp, 1.0),
+            (skill.hp_cost > 0
+                || skill.hp_cost_rate > 0.0
+                || (skill.overcharge).is_some_and(|it| it.hp > 0 || it.hp_share > 0.0))
+                && differs(costs.hp, 1.0),
+        ))
+        .or(yes(
+            "overcharge",
+            skill.overcharge.is_some()
+                && tera_assets::overcharge_gain(template, id) > 0.0
+                && differs(catalog.passive_overcharge_scale(ids, of), 1.0),
         ))
         .or(yes(
             "resource cost",

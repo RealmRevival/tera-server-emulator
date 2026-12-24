@@ -131,17 +131,37 @@ pub struct TargetingCost {
     pub until_ms: i32,
 }
 
-/// How much longer than its stages a charge may be held. GF does not ship it: an emulator choice.
+/// How much longer than its stages a charge may be held before its shot goes off by itself.
 pub const LAST_STAGE_HOLD_MS: u32 = 5_000;
 
-/// A stage of a charge that helps the caster's side while it is held.
+/// What a charge costs and gains while its last stage lasts (`Interval`): a step each time the
+/// interval is over, for as long as the caster can pay.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct Overcharge {
+    pub interval_ms: i32,
+    pub steps: u32,
+    /// Share of the maximum HP that a step costs.
+    #[serde(skip_serializing_if = "is_zero_f32")]
+    pub hp_share: f32,
+    /// HP that a step costs when there is no share.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub hp: i32,
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    pub mp: i32,
+}
+
+/// A stage of a held charge.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct ChargeStage {
     pub duration_ms: i32,
-    /// Due when the stage begins.
+    /// Due when the stage begins, on top of what the skill has cost when it started.
     #[serde(skip_serializing_if = "is_zero_i32")]
     pub mp: i32,
+    /// The skill that follows when the charge is let go in this stage.
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub shot: u32,
 }
 
 /// Whom of the caster's side an area reaches (`Area@type`). A raid counts as a party: there are
@@ -821,10 +841,12 @@ pub struct PlayerSkill {
     /// What the skill does for its caster's side.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub friendly: Vec<FriendlyArea>,
-    /// The stages of a charge whose [`Self::friendly`] areas work while it is held: those with
-    /// targeting ID `n` when stage `n` begins.
+    /// The stages of a held charge. If it helps others while it is held, its [`Self::friendly`]
+    /// areas with targeting ID `n` work when stage `n` begins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub charge_stages: Vec<ChargeStage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overcharge: Option<Overcharge>,
     /// MP its targetings cost besides `mp_cost`, each time they work.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub targeting_costs: Vec<TargetingCost>,

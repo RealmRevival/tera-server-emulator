@@ -347,6 +347,106 @@ impl Visit {
         self.catalog.clone()
     }
 
+    /// What running abnormalities add to the marks of a strike with `categories` (effect 172).
+    pub(crate) fn runemark_gains(&self, categories: &[i32]) -> impl Iterator<Item = i32> {
+        let effect = tera_assets::effects::AbnormalityEffectType::RunemarkGain.id() as u32;
+        let catalog = &self.catalog;
+        let held = self.held_abnormalities().into_iter();
+        let meant = held.filter(|&id| {
+            let asked = catalog.abnormality_categories(id);
+            asked.is_empty() || asked.iter().any(|it| categories.contains(it))
+        });
+        let gains = meant.flat_map(|id| {
+            let values = catalog.abnormality_tooltip_values(id).iter();
+            values
+                .filter(|value| value.effect_type == effect)
+                .map(|value| value.value as i32)
+        });
+        gains.collect::<Vec<_>>().into_iter()
+    }
+
+    /// What each hit with a skill of `categories` changes of the class resource (effect 153).
+    pub(crate) fn resource_on_hit(&self, categories: &[i32]) -> i32 {
+        let effect = tera_assets::effects::AbnormalityEffectType::ResourceOnHit.id() as u32;
+        let most = f64::from(self.stamina().1);
+        let mut change = 0.0;
+        for (id, ..) in self.running_abnormalities() {
+            let asked = self.catalog.abnormality_categories(id);
+            if asked.is_empty() || asked.iter().any(|it| categories.contains(it)) {
+                let values = self.catalog.abnormality_tooltip_values(id).iter();
+                let own = values.filter(|value| value.effect_type == effect);
+                change += own
+                    .map(|value| (f64::from(value.value) - 1.0) * most)
+                    .sum::<f64>();
+            }
+        }
+        change.round() as i32
+    }
+
+    /// Shortens the cooldowns that abnormality `id` names as it begins (effect 318).
+    pub(crate) fn cut_cooldowns(&mut self, id: u32) -> io::Result<Vec<Vec<u8>>> {
+        let effect = tera_assets::effects::AbnormalityEffectType::CooldownCut.id() as u32;
+        let catalog = self.catalog.clone();
+        let values = catalog.abnormality_tooltip_values(id).iter();
+        let own = values.filter(|value| value.effect_type == effect && value.value < 0.0);
+        let less: f64 = own.map(|value| -f64::from(value.value)).sum();
+        let mut frames = Vec::new();
+        if less > 0.0 {
+            let less = Duration::from_millis(less as u64);
+            for &category in catalog.abnormality_categories(id) {
+                let cut = crate::combat::shorten_cooldowns(&catalog, self, category, less)?;
+                frames.extend(cut);
+            }
+        }
+        Ok(frames)
+    }
+
+    /// How large the character is, 1 as a rule: the largest of what runs (effect 259).
+    pub(crate) fn body_scale(&self) -> f32 {
+        let effect = tera_assets::effects::AbnormalityEffectType::BodyScale.id() as u32;
+        let running = self.running_abnormalities().flat_map(|(id, _, stacks)| {
+            let values = self.catalog.abnormality_tooltip_values(id).iter();
+            let own = values.filter(move |value| value.effect_type == effect);
+            own.map(move |value| 1.0 + value.value * stacks as f32)
+        });
+        running.fold(1.0, f32::max)
+    }
+
+    /// Shows how large the character is, when abnormality `id` has begun or ended and changes it.
+    pub(crate) fn show_body_scale(&self, id: u32) -> io::Result<Option<Vec<u8>>> {
+        /// How long the client takes to grow or shrink it.
+        const CHANGE_MS: i32 = 1_000;
+        let effect = tera_assets::effects::AbnormalityEffectType::BodyScale;
+        if !self.catalog.abnormality_has_effect(id, effect) {
+            return Ok(None);
+        }
+        let frame = S_ABNORMALITY_SCALE_UP {
+            Target: self.game_id(),
+            Scale: self.body_scale(),
+            Milliseconds: CHANGE_MS,
+        }
+        .encode()?;
+        self.broadcast_space_except(&frame);
+        Ok(Some(frame))
+    }
+
+    /// Factor of running abnormalities on the hatred that a skill with `categories` draws
+    /// (effect 171). Several add up.
+    pub(crate) fn hatred_factor(&self, categories: &[i32]) -> f64 {
+        let effect = tera_assets::effects::AbnormalityEffectType::HatredFactor.id() as u32;
+        let more = self.running_abnormalities().map(|(id, _, stacks)| {
+            let asked = self.catalog.abnormality_categories(id);
+            if !asked.is_empty() && !asked.iter().any(|it| categories.contains(it)) {
+                return 0.0;
+            }
+            let values = self.catalog.abnormality_tooltip_values(id).iter();
+            let own = values.filter(|value| value.effect_type == effect);
+            own.map(|value| (f64::from(value.value) - 1.0) * f64::from(stacks))
+                .sum::<f64>()
+        });
+        (1.0 + more.sum::<f64>()).max(0.0)
+    }
+
     /// The abnormalities the character carries.
     pub(crate) fn held_abnormalities(&self) -> Vec<u32> {
         self.running_abnormalities().map(|(id, ..)| id).collect()
@@ -369,8 +469,10 @@ impl Visit {
         &mut self,
         triggers: Vec<PassiveTrigger>,
         perfect: Option<u32>,
+        gifts: &[(u32, u32)],
     ) -> io::Result<Vec<Vec<u8>>> {
         let mut frames = Vec::new();
+        frames.extend(self.receive_for_block(gifts)?);
         if let Some(id) = perfect
             && self.vitals().hp > 0
             && let Some(duration) = self.catalog.abnormality_duration(id)

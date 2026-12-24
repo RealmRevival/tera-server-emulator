@@ -491,6 +491,42 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - **Open:** frightened players. The server tells their client nothing, so only the abnormality shows.
 - Encrypted scenarios cover three kinds of lost control, a debuff that takes none, and a flight from its first run to its end. Unverified on desktop.
 
+## Charges (2026-12-24)
+
+- **Stages** (**Confirmed** by the client data): a charge reaches its stages at their own times instead of every 600 ms, and lets go of the shot that its stage names. Each stage costs its part of the MP when it begins; without the MP the charge gets no further. What the start has cost counts towards the stages (**Inferred**: it equals the first one nearly everywhere).
+- **Overcharging**: in the last stage a step is due at each interval, the first one after a whole interval (365 to 600 ms). It costs HP or MP (**Confirmed**, 1% of the maximum HP five times for Cyclone, as its text says) and is skipped by who cannot pay it. The shot goes off by itself five seconds after the last stage (**Confirmed**).
+- What a step adds to the damage is missing in GF. The shares are in `combat/skills/overcharges.tsv` (**Inferred**): 21% for Thunder Strike, 20 to 24% for Cyclone, 7 to 15% for the arrows, 5% for Unsheathe. Passivity 222 changes them. Two passive skills (14082, 16027) have values that add nothing or take the gain away.
+- **Falls**: passivity 223 of the Valkyrie halves their damage (**Confirmed**).
+- Open: skills that follow faster after an overcharged one (`OverChargeConnectSkill`), and the short time in which a charge of the Slayer counts as perfect.
+- Scenarios: a shot of each stage, two steps, five at most, and a fall with and without the passivity. Unverified on desktop.
+
+## Skills that take buffs off their targets (2026-12-24)
+
+- **Regression and Plague of Exhaustion** (**Confirmed**): a hit takes every buff up to level 30 off a monster or a rival, before its own debuffs come. Stances and auras stay (`combat/skills/uncleansable.tsv`), and so do buffs above that level. A blocked hit takes nothing.
+- 215 buffs that only GF has are not known to be stances or not; they go (**Inferred**).
+- Scenario: a duelist with five abnormalities loses two buffs and keeps a stronger one, a stance and a debuff. Unverified on desktop.
+
+## Buffs of the tanks and of the great skills (2026-12-24)
+
+- **What waits for a block** (effect 182, **Confirmed**): each hit that the holder blocks gives it the abnormality in the value. RE that the same abnormality brings (181) comes with the block and not when it begins. Line Held, Cross Parry and two buffs of the Berserker have it.
+- **Hatred** (171, **Confirmed**): a factor on the hatred of the holder's attacks, 3 for Intimidation and 0.75 for the Fusion skills. Several add up what they have above or below 1 (Inferred).
+- **Divine Protection** (337, **Confirmed**): absorbs up to its value before every other shield, and the blow that uses it up as a whole. Its buff ends with it (cancel condition 37).
+- **Unleash** (328, **Confirmed**, also by its text): what would kill leaves 1 HP and is owed. The debt is due when the buff ends, less what the holder was healed by.
+- **Size** (259, **Confirmed**, also by the text of Ragnarok): the holder grows by the share, and its skills reach as much farther; `S_ABNORMALITY_SCALE_UP` shows it. Projectiles keep their range (Unknown). The second in which it grows is an emulator choice.
+- **Resource on hit** (153, **Confirmed**): each hit during Ragnarok and Godsfall empties the meter.
+- **Cooldowns** (318, **Confirmed**): when the abnormality begins, it takes its value off the running cooldowns of its skill category, half a second of Shield Counter for instance.
+- **A passivity that saves its holder** (242, **Confirmed**): a deadly hit of a monster leaves 1 HP and brings an abnormality, once an hour: Veil of Shadows for the Reaper, others for the Gunner and the Brawler. What heals then is effect 260 of that abnormality. Some attacks do not let it work; which ones, GF does not say.
+- Nothing to do: effect 288 keeps monsters from shoving players with their bodies, which they do not do here. **Unknown:** effects 32 and 184.
+- Scenarios: a shield over two bites, a death that waits, a rescue that works once, a strike that only reaches with more size, a strike with treble hatred, and a block that pays out. Unverified on desktop.
+
+## Skills that save their caster or call the party (2026-12-24)
+
+- **No hatred** (effect 216, **Confirmed**): monsters neither notice nor hate the holder more, whatever it does; a taunt does nothing either. Hatred from before stays. Feign Death, Shrouded Escape, Stone Skin and Divine Prayer end that one: every living monster that hates the caster forgets it, unless its level is above the limit of the skill rank (`combat/skills/aggro_resets.tsv`, 10 to 75). A monster finishes the attack it has begun (emulator choice). Whom a monster sees again afterwards is a matter of its eyes, as before. Not modelled: some monsters see through it (effect 256).
+- **Unbreakable** (effect 275, **Confirmed**, also by its text): a blow that would kill leaves 1 HP, unless it does at least the maximum HP at once. It counts for hits, damage over time and falls (the last one is Inferred).
+- **Summon: Group** (**Confirmed**: 5 seconds before its speed, members on the same map within 300,000 units, 10 seconds to answer by its text): asks every living party member in the same place who is not on a flight. Which other places refuse it is Unknown.
+- **Reclamation** (effect 172, **Confirmed**): the counter goes from the marked enemy to the Valkyrie, with one more, 800 ms after the start. While it holds marks, its next strike takes them along even if that adds none. The buff for all seven marks came 100 ms after the start with any number of them, and now only with seven.
+- Scenarios: two wolves of which one forgets, a blow at 20 HP during and after Unbreakable, a summon that is answered too late and one in time, and marks that go back and forth. Unverified on desktop.
+
 ## Skills aimed at the ground (2026-12-24)
 
 - Bombardment (Gunner) and Divine Wrath (Brawler) are cast in two steps. **Confirmed** in the GF client: the second comes as `C_START_INSTANCE_SKILL` without a target and with one endpoint, the place on the ground. The projectile that this skill leaves lands there at the time of its first targeting; the eleven shells of Bombardment then strike around it one after the other.
@@ -1180,15 +1216,13 @@ The collection book, presets, sets, rewards and fusion, in `handlers/cards.rs`, 
 - **Inferred:** a better glyph replaces all lower grades of its family and stays on if the old one was; nothing but the family keeps two glyphs of one skill apart; changes need peace, but no place, fee or pause.
 - **Emulator choices:** saved glyphs that break the rules are switched off once, with a chat message. Below the level of its item a learned glyph rests, and the one it improves is back.
 - What glyphs do goes by the type of their passivity. That each type is evaluated does not mean that each glyph has been tried. New are 26, 177, 178, 210, 217, 220, 221, 231 and the units of 77, and of the buffs they give 29, 236, 280, 169 and 261. **Inferred:** charge speeds add up with the attack speed and shorten every stage; 169 ends the cooldown of a skill category when the buff begins, which the server does for the buffs of glyphs only. When 261 does so is in `combat/abnormality_cooldowns.tsv`.
-- **Do nothing yet, 16.** An ignored test switches on every glyph of a local GF catalog and looks for a skill or stat of its class that changes; it knows this list. Those that come with a level reach every character of the class:
+- **Do nothing yet, 12.** An ignored test switches on every glyph of a local GF catalog and looks for a skill or stat of its class that changes; it knows this list. Those that come with a level reach every character of the class:
 
   | What is missing | With a level | By item |
   | --- | --- | --- |
   | A perfect evasion, which the server does not recognise | 33032 | 33062 |
-  | 222: overcharge damage | 24006 | 24049, 24095 |
   | 229: debuffs on several targets | 25060 | 25073 |
   | 232: what thralls and totems give | | 27078, 27081, 27099 |
-  | 221: the HP that a held charge costs, which the server does not take | | 26063 |
   | 215: MP of a ring; 173: damage that stacks; 170: damage by lost HP; 78: moving while charging | 27014 | 21083, 24062, 25082 |
   | 31038 has data that does not fit its text | 31038 | |
 

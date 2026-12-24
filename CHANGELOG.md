@@ -139,6 +139,22 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - In dungeons without a price and a daily limit, a boss killed too early comes back for the quest that asks for it.
 - Monsters follow equally far wherever a fight begins, and go back to that place. Before, those on patrol gave up early when they were struck far from their post.
 - Monsters and bosses speak in a fight: 1,361 kinds announce attacks in a balloon over their head.
+- Feign Death, Shrouded Escape, Stone Skin and Divine Prayer make monsters forget you, and the first three keep you unnoticed.
+- Unbreakable of the Berserker keeps you at 1 HP, unless one blow does more than your maximum HP.
+- Summon: Group of the Priest and the Mystic offers party members on the same map a teleport.
+- Reclamation of the Valkyrie takes the Runemarks back from a living enemy, and the next strike passes them on.
+- Line Held of the Lancer waits for a block and then pays out its RE. The Warrior and the Berserker also get what their blocks bring.
+- Divine Protection of the Lancer absorbs the blow that breaks it as a whole.
+- Unleash of the Berserker keeps you at 1 HP and gives you the damage when it ends.
+- Intimidation of the Berserker draws three times the aggro, the Fusion skills of the Sorcerer a quarter less.
+- Ragnarok, Godsfall and Growing Fury make you larger, and your skills reach as much farther.
+- Attacks during Ragnarok and Godsfall no longer fill the meter for the next one.
+- Passive skills of the Reaper, the Gunner and the Brawler save you from a deadly hit of a monster, once an hour.
+- Regression of the Mystic and Plague of Exhaustion of the Priest take buffs off monsters and duelists.
+- Holding a charge beyond its last level costs HP and makes the shot stronger, for example for Thunder Strike, Cyclone and Radiant Arrow.
+- Charges cost MP with each level they reach, and reach it at the time the game shows.
+- Unsheathe and Jump Smash of the Slayer and Gust Arrow of the Archer fire the shot of the level they have reached.
+- Valkyries take half the damage from falls.
 
 ## [0.6.0-alpha] - 2026-12-23
 
