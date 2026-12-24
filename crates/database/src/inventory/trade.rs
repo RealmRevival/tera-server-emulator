@@ -272,12 +272,14 @@ fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Par
     if item.amount == 0 || item.amount > held {
         return Ok(None);
     }
-    // An etching may have ended since the offer, which changes nothing about the trade.
+    // An etching or a dye may have ended since the offer, which changes nothing about the trade.
     let mut states = [state::read(tx, item.db_id)?, item.state.clone()];
     let now: i64 = tx.query_row("SELECT server_time()", [], |row| row.get(0))?;
     for state in &mut states {
         let etching = state.etching.take();
         state.etching = etching.filter(|etching| etching.ends_at.is_none_or(|end| end > now));
+        let dye = state.dye.take();
+        state.dye = dye.filter(|dye| dye.ends_at.is_none_or(|end| end > now));
     }
     if states[0] != states[1] {
         return Ok(None);

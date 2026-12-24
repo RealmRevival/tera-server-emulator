@@ -65,11 +65,11 @@ pub use guilds::{
 };
 pub use inventory::{
     BANK_TAB, BankAction, BankAnswer, BankEntry, BankMove, BankRefusal, Combined, Container,
-    Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput, EndedItems, EtchOutcome,
-    Etching, ExpandOutcome, ExpansionCost, Fusing, Item, ItemCondition, ItemRework, ItemSlot,
-    ItemState, ItemTraits, KeptItem, Landed, MoveItem, MoveOutcome, NewOptions, OpenedBox,
-    OptionChange, OptionOutcome, PastItem, PastTrade, ReworkOutcome, SOCKETS, Tackle, TimedItem,
-    TradeItem, TradeOffer, TradeOutcome, Yield,
+    Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput, Dye, DyeOutcome,
+    EndedItems, EtchOutcome, Etching, ExpandOutcome, ExpansionCost, Fusing, Item, ItemCondition,
+    ItemRework, ItemSlot, ItemState, ItemTraits, KeptItem, Landed, MoveItem, MoveOutcome,
+    NewOptions, OpenedBox, OptionChange, OptionOutcome, PastItem, PastTrade, ReworkOutcome,
+    SOCKETS, Tackle, TimedItem, TradeItem, TradeOffer, TradeOutcome, Yield,
 };
 pub use journal::{GivenUp, SavedQuest};
 pub use looks::{NameOutcome, Voucher};
@@ -130,6 +130,9 @@ pub struct Selected {
     pub xyz: [f32; 3],
     pub heading: i16,
 }
+
+/// The slot of each colour in [`LobbyEntry::Dyes`]; the client looks at no other.
+pub const DYE_SLOTS: [i32; 13] = [1, -1, -1, 3, 4, 5, -1, -1, -1, 11, 18, 14, 15];
 
 pub const CHARACTER_LIMIT: i32 = 8;
 
@@ -611,7 +614,8 @@ impl Store {
             })?
             .collect::<Result<Vec<_>>>()?;
         let mut items = self.connection.prepare(
-            "SELECT slot, item_id, enchant FROM inventory_items
+            "SELECT slot, item_id, enchant, COALESCE(colour, 0) FROM inventory_items
+             LEFT JOIN item_dyes ON instance = db_id AND (ends_at IS NULL OR ends_at > server_time())
              WHERE character_id = ?1 AND container = 14 ORDER BY db_id",
         )?;
         for entry in &mut entries {
@@ -632,6 +636,12 @@ impl Store {
                 }
                 if slot == 1 {
                     entry.WeaponEnchant = row.get(2)?;
+                }
+                let colour: u32 = row.get(3)?;
+                if let Some(i) = DYE_SLOTS.iter().position(|&dyed| dyed == slot) {
+                    entry.Dyes[i * 4..i * 4 + 4].copy_from_slice(&colour.to_le_bytes());
+                } else if slot == 17 {
+                    entry.CostumeDye = colour;
                 }
             }
         }

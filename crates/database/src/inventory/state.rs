@@ -18,6 +18,7 @@ pub(crate) const STATEFUL: &str = "(EXISTS (SELECT 1 FROM equipment_wear WHERE i
     OR EXISTS (SELECT 1 FROM item_crystals WHERE instance=db_id)
     OR EXISTS (SELECT 1 FROM item_options WHERE instance=db_id)
     OR EXISTS (SELECT 1 FROM item_etchings WHERE instance=db_id)
+    OR EXISTS (SELECT 1 FROM item_dyes WHERE instance=db_id)
     OR EXISTS (SELECT 1 FROM item_traits WHERE instance=db_id))";
 
 /// SQL condition on a row of `inventory_items`: its kind and amount say everything about it.
@@ -37,6 +38,8 @@ pub(crate) const UNTOUCHED: &str = "(enchant=0
     AND NOT EXISTS (SELECT 1 FROM item_crystals WHERE instance=db_id)
     AND NOT EXISTS (SELECT 1 FROM item_options WHERE instance=db_id)
     AND NOT EXISTS (SELECT 1 FROM item_etchings WHERE instance=db_id
+                    AND (ends_at IS NULL OR ends_at>server_time()))
+    AND NOT EXISTS (SELECT 1 FROM item_dyes WHERE instance=db_id
                     AND (ends_at IS NULL OR ends_at>server_time())))";
 
 /// A crystal in a socket.
@@ -72,6 +75,16 @@ pub struct Etching {
     pub ends_at: Option<i64>,
 }
 
+/// The colour of a dyed piece.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dye {
+    /// As packets have it.
+    pub colour: u32,
+    /// In Unix seconds, and so is the end; `None` for good.
+    pub began: i64,
+    pub ends_at: Option<i64>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemState {
     /// Filled sockets in their order.
@@ -83,6 +96,8 @@ pub struct ItemState {
     pub traits: ItemTraits,
     /// Its etching, unless that has ended.
     pub etching: Option<Etching>,
+    /// Its dye, unless that has ended.
+    pub dye: Option<Dye>,
 }
 
 /// What a new item starts with.
@@ -137,6 +152,7 @@ impl Item {
                 .chain([&state.merged])
                 .all(Vec::is_empty)
             && state.etching.is_none()
+            && state.dye.is_none()
     }
 
     /// Whether every new character has this item. Such copies bring neither gold nor materials,
@@ -220,6 +236,7 @@ pub(super) fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<
         "item_options",
         "item_traits",
         "item_etchings",
+        "item_dyes",
     ] {
         tx.execute(&format!("DELETE FROM {table} WHERE instance=?1"), [id])?;
     }
@@ -236,6 +253,9 @@ pub(super) fn write(tx: &Transaction<'_>, id: i64, state: &ItemState) -> Result<
     }
     if let Some(etching) = state.etching {
         set_etching(tx, id, etching)?;
+    }
+    if let Some(dye) = state.dye {
+        set_dye(tx, id, dye)?;
     }
     let traits = state.traits;
     if traits != ItemTraits::default() {
@@ -264,6 +284,15 @@ pub(super) fn set_etching(tx: &Connection, id: i64, etching: Etching) -> Result<
     Ok(())
 }
 
+/// Dyes an instance, over an older dye.
+pub(super) fn set_dye(tx: &Connection, id: i64, dye: Dye) -> Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO item_dyes(instance,colour,began,ends_at) VALUES (?1,?2,?3,?4)",
+        params![id, dye.colour, dye.began, dye.ends_at],
+    )?;
+    Ok(())
+}
+
 /// Reads the state of an instance.
 pub(crate) fn read(connection: &Connection, id: i64) -> Result<ItemState> {
     let mut state = ItemState {
@@ -288,6 +317,19 @@ pub(crate) fn read(connection: &Connection, id: i64) -> Result<ItemState> {
                 Ok(Etching {
                     item: row.get(0)?,
                     ends_at: row.get(1)?,
+                })
+            })
+            .optional()?,
+        dye: connection
+            .prepare_cached(
+                "SELECT colour,began,ends_at FROM item_dyes
+                 WHERE instance=?1 AND (ends_at IS NULL OR ends_at>server_time())",
+            )?
+            .query_row([id], |row| {
+                Ok(Dye {
+                    colour: row.get(0)?,
+                    began: row.get(1)?,
+                    ends_at: row.get(2)?,
                 })
             })
             .optional()?,

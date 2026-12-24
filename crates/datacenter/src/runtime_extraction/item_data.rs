@@ -14,7 +14,7 @@ use crate::{
         Crystal, CrystalPart, EquipmentCombatStats, EquipmentStats, ItemMix, ItemMixTiming, Mount,
         Recall, RecallTarget, Wearers, Wings, category_slot, part_slot,
     },
-    looks::LookVoucher,
+    looks::{Brightness, DyeChoice, DyeList, LookVoucher},
 };
 
 use super::{
@@ -110,6 +110,61 @@ fn enchant_scrolls(doc: &Document) -> io::Result<ScrollRows> {
     Ok(found)
 }
 
+/// The colours of dyes and how long they stay.
+fn read_dyes(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
+    let mut brightness = Brightness::default();
+    let mut colours = HashMap::new();
+    for sheet in sheets(doc, "ChangeColorData")? {
+        let whole = fields(doc, Some(sheet))?;
+        for (field, value) in [
+            ("maxBrightnessFactor", &mut brightness.most),
+            ("brightnessFactor", &mut brightness.drawn),
+        ] {
+            let read = whole.float_or_text(field);
+            if read.is_finite() && read >= 1.0 {
+                *value = read as f32;
+            }
+        }
+        for colour in doc.children(sheet)? {
+            let row = fields(doc, Some(colour))?;
+            let parts: Vec<f32> = row
+                .text("colorVar")
+                .split(',')
+                .filter_map(|part| part.trim().parse().ok())
+                .collect();
+            if let [red, green, blue, ..] = parts[..] {
+                let packed = brightness.pack([red, green, blue]);
+                colours.insert(row.number("id"), packed);
+            }
+        }
+    }
+    for sheet in sheets(doc, "ChangeColorListData")? {
+        let least: u32 = fields(doc, Some(sheet))?.number("randomMinValue");
+        brightness.least_part = u8::try_from(least).unwrap_or(brightness.least_part);
+        for list in doc.children(sheet)? {
+            let row = fields(doc, Some(list))?;
+            let (id, life) = (row.number("id"), row.text("lifeItem"));
+            let hours = life.trim().parse::<u32>().ok().filter(|&hours| hours > 0);
+            let Some(choice) = DyeChoice::parse(row.text("selectOption")) else {
+                continue;
+            };
+            if id == 0 || hours.is_none() && life != "unlimit" {
+                continue;
+            }
+            let listed = row.text("colorId").split(',');
+            let listed = listed.filter_map(|colour| colours.get(&colour.trim().parse().ok()?));
+            let list = DyeList {
+                choice,
+                colours: listed.copied().collect(),
+                hours,
+            };
+            items.looks.dye_lists.insert(id, list);
+        }
+    }
+    items.looks.brightness = brightness;
+    Ok(())
+}
+
 fn read_items(
     doc: &Document,
     items: &mut ItemCatalog,
@@ -132,6 +187,7 @@ fn read_items(
         }
     })?;
     let groups = equipment_groups(doc)?;
+    read_dyes(doc, items)?;
     let mut effects = HashMap::new();
     rows(doc, "CustomizingItems", |row| {
         let id = row.number("id");
@@ -267,6 +323,13 @@ fn read_items(
         }
         if let Some(voucher) = LookVoucher::parse(kind) {
             items.looks.vouchers.insert(id, voucher);
+        }
+        let list = row.number("linkChangeColorListId");
+        if kind == "CHANGE_COLOR_ITEM" && list > 0 {
+            items.looks.dyes.insert(id, list);
+        }
+        if row.flag("changeColorEnable") {
+            items.looks.dyeable.insert(id);
         }
         let bound = row.text("boundType");
         if bound.eq_ignore_ascii_case("Equip") {

@@ -63,6 +63,15 @@ impl Online {
                 StyleWeapon,
                 StyleBody,
                 StyleFootprint,
+                WeaponDye,
+                BodyDye,
+                HandDye,
+                FeetDye,
+                UnderwearDye,
+                StyleBackDye,
+                StyleHeadDye,
+                StyleFaceDye,
+                StyleBodyDye,
             );
         }
         let frame = change.encode()?;

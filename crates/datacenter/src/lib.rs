@@ -88,7 +88,7 @@ pub use items::{
     CompanionItem, CostumeEmote, Crystal, CrystalPart, EquipmentCombatStats, ItemCatalog, ItemMix,
     ItemUseEffect, Mount, Recall, RecallTarget, Wearers, Wings,
 };
-pub use looks::{LookVoucher, Looks};
+pub use looks::{DyeChoice, DyeList, LookVoucher, Looks};
 use std::{
     io::{self, Read, Write},
     ops::Range,

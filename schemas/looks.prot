@@ -26,3 +26,48 @@ packet S_USER_CHANGE_NAME {
     string Name;
     uint64 GameId;
 }
+
+# What lies in the dye window. A colour has a byte each for blue, green, red and brightness.
+packet S_ITEM_COLORING_BAG {
+    string Text;
+    uint64 DbId;
+    int32 Item;
+    uint32 Colour;
+    int32 Dye;
+    int32 Look;
+    int32 Enchant;
+    bool Masterwork;
+    # Of the colour the piece has now; -1 for good.
+    int32 SecondsLeft = -1;
+    bool Awakened;
+}
+
+packet C_ITEM_COLORING_ADD_ITEM {
+    stamp Stamp;
+    uint64 DbId;
+}
+
+packet C_ITEM_COLORING_REMOVE_ITEM {
+    uint64 DbId;
+}
+
+packet C_CHANGE_ITEM_COLORING_POTION {
+    stamp Stamp;
+    int32 Dye;
+}
+
+packet C_REMOVE_COLORING_POTION {
+}
+
+packet C_ITEM_COLORING_SET_COLOR {
+    stamp Stamp;
+    uint32 Colour;
+}
+
+# Follows the chosen colour at once and uses the dye.
+packet C_REQUEST_ITEM_COLORING_VALUE {
+}
+
+packet S_RESULT_ITEM_COLORING {
+    bool Success;
+}

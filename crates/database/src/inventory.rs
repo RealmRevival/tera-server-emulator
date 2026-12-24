@@ -5,6 +5,7 @@ pub(crate) mod changes;
 mod combining;
 mod crystals;
 mod dismantling;
+mod dyes;
 mod etching;
 pub(crate) mod expansion;
 mod fishing;
@@ -28,6 +29,7 @@ pub use boxes::OpenedBox;
 pub use combining::{Combined, Yield};
 pub use crystals::Detached;
 pub use dismantling::{DismantleInput, DismantleOutcome, DismantleOutput};
+pub use dyes::DyeOutcome;
 pub use etching::EtchOutcome;
 pub use expansion::{ExpandOutcome, ExpansionCost};
 pub use fishing::{Landed, Tackle};
@@ -36,7 +38,7 @@ pub use guild_bank::{BANK_TAB, BankAction, BankAnswer, BankEntry, BankMove, Bank
 pub use lifetimes::{EndedItems, KeptItem, TimedItem};
 pub use options::{OptionChange, OptionOutcome};
 pub use rework::{ItemRework, ReworkOutcome};
-pub use state::{Crystal, Etching, ItemState, ItemTraits, NewOptions, SOCKETS};
+pub use state::{Crystal, Dye, Etching, ItemState, ItemTraits, NewOptions, SOCKETS};
 pub use trade::{PastItem, PastTrade, TradeItem, TradeOffer, TradeOutcome};
 pub use upgrading::ItemCondition;
 

@@ -26,12 +26,14 @@ packet S_LOGIN {
     float DropBonus = 1.0f;
     fixedbytes<28> Equipped;
     uint64 ServerTime;
-    pad<61> PvpBanTitleModelsAndDyes;
+    pad<29> PvpBanTitleAndModels;
+    # Weapon, body, hands, feet, underwear, and the costume slots back, head and face.
+    fixedbytes<32> Dyes;
     uint32 WeaponEnchant;
     pad<5> TargetAndInfamy;
     bool ShowFace = true;
     fixedbytes<24> Styles;
-    int32 BodyDye;
+    uint32 CostumeDye;
     bool ShowStyle = true;
     int64 TitleCount;
     int32 Appearance2;

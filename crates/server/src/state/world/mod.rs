@@ -319,6 +319,7 @@ pub struct Contracts {
     pub(crate) crafting: Option<crate::handlers::crafting::Crafting>,
     /// The voucher for which the player chooses a new name.
     pub(crate) new_name: Option<crate::handlers::looks::Offer>,
+    pub(crate) dyeing: Option<crate::handlers::looks::dyes::Window>,
 }
 
 /// A stack as contracts name it: one instance, or copies of an item from any of its stacks
@@ -891,6 +892,9 @@ impl Visit {
                     .unwrap(),
             )
         };
+        let dye = |index: usize| {
+            u32::from_le_bytes(character.Dyes[index * 4..index * 4 + 4].try_into().unwrap())
+        };
         let (guild_name, guild_rank, guild_logo) = online
             .guilds
             .tag(character.Id)
@@ -924,6 +928,15 @@ impl Visit {
             StyleBody: style(4),
             StyleFootprint: style(5),
             WeaponEnchant: character.WeaponEnchant,
+            WeaponDye: dye(0),
+            BodyDye: dye(3),
+            HandDye: dye(4),
+            FeetDye: dye(5),
+            UnderwearDye: dye(9),
+            StyleBackDye: dye(10),
+            StyleHeadDye: dye(11),
+            StyleFaceDye: dye(12),
+            StyleBodyDye: character.CostumeDye,
             Level: character.Level,
             ..Default::default()
         };
@@ -1139,6 +1152,15 @@ impl Visit {
         {
             dest.copy_from_slice(&c.Equipment[index * 4..index * 4 + 4]);
         }
+        let mut dyes = [0; 32];
+        for (dest, index) in dyes
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip([0, 3, 4, 5, 9, 10, 11, 12])
+        {
+            dest.copy_from_slice(&c.Dyes[index * 4..index * 4 + 4]);
+        }
         let [x, y, z] = self.state.xyz;
         let level = c.Level.clamp(1, tera_assets::max_level());
         let login = S_LOGIN {
@@ -1149,6 +1171,8 @@ impl Visit {
             GameId: self.game_id(),
             TemplateId: self.template_id(),
             Equipped: equipped,
+            Dyes: dyes,
+            CostumeDye: c.CostumeDye,
             Styles: c.Styles,
             WeaponEnchant: c.WeaponEnchant,
             Appearance: c.Appearance,

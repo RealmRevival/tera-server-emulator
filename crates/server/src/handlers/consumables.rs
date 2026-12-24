@@ -103,6 +103,9 @@ pub async fn dispatch(
             Ok(Some(Vec::new()))
         }
         opcode::C_CANCEL_CONTRACT => {
+            if let Some(frames) = super::looks::cancel(visit, packet)? {
+                return Ok(Some(frames));
+            }
             let request = C_CANCEL_CONTRACT::decode(packet)?;
             if request.Type != MERGE_CONTRACT {
                 return Ok(None);

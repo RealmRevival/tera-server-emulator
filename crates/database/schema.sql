@@ -114,6 +114,14 @@ CREATE TABLE IF NOT EXISTS item_etchings (
     item_id INTEGER NOT NULL CHECK(item_id > 0),
     ends_at INTEGER
 );
+-- The colour of a dyed piece as packets have it, and when it came and ends in Unix seconds (NULL for
+-- good).
+CREATE TABLE IF NOT EXISTS item_dyes (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    colour INTEGER NOT NULL,
+    began INTEGER NOT NULL,
+    ends_at INTEGER
+);
 -- When an item ends, in Unix seconds. An item without a row lasts for good.
 CREATE TABLE IF NOT EXISTS item_ends (
     instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,

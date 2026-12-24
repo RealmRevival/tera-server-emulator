@@ -4,13 +4,29 @@ use super::*;
 
 const NAME: u32 = 16;
 
+const RED: u32 = 201;
+const LASTING: u32 = 206;
+const MYSTERY: u32 = 208;
+/// A costume for everybody, one for berserkers, and a sword that takes no dye.
+const COSTUME: u32 = 500;
+const BERSERKER: u32 = 501;
+const SWORD: u32 = 510;
+
 /// A world whose vouchers lie in the bag of Alice.
 fn setup() -> Setup {
     Setup::new()
         .file(
             "item_metadata.json",
-            r#"{"equipment":{},"cooldowns":{},"categories":{"16":"service"},
-                "looks":{"vouchers":{"16":"Name"}}}"#,
+            r#"{"equipment":{},"cooldowns":{},"categories":{"16":"service",
+                "500":"style_body","501":"style_body","510":"weapon"},
+                "wearers":{"501":[8,0,0,0]},
+                "looks":{"vouchers":{"16":"Name"},
+                    "dyes":{"201":100,"206":600,"208":800},
+                    "dyeable":[500,501],
+                    "dye_lists":{
+                        "100":{"choice":"Select","colours":[17,34],"hours":1},
+                        "600":{"choice":"Free","colours":[]},
+                        "800":{"choice":"Random","colours":[],"hours":1}}}}"#,
         )
         .bag(1, &[(100, NAME, 0, 1)])
 }
@@ -202,6 +218,178 @@ async fn nobody_changes_the_name_in_a_party_or_without_the_voucher() {
     let frames = ask(&mut alice, rename("Selene")).await;
     assert!(says(&frames, "SMT_CANT_USE_ITEM_NOW"));
     assert_eq!(db.lock().character_name(1).unwrap().unwrap(), "Alice");
+    drop((alice, boris));
+    world.end().await;
+}
+
+fn piece(id: u64) -> C_ITEM_COLORING_ADD_ITEM {
+    C_ITEM_COLORING_ADD_ITEM { DbId: id }
+}
+
+/// Chooses a colour as the client does: the choice and the order to dye in one go.
+async fn dye(client: &mut TestClient, colour: u32) -> Vec<Vec<u8>> {
+    let choice = C_ITEM_COLORING_SET_COLOR { Colour: colour };
+    client.send(choice).await;
+    ask(client, C_REQUEST_ITEM_COLORING_VALUE {}).await
+}
+
+fn dyed(frames: &[Vec<u8>]) -> Vec<bool> {
+    let answers = all::<S_RESULT_ITEM_COLORING>(frames);
+    answers.iter().map(|answer| answer.Success).collect()
+}
+
+/// What the dye window shows last: piece, dye, colour and the seconds it stays.
+fn window(frames: &[Vec<u8>]) -> (u64, i32, u32, i32) {
+    let shown = all::<S_ITEM_COLORING_BAG>(frames).pop().unwrap();
+    (shown.DbId, shown.Dye, shown.Colour, shown.SecondsLeft)
+}
+
+fn wardrobe() -> Setup {
+    setup().bag(
+        1,
+        &[
+            (201, RED, 1, 3),
+            (206, LASTING, 2, 1),
+            (208, MYSTERY, 3, 1),
+            (500, COSTUME, 4, 1),
+            (501, BERSERKER, 5, 1),
+            (510, SWORD, 6, 1),
+        ],
+    )
+}
+
+#[tokio::test]
+async fn a_dyed_costume_shows_its_colour_to_everybody_until_it_fades() {
+    let world = wardrobe()
+        .sql("UPDATE inventory_items SET container=14, slot=17 WHERE db_id=500")
+        .host(3)
+        .await;
+    let db = world.db.clone();
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+
+    let frames = ask(&mut alice, voucher(RED)).await;
+    assert_eq!(all::<S_REQUEST_CONTRACT>(&frames)[0].Type, 43);
+    assert_eq!(window(&frames), (0, RED as i32, 0, -1));
+    // Neither what takes no dye, nor what is for another class or belongs to somebody else.
+    for other in [510, 501, 999] {
+        let frames = ask(&mut alice, piece(other)).await;
+        assert!(says(&frames, "SMT_CANNOT_REGISTER_ITEM"), "{other}");
+    }
+    assert_eq!(dyed(&dye(&mut alice, 17).await), [false], "nothing to dye");
+    let frames = ask(&mut alice, piece(500)).await;
+    assert_eq!(window(&frames), (500, RED as i32, 0, -1));
+    boris.frames_so_far().await;
+
+    // A colour that is not on the list becomes the one closest to it.
+    let frames = dye(&mut alice, 35).await;
+    assert_eq!(dyed(&frames), [true]);
+    assert_eq!(window(&frames), (500, RED as i32, 34, 3_600));
+    assert!(says(&frames, "SMT_CHANGE_COLOR_PROGRESS_SUCCESS"));
+    let worn = all::<S_ITEMLIST>(&frames);
+    let worn = worn.iter().flat_map(|list| &list.Items);
+    let worn = worn.into_iter().find(|item| item.DbId == 500).unwrap();
+    assert_eq!((worn.Dye, worn.DyeSecRemaining), (34, 3_600));
+    assert_eq!(worn.DyeExpiryDate - worn.DyeDate, 3_600);
+    let seen = all::<S_USER_EXTERNAL_CHANGE>(&boris.frames_so_far().await);
+    assert_eq!(seen.last().unwrap().StyleBodyDye, 34);
+    let count = |item: u32| {
+        let bag = bag(&db, 1).into_iter();
+        bag.filter(|row| row.0 == item)
+            .map(|row| row.1)
+            .sum::<u32>()
+    };
+    assert_eq!(count(RED), 2);
+    // The same colour costs nothing.
+    let frames = dye(&mut alice, 34).await;
+    assert!(says(&frames, "SMT_CAN_NOT_CHANGE_SAME_COLOR"));
+    assert_eq!(count(RED), 2);
+
+    // Who logs in meets the colour, and so does the player.
+    drop(boris);
+    let mut boris = world.boris().await;
+    loop {
+        let met = boris.receive_next::<S_SPAWN_USER>().await;
+        if met.PlayerId == 1 {
+            assert_eq!((met.StyleBody, met.StyleBodyDye), (COSTUME, 34));
+            break;
+        }
+    }
+    let entry = db.lock().list("first").unwrap().remove(0);
+    assert_eq!(entry.CostumeDye, 34);
+    boris.frames_so_far().await;
+    tokio::time::sleep(Duration::from_secs(3_615)).await;
+    let frames = alice.frames_so_far().await;
+    assert!(says(&frames, "SMT_CHANGE_COLOR_END_LIFETIME"));
+    let seen = all::<S_USER_EXTERNAL_CHANGE>(&boris.frames_so_far().await);
+    assert_eq!(seen.last().unwrap().StyleBodyDye, 0);
+    assert_eq!(db.lock().list("first").unwrap().remove(0).CostumeDye, 0);
+    drop((alice, boris));
+    world.end().await;
+}
+
+#[tokio::test]
+async fn a_lasting_dye_gives_way_to_no_short_one_and_the_server_draws_a_random_colour() {
+    let world = wardrobe().host(1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
+    let colour = |db: &Database| db.lock().item(1, 500).unwrap().unwrap().state.dye;
+    ask(&mut alice, voucher(MYSTERY)).await;
+    ask(&mut alice, piece(500)).await;
+    let frames = dye(&mut alice, 1).await;
+    assert_eq!(dyed(&frames), [true]);
+    let drawn = colour(&db).unwrap().colour;
+    assert!(drawn != 1 && drawn.to_le_bytes()[..3].iter().all(|&part| part >= 25));
+    // It was the only one, so the window is empty but for the costume.
+    assert_eq!(window(&frames).1, 0);
+    assert_eq!(dyed(&dye(&mut alice, 2).await), [false]);
+
+    let change = |dye: u32| C_CHANGE_ITEM_COLORING_POTION { Dye: dye as i32 };
+    assert!(all::<S_ITEM_COLORING_BAG>(&ask(&mut alice, change(MYSTERY)).await).is_empty());
+    assert_eq!(
+        window(&ask(&mut alice, change(LASTING)).await).1,
+        LASTING as i32
+    );
+    // Any colour but none, for good.
+    assert_eq!(dyed(&dye(&mut alice, 0).await), [false]);
+    let frames = dye(&mut alice, 0x1234_5678).await;
+    assert_eq!(window(&frames), (500, 0, 0x1234_5678, -1));
+    ask(&mut alice, change(RED)).await;
+    let frames = dye(&mut alice, 17).await;
+    let refusal = "SMT_ITEM_COLORING_MSGBOX_CANNOT_EXECUTE_MESSAGE";
+    assert!(says(&frames, refusal));
+    assert!(bag(&db, 1).contains(&(RED, 3)));
+
+    // A closed window dyes nothing.
+    let open = all::<S_REQUEST_CONTRACT>(&ask(&mut alice, voucher(RED)).await).remove(0);
+    let close = C_CANCEL_CONTRACT {
+        Type: 43,
+        Id: open.Id,
+    };
+    assert_eq!(
+        all::<S_CANCEL_CONTRACT>(&ask(&mut alice, close).await)[0].Id,
+        open.Id
+    );
+    assert!(dyed(&dye(&mut alice, 17).await).is_empty());
+    drop(alice);
+    world.end().await;
+}
+
+/// Others meet the clothes of now on the next map, not those of the login.
+#[tokio::test]
+async fn clothes_put_on_in_the_world_go_along_to_the_next_map() {
+    let world = wardrobe().host(2).await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    ask(&mut alice, voucher(RED)).await;
+    ask(&mut alice, piece(500)).await;
+    dye(&mut alice, 17).await;
+    ask(&mut alice, wear(4, 17)).await;
+    boris.frames_so_far().await;
+    alice.unstuck().await;
+    arrive(&mut alice).await;
+    alice.frames_so_far().await;
+    let seen = all::<S_SPAWN_USER>(&boris.frames_so_far().await);
+    let met = seen.iter().rfind(|met| met.PlayerId == 1).unwrap();
+    assert_eq!((met.StyleBody, met.StyleBodyDye), (COSTUME, 17));
     drop((alice, boris));
     world.end().await;
 }

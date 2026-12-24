@@ -102,6 +102,16 @@ impl ItemDetails<'_> {
         self.0.ends_at.unwrap_or(0)
     }
 
+    /// The colour of a dyed item, the seconds it stays (-1 for good, as without one), and when it
+    /// came and goes, 0 for never.
+    pub fn dye(&self, now: i64) -> (u32, i32, i64, i64) {
+        let Some(dye) = self.0.state.dye else {
+            return (0, -1, 0, 0);
+        };
+        let left = dye.ends_at.map_or(-1, |end| (end - now).max(1) as i32);
+        (dye.colour, left, dye.began, dye.ends_at.unwrap_or(0))
+    }
+
     /// Seconds until the item ends; -2 for good, by which the client knows the difference.
     pub fn seconds_left(&self, now: i64) -> i64 {
         self.0.ends_at.map_or(-2, |end| (end - now).max(0))

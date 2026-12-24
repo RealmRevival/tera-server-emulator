@@ -78,6 +78,7 @@ pub(crate) fn end_before_entry(
         .map_err(io::Error::other)?;
     store.end_skills(owner).map_err(io::Error::other)?;
     store.end_etchings(owner).map_err(io::Error::other)?;
+    store.end_dyes(owner).map_err(io::Error::other)?;
     let worn = ended.items.iter().any(|item| item.worn.is_some());
     let kinds = ended.items.iter().map(|item| item.template).collect();
     Ok((kinds, worn))
@@ -95,7 +96,7 @@ pub(crate) async fn tick(
     }
     let owner = visit.character().Id;
     let known = catalog.clone();
-    let (now, ended, items, forgotten, skills, etchings) =
+    let (now, ended, items, forgotten, skills, etchings, dyes) =
         with_database(db.clone(), move |store| {
             let look = |store: &mut Store| {
                 Ok((
@@ -105,6 +106,7 @@ pub(crate) async fn tick(
                     store.end_skills(owner)?,
                     store.skill_ends(owner)?,
                     store.end_etchings(owner)?,
+                    store.end_dyes(owner)?,
                 ))
             };
             look(store).map_err(|error: tera_database::StoreError| io::Error::other(error))
@@ -119,8 +121,10 @@ pub(crate) async fn tick(
     visit.lifetimes.look_at = Instant::now() + Duration::from_secs(next as u64);
 
     let mut frames = Vec::new();
-    if !ended.items.is_empty() || etchings.is_some() {
-        let worn = ended.items.iter().any(|item| item.worn.is_some()) || etchings == Some(true);
+    if !ended.items.is_empty() || etchings.is_some() || !dyes.is_empty() {
+        let worn = ended.items.iter().any(|item| item.worn.is_some())
+            || etchings == Some(true)
+            || dyes.iter().any(|&(_, worn)| worn);
         frames.extend(refresh_after_upgrade(db.clone(), catalog.clone(), visit, worn).await?);
     }
     if ended.mailed {
@@ -135,6 +139,13 @@ pub(crate) async fn tick(
             }
         }
         frames.extend(crate::quests::skills::skills(db, catalog, visit).await?);
+    }
+    for (kind, _) in dyes {
+        let name = format!("@item:{kind}");
+        frames.extend(system_message(
+            "SMT_CHANGE_COLOR_END_LIFETIME",
+            &[("ItemName", &name)],
+        )?);
     }
     let earlier = std::mem::take(&mut visit.lifetimes.ended);
     let kinds = ended.items.iter().map(|item| item.template);

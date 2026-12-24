@@ -611,7 +611,47 @@ impl Visit {
         }
     }
 
-    pub fn publish_equipment(&self, appearance: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {
+    /// Shows what the character wears to everybody, also to those it meets on the next map.
+    pub fn publish_equipment(&mut self, appearance: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {
+        let look = &appearance;
+        let character = &mut self.state.character;
+        let put = |bytes: &mut [u8], index: usize, value: u32| {
+            bytes[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        };
+        for (index, item, dye) in [
+            (0, look.Weapon, look.WeaponDye),
+            (3, look.Body, look.BodyDye),
+            (4, look.Hand, look.HandDye),
+            (5, look.Feet, look.FeetDye),
+            (9, look.Underwear, look.UnderwearDye),
+        ] {
+            put(&mut character.Equipment, index, item);
+            put(&mut character.Dyes, index, dye);
+        }
+        put(&mut character.Equipment, 10, look.Head);
+        put(&mut character.Equipment, 11, look.Face);
+        for (index, dye) in [
+            (10, look.StyleBackDye),
+            (11, look.StyleHeadDye),
+            (12, look.StyleFaceDye),
+        ] {
+            put(&mut character.Dyes, index, dye);
+        }
+        for (index, style) in [
+            look.StyleHead,
+            look.StyleFace,
+            look.StyleBack,
+            look.StyleWeapon,
+            look.StyleBody,
+            look.StyleFootprint,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            put(&mut character.Styles, index, style);
+        }
+        character.CostumeDye = look.StyleBodyDye;
+        character.WeaponEnchant = look.WeaponEnchant;
         self.online
             .lock()
             .equipment(self.character().Id, appearance)

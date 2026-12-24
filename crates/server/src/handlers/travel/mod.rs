@@ -237,6 +237,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         crafting: _,
         board: _,
         new_name,
+        dyeing,
     } = std::mem::take(&mut visit.contracts);
     visit.contracts.broker_asked = broker_asked;
     // Its window stays open on the way.
@@ -261,6 +262,10 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         (mail::CONTRACT, parcel.map(|open| open.id)),
         (crate::handlers::dressing_room::CONTRACT_TYPE, dressing_room),
         (ingame_store::CONTRACT_TYPE, ingame_store),
+        (
+            crate::handlers::looks::dyes::CONTRACT,
+            dyeing.map(|open| open.id),
+        ),
         (crate::handlers::ep::CONTRACT, ep),
         (
             crate::handlers::ep::RESET_CONTRACT,
