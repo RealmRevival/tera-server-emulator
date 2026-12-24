@@ -102,6 +102,8 @@ pub enum AbnormalityEffectType {
     /// Forbids the skills of the abnormality's `bySkillCategory`, or every skill (silence).
     Restraint = 210,
     Stun = 211,
+    /// Turns its holder to stone: it drops what it does and stands.
+    Petrify = 212,
     /// HP change when the abnormality finishes; a large negative amount kills the holder.
     HpChange = 221,
     /// Applies the abnormality named by its value when this one ends.
@@ -117,6 +119,8 @@ pub enum AbnormalityEffectType {
     Rebirth = 229,
     /// MP cost of the skills in the abnormality's `bySkillCategory`; the newest one counts.
     SkillMpCost = 230,
+    /// Makes its holder drop what it does and run; the value is how far before it turns.
+    Fear = 232,
     /// Keeps away the debuffs of the category its value names, or all of them (`0`).
     CategoryImmunity = 234,
     /// Attack speed of the skill categories the abnormality names (chained and basic attacks).
@@ -132,6 +136,8 @@ pub enum AbnormalityEffectType {
     /// Immunities, one per bit of `method`: 1 attacks, 2 damage, 4 abnormalities, 8 debuffs,
     /// 16 reactions and loss of control, 64 damage of hits.
     Immunity = 245,
+    /// Puts its holder into a reaction: it drops what it does and stands.
+    ForcedReaction = 246,
     /// Applies the abnormality named by its value at a stack count of this one.
     StackTrigger = 248,
     /// Keeps every crystal of a dying holder whole.
@@ -159,6 +165,8 @@ pub enum AbnormalityEffectType {
     /// Hits of the holder count as hits from behind: on everyone (`method` 0), monsters (1) or
     /// players (2).
     StrikeFromBehind = 316,
+    /// A stun that also stops what runs by itself.
+    HeavyStun = 340,
     /// Lets a Sorcerer hold all three elements at once.
     ThreeElements = 351,
     /// Gives the abnormality `value` to whoever puts it on somebody.
@@ -256,6 +264,7 @@ impl AbnormalityEffectType {
         Self::SkillUnlock,
         Self::Restraint,
         Self::Stun,
+        Self::Petrify,
         Self::HpChange,
         Self::ApplyAbnormality,
         Self::PartyAura,
@@ -263,6 +272,7 @@ impl AbnormalityEffectType {
         Self::ManaBarrier,
         Self::Rebirth,
         Self::SkillMpCost,
+        Self::Fear,
         Self::CategoryImmunity,
         Self::SkillAttackSpeed,
         Self::SkillChargeSpeed,
@@ -270,6 +280,7 @@ impl AbnormalityEffectType {
         Self::SkillStaminaCost,
         Self::Marker,
         Self::Immunity,
+        Self::ForcedReaction,
         Self::StackTrigger,
         Self::CrystalImmunity,
         Self::Undivided,
@@ -282,6 +293,7 @@ impl AbnormalityEffectType {
         Self::EpExp,
         Self::Cleanse,
         Self::StrikeFromBehind,
+        Self::HeavyStun,
         Self::ThreeElements,
         Self::ForCaster,
         Self::ElementsReady,
@@ -358,6 +370,7 @@ impl AbnormalityEffectType {
             209 => Some(Self::SkillUnlock),
             210 => Some(Self::Restraint),
             211 => Some(Self::Stun),
+            212 => Some(Self::Petrify),
             221 => Some(Self::HpChange),
             223 => Some(Self::ApplyAbnormality),
             226 => Some(Self::PartyAura),
@@ -365,6 +378,7 @@ impl AbnormalityEffectType {
             228 => Some(Self::ManaBarrier),
             229 => Some(Self::Rebirth),
             230 => Some(Self::SkillMpCost),
+            232 => Some(Self::Fear),
             234 => Some(Self::CategoryImmunity),
             235 => Some(Self::SkillAttackSpeed),
             236 => Some(Self::SkillChargeSpeed),
@@ -372,6 +386,7 @@ impl AbnormalityEffectType {
             239 => Some(Self::SkillStaminaCost),
             241 => Some(Self::Marker),
             245 => Some(Self::Immunity),
+            246 => Some(Self::ForcedReaction),
             248 => Some(Self::StackTrigger),
             249 => Some(Self::CrystalImmunity),
             253 => Some(Self::Undivided),
@@ -384,6 +399,7 @@ impl AbnormalityEffectType {
             289 => Some(Self::EpExp),
             290 => Some(Self::Cleanse),
             316 => Some(Self::StrikeFromBehind),
+            340 => Some(Self::HeavyStun),
             351 => Some(Self::ThreeElements),
             352 => Some(Self::ForCaster),
             354 => Some(Self::ElementsReady),
@@ -466,6 +482,7 @@ impl AbnormalityEffectType {
             Self::SkillUnlock => "SkillUnlock",
             Self::Restraint => "Restraint",
             Self::Stun => "Stun",
+            Self::Petrify => "Petrify",
             Self::HpChange => "HpChange",
             Self::ApplyAbnormality => "ApplyAbnormality",
             Self::PartyAura => "PartyAura",
@@ -473,6 +490,7 @@ impl AbnormalityEffectType {
             Self::ManaBarrier => "ManaBarrier",
             Self::Rebirth => "Rebirth",
             Self::SkillMpCost => "SkillMpCost",
+            Self::Fear => "Fear",
             Self::CategoryImmunity => "CategoryImmunity",
             Self::SkillAttackSpeed => "SkillAttackSpeed",
             Self::SkillChargeSpeed => "SkillChargeSpeed",
@@ -480,6 +498,7 @@ impl AbnormalityEffectType {
             Self::SkillStaminaCost => "SkillStaminaCost",
             Self::Marker => "Marker",
             Self::Immunity => "Immunity",
+            Self::ForcedReaction => "ForcedReaction",
             Self::StackTrigger => "StackTrigger",
             Self::CrystalImmunity => "CrystalImmunity",
             Self::Undivided => "Undivided",
@@ -492,6 +511,7 @@ impl AbnormalityEffectType {
             Self::EpExp => "EpExp",
             Self::Cleanse => "Cleanse",
             Self::StrikeFromBehind => "StrikeFromBehind",
+            Self::HeavyStun => "HeavyStun",
             Self::ThreeElements => "ThreeElements",
             Self::ForCaster => "ForCaster",
             Self::ElementsReady => "ElementsReady",
@@ -615,6 +635,10 @@ impl AbnormalityEffectType {
                 | Self::BiteWait
                 | Self::FishingGameLevel
                 | Self::Bait
+                | Self::Petrify
+                | Self::Fear
+                | Self::ForcedReaction
+                | Self::HeavyStun
         )
     }
 }

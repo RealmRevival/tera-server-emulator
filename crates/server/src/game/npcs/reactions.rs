@@ -238,7 +238,7 @@ impl SpawnedNpc {
 
     /// Breaks off the running attack where the NPC stands, with the rest of its chain, and tells
     /// how.
-    fn interrupt(&mut self, now: Instant, kind: u32) -> Option<Vec<u8>> {
+    pub(super) fn interrupt(&mut self, now: Instant, kind: u32) -> Option<Vec<u8>> {
         self.combat_ai.cut_chain();
         let attack = self.drop_attack()?;
         self.xyz = crate::game::terrain::walk_reachable(

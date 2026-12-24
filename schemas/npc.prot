@@ -139,6 +139,34 @@ packet S_NPC_LOCATION {
     int32 MoveType;
 }
 
+# One straight run of a frightened creature. MoveId names its flight.
+packet S_FEARMOVE_STAGE {
+    uint64 GameId;
+    int32 MoveId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    int16 Speed;
+    float DestX;
+    float DestY;
+    float DestZ;
+    int32 Type = 0;
+}
+
+# The fear is over
+packet S_FEARMOVE_END {
+    uint64 GameId;
+    int32 MoveId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    int16 Speed;
+    int32 Reason;
+    int32 Type = 0;
+}
+
 # S_BOSS_GAGE_INFO (no HP difference field)
 packet S_BOSS_GAGE_INFO {
     uint64 GameId;

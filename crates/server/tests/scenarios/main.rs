@@ -56,6 +56,7 @@ mod glyphs;
 mod gm;
 mod guilds;
 mod healing;
+mod held_monsters;
 mod inventory;
 mod journal;
 mod kit;

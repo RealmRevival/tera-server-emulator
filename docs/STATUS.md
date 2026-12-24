@@ -396,6 +396,14 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - Scenarios cover volleys, shells that burst once or wait for a second press, the edge of a big body, second hits in a crowd and after a cut, blades that strike on their way and hand over to another, delayed shots, a stab that turns into another skill, a guard that strikes and a charge that goes off by itself. They also cover a shot at locked targets without a lock in three packets, a guard pressed again and again, a blade whose owner dies, and a flight cut short by its life. Walls have no scenario, since tests have no terrain. All headless.
 - A hit asks the journal in the database only when some task wants its skill (`RuntimeCatalog::asks_to_hit_with`). Before, every hit on a monster did, and came late while something else was being saved; a scenario strikes with the database held. A hit that kills still waits: its loot, experience and quests are stored before it is shown.
 
+## Monsters without control (2026-12-24)
+
+- **A stun, a petrification or a forced reaction (effects 211, 212, 246, 340) breaks off the attack a monster is in the middle of**, with the rest of its chain. Before, the attack still struck. **Confirmed.** Bosses resist them as before; whether an effect lands is decided earlier.
+- **Fear (232) makes monsters run**, above all from Fearsome Shout and from the curses of the Mystic: 150 units straight away from whoever scared them, then again and again in a random direction, until the fear is over or something throws them down. While they run they neither attack nor choose a target. **Confirmed:** the directions, the length, 31 runs at most and a pause of a second where there is no way. The layouts of `S_FEARMOVE_STAGE` and `S_FEARMOVE_END` are **Confirmed** in the client, the reason in the second one is taken over and not read there. Monsters that never walk stand still.
+- **An emulator choice:** a monster that stuns itself finishes the skill that does it (a dozen skills, such as 982:3501).
+- **Open:** frightened players. The server tells their client nothing, so only the abnormality shows.
+- Encrypted scenarios cover three kinds of lost control, a debuff that takes none, and a flight from its first run to its end. Unverified on desktop.
+
 ## Pushes and pulls (2026-12-23)
 
 - Unit tests cover the way of every kind of push, a wall, large monsters, how long a push takes, how far a slow one gets, which reports of a pulled client count and at which height, fixed objects, the leash, and a player who moved, fell or died before the end. Scenarios stop a pulled player and a pushed duelist at a gate, let a player pull a monster into its next strike and fail with a boss, a monster pull a player whose client stays silent, and a duelist push another. All headless.

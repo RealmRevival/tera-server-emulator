@@ -209,6 +209,8 @@ impl NpcRegistry {
                     spawn.npc.template_id,
                 ),
                 last_act: None,
+                fear: None,
+                cut_short: false,
                 aftermath: Vec::new(),
                 abnormality_follow_ups: Vec::new(),
                 shield: Default::default(),

@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 93/213 | 13194/15151 effect rows | `█████████████████░░░` 87% |
+| Abnormality effects | 97/213 | 13329/15151 effect rows | `█████████████████░░░` 87% |
 | Passivity effects | 106/154 | 23869/24263 passivities | `███████████████████░` 98% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **95** / 213 total authored types (98 catalogued in `AbnormalityEffectType`).
+Implemented: **99** / 213 total authored types (102 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -69,6 +69,7 @@ Implemented: **95** / 213 total authored types (98 catalogued in `AbnormalityEff
 | `209` | `SkillUnlock` | Implemented |
 | `210` | `Restraint` | Implemented |
 | `211` | `Stun` | Implemented |
+| `212` | `Petrify` | Implemented |
 | `221` | `HpChange` | Implemented |
 | `223` | `ApplyAbnormality` | Implemented |
 | `226` | `PartyAura` | Implemented |
@@ -76,6 +77,7 @@ Implemented: **95** / 213 total authored types (98 catalogued in `AbnormalityEff
 | `228` | `ManaBarrier` | Implemented |
 | `229` | `Rebirth` | Implemented |
 | `230` | `SkillMpCost` | Implemented |
+| `232` | `Fear` | Implemented |
 | `234` | `CategoryImmunity` | Implemented |
 | `235` | `SkillAttackSpeed` | Implemented |
 | `236` | `SkillChargeSpeed` | Implemented |
@@ -83,6 +85,7 @@ Implemented: **95** / 213 total authored types (98 catalogued in `AbnormalityEff
 | `239` | `SkillStaminaCost` | Implemented |
 | `241` | `Marker` | Implemented |
 | `245` | `Immunity` | Implemented |
+| `246` | `ForcedReaction` | Implemented |
 | `248` | `StackTrigger` | Implemented |
 | `249` | `CrystalImmunity` | Implemented |
 | `253` | `Undivided` | Implemented |
@@ -95,6 +98,7 @@ Implemented: **95** / 213 total authored types (98 catalogued in `AbnormalityEff
 | `289` | `EpExp` | Implemented |
 | `290` | `Cleanse` | Implemented |
 | `316` | `StrikeFromBehind` | Implemented |
+| `340` | `HeavyStun` | Implemented |
 | `351` | `ThreeElements` | Implemented |
 | `352` | `ForCaster` | Implemented |
 | `354` | `ElementsReady` | Implemented |
