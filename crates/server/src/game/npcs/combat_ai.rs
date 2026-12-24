@@ -156,6 +156,10 @@ pub(super) struct CombatAiState {
     pub(super) following: Option<f32>,
     /// The skill it has chosen and walks into the reach of.
     pub(super) approach: Option<Approach>,
+    /// What it is about to say, and when.
+    speech: VecDeque<(Instant, u32)>,
+    /// What it says once it has walked into the reach of its work.
+    unsaid: Option<Box<tera_datacenter::NpcAiSpeech>>,
     /// What the rule against runners looks at.
     pub(super) patience: Patience,
     /// Since when it has found nothing to do where it stands, and how near it comes for that.
@@ -588,9 +592,29 @@ impl CombatAiState {
         let late = now >= approach.until;
         if distance <= approach.reach && (late || distance >= approach.nearest - NEAR_ENOUGH) {
             self.approach = None;
+            if let Some(speech) = self.unsaid.take() {
+                self.say(&speech, now);
+            }
             return Some(approach.skill);
         }
         None
+    }
+
+    /// Says `speech` from now on, one message after the other.
+    fn say(&mut self, speech: &tera_datacenter::NpcAiSpeech, now: Instant) {
+        let pause = Duration::from_millis(u64::from(speech.interval_ms));
+        let messages = speech.messages.iter().enumerate();
+        self.speech
+            .extend(messages.map(|(nth, &message)| (now + pause * nth as u32, message)));
+    }
+
+    /// The next message whose time has come.
+    pub(super) fn due_message(&mut self, now: Instant) -> Option<u32> {
+        let (at, message) = *self.speech.front()?;
+        (at <= now).then(|| {
+            self.speech.pop_front();
+            message
+        })
     }
 
     /// Drops the rest of the chain and what waits behind it.
@@ -599,6 +623,7 @@ impl CombatAiState {
         self.ended = None;
         self.pended.clear();
         self.approach = None;
+        self.unsaid = None;
     }
 }
 
@@ -1120,6 +1145,14 @@ impl SpawnedNpc {
             return Chosen::Wait;
         };
         let action = work.action_for(enraged);
+        let speech = work.says.as_ref().filter(|speech| {
+            // It speaks as often as its data says.
+            self.wander_rng.unit() < f64::from(speech.probability)
+        });
+        let mut later = speech.cloned();
+        if let Some(speech) = later.take_if(|speech| speech.at_once) {
+            self.combat_ai.say(&speech, now);
+        }
         if selector_choice.is_some() {
             self.combat_ai.last_target = selector_choice;
         }
@@ -1190,6 +1223,7 @@ impl SpawnedNpc {
                 let there = ground <= reach && ground >= nearest - NEAR_ENOUGH;
                 let walks = work.walks_into_reach && !stance.stays;
                 if walks && self.combat_ai.aimed.is_none() && !there {
+                    self.combat_ai.unsaid = later;
                     self.combat_ai.keeps_walking = false;
                     self.combat_ai.approach = Some(Approach {
                         skill: id,
@@ -1201,6 +1235,9 @@ impl SpawnedNpc {
                 }
             }
             NpcAiAction::Flee(_) => {}
+        }
+        if let Some(speech) = later {
+            self.combat_ai.say(&speech, now);
         }
         Chosen::Act(action)
     }

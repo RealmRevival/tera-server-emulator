@@ -9,7 +9,7 @@ use tera_datacenter::{
     NpcAiAttack, NpcAiNext, NpcAiNextTrigger, NpcAiTrigger, NpcCombatAi, QuestNpc,
 };
 use tera_protocol::{
-    packets::{S_ACTION_END, S_ACTION_STAGE},
+    packets::{S_ACTION_END, S_ACTION_STAGE, S_QUEST_BALLOON},
     wire::Packet,
 };
 use tokio::sync::mpsc;
@@ -38,6 +38,7 @@ fn work(id: u32, nexts: &[(u32, f32, bool)]) -> NpcAiAttack {
             })
             .collect(),
         next_trigger: None,
+        says: None,
         ignores_new_target: false,
     }
 }
@@ -1158,4 +1159,61 @@ fn an_answer_that_hits_nobody_does_not_hold_a_monster_forever() {
     npc.combat_ai.started = Some(begin);
     assert!(npc.answer_to_a_runner(1, None, at(16)).is_some());
     assert!(npc.answer_to_a_runner(1, None, at(17)).is_none());
+}
+
+#[test]
+fn a_monster_says_what_its_work_says() {
+    let speech = |at_once| {
+        let messages = vec![206, 2, 11];
+        Some(Box::new(tera_datacenter::NpcAiSpeech {
+            messages,
+            probability: 1.0,
+            interval_ms: 1_000,
+            at_once,
+        }))
+    };
+    let said = |at_once: bool, probability: f32| {
+        let mut near = work(1, &[]);
+        near.probability = 1.0;
+        (near.distance_rate, near.walks_into_reach) = (0.1, true);
+        near.says = speech(at_once);
+        near.says.as_mut().unwrap().probability = probability;
+        let mut fight = Fight::new(vec![near], Vec::new());
+        let npc = fight.npc();
+        let begin = Instant::now();
+        let later = |ms| begin + Duration::from_millis(ms);
+        let mut said = Vec::new();
+        // It chooses the skill, walks for two seconds, and begins.
+        assert!(matches!(npc.choose_work(400.0, begin), Chosen::Approach));
+        said.extend(npc.combat_ai.due_message(begin));
+        assert_eq!(npc.combat_ai.due_message(begin), None);
+        assert!(npc.combat_ai.arrive(400.0, later(1_000)).is_none());
+        assert!(npc.combat_ai.arrive(40.0, later(2_000)).is_some());
+        said.extend(std::iter::from_fn(|| {
+            npc.combat_ai.due_message(later(3_100))
+        }));
+        said
+    };
+    // Already when it chooses, or when the skill begins; the others follow a second apart.
+    assert_eq!(said(true, 1.0), [206, 2, 11]);
+    assert_eq!(said(false, 1.0), [206, 2]);
+    assert!(said(true, 0.0).is_empty());
+    // The players around see it.
+    let mut shout = work(1, &[]);
+    (shout.probability, shout.says) = (1.0, speech(false));
+    let mut fight = Fight::new(vec![shout], Vec::new());
+    fight.npc().add_aggro(1, 100.0);
+    let mut heard = Vec::new();
+    for _ in 0..5 {
+        fight
+            .registry
+            .tick(&fight.players, &Default::default(), None);
+        while let Ok(frame) = fight.inbox.try_recv() {
+            if u16::from_le_bytes([frame[2], frame[3]]) == S_QUEST_BALLOON::OPCODE {
+                heard.push(S_QUEST_BALLOON::decode(&frame).unwrap());
+            }
+        }
+    }
+    assert_eq!(heard[0].Message, "@monsterBehavior:206");
+    assert_eq!(heard[0].Source, fight.npc().game_id);
 }

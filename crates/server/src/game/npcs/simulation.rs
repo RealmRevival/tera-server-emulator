@@ -310,6 +310,7 @@ impl NpcRegistry {
                 }
                 continue;
             }
+            npc.speak(&online, now);
             npc.heed_new_target(&online, now);
             npc.heed_the_time(&online, now);
             if npc.advance_reaction(&online, now) {
