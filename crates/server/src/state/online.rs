@@ -93,6 +93,68 @@ pub struct Player {
     pub resurrection: Option<tera_assets::Resurrection>,
     /// The player has chosen how to get up and is about to; nobody can offer it anything more.
     pub getting_up: bool,
+    /// The Guardian Legion mission it takes part in.
+    pub mission: Option<MissionSeat>,
+}
+
+/// The part a player has in a mission.
+#[derive(Clone, Debug)]
+pub struct MissionSeat {
+    /// The index of the mission.
+    pub mission: usize,
+    /// Its map and number.
+    pub place: (i32, i32),
+    /// The abnormalities the scene has given it since the last look.
+    pub marks: Vec<u32>,
+    /// Points its session has not been told of yet.
+    pub points: i64,
+}
+
+impl MissionSeat {
+    pub fn new(mission: usize, place: (i32, i32)) -> Self {
+        Self {
+            mission,
+            place,
+            marks: Vec::new(),
+            points: 0,
+        }
+    }
+}
+
+impl Player {
+    pub fn takes_part_in(&self, mission: usize) -> bool {
+        self.mission
+            .as_ref()
+            .is_some_and(|it| it.mission == mission)
+    }
+
+    /// Whether abnormality `id` would begin or be renewed on it now.
+    pub fn would_take(&self, catalog: &tera_datacenter::RuntimeCatalog, id: u32) -> bool {
+        use crate::abnormality_rules::{Admission, admit};
+        let holder = (self.level, self.in_combat);
+        admit(catalog, &self.held_abnormalities(), id, holder) != Admission::Refused
+    }
+
+    /// Notes for its mission that the scene has given it abnormality `id`.
+    pub fn mark_for_mission(&mut self, id: u32) {
+        if let Some(seat) = &mut self.mission {
+            seat.marks.push(id);
+        }
+    }
+
+    /// Sends the points of the mission to the session, which saves them. They wait while its
+    /// mailbox is full.
+    pub fn settle_mission_points(&mut self) {
+        if let Some(seat) = self.mission.as_mut().filter(|seat| seat.points > 0) {
+            let event = WorkEvent::GuardianPoints {
+                mission: seat.place,
+                points: seat.points,
+            };
+            if self.work_mailbox.try_send(event).is_ok() {
+                seat.points = 0;
+            }
+        }
+    }
 }
 
 /// A skill the player started: its categories, when, and when its action ends.
@@ -437,6 +499,11 @@ pub enum WorkEvent {
         npc_id: u64,
         template: Box<tera_datacenter::NpcTemplate>,
         share: KillShare,
+    },
+    /// The player has earned points in a Guardian Legion mission, given by map and number.
+    GuardianPoints {
+        mission: (i32, i32),
+        points: i64,
     },
     /// A party teammate picked up skill polishing experience for the whole party.
     PolishingExp(i64),

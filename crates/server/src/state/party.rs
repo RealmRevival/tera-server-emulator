@@ -1121,6 +1121,7 @@ pub(crate) mod testing {
             pve_cleared_at: None,
             resurrection: None,
             getting_up: false,
+            mission: None,
             recent_skills: Default::default(),
             duel: None,
         };

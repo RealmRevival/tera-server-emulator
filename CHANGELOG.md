@@ -47,6 +47,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Guilds have a bank. Bankers open it for members once the guild has learned a bank skill; everybody stores items and gold, the rank decides who takes them out, and the log tells who did what.
 - Costumes with an emote of their own bring it: it stands on the page for special emotes while you wear them.
 - Flying mounts take off: they fly until their energy is spent, glide down and recover on the ground.
+- The Guardian Legion calls from level 65 on: "Tuwangi Reflexes Training" starts every 66 minutes and shows on the map, which leads there. Right answers earn points for up to 40 rewards a day, a Guardian Legion Jewel Box and reputation each.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

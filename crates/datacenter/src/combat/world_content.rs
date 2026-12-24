@@ -35,6 +35,8 @@ struct WorldContentFile {
     #[serde(default)]
     event_territories: Vec<crate::EventTerritory>,
     #[serde(default)]
+    field_missions: Vec<crate::FieldMission>,
+    #[serde(default)]
     geo_doors: Vec<crate::GeoDoor>,
     #[serde(default)]
     geo_shuttles: Vec<crate::GeoShuttle>,
@@ -218,6 +220,7 @@ impl CombatCatalog {
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         self.dungeon_events
             .extend(content.dungeon_events, content.event_territories);
+        self.dungeon_events.add_missions(content.field_missions);
         self.dynamic_geo
             .extend(content.geo_doors, content.geo_shuttles);
         for entry in content.npc_combat_ai {

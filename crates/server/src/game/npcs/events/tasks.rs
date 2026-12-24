@@ -1,24 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
+use crate::game::npcs::missions::audience;
 
 impl NpcRegistry {
     pub(super) fn run_task(
         &mut self,
         online: &mut Online,
         catalog: &RuntimeCatalog,
-        space: WorldSpace,
+        (space, mission): (WorldSpace, Option<usize>),
         action: &DungeonEventAction,
         now: Instant,
     ) {
         match action {
-            DungeonEventAction::Message(message) => self.event_message(online, space, message),
+            DungeonEventAction::Message(message) => {
+                self.event_message(online, (space, mission), message);
+            }
             DungeonEventAction::Abnormality(abnormality) => {
                 self.event_abnormality(online, catalog, space, abnormality, now);
             }
             DungeonEventAction::Spawn(territory) => {
                 self.spawn_territory(online, catalog, space, *territory);
                 self.sync_gauges(space);
+                if let Some(mission) = mission {
+                    self.claim_for_mission(catalog, space, *territory, mission);
+                }
             }
             DungeonEventAction::Despawn(territory) => {
                 self.despawn_territory(online, catalog, space, *territory);
@@ -176,6 +182,35 @@ impl NpcRegistry {
                     npc.ai_switched = change.ai != 0;
                 }
             }
+            DungeonEventAction::Guide(step) => {
+                if let Some(mission) = mission {
+                    self.change_guides(online, mission, step);
+                }
+            }
+            DungeonEventAction::MissionPoint(way) => {
+                if let Some(mission) = mission {
+                    self.turn_mission_points(mission, way.id, way.on);
+                }
+            }
+            DungeonEventAction::MissionProgress(by) => {
+                if let Some(mission) = mission {
+                    self.advance_mission(online, catalog, mission, *by);
+                }
+            }
+            DungeonEventAction::Dialog(id) => {
+                if let Ok(frame) = (S_EVENT_DIALOG { Dialog: *id }).encode() {
+                    for player in audience(online, space, mission) {
+                        let _ = player.mailbox.try_send(frame.clone());
+                    }
+                }
+            }
+            DungeonEventAction::NpcSkill(order) => {
+                for npc in self.npcs.within_mut(space) {
+                    if npc.matches(space, order.npc) {
+                        npc.ordered = Some(order.skill);
+                    }
+                }
+            }
             DungeonEventAction::Wait => {}
         }
     }
@@ -227,7 +262,12 @@ impl NpcRegistry {
         }
     }
 
-    fn event_message(&self, online: &Online, space: WorldSpace, message: &EventMessage) {
+    fn event_message(
+        &self,
+        online: &Online,
+        (space, mission): (WorldSpace, Option<usize>),
+        message: &EventMessage,
+    ) {
         if let Some(npc) = message.npc {
             for speaker in self
                 .npcs
@@ -253,7 +293,9 @@ impl NpcRegistry {
         })
         .encode()
         {
-            broadcast_space(online, space, &frame);
+            for player in audience(online, space, mission) {
+                let _ = player.mailbox.try_send(frame.clone());
+            }
         }
     }
 

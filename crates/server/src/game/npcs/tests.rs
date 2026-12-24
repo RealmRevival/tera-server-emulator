@@ -909,6 +909,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             pve_cleared_at: None,
             resurrection: None,
             getting_up: false,
+            mission: None,
             recent_skills: Default::default(),
             duel: None,
         },

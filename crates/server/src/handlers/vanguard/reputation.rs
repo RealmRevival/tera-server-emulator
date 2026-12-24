@@ -30,7 +30,7 @@ pub(crate) fn points(
 }
 
 /// Shows a payment, and that the character cannot hold more points when some are lost.
-pub(super) fn paid(
+pub(crate) fn paid(
     catalog: &RuntimeCatalog,
     visit: &Visit,
     paid: &ReputationPaid,

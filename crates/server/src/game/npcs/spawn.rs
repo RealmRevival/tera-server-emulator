@@ -244,6 +244,9 @@ impl NpcRegistry {
                 in_fight: false,
                 ai_switched: false,
                 recovers_at,
+                mission: None,
+                on_orders: false,
+                ordered: None,
             },
         );
         self.npcs.get_mut(&id)

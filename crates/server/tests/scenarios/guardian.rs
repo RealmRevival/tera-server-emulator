@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! Guardian Legion missions as a player meets them: points for right answers, the lock against
+//! idle players, rewards, and the way there by the map.
+
+use super::*;
+use tera_database::Container;
+
+const MISSION: (i32, i32) = (5, 2);
+const MIDDLE: [f32; 3] = [16_280.0, 1_253.0, -4_410.0];
+const BOX: u32 = 98_582;
+const LEGION: i32 = 611;
+/// Asks for four claimed rewards, like the quests of the missions.
+const CLAIMS: i32 = 50_540;
+/// Asks for points, whatever mission they come from.
+const EARNS: i32 = 98_332;
+/// Asks for points of two missions elsewhere.
+const ELSEWHERE: i32 = 983_302;
+const DAY: i64 = 86_400;
+/// 2026-12-22, 12:00 UTC.
+const NOON: i64 = 1_797_940_800;
+
+/// The marks of the training as the client has them: a right answer (623004) and one more of its
+/// kind (623010), whose third takes the lock and its stacks away, and the stacks of wrong ones
+/// (623008), whose eighth is the lock (623009).
+const MARKS: &str = r#"[
+    {"Id":623004,"DurationMs":10,"IsBuff":true,"Kind":47033,"Level":97,"KeptOnDeath":true},
+    {"Id":623008,"DurationMs":120000,"IsBuff":true,"Kind":47036,"Level":98,"KeptOnDeath":true,
+        "StackTriggers":[{"AbnormalityId":623009,"Threshold":8,"Method":1}]},
+    {"Id":623009,"DurationMs":108000000,"IsBuff":true,"Kind":47033,"Level":98,"KeptOnDeath":true},
+    {"Id":623010,"DurationMs":10000,"IsBuff":true,"Kind":47037,"Level":99,"KeptOnDeath":true,
+        "StackTriggers":[{"AbnormalityId":623011,"Threshold":3,"Method":1}]},
+    {"Id":623011,"DurationMs":10,"IsBuff":true,"Kind":47033,"Level":99,"KeptOnDeath":true,
+        "Companions":[{"AbnormalityId":623012,"EndsWithOwner":false}]},
+    {"Id":623012,"DurationMs":10,"IsBuff":true,"Kind":47036,"Level":99,"KeptOnDeath":true}]"#;
+
+const QUESTS: &str = r#"[
+    {"QuestId":50540,"IsMission":false,"Title":"Guardian Legion","Tasks":[
+        {"Id":1,"NextId":2,"Kind":26,"Objectives":[{"RequiredCount":4}]},
+        {"Id":2,"Kind":1,"Objectives":[
+            {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":1}]}]},
+    {"QuestId":983302,"IsMission":false,"Title":"For the Legion","Tasks":[
+        {"Id":1,"NextId":2,"Kind":27,"Objectives":[{"RequiredCount":900000}]},
+        {"Id":2,"Kind":1,"Objectives":[
+            {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":1}]}]},
+    {"QuestId":98332,"IsMission":false,"Title":"For the Legion","Tasks":[
+        {"Id":1,"NextId":2,"Kind":27,"Objectives":[{"RequiredCount":900000}]},
+        {"Id":2,"Kind":1,"Objectives":[
+            {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":1}]}]}]"#;
+
+/// The floor answers with this: `true` for right.
+fn answers(answers: &[(bool, usize)]) -> String {
+    let every = answers
+        .iter()
+        .flat_map(|&(right, times)| std::iter::repeat_n(right, times));
+    let steps: Vec<String> = every
+        .map(|right| {
+            let skill = if right { 1_102 } else { 1_101 };
+            format!(
+                r#"{{"action":{{"npcSkill":{{"npc":{{"huntingZoneId":623,"templateId":1005}},
+                    "skill":{skill}}}}},"waitMs":1000}}"#
+            )
+        })
+        .collect();
+    steps.join(",")
+}
+
+/// A mission around [`MIDDLE`], with somebody of the map standing beside its area, that a GM has to start, for it has its first turn after a year. A
+/// right answer gives 100,000 points, what one reward costs.
+fn mission(steps: &str) -> String {
+    let (x, y, z) = (MIDDLE[0], MIDDLE[1], MIDDLE[2]);
+    let (west, east, south, north) = (x - 900.0, x + 900.0, y - 900.0, y + 900.0);
+    format!(
+        r#"{{"fieldMissions":[{{"zoneId":5,"id":2,"area":70,"minLevel":65,"maxLevel":70,
+            "members":15,"teleportMembers":10,"lastsS":330,"staysS":30,
+            "schedule":{{"group":1,"place":0,"places":1,"everyS":990,"firstS":31536000}},
+            "start":{{"x":{x:?},"y":{y:?},"z":{z:?}}},
+            "points":[{{"id":1,"abnormality":623004,"points":100000}}],
+            "events":[{{"zoneId":5,"trigger":"initialize","tasks":[
+                {{"action":{{"missionPoint":{{"id":1,"on":true}}}}}},
+                {{"action":{{"spawn":71}},"waitMs":3000}},{steps}]}}],
+            "territories":[
+                {{"id":70,"fence":[[{west:?},{south:?}],[{east:?},{south:?}],[{east:?},{north:?}],
+                    [{west:?},{north:?}]],"minZ":-9000.0,"maxZ":9000.0,"eventOnly":true}},
+                {{"id":71,"npcs":[{{"npc":{{"huntingZoneId":623,"templateId":1005}},
+                    "x":{x:?},"y":{y:?},"z":{z:?}}}],"eventOnly":true}}]}}]}}"#
+    )
+}
+
+fn world(steps: &str) -> Setup {
+    let mark = |id: u32| {
+        format!(
+            r#"{{"DelayMs":100,"AbnormalityId":{id},
+            "Landing":{{"Rate":2.0,"Forced":true,"Time":[1.0,1.0,1.0,1.0]}}}}"#
+        )
+    };
+    let skill = |id: u32, marks: &[u32]| {
+        let marks: Vec<String> = marks.iter().map(|&id| mark(id)).collect();
+        format!(
+            r#"{{"SkillId":{id},"DurationMs":500,"HitDelayMs":100,"AttackRange":750.0,
+            "TotalAtk":0.0,"MotionOnly":true,"Impacts":[{{"DelayMs":100,"Power":0.0,
+            "Areas":[{{"Radius":750.0,"Angle":360.0,"MaxTargets":30,"Atk":0.0}}]}}],
+            "TargetAbnormalities":[{}]}}"#,
+            marks.join(",")
+        )
+    };
+    let setup = Setup::new()
+        .level(65)
+        .file("abnormalities.json", MARKS)
+        .file("quests.json", QUESTS)
+        .file(
+            "reputations.json",
+            r#"[{"Id":611,"Group":3,"Grade":6,"MostPoints":20000}]"#,
+        )
+        .file(
+            "npcs.tsv",
+            "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n\
+             623\t1005\t611410\t68\t1400000\t1\t1\tFloor\n\
+             5\t7\t51\t60\t4000\t1\t1\tNeighbour\n",
+        )
+        .file(
+            "spawns.tsv",
+            "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+             5\t5\t7\t17780\t1253\t-4410\n",
+        )
+        .file(
+            "npc_skills.json",
+            format!(
+                r#"[{{"HuntingZoneId":623,"TemplateId":1005,"Skills":[{},{}]}}]"#,
+                skill(1_101, &[623_008]),
+                skill(1_102, &[623_004, 623_010])
+            ),
+        )
+        .file("content.json", mission(steps));
+    setup.sql(&format!(
+        "INSERT INTO character_quests (character_id,quest_id,step,progress)
+         VALUES (1,{CLAIMS},1,0),(1,{EARNS},1,0),(1,{ELSEWHERE},1,0)"
+    ))
+}
+
+/// Enters the world as Alice (1) or Boris (2). At this level the login tells of the points, so
+/// it has more to say than [`TestClient::connect`] expects.
+async fn enter(world: &World, id: i32) -> (TestClient, Vec<Vec<u8>>) {
+    let account = if id == 1 { "first" } else { "second" };
+    let mut client = TestClient::select(world.address, account, id).await;
+    arrive(&mut client).await;
+    let mut frames = Vec::new();
+    // The greeting comes last.
+    loop {
+        let packet = client.read().await;
+        if field_u16(&packet, 2).unwrap() == opcode::S_CHAT {
+            break;
+        }
+        frames.push(packet);
+    }
+    frames.extend(client.frames_so_far().await);
+    (client, frames)
+}
+
+async fn go(client: &mut TestClient, zone: i32, [x, y, z]: [f32; 3]) {
+    console(client, &format!("/@teleport {zone} {x} {y} {z}")).await;
+    client.receive_next::<S_LOAD_TOPO>().await;
+    arrive(client).await;
+    client.frames_so_far().await;
+}
+
+/// Starts the mission around the player and lets `seconds` of it pass.
+async fn play(client: &mut TestClient, seconds: u64) -> Vec<Vec<u8>> {
+    console(client, "/@startfieldevent 5 2").await;
+    frames_within(client, Duration::from_secs(seconds)).await
+}
+
+fn told(frames: &[Vec<u8>]) -> Vec<S_FIELD_POINT_INFO> {
+    all(frames)
+}
+
+/// Points toward the next reward, the claimed and the reached ones.
+fn last(frames: &[Vec<u8>]) -> (i32, i32, i32) {
+    let info = told(frames).pop().unwrap();
+    (info.Points, info.Claimed + 1, info.Reached)
+}
+
+async fn claim(client: &mut TestClient) -> Vec<Vec<u8>> {
+    ask(client, C_REQUEST_FIELD_POINT_REWARD {}).await
+}
+
+fn progress(world: &World, quest: i32) -> i32 {
+    let found = world.sql.query_row(
+        "SELECT IFNULL(SUM(progress),0) FROM quest_objective_progress WHERE quest_id=?1",
+        [quest],
+        |row| row.get(0),
+    );
+    found.unwrap()
+}
+
+#[tokio::test]
+async fn eight_wrong_answers_lock_the_points_until_three_right_ones_in_a_row() {
+    // Eight are wrong, three pay nothing and take the lock away, one pays.
+    let steps = answers(&[(false, 8), (true, 3), (true, 1)]);
+    let world = world(&steps).host(1).await;
+    let (mut alice, _) = enter(&world, 1).await;
+    go(&mut alice, 5, MIDDLE).await;
+    let frames = play(&mut alice, 25).await;
+    assert_eq!(all::<S_FIELD_EVENT_ON_ENTER>(&frames).len(), 1);
+    let reached: Vec<i32> = told(&frames).iter().map(|info| info.Reached).collect();
+    assert_eq!(reached, [1]);
+    assert!(says(&frames, "SMT_FIELD_EVENT_REWARD_AVAILABLE"));
+    assert_eq!(progress(&world, EARNS), 100_000);
+    assert_eq!(progress(&world, ELSEWHERE), 0);
+    drop(alice);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn the_lock_outlasts_a_new_login() {
+    let steps = answers(&[(false, 8), (true, 2)]);
+    let world = world(&steps).host(2).await;
+    let (mut alice, _) = enter(&world, 1).await;
+    go(&mut alice, 5, MIDDLE).await;
+    play(&mut alice, 12).await;
+    drop(alice);
+    // Too late for the mission's last answers to count in a row with the new ones.
+    let (mut alice, frames) = enter(&world, 1).await;
+    let carried = all::<S_ABNORMALITY_BEGIN>(&frames);
+    assert!(carried.iter().any(|it| it.Id == 623_009));
+    frames_within(&mut alice, Duration::from_secs(20)).await;
+    let frames = play(&mut alice, 20).await;
+    assert!(told(&frames).is_empty(), "locked");
+    drop(alice);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn rewards_are_claimed_one_by_one_and_unclaimed_ones_stay_over_the_day() {
+    let world = world(&answers(&[(true, 3)])).host(2).await;
+    let clock = world.db.lock().clock();
+    clock.stop(NOON);
+    let (mut alice, _) = enter(&world, 1).await;
+    go(&mut alice, 5, MIDDLE).await;
+    let frames = play(&mut alice, 12).await;
+    assert_eq!(last(&frames), (0, 0, 3));
+
+    // Two claims in one breath are two rewards.
+    alice.send(C_REQUEST_FIELD_POINT_REWARD {}).await;
+    let frames = claim(&mut alice).await;
+    assert_eq!(last(&frames), (0, 2, 3));
+    assert_eq!(bag(&world.db, 1), [(BOX, 2)]);
+    assert_eq!(world.db.lock().reputations(1).unwrap(), [(LEGION, 500)]);
+    assert_eq!(progress(&world, CLAIMS), 2);
+    drop(alice);
+
+    // The next day takes the claimed ones off, also from somebody who was away.
+    clock.stop(NOON + DAY);
+    let (mut alice, frames) = enter(&world, 1).await;
+    assert_eq!(last(&frames), (0, 0, 1));
+    let frames = claim(&mut alice).await;
+    assert_eq!(last(&frames), (0, 1, 1));
+    // Nothing is left: the button only shows where the account stands.
+    let frames = claim(&mut alice).await;
+    assert_eq!(last(&frames), (0, 1, 1));
+    assert_eq!(bag(&world.db, 1), [(BOX, 3)]);
+    assert_eq!(progress(&world, CLAIMS), 3);
+    drop(alice);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn a_full_bag_leaves_the_reward_for_later() {
+    let world = world(&answers(&[(true, 1)])).host(1).await;
+    {
+        let mut store = world.db.lock();
+        let mut filler = 500;
+        while store.grant_loot(1, filler, 1, 0).unwrap().is_some() {
+            filler += 1;
+        }
+    }
+    let (mut alice, _) = enter(&world, 1).await;
+    go(&mut alice, 5, MIDDLE).await;
+    play(&mut alice, 10).await;
+    let frames = claim(&mut alice).await;
+    assert!(says(&frames, "SMT_INVEN_FULL"));
+    assert!(told(&frames).is_empty());
+    assert_eq!(progress(&world, CLAIMS), 0);
+    assert!(world.db.lock().reputations(1).unwrap().is_empty());
+    assert!(world.db.lock().list_parcels(1).unwrap().is_empty());
+
+    world
+        .sql
+        .execute("DELETE FROM inventory_items WHERE item_id=500", [])
+        .unwrap();
+    assert_eq!(last(&claim(&mut alice).await), (0, 1, 1));
+    let items = world.db.lock().items(1, Container::Inventory).unwrap();
+    assert!(items.iter().any(|row| row.template == BOX));
+    drop(alice);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn the_map_leads_to_a_running_mission_but_not_out_of_a_dungeon() {
+    let world = world(&answers(&[(true, 1)])).host(2).await;
+    let (mut alice, _) = enter(&world, 1).await;
+    let (mut boris, _) = enter(&world, 2).await;
+    let there = C_TRY_TELEPORT_FIELD_EVENT {
+        Map: MISSION.0,
+        Mission: MISSION.1,
+    };
+
+    // Nothing runs: an empty list, and no way there.
+    let frames = ask(&mut alice, C_REQUEST_ONGOING_FIELD_EVENT_LIST {}).await;
+    let list = all::<S_ONGOING_FIELD_EVENT_LIST>(&frames).pop().unwrap();
+    assert!(list.Missions.is_empty());
+    let frames = ask(&mut alice, there.clone()).await;
+    assert!(says(
+        &frames,
+        "SMT_FIELD_EVENT_TELEPORT_FAIL_NONEXISTENT_EVENT"
+    ));
+
+    go(&mut boris, 5, MIDDLE).await;
+    play(&mut boris, 3).await;
+    let frames = ask(&mut alice, C_REQUEST_ONGOING_FIELD_EVENT_LIST {}).await;
+    let list = all::<S_ONGOING_FIELD_EVENT_LIST>(&frames).pop().unwrap();
+    assert_eq!((list.Missions[0].Map, list.Missions[0].Mission), MISSION);
+
+    go(&mut alice, 9017, [22_984.0, -130_320.0, 12_251.0]).await;
+    // Her place in the mission is free after a moment.
+    frames_within(&mut alice, Duration::from_secs(1)).await;
+    let frames = ask(&mut alice, there.clone()).await;
+    assert!(all::<S_LOAD_TOPO>(&frames).is_empty(), "from a dungeon");
+
+    go(&mut alice, 7001, [48_962.0, -10_284.0, -190.0]).await;
+    alice.send(there.clone()).await;
+    let place = alice.receive_next::<S_LOAD_TOPO>().await;
+    assert_eq!((place.Zone, [place.X, place.Y, place.Z]), (5, MIDDLE));
+    arrive(&mut alice).await;
+    let frames = frames_within(&mut alice, Duration::from_secs(2)).await;
+    assert_eq!(all::<S_FIELD_EVENT_ON_ENTER>(&frames).len(), 1);
+    let frames = ask(&mut alice, there).await;
+    assert!(says(&frames, "SMT_FIELD_EVENT_TELEPORT_FAIL_ENTERED_EVENT"));
+
+    // Nobody at the keyboard for too long: out of the mission. Outside of one it does nothing.
+    alice.send(C_FIELD_EVENT_BAN {}).await;
+    let frames = frames_within(&mut alice, Duration::from_secs(1)).await;
+    assert!(says(&frames, "SMT_FIELD_EVENT_BAN_MESSAGE"));
+    assert_eq!(all::<S_LOAD_TOPO>(&frames).len(), 1);
+    arrive(&mut alice).await;
+    alice.frames_so_far().await;
+    let frames = ask(&mut alice, C_FIELD_EVENT_BAN {}).await;
+    assert!(all::<S_LOAD_TOPO>(&frames).is_empty());
+    drop((alice, boris));
+    world.end().await;
+}

@@ -262,6 +262,7 @@ impl Store {
         QuestEvent {
             store: self,
             transaction: None,
+            amount: 1,
         }
     }
 
@@ -405,4 +406,5 @@ impl Store {
 pub struct QuestEvent<'a> {
     store: &'a Store,
     transaction: Option<Transaction<'a>>,
+    amount: i32,
 }

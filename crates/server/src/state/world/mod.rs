@@ -133,6 +133,8 @@ pub struct Visit {
     /// Items and skills that end.
     pub(crate) lifetimes: crate::inventory::lifetimes::Lifetimes,
     pub(crate) requests: crate::handlers::vanguard::Requests,
+    /// The client has been shown the rewards of Guardian Legion missions.
+    pub(crate) knows_guardian_rewards: bool,
     /// Adventure coins.
     pub(crate) purse: crate::handlers::coins::Purse,
     /// The tooltips the client may still ask for: a pointer that runs over a full shop window
@@ -756,6 +758,7 @@ impl Visit {
                 costume_emotes: Vec::new(),
                 lifetimes: crate::inventory::lifetimes::Lifetimes::new(ended),
                 requests: Default::default(),
+                knows_guardian_rewards: false,
                 purse: crate::handlers::coins::Purse::new(coins),
                 tooltips: Allowance::new(60.0, 20.0),
                 name_questions: Allowance::new(10.0, 1.0),
@@ -905,6 +908,7 @@ impl Visit {
                 pve_cleared_at: None,
                 resurrection: None,
                 getting_up: false,
+                mission: None,
                 recent_skills: Default::default(),
                 duel: None,
             },

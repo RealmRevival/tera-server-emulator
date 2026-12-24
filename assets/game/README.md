@@ -159,6 +159,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/point_shops.tsv` | Goods of the shops for reputation points in shop order: reputation, menu (window title, `MenuList`), tab (`StrSheet_Npc`), item, whether the tab is known or inferred, and why an item is held back, if it is. Prices and grades come from the client data |
 | `services/merchant_token_shops.tsv` | Goods of merchants that take a token which opens no shop itself: token, menu, tab, item, price in tokens, and why an item is held back, if it is. Only goods that the client has and names are listed |
 | `services/shop_npcs.tsv` | Merchants that take something else than gold, and the menu of their shop |
+| `services/guardian_rewards.tsv` | What a reward for points of Guardian Legion missions holds, by level. Its price and how many there are a day stand in `combat/constants.tsv` (`guardian_reward_points`, `guardian_rewards_a_day`); GF ships neither |
 | `services/reputation_merchants_place.tsv` | Where the button of the request window leads, and from which level on |
 | `services/trade_broker.tsv` | Fees and limits of the trade broker, each with its certainty. The client data names the fees and the limit of offers without their values; a text of the client names the three days of the average price |
 | `progression/levels.tsv` | Cumulative XP threshold to leave each level (`StatByLevel.expNeeded`) |
@@ -182,6 +183,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `quest/starting_items.tsv` | Items a quest hands out when it begins. GF does not ship them. Those no task needs and players could pass on come once per character |
 | `quest/presents.tsv` | Items that a task hands out only once per character, because they have other sources and can be sold. An emulator choice |
 | `quest/dungeon_quests.tsv` | The quests that go back when their player leaves a dungeon (`RestoreTargetQuest` of the client) |
+| `quest/guardian_missions.tsv` | The Guardian Legion missions (map and number) whose points a quest counts. A quest without a row counts those of all |
 | `quest/return_tasks.tsv` | The task each task of these quests goes back to, the same one if it only starts over. Three rows that would skip a task are left out |
 | `quest/social_tasks.tsv` | The emote of the social tasks whose `소셜ID` the client data leaves out |
 | `quest/recovery_items.tsv` | Items the quest journal hands out again while their task is active, and how many the task needs. The client marks them (`QuestTaskItemIcon@backupItem`); the amounts are curated or, where the task differs, what the client's own task asks for. Gear that draws options is listed but never handed out again. Marked entries without a known amount, or whose task the catalog does not have, are left out |

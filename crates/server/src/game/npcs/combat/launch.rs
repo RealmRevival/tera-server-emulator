@@ -18,7 +18,8 @@ impl SpawnedNpc {
         scheduler: (&mut u32, &mut Option<BinaryHeap<Reverse<ImpactDeadline>>>),
         fallback_usage: &Usage,
     ) -> bool {
-        if self.effects.silenced || self.ai_off {
+        let ordered = self.ordered.take();
+        if ordered.is_none() && (self.effects.silenced || self.ai_off) {
             return false;
         }
         let (target_id, target_npc, target_xyz) = target;
@@ -44,11 +45,12 @@ impl SpawnedNpc {
         };
         let ground = crate::npcs::dist_sq_2d(self.xyz, target_xyz).sqrt();
         let arrived = self.combat_ai.arrive(ground, now);
-        if self.combat_ai.approach.is_some() {
+        if ordered.is_none() && self.combat_ai.approach.is_some() {
             // No trigger comes between: many order a step back, and it would never get there.
             return false;
         }
-        if arrived.is_none()
+        if ordered.is_none()
+            && arrived.is_none()
             && self.next_attack_at.is_some_and(|at| now < at)
             && !self.combat_ai.has_queued()
             && !self.fire_trigger(target, &candidates, world, now)
@@ -60,6 +62,7 @@ impl SpawnedNpc {
             _ => None,
         };
         let chosen = match last
+            .or(ordered)
             .or(self.repeated_skill.map(|(skill, _)| skill))
             .or(arrived)
         {

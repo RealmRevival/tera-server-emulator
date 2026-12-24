@@ -291,6 +291,23 @@ pub fn return_task(quest: i32, task: i32) -> Option<i32> {
         .copied()
 }
 
+/// Whether points of the Guardian Legion mission `mission` (map and number) count for `quest`
+/// (`quest/guardian_missions.tsv`). A quest without a row takes those of every mission.
+pub fn mission_counts(quest: i32, mission: (i32, i32)) -> bool {
+    static TABLE: OnceLock<HashMap<i32, Vec<(i32, i32)>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut missions = HashMap::<_, Vec<_>>::new();
+        for row in rows(crate::tables::GUARDIAN_MISSIONS) {
+            let entry = missions.entry(row.get(0)).or_default();
+            entry.push((row.get(1), row.get(2)));
+        }
+        missions
+    });
+    table
+        .get(&quest)
+        .is_none_or(|missions| missions.contains(&mission))
+}
+
 /// Whether `task` of `quest` hands `item` out only the first time a character gets there
 /// (`quest/presents.tsv`).
 pub fn is_task_present(quest: i32, task: i32, item: u32) -> bool {

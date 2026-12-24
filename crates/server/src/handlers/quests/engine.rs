@@ -75,6 +75,8 @@ pub(crate) struct Scope {
     /// The bag item the event uses. Its possession is checked in the same transaction, and
     /// the event credits at most one task.
     pub item: Option<(u32, Option<i64>)>,
+    /// How much of what an objective asks for the event is; 0 is one.
+    pub amount: i32,
 }
 
 /// What one event committed, collected inside the database transaction pass.
@@ -177,7 +179,7 @@ pub(crate) fn run(
     mut finish_for: impl FnMut(&SavedQuest, &JournalTask) -> io::Result<Option<Finish>>,
 ) -> io::Result<Progress> {
     let rows = store.quest_journal(owner).map_err(io::Error::other)?;
-    let mut event = store.quest_event();
+    let mut event = store.quest_event().counting(scope.amount);
     let mut pending_awards = Vec::new();
     let mut progress = Progress::default();
     for row in rows

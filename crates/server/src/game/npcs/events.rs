@@ -112,6 +112,29 @@ impl EventRuntime {
         self.triggers.forget_space(gone);
     }
 
+    /// Forgets the events in `space` that `own` names, whatever they are at, and their flags.
+    pub(super) fn forget_events(
+        &mut self,
+        space: WorldSpace,
+        own: impl Fn(usize) -> bool,
+        flags: impl Fn(&str) -> bool,
+    ) {
+        self.running
+            .retain(|run| run.space != space || !own(run.event));
+        self.pending
+            .retain(|&(at, index)| at != space || !own(index));
+        self.fired.retain(|&(at, index)| at != space || !own(index));
+        self.flags
+            .retain(|(at, name), _| *at != space || !flags(name));
+    }
+
+    /// Queues an event that runs once, unless it has.
+    pub(super) fn queue_once(&mut self, space: WorldSpace, index: usize) {
+        if !self.fired.contains(&(space, index)) && !self.pending.contains(&(space, index)) {
+            self.pending.push((space, index));
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn is_idle(&self) -> bool {
         self.running.is_empty() && self.pending.is_empty()
@@ -198,7 +221,10 @@ impl NpcRegistry {
         let Some(catalog) = self.catalog.clone() else {
             return;
         };
-        for (index, event) in catalog.combat.dungeon_events().in_zone(space.zone_id()) {
+        let events = catalog.combat.dungeon_events();
+        let missions = self.missions.in_space(space);
+        let of_missions = missions.flat_map(|mission| events.of_mission(mission));
+        for (index, event) in events.in_zone(space.zone_id()).chain(of_missions) {
             if matches(&event.trigger) {
                 self.events.pending.push((space, index));
             }
@@ -235,6 +261,7 @@ impl NpcRegistry {
         let Some(catalog) = self.catalog.clone() else {
             return;
         };
+        self.run_missions(online, &catalog, now);
         self.run_visits(online, now);
         self.check_npc_states();
         self.check_player_counts(online);
@@ -287,6 +314,7 @@ impl NpcRegistry {
                 let Some(event) = events.get(run.event) else {
                     return false;
                 };
+                let mission = events.mission_of(run.event);
                 run.waits_for.retain(|(id, _)| self.is_held(run.space, *id));
                 while run.resume_at <= now && run.waits_for.is_empty() {
                     let Some(task) = event.tasks.get(run.next_task) else {
@@ -296,7 +324,7 @@ impl NpcRegistry {
                     if task.choice != run.choice {
                         continue;
                     }
-                    self.run_task(online, &catalog, run.space, &task.action, now);
+                    self.run_task(online, &catalog, (run.space, mission), &task.action, now);
                     if task.wait_ms > 0 {
                         run.resume_at = now + Duration::from_millis(u64::from(task.wait_ms));
                     }
@@ -321,4 +349,4 @@ pub(super) fn notify_space(online: &Online, space: WorldSpace, event: impl Fn() 
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

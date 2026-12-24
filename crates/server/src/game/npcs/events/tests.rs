@@ -10,12 +10,12 @@ use tokio::sync::mpsc;
 use super::super::{NpcRegistry, WorldSpace};
 use crate::online::{Player, Players, WorkEvent};
 
-pub(super) const ZONE: i32 = 9088;
-pub(super) const BOSS: QuestNpc = QuestNpc {
+pub(in crate::game::npcs) const ZONE: i32 = 9088;
+pub(in crate::game::npcs) const BOSS: QuestNpc = QuestNpc {
     hunting_zone_id: 88,
     template_id: 5000,
 };
-pub(super) const DEVICE: QuestNpc = QuestNpc {
+pub(in crate::game::npcs) const DEVICE: QuestNpc = QuestNpc {
     hunting_zone_id: 88,
     template_id: 6000,
 };
@@ -29,7 +29,7 @@ fn scene_catalog() -> RuntimeCatalog {
 }
 
 /// The boss, its device and the given world content.
-pub(super) fn catalog_with(world: &str) -> RuntimeCatalog {
+pub(in crate::game::npcs) fn catalog_with(world: &str) -> RuntimeCatalog {
     let directory = tempfile::tempdir().unwrap();
     let write = |name: &str, content: &str| {
         std::fs::write(directory.path().join(name), content).unwrap();
@@ -97,7 +97,7 @@ const SCENE: &str = r#"{
                 "templateId": 6000}, "x": 120.0, "y": 0.0, "z": 0.0, "heading": 0}]}]
         }"#;
 
-pub(super) fn player(
+pub(in crate::game::npcs) fn player(
     registry: &NpcRegistry,
     mailbox: mpsc::Sender<Vec<u8>>,
     work: mpsc::Sender<WorkEvent>,
@@ -148,6 +148,7 @@ pub(super) fn player(
         pve_cleared_at: None,
         resurrection: None,
         getting_up: false,
+        mission: None,
         recent_skills: Default::default(),
         duel: None,
     }

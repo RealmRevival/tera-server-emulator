@@ -21,7 +21,7 @@ use tera_datacenter::{
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
-pub(crate) use reputation::{gm_set_points, points};
+pub(crate) use reputation::{gm_set_points, paid as reputation_paid, points};
 
 use crate::{
     game::vanguard::{self as rules, Held},
@@ -706,7 +706,7 @@ fn item_messages(
 }
 
 /// The bag, and the mailbox when something had to go there.
-async fn received(
+pub(super) async fn received(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &Visit,

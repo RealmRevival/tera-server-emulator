@@ -21,8 +21,9 @@ pub(super) fn resolve_attack_hit(
         help_owner(npc, attack, impact, online, next_hit_id);
         return PlayerHits::default();
     }
-    // Allied villagers never damage players.
-    if npc.template.is_villager || impact.own_side.is_some() || impact.launch.is_some() {
+    // Allied villagers never damage players. Those of a mission are part of its scene.
+    let ally = npc.template.is_villager && npc.mission.is_none();
+    if ally || impact.own_side.is_some() || impact.launch.is_some() {
         return PlayerHits::default();
     }
     let space = npc.space;
@@ -50,6 +51,7 @@ pub(super) fn resolve_attack_hit(
             let at = [target.x, target.y, target.z];
             let sees = target.visible_npcs.contains(&npc_gid);
             let exposed = npc.can_reach(target)
+                && npc.mission.is_none_or(|it| target.takes_part_in(it))
                 && (sees || npc.out_of_view(at))
                 && !target
                     .skill_hit_invincibility
@@ -436,6 +438,11 @@ pub(super) fn resolve_attack_hit(
                 match target.judge_landing(catalog, &attempt, down, &mut roll) {
                     landing::Verdict::Lands(time) => {
                         held |= landing::holds(catalog, id);
+                        // What the player does not take, for a stronger one of its kind runs,
+                        // gives no points either.
+                        if npc.mission.is_some() && target.would_take(catalog, id) {
+                            target.mark_for_mission(id);
+                        }
                         afflictions.push(crate::online::WorkEvent::Abnormality {
                             origin: target_xyz,
                             radius: 500.0,
@@ -697,7 +704,8 @@ pub(super) fn npc_hits<'a>(
     catalog: Option<&'a tera_datacenter::RuntimeCatalog>,
 ) -> Vec<crate::npcs::fights::PendingNpcHit> {
     let for_owner = impact.shot && impact.own_side.is_some();
-    if impact.launch.is_some() || for_owner {
+    // What acts on orders is there for the players only.
+    if impact.launch.is_some() || for_owner || npc.on_orders {
         return Vec::new();
     }
     let center = attack.center_at(impact.at);

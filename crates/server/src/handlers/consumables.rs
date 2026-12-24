@@ -542,6 +542,7 @@ async fn use_for_task(
         let scope = Scope {
             only: None,
             item: Some((item, id)),
+            ..Default::default()
         };
         let before = inventory::bag_snapshot(store, owner)?;
         let progress = engine::run(store, &rules, owner, class, scope, |_, task| {
@@ -665,6 +666,7 @@ async fn try_use_quest_item(
                     Scope {
                         only: Some((row.id, row.step)),
                         item: Some((item_id, item_instance)),
+                        ..Default::default()
                     },
                     |_, task| task.use_item_credits(item_id),
                 )?;

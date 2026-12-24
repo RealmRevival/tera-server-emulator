@@ -454,6 +454,15 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     )
                                     .await?
                                 }
+                                online::WorkEvent::GuardianPoints { mission, points } => {
+                                    crate::handlers::guardian::earned(
+                                        ctx.db.clone(),
+                                        ctx.catalog.clone(),
+                                        active,
+                                        (mission, points),
+                                    )
+                                    .await?
+                                }
                                 online::WorkEvent::QuestTask { quest, task } => {
                                     let frames = crate::quests::credit_objectives(
                                         ctx.db.clone(),
