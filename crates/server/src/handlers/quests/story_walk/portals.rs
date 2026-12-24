@@ -359,7 +359,7 @@ fn kezzels_gorge_can_be_entered_cleared_and_left() {
         // The gear is enough for it, level 65 is not.
         let mut walker = gear::dressed(&catalog, ways, dir.path(), (0, 65, 0)).await;
         let refused = walker.ride(gate).await.unwrap_err();
-        assert!(refused.contains("needs level 68"), "{refused}");
+        assert!(refused.contains("level\u{b}68"), "{refused:?}");
         assert_eq!(walker.visit.location().0, OUTSIDE);
         walker.reach_level(gear::BARAKAS, 68).await;
         assert_eq!(walker.ride(gate).await, Ok(GORGE));

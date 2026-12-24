@@ -80,12 +80,12 @@ impl std::fmt::Debug for Hero {
     }
 }
 
-/// Race and gender that a class can have.
-fn look(class: i32) -> (i32, i32) {
+/// Race and gender that a class can have, and a face for them that was made with the client.
+fn look(class: i32) -> ((i32, i32), [u8; 8]) {
     match class {
-        8 | 11 => (4, 1),
-        9 | 12 => (3, 1),
-        _ => (0, 0),
+        8 | 11 => ((4, 1), [0x65, 5, 0x0A, 0, 0x0A, 0x1A, 4, 0]),
+        9 | 12 => ((3, 1), [0x65, 0x0D, 0, 0x0F, 0x10, 0x0C, 1, 0]),
+        _ => ((0, 1), [0x65, 0x16, 0, 0x10, 0x0F, 0x1B, 3, 0]),
     }
 }
 
@@ -98,12 +98,13 @@ impl Hero {
         class: i32,
     ) -> Self {
         let mut client = TestClient::login(address, account).await;
-        let (race, gender) = look(class);
+        let ((race, gender), face) = look(class);
         let new = C_CREATE_USER {
             Name: name.into(),
             Class: class,
             Race: race,
             Gender: gender,
+            Appearance: face,
             ..Default::default()
         };
         client.send(new).await;
@@ -139,7 +140,7 @@ impl Hero {
         class: i32,
     ) -> Self {
         arrive(&mut client).await;
-        let (race, gender) = look(class);
+        let ((race, gender), _) = look(class);
         let place = &client.entry;
         let mut hero = Self {
             zone: place.Zone,

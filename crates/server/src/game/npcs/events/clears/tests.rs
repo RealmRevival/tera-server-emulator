@@ -531,11 +531,7 @@ fn play_return(
             registry.run_events(&mut players.lock(), now);
         }
         // Only a tick ends these, and that goes by the real time.
-        for npc in registry
-            .npcs
-            .within_mut(space)
-            .filter(|npc| npc.encore.is_some())
-        {
+        for npc in registry.npcs.within_mut(space) {
             npc.abnormalities.retain(|&(_, until)| until > now);
         }
     };
