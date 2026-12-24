@@ -460,6 +460,14 @@ impl SpawnedNpc {
             }
             return false;
         }
+        if let Some(near) = self.combat_ai.following {
+            if super::dist_sq_2d(self.xyz, target_xyz) <= near * near {
+                self.combat_ai.following = None;
+                self.combat_ai.finish_work();
+                return false;
+            }
+            return self.chase(online, target_xyz, near);
+        }
         self.check_flee();
         if self.combat_ai.flee_remaining > 0.0 {
             let moved = self.flee(online, target_xyz, self.combat_ai.flee_remaining);
@@ -479,7 +487,9 @@ impl SpawnedNpc {
         if self.combat_ai.blind {
             return self.chase(online, target_xyz, 0.0);
         }
-        let held_position = ready
+        let ai = self.template.behavior.combat_ai.as_ref();
+        let chooses = ai.is_some_and(|ai| !ai.attacks.is_empty());
+        let held_position = (ready || chooses)
             && self.start_attack(
                 (online, npc_index, catalog),
                 now,
@@ -491,12 +501,23 @@ impl SpawnedNpc {
         if held_position {
             self.path_failures = 0;
         }
-        let reach = self.approach(held_position, dist, now);
+        let ground = super::dist_sq_2d(self.xyz, target_xyz).sqrt();
+        if !held_position && self.steps_back(online, target_xyz, ground) {
+            return false;
+        }
+        let usual = self.approach(held_position, dist, now);
+        let reach = (self.combat_ai.approach).map_or(usual, |approach| approach.reach);
         let mut approach = reach * STEP_INTO_REACH;
         let last = self.chased.replace(target_xyz);
         if last.is_some_and(|last| super::dist_sq_2d(last, target_xyz) > 1.0) {
             approach = approach.min((reach - RUNS_ON).max(reach * NEAREST));
         }
+        // The walk to a chosen skill is measured on the ground, as its reach is.
+        let dist = if self.combat_ai.approach.is_some() {
+            ground
+        } else {
+            dist
+        };
         !held_position && dist > approach && self.chase(online, target_xyz, approach)
     }
 }

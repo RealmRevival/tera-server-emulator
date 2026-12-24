@@ -84,6 +84,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Skill manuals ask for their level, and a second one of a known skill stays in the bag.
 - Others see the mount of a rider they come near, and whoever flies sees the world below.
 - Lag, teleports and boosts on a flying mount no longer end the connection as a speed hack, and a flying mount without energy has to come down.
+- Monsters choose an attack first and then walk into its reach, step back or walk around you, as their data says. Before, they only used what reached you from where they stood.
 
 ## [0.6.0-alpha] - 2026-12-23
 

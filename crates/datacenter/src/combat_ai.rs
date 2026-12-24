@@ -256,6 +256,12 @@ pub struct NpcAiAttack {
     /// the chain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_trigger: Option<NpcAiNextTrigger>,
+    /// `distanceType` 2: once chosen, the NPC walks until the target is in reach and then plays it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub walks_into_reach: bool,
+    /// `distanceType` 3: it also steps back first if the target is nearer than the skill reaches.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keeps_distance: bool,
     /// `noCancelNextAttackByAggroChanged`: a new target does not cut it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ignores_new_target: bool,
@@ -307,6 +313,8 @@ pub enum NpcAiAction {
     Spawn(u32),
     /// `activeRotate`: turn with the [`NpcAiRotation`] with this ID.
     Rotate(u32),
+    /// `activeMove` that depends on the target.
+    Walk(NpcAiWalk),
 }
 
 /// A scripted move. `relative` points are (forward, left, up) from the NPC's position and
@@ -319,6 +327,39 @@ pub struct NpcAiMove {
     pub z: f32,
     #[serde(default, skip_serializing_if = "is_false")]
     pub relative: bool,
+    /// `noCancelByAggroChange`: a new target does not stop it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignores_new_target: bool,
+}
+
+/// A walk that depends on the target.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiWalk {
+    pub kind: WalkKind,
+    /// The spot `beside` it: forward and to the side, as the target faces.
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub y: f32,
+    #[serde(default)]
+    pub distance: f32,
+    /// How far from there it may end, at random.
+    #[serde(default)]
+    pub spread: f32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignores_new_target: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WalkKind {
+    /// To a spot beside the target.
+    Beside,
+    /// Straight to or from the target until it is `distance` away.
+    Apart,
+    /// After the target until it is within `distance`.
+    UpTo,
 }
 
 /// `StWork`: a condition checked before every attack choice.
@@ -670,6 +711,25 @@ pub const PICK_FIRST: u8 = 254;
 /// `pick` value of a target selector that chooses any accepted player at random.
 pub const PICK_RANDOM: u8 = 255;
 
+impl NpcAiCondition {
+    /// Whether it says itself how far away the target of a work may be.
+    pub fn asks_for_distance(&self) -> bool {
+        match self {
+            Self::TargetInArea { .. }
+            | Self::TargetInSector { .. }
+            | Self::InSkillRange(..)
+            | Self::TargetDistance { .. }
+            | Self::TargetDistanceScaled { .. }
+            | Self::NpcInArea { .. }
+            | Self::PlayerInReaction { .. } => true,
+            Self::Any(ways) => ways
+                .iter()
+                .all(|way| way.iter().any(Self::asks_for_distance)),
+            _ => false,
+        }
+    }
+}
+
 /// A comparison operator of an AI `preProcess` expression.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -735,7 +795,10 @@ impl NpcCombatAi {
             }
             NpcAiAction::Move(point) => point.relative.then_some(action),
             NpcAiAction::Event(_) | NpcAiAction::Spawn(_) => None,
-            NpcAiAction::Flee(_) | NpcAiAction::Social(_) | NpcAiAction::Rotate(_) => Some(action),
+            NpcAiAction::Flee(_)
+            | NpcAiAction::Social(_)
+            | NpcAiAction::Rotate(_)
+            | NpcAiAction::Walk(_) => Some(action),
         };
         let conditions = |own: &[NpcAiCondition]| {
             let mut own = own.to_vec();

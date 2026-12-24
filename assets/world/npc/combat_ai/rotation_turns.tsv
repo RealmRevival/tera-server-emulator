@@ -1778,490 +1778,532 @@
 1748	20.0	"left"	60.0
 1749	20.0	"right"	60.0
 1750		"toSpawn"	90.0
-1751	20.0	"left"	60.0
-1752	20.0	"right"	60.0
-1753		"toSpawn"	90.0
-1754		"toTarget"	120.0
-1755		"toTarget"	120.0
-1756		"toSpawn"	90.0
-1757		"toSpawn"	90.0
-1758		"toTarget"	90.0
+1751	170.0	"right"	120.0
+1752		"toSpawn"	90.0
+1753	20.0	"left"	60.0
+1754	20.0	"right"	60.0
+1755		"toSpawn"	90.0
+1756		"toTarget"	120.0
+1757		"toTarget"	120.0
+1758		"toSpawn"	90.0
 1759		"toSpawn"	90.0
 1760		"toTarget"	90.0
 1761		"toSpawn"	90.0
 1762		"toTarget"	90.0
 1763		"toSpawn"	90.0
-1764		"toSpawn"	90.0
-1765		"toTarget"	90.0
-1766	170.0	"right"	120.0
-1767		"toSpawn"	90.0
-1768	23.0	"left"	90.0
-1769	14.0	"right"	90.0
-1770	170.0	"right"	120.0
-1771	30.0	"right"	60.0
-1772	30.0	"left"	60.0
-1773		"toTarget"	90.0
-1774		"toSpawn"	90.0
+1764		"toTarget"	90.0
+1765		"toSpawn"	90.0
+1766		"toSpawn"	90.0
+1767		"toTarget"	90.0
+1768	170.0	"right"	120.0
+1769		"toSpawn"	90.0
+1770	23.0	"left"	90.0
+1771	14.0	"right"	90.0
+1772	170.0	"right"	120.0
+1773	30.0	"right"	60.0
+1774	30.0	"left"	60.0
 1775		"toTarget"	90.0
-1776	120.0	"left"	200.0
-1776	240.0	"left"	200.0
-1776	360.0	"left"	200.0
+1776		"toSpawn"	90.0
 1777		"toTarget"	90.0
-1778	30.0	"left"	90.0
-1779	30.0	"right"	90.0
-1780	90.0	"left"	150.0
+1778	120.0	"left"	200.0
+1778	240.0	"left"	200.0
+1778	360.0	"left"	200.0
+1779		"toSpawn"	90.0
+1780	170.0	"right"	120.0
 1781		"toSpawn"	90.0
-1782	23.0	"left"	90.0
-1783	14.0	"right"	90.0
-1784	170.0	"right"	120.0
-1785	23.0	"left"	90.0
-1786	14.0	"right"	90.0
-1787	170.0	"right"	120.0
-1788		"toTarget"	120.0
-1789		"toSpawn"	90.0
-1790	23.0	"left"	90.0
-1791	14.0	"right"	90.0
-1792		"toTarget"	90.0
+1782		"toSpawn"	90.0
+1783		"toTarget"	90.0
+1784	30.0	"left"	90.0
+1785	30.0	"right"	90.0
+1786		"toSpawn"	90.0
+1787		"toSpawn"	90.0
+1788	170.0	"right"	120.0
+1789	30.0	"left"	90.0
+1790	30.0	"right"	90.0
+1791		"toSpawn"	90.0
+1792	170.0	"right"	120.0
 1793		"toSpawn"	90.0
-1794	20.0	"left"	60.0
-1795	20.0	"right"	60.0
-1796		"toSpawn"	90.0
-1797	30.0	"left"	90.0
-1798	30.0	"right"	90.0
-1799		"toSpawn"	90.0
+1794	23.0	"left"	90.0
+1795	14.0	"right"	90.0
+1796	170.0	"right"	120.0
+1797		"toSpawn"	90.0
+1798	23.0	"left"	90.0
+1799	14.0	"right"	90.0
 1800	170.0	"right"	120.0
-1801	23.0	"left"	90.0
-1802	14.0	"right"	90.0
-1803	75.0	"left"	90.0
-1804	75.0	"right"	90.0
-1805	105.0	"left"	120.0
-1806	105.0	"right"	120.0
-1807		"toSpawn"	90.0
-1808		"toSpawn"	90.0
-1809		"toTarget"	120.0
-1810		"toSpawn"	90.0
-1811		"toSpawn"	90.0
-1812		"toSpawn"	90.0
+1801		"toSpawn"	90.0
+1802	23.0	"left"	90.0
+1803	14.0	"right"	90.0
+1804		"toSpawn"	90.0
+1805	175.0	"right"	90.0
+1806	170.0	"right"	120.0
+1807	23.0	"left"	90.0
+1808	30.0	"right"	90.0
+1809		"toTarget"	90.0
+1810	30.0	"left"	90.0
+1811	30.0	"right"	90.0
+1812	90.0	"left"	150.0
 1813		"toSpawn"	90.0
-1814		"toSpawn"	90.0
-1815		"toSpawn"	90.0
-1816	30.0	"left"	90.0
-1817	30.0	"left"	90.0
-1818	30.0	"right"	90.0
-1819	30.0	"right"	90.0
-1820		"toSpawn"	90.0
-1821	23.0	"left"	90.0
-1822	14.0	"right"	90.0
-1823		"toSpawn"	90.0
-1824	23.0	"left"	90.0
-1825	14.0	"right"	90.0
-1826	170.0	"right"	120.0
-1827		"toSpawn"	90.0
-1828	23.0	"left"	90.0
-1829	14.0	"right"	90.0
-1830		"toSpawn"	90.0
-1831	14.0	"right"	90.0
-1832		"toTarget"	90.0
-1833		"toSpawn"	90.0
-1834		"toSpawn"	90.0
-1835		"toSpawn"	90.0
-1836		"toSpawn"	90.0
-1837	23.0	"left"	90.0
-1838	23.0	"left"	90.0
-1839	14.0	"right"	90.0
-1840	14.0	"right"	90.0
-1841		"toSpawn"	90.0
-1842	170.0	"right"	120.0
+1814	23.0	"left"	90.0
+1815	14.0	"right"	90.0
+1816	170.0	"right"	120.0
+1817	23.0	"left"	90.0
+1818	14.0	"right"	90.0
+1819	170.0	"right"	120.0
+1820		"toTarget"	120.0
+1821		"toSpawn"	90.0
+1822	23.0	"left"	90.0
+1823	14.0	"right"	90.0
+1824		"toTarget"	90.0
+1825		"toSpawn"	90.0
+1826	20.0	"left"	60.0
+1827	20.0	"right"	60.0
+1828		"toSpawn"	90.0
+1829	30.0	"left"	90.0
+1830	30.0	"right"	90.0
+1831		"toSpawn"	90.0
+1832	170.0	"right"	120.0
+1833	23.0	"left"	90.0
+1834	14.0	"right"	90.0
+1835	75.0	"left"	90.0
+1836	75.0	"right"	90.0
+1837	105.0	"left"	120.0
+1838	105.0	"right"	120.0
+1839		"toSpawn"	90.0
+1840		"toSpawn"	90.0
+1841		"toTarget"	120.0
+1842		"toSpawn"	90.0
 1843		"toSpawn"	90.0
-1844	170.0	"right"	120.0
+1844		"toSpawn"	90.0
 1845		"toSpawn"	90.0
-1846	23.0	"left"	90.0
-1847	14.0	"right"	90.0
-1848	170.0	"right"	120.0
-1849		"toSpawn"	90.0
-1850		"toTarget"	90.0
-1851		"toSpawn"	90.0
-1852	23.0	"left"	90.0
-1853	14.0	"right"	90.0
-1854	23.0	"left"	90.0
-1855	14.0	"right"	90.0
+1846		"toSpawn"	90.0
+1847		"toSpawn"	90.0
+1848	20.0	"left"	60.0
+1849	20.0	"left"	60.0
+1850	20.0	"right"	60.0
+1851	20.0	"right"	60.0
+1852		"toSpawn"	90.0
+1853		"toSpawn"	90.0
+1854		"toSpawn"	90.0
+1855		"toSpawn"	90.0
 1856		"toSpawn"	90.0
 1857		"toSpawn"	90.0
-1858		"toSpawn"	90.0
-1859		"toSpawn"	90.0
-1860	170.0	"right"	120.0
-1861	170.0	"right"	120.0
-1862	30.0	"left"	90.0
-1863	30.0	"left"	90.0
-1864	30.0	"right"	90.0
-1865	30.0	"right"	90.0
+1858	30.0	"left"	90.0
+1859	30.0	"left"	90.0
+1860	30.0	"right"	90.0
+1861	30.0	"right"	90.0
+1862		"toSpawn"	90.0
+1863	23.0	"left"	90.0
+1864	14.0	"right"	90.0
+1865		"toSpawn"	90.0
 1866	23.0	"left"	90.0
 1867	14.0	"right"	90.0
-1868	23.0	"left"	90.0
-1869	14.0	"right"	90.0
+1868	170.0	"right"	120.0
+1869		"toSpawn"	90.0
 1870	23.0	"left"	90.0
-1871	23.0	"left"	90.0
-1872	14.0	"right"	90.0
+1871	14.0	"right"	90.0
+1872		"toSpawn"	90.0
 1873	14.0	"right"	90.0
-1874		"toSpawn"	90.0
-1875	23.0	"left"	90.0
-1876	14.0	"right"	90.0
-1877	23.0	"left"	90.0
-1878	14.0	"right"	90.0
-1879		"toSpawn"	90.0
+1874		"toTarget"	90.0
+1875		"toSpawn"	90.0
+1876		"toSpawn"	90.0
+1877		"toSpawn"	90.0
+1878		"toSpawn"	90.0
+1879	23.0	"left"	90.0
 1880	23.0	"left"	90.0
 1881	14.0	"right"	90.0
-1882		"toSpawn"	90.0
-1883	23.0	"left"	90.0
-1884	14.0	"right"	90.0
+1882	14.0	"right"	90.0
+1883		"toSpawn"	90.0
+1884	170.0	"right"	120.0
 1885		"toSpawn"	90.0
-1886	23.0	"left"	90.0
-1887	14.0	"right"	90.0
-1888		"toSpawn"	90.0
-1889	23.0	"left"	90.0
-1890	14.0	"right"	90.0
-1891	90.0	"left"	150.0
-1892		"toSpawn"	90.0
-1893	170.0	"right"	120.0
-1894	30.0	"left"	90.0
-1895	30.0	"right"	90.0
-1896		"toSpawn"	90.0
-1897	170.0	"right"	120.0
-1898	30.0	"left"	90.0
-1899	30.0	"right"	90.0
+1886	170.0	"right"	120.0
+1887		"toSpawn"	90.0
+1888	23.0	"left"	90.0
+1889	14.0	"right"	90.0
+1890	170.0	"right"	120.0
+1891		"toSpawn"	90.0
+1892		"toTarget"	90.0
+1893		"toSpawn"	90.0
+1894	23.0	"left"	90.0
+1895	14.0	"right"	90.0
+1896	23.0	"left"	90.0
+1897	14.0	"right"	90.0
+1898		"toSpawn"	90.0
+1899		"toSpawn"	90.0
 1900		"toSpawn"	90.0
-1901	170.0	"right"	120.0
-1902	30.0	"left"	90.0
-1903	30.0	"right"	90.0
-1904		"toSpawn"	90.0
-1905	170.0	"right"	120.0
-1906	30.0	"left"	90.0
+1901		"toSpawn"	90.0
+1902	170.0	"right"	120.0
+1903	170.0	"right"	120.0
+1904	30.0	"left"	90.0
+1905	30.0	"left"	90.0
+1906	30.0	"right"	90.0
 1907	30.0	"right"	90.0
-1908		"toSpawn"	90.0
-1909		"toSpawn"	90.0
-1910		"toSpawn"	90.0
-1911		"toSpawn"	90.0
-1912		"toSpawn"	90.0
-1913		"toSpawn"	90.0
-1914		"toSpawn"	90.0
-1915		"toSpawn"	90.0
+1908	23.0	"left"	90.0
+1909	14.0	"right"	90.0
+1910	23.0	"left"	90.0
+1911	14.0	"right"	90.0
+1912	23.0	"left"	90.0
+1913	23.0	"left"	90.0
+1914	14.0	"right"	90.0
+1915	14.0	"right"	90.0
 1916		"toSpawn"	90.0
-1917		"toSpawn"	90.0
-1918		"toSpawn"	90.0
-1919		"toSpawn"	90.0
-1920		"toTarget"	90.0
-1921		"toTarget"	90.0
+1917	23.0	"left"	90.0
+1918	14.0	"right"	90.0
+1919	23.0	"left"	90.0
+1920	14.0	"right"	90.0
+1921		"toSpawn"	90.0
 1922	23.0	"left"	90.0
-1923	23.0	"left"	90.0
-1924	14.0	"right"	90.0
-1925	14.0	"right"	90.0
-1926		"toSpawn"	90.0
-1927	30.0	"left"	90.0
-1928	30.0	"right"	90.0
-1929		"toSpawn"	90.0
+1923	14.0	"right"	90.0
+1924		"toSpawn"	90.0
+1925	23.0	"left"	90.0
+1926	14.0	"right"	90.0
+1927		"toSpawn"	90.0
+1928	23.0	"left"	90.0
+1929	14.0	"right"	90.0
 1930		"toSpawn"	90.0
-1931		"toSpawn"	90.0
-1932		"toSpawn"	90.0
-1933		"toSpawn"	90.0
+1931	23.0	"left"	90.0
+1932	14.0	"right"	90.0
+1933	90.0	"left"	150.0
 1934		"toSpawn"	90.0
-1935	23.0	"left"	90.0
-1936	23.0	"left"	90.0
-1937	14.0	"right"	90.0
-1938	14.0	"right"	90.0
-1939		"toSpawn"	90.0
-1940		"toSpawn"	90.0
-1941		"toSpawn"	90.0
+1935	170.0	"right"	120.0
+1936	30.0	"left"	90.0
+1937	30.0	"right"	90.0
+1938		"toSpawn"	90.0
+1939	170.0	"right"	120.0
+1940	30.0	"left"	90.0
+1941	30.0	"right"	90.0
 1942		"toSpawn"	90.0
-1943		"toSpawn"	90.0
-1944		"toSpawn"	90.0
-1945	30.0	"left"	90.0
-1946	30.0	"left"	90.0
-1947	30.0	"right"	90.0
-1948	30.0	"right"	90.0
-1949		"toSpawn"	90.0
+1943	170.0	"right"	120.0
+1944	30.0	"left"	90.0
+1945	30.0	"right"	90.0
+1946		"toSpawn"	90.0
+1947	170.0	"right"	120.0
+1948	30.0	"left"	90.0
+1949	30.0	"right"	90.0
 1950		"toSpawn"	90.0
 1951		"toSpawn"	90.0
 1952		"toSpawn"	90.0
 1953		"toSpawn"	90.0
 1954		"toSpawn"	90.0
-1955	30.0	"left"	90.0
-1956	30.0	"left"	90.0
-1957	30.0	"right"	90.0
-1958	30.0	"right"	90.0
+1955		"toSpawn"	90.0
+1956		"toSpawn"	90.0
+1957		"toSpawn"	90.0
+1958		"toSpawn"	90.0
 1959		"toSpawn"	90.0
 1960		"toSpawn"	90.0
 1961		"toSpawn"	90.0
-1962		"toSpawn"	90.0
-1963		"toSpawn"	90.0
-1964		"toSpawn"	90.0
-1965	35.0	"left"	90.0
-1965	35.0	"right"	90.0
-1966	35.0	"left"	90.0
-1966	35.0	"right"	90.0
-1967	30.0	"left"	90.0
-1968	30.0	"left"	90.0
-1969	30.0	"right"	90.0
+1962		"toTarget"	90.0
+1963		"toTarget"	90.0
+1964	23.0	"left"	90.0
+1965	23.0	"left"	90.0
+1966	14.0	"right"	90.0
+1967	14.0	"right"	90.0
+1968		"toSpawn"	90.0
+1969	30.0	"left"	90.0
 1970	30.0	"right"	90.0
 1971		"toSpawn"	90.0
-1972		"toTarget"	120.0
-1973		"toTarget"	120.0
-1974		"toTarget"	90.0
+1972		"toSpawn"	90.0
+1973		"toSpawn"	90.0
+1974		"toSpawn"	90.0
 1975		"toSpawn"	90.0
-1976	160.0	"right"	120.0
-1976	320.0	"right"	120.0
-1977		"toSpawn"	90.0
-1978	170.0	"right"	120.0
-1979	30.0	"left"	90.0
-1980	30.0	"right"	90.0
+1976		"toSpawn"	90.0
+1977	23.0	"left"	90.0
+1978	23.0	"left"	90.0
+1979	14.0	"right"	90.0
+1980	14.0	"right"	90.0
 1981		"toSpawn"	90.0
-1982		"toTarget"	120.0
+1982		"toSpawn"	90.0
 1983		"toSpawn"	90.0
 1984		"toSpawn"	90.0
-1985	170.0	"right"	120.0
+1985		"toSpawn"	90.0
 1986		"toSpawn"	90.0
-1987		"toSpawn"	90.0
-1988	170.0	"right"	120.0
-1989	170.0	"right"	120.0
-1990		"toSpawn"	90.0
+1987	30.0	"left"	90.0
+1988	30.0	"left"	90.0
+1989	30.0	"right"	90.0
+1990	30.0	"right"	90.0
 1991		"toSpawn"	90.0
-1992	170.0	"right"	90.0
+1992		"toSpawn"	90.0
 1993		"toSpawn"	90.0
-1994	23.0	"left"	90.0
-1995	14.0	"right"	90.0
-1996		"toTarget"	90.0
-1997		"toTarget"	90.0
-1998		"toTarget"	90.0
-1999	170.0	"right"	90.0
-2000		"toSpawn"	90.0
-2001	23.0	"left"	90.0
-2002	14.0	"right"	90.0
-2003		"toTarget"	90.0
-2004	180.0	"left"	360.0
-2005	180.0	"left"	360.0
-2006	180.0	"left"	360.0
-2007		"toSpawn"	90.0
-2008		"toTarget"	90.0
-2009		"toSpawn"	90.0
-2010		"toSpawn"	90.0
-2011		"toSpawn"	90.0
-2012		"toSpawn"	90.0
-2013		"toTarget"	90.0
-2014		"toTarget"	90.0
-2015	30.0	"left"	90.0
-2016	30.0	"left"	90.0
-2017	30.0	"right"	90.0
-2018	30.0	"right"	90.0
-2019	170.0	"right"	120.0
-2019	340.0	"right"	120.0
+1994		"toSpawn"	90.0
+1995		"toSpawn"	90.0
+1996		"toSpawn"	90.0
+1997	30.0	"left"	90.0
+1998	30.0	"left"	90.0
+1999	30.0	"right"	90.0
+2000	30.0	"right"	90.0
+2001		"toSpawn"	90.0
+2002		"toSpawn"	90.0
+2003		"toSpawn"	90.0
+2004		"toSpawn"	90.0
+2005		"toSpawn"	90.0
+2006		"toSpawn"	90.0
+2007	35.0	"left"	90.0
+2007	35.0	"right"	90.0
+2008	35.0	"left"	90.0
+2008	35.0	"right"	90.0
+2009	30.0	"left"	90.0
+2010	30.0	"left"	90.0
+2011	30.0	"right"	90.0
+2012	30.0	"right"	90.0
+2013		"toSpawn"	90.0
+2014		"toTarget"	120.0
+2015		"toTarget"	120.0
+2016		"toTarget"	90.0
+2017		"toSpawn"	90.0
+2018	160.0	"right"	120.0
+2018	320.0	"right"	120.0
+2019		"toSpawn"	90.0
 2020	170.0	"right"	120.0
-2020	340.0	"right"	120.0
-2021		"toSpawn"	90.0
-2022		"toSpawn"	90.0
+2021	30.0	"left"	90.0
+2022	30.0	"right"	90.0
 2023		"toSpawn"	90.0
-2024		"toSpawn"	90.0
+2024		"toTarget"	120.0
 2025		"toSpawn"	90.0
 2026		"toSpawn"	90.0
-2027		"toTarget"	90.0
-2028		"toTarget"	90.0
-2029	30.0	"left"	90.0
-2030	30.0	"left"	90.0
-2031	30.0	"right"	90.0
-2032	30.0	"right"	90.0
-2033	170.0	"right"	120.0
-2033	340.0	"right"	120.0
-2034	170.0	"right"	120.0
-2034	340.0	"right"	120.0
+2027	170.0	"right"	120.0
+2028		"toSpawn"	90.0
+2029		"toSpawn"	90.0
+2030	170.0	"right"	120.0
+2031	170.0	"right"	120.0
+2032		"toSpawn"	90.0
+2033		"toSpawn"	90.0
+2034	170.0	"right"	90.0
 2035		"toSpawn"	90.0
-2036		"toSpawn"	90.0
-2037		"toSpawn"	90.0
-2038		"toSpawn"	90.0
-2039		"toSpawn"	90.0
-2040		"toSpawn"	90.0
-2041	23.0	"left"	90.0
-2042	23.0	"left"	90.0
-2043	14.0	"right"	90.0
+2036	23.0	"left"	90.0
+2037	14.0	"right"	90.0
+2038		"toTarget"	90.0
+2039		"toTarget"	90.0
+2040		"toTarget"	90.0
+2041	170.0	"right"	90.0
+2042		"toSpawn"	90.0
+2043	23.0	"left"	90.0
 2044	14.0	"right"	90.0
-2045		"toSpawn"	90.0
-2046		"toSpawn"	90.0
-2047		"toSpawn"	90.0
-2048		"toSpawn"	90.0
+2045		"toTarget"	90.0
+2046	180.0	"left"	360.0
+2047	180.0	"left"	360.0
+2048	180.0	"left"	360.0
 2049		"toSpawn"	90.0
-2050		"toSpawn"	90.0
-2051	30.0	"left"	90.0
-2052	30.0	"left"	90.0
-2053	30.0	"right"	90.0
-2054	30.0	"right"	90.0
+2050		"toTarget"	90.0
+2051		"toSpawn"	90.0
+2052		"toSpawn"	90.0
+2053		"toSpawn"	90.0
+2054		"toSpawn"	90.0
 2055		"toTarget"	90.0
 2056		"toTarget"	90.0
-2057	20.0	"right"	90.0
-2058		"toSpawn"	90.0
-2059		"toSpawn"	90.0
-2060		"toSpawn"	90.0
-2061		"toSpawn"	90.0
-2062		"toSpawn"	90.0
+2057	30.0	"left"	90.0
+2058	30.0	"left"	90.0
+2059	30.0	"right"	90.0
+2060	30.0	"right"	90.0
+2061	170.0	"right"	120.0
+2061	340.0	"right"	120.0
+2062	170.0	"right"	120.0
+2062	340.0	"right"	120.0
 2063		"toSpawn"	90.0
 2064		"toSpawn"	90.0
 2065		"toSpawn"	90.0
 2066		"toSpawn"	90.0
 2067		"toSpawn"	90.0
 2068		"toSpawn"	90.0
-2069	20.0	"left"	60.0
-2070	20.0	"left"	60.0
-2071	20.0	"right"	60.0
-2072	20.0	"right"	60.0
-2073	45.0	"left"	60.0
-2074	45.0	"left"	60.0
-2075		"toSpawn"	90.0
-2076	20.0	"right"	90.0
-2077	20.0	"right"	90.0
+2069		"toTarget"	90.0
+2070		"toTarget"	90.0
+2071	30.0	"left"	90.0
+2072	30.0	"left"	90.0
+2073	30.0	"right"	90.0
+2074	30.0	"right"	90.0
+2075	170.0	"right"	120.0
+2075	340.0	"right"	120.0
+2076	170.0	"right"	120.0
+2076	340.0	"right"	120.0
+2077		"toSpawn"	90.0
 2078		"toSpawn"	90.0
 2079		"toSpawn"	90.0
 2080		"toSpawn"	90.0
 2081		"toSpawn"	90.0
 2082		"toSpawn"	90.0
-2083		"toSpawn"	90.0
-2084	30.0	"left"	90.0
-2085	30.0	"left"	90.0
-2086	30.0	"right"	90.0
-2087	30.0	"right"	90.0
+2083	23.0	"left"	90.0
+2084	23.0	"left"	90.0
+2085	14.0	"right"	90.0
+2086	14.0	"right"	90.0
+2087		"toSpawn"	90.0
 2088		"toSpawn"	90.0
 2089		"toSpawn"	90.0
 2090		"toSpawn"	90.0
 2091		"toSpawn"	90.0
-2092	170.0	"right"	120.0
-2093	170.0	"right"	120.0
+2092		"toSpawn"	90.0
+2093	30.0	"left"	90.0
 2094	30.0	"left"	90.0
-2095	30.0	"left"	90.0
+2095	30.0	"right"	90.0
 2096	30.0	"right"	90.0
-2097	30.0	"right"	90.0
-2098		"toSpawn"	90.0
-2099		"toSpawn"	90.0
+2097		"toTarget"	90.0
+2098		"toTarget"	90.0
+2099	20.0	"right"	90.0
 2100		"toSpawn"	90.0
 2101		"toSpawn"	90.0
 2102		"toSpawn"	90.0
 2103		"toSpawn"	90.0
-2104	30.0	"left"	90.0
-2105	30.0	"left"	90.0
-2106	30.0	"right"	90.0
-2107	30.0	"right"	90.0
+2104		"toSpawn"	90.0
+2105		"toSpawn"	90.0
+2106		"toSpawn"	90.0
+2107		"toSpawn"	90.0
 2108		"toSpawn"	90.0
 2109		"toSpawn"	90.0
 2110		"toSpawn"	90.0
-2111		"toSpawn"	90.0
-2112	23.0	"left"	90.0
-2113	23.0	"left"	90.0
-2114	14.0	"right"	90.0
-2115	14.0	"right"	90.0
-2116		"toSpawn"	90.0
+2111	20.0	"left"	60.0
+2112	20.0	"left"	60.0
+2113	20.0	"right"	60.0
+2114	20.0	"right"	60.0
+2115	45.0	"left"	60.0
+2116	45.0	"left"	60.0
 2117		"toSpawn"	90.0
-2118		"toSpawn"	90.0
-2119		"toSpawn"	90.0
-2120		"toTarget"	90.0
-2121		"toTarget"	90.0
-2122	30.0	"left"	90.0
-2123	30.0	"left"	90.0
-2124	30.0	"right"	90.0
-2125	30.0	"right"	90.0
-2126	170.0	"right"	120.0
-2126	340.0	"right"	120.0
-2127	170.0	"right"	120.0
-2127	340.0	"right"	120.0
-2128		"toSpawn"	90.0
-2129		"toSpawn"	90.0
+2118	20.0	"right"	90.0
+2119	20.0	"right"	90.0
+2120		"toSpawn"	90.0
+2121		"toSpawn"	90.0
+2122		"toSpawn"	90.0
+2123		"toSpawn"	90.0
+2124		"toSpawn"	90.0
+2125		"toSpawn"	90.0
+2126	30.0	"left"	90.0
+2127	30.0	"left"	90.0
+2128	30.0	"right"	90.0
+2129	30.0	"right"	90.0
 2130		"toSpawn"	90.0
 2131		"toSpawn"	90.0
 2132		"toSpawn"	90.0
 2133		"toSpawn"	90.0
-2134		"toSpawn"	90.0
-2135	20.0	"left"	60.0
-2136	20.0	"left"	60.0
-2137	20.0	"right"	60.0
-2138	20.0	"right"	60.0
-2139	45.0	"left"	60.0
-2140	45.0	"left"	60.0
+2134	170.0	"right"	120.0
+2135	170.0	"right"	120.0
+2136	30.0	"left"	90.0
+2137	30.0	"left"	90.0
+2138	30.0	"right"	90.0
+2139	30.0	"right"	90.0
+2140		"toSpawn"	90.0
 2141		"toSpawn"	90.0
 2142		"toSpawn"	90.0
 2143		"toSpawn"	90.0
 2144		"toSpawn"	90.0
 2145		"toSpawn"	90.0
-2146		"toSpawn"	90.0
-2147	23.0	"left"	90.0
-2148	23.0	"left"	90.0
-2149	14.0	"right"	90.0
-2150	14.0	"right"	90.0
+2146	30.0	"left"	90.0
+2147	30.0	"left"	90.0
+2148	30.0	"right"	90.0
+2149	30.0	"right"	90.0
+2150		"toSpawn"	90.0
 2151		"toSpawn"	90.0
-2152	170.0	"right"	120.0
-2153		"toTarget"	90.0
-2154		"toTarget"	90.0
-2155	20.0	"right"	90.0
-2156		"toSpawn"	90.0
-2157		"toSpawn"	90.0
+2152		"toSpawn"	90.0
+2153		"toSpawn"	90.0
+2154	23.0	"left"	90.0
+2155	23.0	"left"	90.0
+2156	14.0	"right"	90.0
+2157	14.0	"right"	90.0
 2158		"toSpawn"	90.0
 2159		"toSpawn"	90.0
-2160	23.0	"left"	90.0
-2161	23.0	"left"	90.0
-2162	14.0	"right"	90.0
-2163	14.0	"right"	90.0
-2164		"toSpawn"	90.0
-2165		"toSpawn"	90.0
-2166		"toSpawn"	90.0
-2167		"toSpawn"	90.0
-2168		"toSpawn"	90.0
-2169		"toSpawn"	90.0
-2170	20.0	"left"	60.0
-2171	20.0	"left"	60.0
-2172	20.0	"right"	60.0
-2173	20.0	"right"	60.0
+2160		"toSpawn"	90.0
+2161		"toSpawn"	90.0
+2162		"toTarget"	90.0
+2163		"toTarget"	90.0
+2164	30.0	"left"	90.0
+2165	30.0	"left"	90.0
+2166	30.0	"right"	90.0
+2167	30.0	"right"	90.0
+2168	170.0	"right"	120.0
+2168	340.0	"right"	120.0
+2169	170.0	"right"	120.0
+2169	340.0	"right"	120.0
+2170		"toSpawn"	90.0
+2171		"toSpawn"	90.0
+2172		"toSpawn"	90.0
+2173		"toSpawn"	90.0
 2174		"toSpawn"	90.0
 2175		"toSpawn"	90.0
 2176		"toSpawn"	90.0
-2177		"toSpawn"	90.0
-2178		"toSpawn"	90.0
-2179		"toSpawn"	90.0
-2180		"toSpawn"	90.0
-2181	23.0	"left"	90.0
-2182	23.0	"left"	90.0
-2183	14.0	"right"	90.0
-2184	14.0	"right"	90.0
-2185	170.0	"right"	120.0
-2186	170.0	"right"	120.0
-2187	170.0	"right"	120.0
-2188	170.0	"right"	120.0
-2189		"toSpawn"	90.0
-2190		"toSpawn"	90.0
-2191		"toSpawn"	90.0
-2192		"toSpawn"	90.0
+2177	20.0	"left"	60.0
+2178	20.0	"left"	60.0
+2179	20.0	"right"	60.0
+2180	20.0	"right"	60.0
+2181	45.0	"left"	60.0
+2182	45.0	"left"	60.0
+2183		"toSpawn"	90.0
+2184		"toSpawn"	90.0
+2185		"toSpawn"	90.0
+2186		"toSpawn"	90.0
+2187		"toSpawn"	90.0
+2188		"toSpawn"	90.0
+2189	23.0	"left"	90.0
+2190	23.0	"left"	90.0
+2191	14.0	"right"	90.0
+2192	14.0	"right"	90.0
 2193		"toSpawn"	90.0
-2194		"toSpawn"	90.0
-2195	30.0	"left"	90.0
-2196	30.0	"left"	90.0
-2197	30.0	"right"	90.0
-2198	30.0	"right"	90.0
-2199	20.0	"right"	90.0
+2194	170.0	"right"	120.0
+2195		"toTarget"	90.0
+2196		"toTarget"	90.0
+2197	20.0	"right"	90.0
+2198		"toSpawn"	90.0
+2199		"toSpawn"	90.0
 2200		"toSpawn"	90.0
 2201		"toSpawn"	90.0
-2202		"toSpawn"	90.0
-2203		"toSpawn"	90.0
-2204		"toTarget"	90.0
-2205		"toTarget"	90.0
-2206	30.0	"left"	90.0
-2207	30.0	"left"	90.0
-2208	30.0	"right"	90.0
-2209	30.0	"right"	90.0
+2202	23.0	"left"	90.0
+2203	23.0	"left"	90.0
+2204	14.0	"right"	90.0
+2205	14.0	"right"	90.0
+2206		"toSpawn"	90.0
+2207		"toSpawn"	90.0
+2208		"toSpawn"	90.0
+2209		"toSpawn"	90.0
 2210		"toSpawn"	90.0
 2211		"toSpawn"	90.0
-2212		"toSpawn"	90.0
-2213	170.0	"right"	120.0
-2214	20.0	"right"	90.0
-2215		"toTarget"	90.0
-2216		"toTarget"	90.0
+2212	20.0	"left"	60.0
+2213	20.0	"left"	60.0
+2214	20.0	"right"	60.0
+2215	20.0	"right"	60.0
+2216		"toSpawn"	90.0
 2217		"toSpawn"	90.0
 2218		"toSpawn"	90.0
 2219		"toSpawn"	90.0
 2220		"toSpawn"	90.0
 2221		"toSpawn"	90.0
 2222		"toSpawn"	90.0
-2223	30.0	"left"	90.0
-2224	30.0	"left"	90.0
-2225	30.0	"right"	90.0
-2226	30.0	"right"	90.0
+2223	23.0	"left"	90.0
+2224	23.0	"left"	90.0
+2225	14.0	"right"	90.0
+2226	14.0	"right"	90.0
+2227	170.0	"right"	120.0
+2228	170.0	"right"	120.0
+2229	170.0	"right"	120.0
+2230	170.0	"right"	120.0
+2231		"toSpawn"	90.0
+2232		"toSpawn"	90.0
+2233		"toSpawn"	90.0
+2234		"toSpawn"	90.0
+2235		"toSpawn"	90.0
+2236		"toSpawn"	90.0
+2237	30.0	"left"	90.0
+2238	30.0	"left"	90.0
+2239	30.0	"right"	90.0
+2240	30.0	"right"	90.0
+2241	20.0	"right"	90.0
+2242		"toSpawn"	90.0
+2243		"toSpawn"	90.0
+2244		"toSpawn"	90.0
+2245		"toSpawn"	90.0
+2246		"toTarget"	90.0
+2247		"toTarget"	90.0
+2248	30.0	"left"	90.0
+2249	30.0	"left"	90.0
+2250	30.0	"right"	90.0
+2251	30.0	"right"	90.0
+2252		"toSpawn"	90.0
+2253		"toSpawn"	90.0
+2254		"toSpawn"	90.0
+2255	170.0	"right"	120.0
+2256	20.0	"right"	90.0
+2257		"toTarget"	90.0
+2258		"toTarget"	90.0
+2259		"toSpawn"	90.0
+2260		"toSpawn"	90.0
+2261		"toSpawn"	90.0
+2262		"toSpawn"	90.0
+2263		"toSpawn"	90.0
+2264		"toSpawn"	90.0
+2265	30.0	"left"	90.0
+2266	30.0	"left"	90.0
+2267	30.0	"right"	90.0
+2268	30.0	"right"	90.0

@@ -494,6 +494,15 @@ impl NpcAttackSkill {
         given.unwrap_or(self.attack_range)
     }
 
+    /// How far a caster that keeps its distance stays away: `attackRangeMin` where the skill has
+    /// a maximum, else `attackRange`.
+    pub fn keeps_away(&self) -> f32 {
+        match self.attack_range_max {
+            Some(max) if max > 0.0 => self.attack_range_min,
+            _ => self.attack_range,
+        }
+    }
+
     /// From how far away it begins: `attackRange`, or all the way if it is only for targets
     /// farther away than that.
     pub fn begins_within(&self) -> f32 {
