@@ -687,7 +687,7 @@ async fn a_blocked_player_sees_a_full_mailbox() {
         ServerId: 2800,
     };
     boris.send(block).await;
-    boris.receive_next::<S_USER_BLOCK_LIST>().await;
+    boris.receive_next::<S_ADD_BLOCKED_USER>().await;
     let contract = start_parcel(&mut alice).await;
     alice.send(attach(contract, 903, 888, 1)).await;
     alice.expect(opcode::S_SET_SEND_PARCEL_ITEM).await;

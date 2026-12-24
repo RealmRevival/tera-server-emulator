@@ -114,7 +114,18 @@ pub(super) async fn social(
             session.out.send_all(refusal).await?;
             return Ok(Handled);
         }
-        let tells_friends = code == opcode::C_CHANGE_MY_PROFILE && active.introductions.allows(now);
+        if code == opcode::C_REQUEST_MEGAPHONE {
+            let request = C_REQUEST_MEGAPHONE::decode(packet)?;
+            let (db, catalog) = (ctx.db.clone(), ctx.catalog.clone());
+            let frames = social::megaphone(db, catalog, &ctx.players, active, request).await?;
+            session.out.send_all(frames).await?;
+            return Ok(Handled);
+        }
+        let tells_friends = match code {
+            opcode::C_CHANGE_MY_PROFILE => active.introductions.allows(now),
+            opcode::C_CHANGE_MY_STATE => active.states.allows(now),
+            _ => false,
+        };
         let frames = social::dispatch(
             ctx.db.clone(),
             ctx.players.clone(),

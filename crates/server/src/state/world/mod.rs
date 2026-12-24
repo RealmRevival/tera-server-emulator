@@ -148,8 +148,11 @@ pub struct Visit {
     pub(crate) pings: Allowance,
     /// The changes to a raid that the client may still ask for; each tells all of it.
     pub(crate) raid_changes: Allowance,
-    /// How often friends may still be told of a new introduction.
+    /// How often friends may still be told of a new introduction, and of a new state.
     pub(crate) introductions: Allowance,
+    pub(crate) states: Allowance,
+    /// The changes to chat channels it may still make, each of which their members hear of.
+    pub(crate) channel_changes: Allowance,
     /// When the player was last told that a service is unavailable.
     pub(crate) notices: crate::handlers::unavailable::Notices,
     /// Since when the character plays.
@@ -548,6 +551,7 @@ impl Visit {
             (self.state.zone, self.ground_place(), self.state.heading),
             |flight| flight.landing,
         );
+        self.online.lock().chat_logout(id);
         if let Err(error) = self.online.lock().guild_logout(&self.state.character) {
             tracing::warn!("Could not tell a guild of a logout: {error}");
         }
@@ -766,6 +770,8 @@ impl Visit {
                 pings: Allowance::new(5.0, 1.0),
                 raid_changes: Allowance::new(10.0, 2.0),
                 introductions: Allowance::new(3.0, 0.1),
+                states: Allowance::new(5.0, 0.2),
+                channel_changes: Allowance::new(10.0, 0.5),
                 notices: Default::default(),
                 since: tokio::time::Instant::now(),
                 clock: store.clock(),

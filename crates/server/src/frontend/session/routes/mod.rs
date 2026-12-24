@@ -74,7 +74,8 @@ pub(super) async fn run(
             let Some(active) = entered(&mut session.visit) else {
                 return Ok(Pass);
             };
-            let frames = crate::channels::dispatch(&ctx.players, active, code, packet)?;
+            let db = ctx.db.clone();
+            let frames = crate::channels::dispatch(db, &ctx.players, active, code, packet).await?;
             session.out.send_all(frames).await?;
             Ok(Handled)
         }

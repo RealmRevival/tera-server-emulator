@@ -1,28 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-use std::{collections::HashMap, io};
+use std::{collections::HashMap, io, sync::Arc, time::Duration};
 
-use tera_database::{AskFriend, EndedFriend, FriendKind, FriendLimits, Peer, Store};
+use tera_database::{
+    AskFriend, Contact, Container, EndedFriend, FriendKind, FriendLimits, Peer, Store,
+};
+use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    handlers::text::{fitted, shortened},
+    handlers::text::{fitted, plain_line, shortened},
+    inventory,
     online::{Players, find_player},
     party::Parties,
     persistence::{Database, with_database},
-    world::Visit,
+    world::{ItemCooldown, StackRef, Visit},
 };
 
-/// Friend groups a character may have, and the longest group name and description kept
-/// (emulator limits), in UTF-16 units.
-const FRIEND_GROUPS: u32 = 20;
+/// Friend groups a character may have (GF `SMT_FRIEND_GROUP_OVER`), and the longest group name
+/// and description kept (emulator limits), in UTF-16 units.
+const FRIEND_GROUPS: u32 = 10;
 const GROUP_NAME: usize = 32;
 const DESCRIPTION: usize = 256;
-/// The longest introduction and note about a blocked player, and how many players somebody can
-/// block (emulator limits). Lists with as many entries as there can be fit into a packet.
+/// The longest introduction and note about a blocked player (emulator limits).
 const INTRODUCTION: usize = 200;
 const BLOCK_NOTE: usize = 200;
-const BLOCKS: usize = 100;
+/// How many players somebody can block (GF `SMT_BANLIST_MAX_USER`).
+const BLOCKS: usize = 120;
+/// The states a player can show to friends; [`HIDDEN`] looks like being offline.
+const STATES: std::ops::Range<i32> = 0..4;
+const HIDDEN: i32 = 2;
+/// The chat channel of megaphones, and the letters of a line (GF, text of the item).
+const MEGAPHONE: u32 = 213;
+const MEGAPHONE_LINE: usize = 50;
 /// Entries of a friend list, requests included, and requests to the same player per day (GF
 /// `SMT_FRIEND_OVER_TRIED`).
 const FRIENDS: FriendLimits = FriendLimits {
@@ -82,7 +92,12 @@ fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>
             let shown = (player.level, player.race, player.class, player.gender);
             (entry.Level, entry.Race, entry.Class, entry.Gender) = shown;
             (state.Level, state.Race, state.Class, state.Gender) = shown;
-            state.Status = 0;
+            let presence = players.lock().presence.get(&player.id).copied();
+            let presence = presence.unwrap_or_default();
+            state.Status = presence.state;
+            if presence.state != HIDDEN {
+                [state.WorldId, state.GuardId, state.SectionId] = presence.section;
+            }
         }
         friends.push(entry);
         states.push(state);
@@ -132,6 +147,20 @@ fn tell_introduction(db: &Store, players: &Players, owner: i32, text: &str) -> i
             let news = S_CHANGE_FRIEND_PROFILE {
                 Text: text.into(),
                 Id: id,
+            };
+            let _ = online.mailbox.try_send(news.encode()?);
+        }
+    }
+    Ok(())
+}
+
+/// Shows the friends who are online what `owner` does now.
+fn tell_state(db: &Store, players: &Players, owner: i32, state: i32) -> io::Result<()> {
+    for (friend, id) in db.shown_to(owner).map_err(io::Error::other)? {
+        if let Some(online) = find_player(players, &friend) {
+            let news = S_CHANGE_FRIEND_STATE {
+                Id: id,
+                State: state,
             };
             let _ = online.mailbox.try_send(news.encode()?);
         }
@@ -209,25 +238,65 @@ fn friend_ended(
     Ok(replies)
 }
 
+fn blocked_entry(players: &Players, row: Contact) -> BlockedUserEntry {
+    let player = find_player(players, &row.name);
+    let mut entry = BlockedUserEntry {
+        Id: row.id,
+        Name: row.name,
+        MyNote: row.memo,
+        ..Default::default()
+    };
+    if let Some(player) = player {
+        entry.Level = player.level;
+        entry.Class = player.class;
+    }
+    entry
+}
+
+/// Adds the player called `name` to those whom `owner` blocks.
+fn block(
+    db: &mut Store,
+    players: &Players,
+    owner: i32,
+    request: &C_BLOCK_USER,
+) -> io::Result<Vec<Vec<u8>>> {
+    let name = request.Name.trim();
+    let known = db.character_named(name).map_err(io::Error::other)?;
+    if known.is_none() {
+        return system_message("SMT_FRIEND_NOT_EXIST_USER", &[]);
+    }
+    let same = |row: &Contact| row.name.eq_ignore_ascii_case(name);
+    let blocked = db.blocked_users(owner).map_err(io::Error::other)?;
+    if blocked.iter().any(same) {
+        return system_message("SMT_BANLIST_CANT_REG_ALREADY_USERNAME", &[]);
+    }
+    if blocked.len() >= BLOCKS {
+        return system_message("SMT_BANLIST_MAX_USER", &[]);
+    }
+    let mut replies = Vec::new();
+    if let Some(ended) = db.block_user(owner, name).map_err(io::Error::other)? {
+        replies.extend(friend_ended(db, players, owner, &ended)?);
+    }
+    let blocked = db.blocked_users(owner).map_err(io::Error::other)?;
+    if let Some(row) = blocked.into_iter().find(same) {
+        let row = blocked_entry(players, row);
+        let added = S_ADD_BLOCKED_USER {
+            Name: row.Name,
+            MyNote: row.MyNote,
+            Id: row.Id,
+            ServerId: request.ServerId,
+            Level: row.Level,
+            Class: row.Class,
+        };
+        replies.push(added.encode()?);
+    }
+    Ok(replies)
+}
+
 fn block_list(db: &Store, players: &Players, owner: i32) -> io::Result<Vec<u8>> {
     let rows = db.blocked_users(owner).map_err(io::Error::other)?;
-    let block_list = rows
-        .into_iter()
-        .map(|row| {
-            let player = find_player(players, &row.name);
-            let mut entry = BlockedUserEntry {
-                Id: row.id,
-                Name: row.name,
-                MyNote: row.memo,
-                ..Default::default()
-            };
-            if let Some(player) = player {
-                entry.Level = player.level;
-                entry.Class = player.class;
-            }
-            entry
-        })
-        .collect();
+    let rows = rows.into_iter().map(|row| blocked_entry(players, row));
+    let block_list = rows.collect();
     let cut = |entry: &mut BlockedUserEntry| {
         entry.Name = shortened(&entry.Name, FRIEND_MEMO);
         entry.MyNote = shortened(&entry.MyNote, FRIEND_MEMO);
@@ -241,7 +310,8 @@ pub async fn initial_block_list(db: Database, players: Players, owner: i32) -> i
     with_database(db, move |db| block_list(db, &players, owner)).await
 }
 
-/// Without `tells_friends` those who are online see a new introduction only when they ask again.
+/// Without `tells_friends` those who are online see a new introduction or state only when they ask
+/// again.
 pub async fn dispatch(
     db: Database,
     players: Players,
@@ -343,6 +413,17 @@ pub async fn dispatch(
                 }
                 replies.push(S_RESULT_CHANGE_MY_PROFILE { Text: text }.encode()?);
             }
+            opcode::C_CHANGE_MY_STATE => {
+                let state = C_CHANGE_MY_STATE::decode(&packet)?.State;
+                if STATES.contains(&state) {
+                    let mut online = players.lock();
+                    online.presence.entry(owner).or_default().state = state;
+                    drop(online);
+                    if tells_friends {
+                        tell_state(db, &players, owner, state)?;
+                    }
+                }
+            }
             opcode::C_EDIT_BLOCKED_USER_MEMO => {
                 let request = C_EDIT_BLOCKED_USER_MEMO::decode(&packet)?;
                 let memo = shortened(&request.Memo, BLOCK_NOTE);
@@ -353,26 +434,21 @@ pub async fn dispatch(
                 let request = C_BLOCK_USER::decode(&packet)?;
                 let name = request.Name.trim();
                 if !name.is_empty() && !name.eq_ignore_ascii_case(&owner_name) {
-                    let known = db.character_named(name).map_err(io::Error::other)?;
-                    if known.is_none() {
-                        return system_message("SMT_FRIEND_NOT_EXIST_USER", &[]);
-                    }
-                    let blocked = db.blocked_users(owner).map_err(io::Error::other)?;
-                    let again = |row: &tera_database::Contact| row.name.eq_ignore_ascii_case(name);
-                    if blocked.len() >= BLOCKS && !blocked.iter().any(again) {
-                        return system_chat("You cannot block more players.");
-                    }
-                    if let Some(ended) = db.block_user(owner, name).map_err(io::Error::other)? {
-                        replies.extend(friend_ended(db, &players, owner, &ended)?);
-                    }
-                    replies.push(block_list(db, &players, owner)?);
+                    replies.extend(block(db, &players, owner, &request)?);
                 }
             }
             opcode::C_REMOVE_BLOCKED_USER => {
                 let request = C_REMOVE_BLOCKED_USER::decode(&packet)?;
-                db.unblock_user(owner, request.PlayerId)
-                    .map_err(io::Error::other)?;
-                replies.push(block_list(db, &players, owner)?);
+                if db
+                    .unblock_user(owner, request.PlayerId)
+                    .map_err(io::Error::other)?
+                {
+                    let removed = S_REMOVE_BLOCKED_USER {
+                        Id: request.PlayerId,
+                        ServerId: request.ServerId,
+                    };
+                    replies.push(removed.encode()?);
+                }
             }
             _ => {}
         }
@@ -422,6 +498,84 @@ async fn whisper(
         return system_chat("The message could not be delivered.");
     }
     Ok(vec![wire])
+}
+
+/// `C_REQUEST_MEGAPHONE`: a line for everybody who plays, but not for those who block its author.
+/// One megaphone is used up.
+pub async fn megaphone(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    players: &Players,
+    visit: &mut Visit,
+    request: C_REQUEST_MEGAPHONE,
+) -> io::Result<Vec<Vec<u8>>> {
+    let line = plain_line(plain_chat(&request.Message));
+    if line.is_empty() {
+        return Ok(Vec::new());
+    }
+    if line.encode_utf16().count() > MEGAPHONE_LINE {
+        let most = [("length", &*MEGAPHONE_LINE.to_string())];
+        return system_message("SMT_CHAT_CANT_INPUT_MEGAPHONE", &most);
+    }
+    let (owner, author, instance) = (
+        visit.character().Id,
+        visit.character().Name.clone(),
+        request.DbId,
+    );
+    let held = with_database(db.clone(), move |db| {
+        db.item(owner, instance).map_err(io::Error::other)
+    });
+    let held = held.await?.filter(|item| {
+        matches!(
+            item.position.container,
+            Container::Inventory | Container::Pocket
+        )
+    });
+    let kind = held.and_then(|item| Some((item.template, tera_assets::megaphone(item.template)?)));
+    let Some((item, pause)) = kind else {
+        return system_message("SMT_CHAT_CANT_USE_MEGAPHONE_AMOUNT", &[]);
+    };
+    let stack = StackRef::new(instance, item);
+    if visit.contracts.holds(stack) || players.lock().offers(owner, stack) {
+        return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
+    }
+    // All kinds share the pause.
+    let cooldown = ItemCooldown::Item(0);
+    if !visit.item_ready(cooldown) {
+        return system_message("SMT_CHAT_CANT_USE_MEGAPHONE_COOLTIME", &[]);
+    }
+    let name = author.clone();
+    let (used, deaf) = with_database(db.clone(), move |db| {
+        let used = db
+            .use_up_item(owner, instance, item)
+            .map_err(io::Error::other)?;
+        Ok((used, db.blocked_by(&name).map_err(io::Error::other)?))
+    })
+    .await?;
+    if !used {
+        return system_message("SMT_CHAT_CANT_USE_MEGAPHONE_AMOUNT", &[]);
+    }
+    visit.start_item_cooldown(cooldown, Duration::from_secs(pause));
+    let wire = S_CHAT {
+        AuthorName: author,
+        Message: format!("<FONT>{line}</FONT>"),
+        Channel: MEGAPHONE,
+        GameId: visit.game_id(),
+        ..Default::default()
+    }
+    .encode()?;
+    for reader in players.lock().players.values() {
+        if reader.id != owner && !deaf.contains(&reader.id) {
+            let _ = reader.mailbox.try_send(wire.clone());
+        }
+    }
+    let cooldown = S_START_COOLTIME_ITEM {
+        ItemId: item,
+        Cooldown: pause as i32,
+    };
+    let mut frames = vec![wire, cooldown.encode()?];
+    frames.extend(inventory::initial(db, catalog, visit).await?);
+    Ok(frames)
 }
 
 /// A native GF system message (`SMT_*` name with its `{parameter}` values), localized and

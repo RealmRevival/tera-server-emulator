@@ -435,15 +435,15 @@ async fn an_invited_player_joins_chats_and_leaves() {
         ServerId: 2800,
     };
     clara.send(block).await;
-    let blocked = clara.receive_next::<S_USER_BLOCK_LIST>().await.BlockList;
+    let blocked = clara.receive_next::<S_ADD_BLOCKED_USER>().await;
     alice.send(invite("Clara")).await;
     read_message(&mut alice, "SMT_FRIEND_BLOCKED_USER", &[]).await;
     let unblock = C_REMOVE_BLOCKED_USER {
-        PlayerId: blocked[0].Id,
+        PlayerId: blocked.Id,
         ServerId: 2800,
     };
     clara.send(unblock).await;
-    clara.receive_next::<S_USER_BLOCK_LIST>().await;
+    clara.receive_next::<S_REMOVE_BLOCKED_USER>().await;
     let target = [("userName", "Clara")];
     alice.send(invite("Clara")).await;
     read_message(

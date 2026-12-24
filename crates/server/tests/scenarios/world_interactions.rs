@@ -297,9 +297,10 @@ async fn channel_lists_and_private_channels_carry_chat() {
     alice.receive_next::<S_CANCEL_SELECT_CHANNEL>().await;
 
     alice
-        .send(C_JOIN_PRIVATE_CHANNEL {
+        .send(C_CREATE_PRIVATE_CHANNEL {
             Password: 1234,
             Name: "Raid".into(),
+            Members: Vec::new(),
         })
         .await;
     let joined = alice.receive_next::<S_JOIN_PRIVATE_CHANNEL>().await;
@@ -310,13 +311,7 @@ async fn channel_lists_and_private_channels_carry_chat() {
             Name: "raid".into(),
         })
         .await;
-    assert!(
-        boris
-            .receive_next::<S_CHAT>()
-            .await
-            .Message
-            .contains("password")
-    );
+    told(&mut boris, "SMT_CHAT_CANT_COMMAND_IS_PASSWORD_FAIL").await;
     boris
         .send(C_JOIN_PRIVATE_CHANNEL {
             Password: 1234,
@@ -522,7 +517,7 @@ async fn the_menu_over_a_name_offers_only_what_works() {
             ServerId: 2800,
         })
         .await;
-    alice.receive_next::<S_USER_BLOCK_LIST>().await;
+    alice.receive_next::<S_ADD_BLOCKED_USER>().await;
     alice.send(by_id(u32::MAX, 1)).await;
     alice.send(by_name("Nobody")).await;
     alice.send(by_id(3, 1)).await;
@@ -887,6 +882,37 @@ async fn party_board_lists_searches_and_carries_applications() {
             message_id("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_REFUSE")
         )
     );
+
+    // An application lapses after 20 seconds: a later no is heard by nobody, and until then the
+    // same leader cannot be asked again.
+    let apply = || C_APPLY_PARTY {
+        PlayerId: 1,
+        ..Default::default()
+    };
+    let deny = || C_PARTY_APPLICATION_DENIED {
+        PlayerId: 2,
+        ..Default::default()
+    };
+    let refused = "SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_REFUSE";
+    assert!(says(
+        &kit::ask(&mut boris, apply()).await,
+        "SMT_PARTY_WAITING_UI_MESSAGE"
+    ));
+    for (waits, heard) in [(19, true), (21, false)] {
+        tokio::time::sleep(Duration::from_secs(21)).await;
+        assert!(says(
+            &kit::ask(&mut boris, apply()).await,
+            "SMT_PARTYBOARD_APPLY"
+        ));
+        tokio::time::sleep(Duration::from_secs(waits)).await;
+        alice.send(deny()).await;
+        ping_through(&mut alice).await;
+        assert_eq!(
+            says(&boris.frames_so_far().await, refused),
+            heard,
+            "{waits}"
+        );
+    }
 
     // Joining Alice's party takes Boris's own listing down and grows hers.
     boris

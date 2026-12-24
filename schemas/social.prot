@@ -452,17 +452,51 @@ packet S_DELETE_FRIEND {
     uint32 Id;
 }
 
+# What friends see of the player: 0 online, 1 busy, 2 offline. The client offers three; there
+# is room for a fourth.
+packet C_CHANGE_MY_STATE {
+    int32 State;
+}
+
+packet S_CHANGE_FRIEND_STATE {
+    uint32 Id;
+    int32 State;
+}
+
+# A line for the whole server, for which one megaphone is used up.
+packet C_REQUEST_MEGAPHONE {
+    string Message;
+    int64 DbId;
+}
+
 # Block list & party leader transfer (GF 115.02)
 struct BlockedUserEntry {
     string Name = "";
     string MyNote = "";
     uint32 Id;
+    # The client finds a row by both numbers.
+    uint32 ServerId = 2800;
     int32 Level = 1;
     int32 Class = 0;
 }
 
 packet S_USER_BLOCK_LIST {
     array<BlockedUserEntry> BlockList;
+}
+
+# One more row in the block list; the client says so in the chat.
+packet S_ADD_BLOCKED_USER {
+    string Name = "";
+    string MyNote = "";
+    uint32 Id;
+    uint32 ServerId = 2800;
+    int32 Level = 1;
+    int32 Class = 0;
+}
+
+packet S_REMOVE_BLOCKED_USER {
+    uint32 Id;
+    uint32 ServerId = 2800;
 }
 
 packet C_BLOCK_USER {

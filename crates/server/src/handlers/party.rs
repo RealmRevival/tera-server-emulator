@@ -76,9 +76,10 @@ fn board(
         }
         opcode::C_PARTY_APPLICATION_DENIED => {
             let applicant = C_PARTY_APPLICATION_DENIED::decode(packet)?.PlayerId as i32;
+            let now = tokio::time::Instant::now();
             parties
                 .lock()
-                .deny_application(&players.lock(), player, applicant)?;
+                .deny_application(&players.lock(), player, applicant, now)?;
             Vec::new()
         }
         _ => return Ok(None),

@@ -79,6 +79,7 @@ Read from the client's own packet writers and readers; no desktop run has confir
 
 - Static reading of the GF `115.02` client: `S_FRIEND_LIST` entries hold the kind at byte 0x3b (0 friend, 1 asked, 2 was asked), and the client opens the request question for kind 2. `S_ADD_FRIEND` has 40 bytes before the name (the schema had 26). It is not sent for requests.
 - `C_ACCEPT_FRIEND` is a name. `C_CHANGE_FRIEND_MEMO` and `S_RESULT_CHANGE_FRIEND_MEMO` are a text and the 32-bit friend ID. None carries a stamp.
+- A row of `S_USER_BLOCK_LIST` holds four numbers: the ID, the server, level and class. The server was missing, so the client took the level for the server and the class for the level, and read past the last row. `S_ADD_BLOCKED_USER` has the same fields; `S_REMOVE_BLOCKED_USER` names a row by ID and server. `S_CHANGE_FRIEND_STATE` is the friend ID and the state. `S_REQUEST_JOINED_CHANNEL_LIST` lists name, place (from 0), password and members of each channel. `C_REQUEST_MEGAPHONE` is the text and the 64-bit ID of the item.
 
 ## Party looting rule and rolls (2026-12-22)
 

@@ -32,6 +32,7 @@ mod blocks;
 mod boosts;
 mod boxes;
 mod broker;
+mod chat_channels;
 mod class_chains;
 mod class_mechanics;
 mod class_passives;
@@ -72,6 +73,7 @@ mod landing;
 mod lifetimes;
 mod mail;
 mod matching;
+mod megaphone;
 mod merchant;
 mod monster_projectiles;
 mod monster_stats;
@@ -334,11 +336,7 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
             ServerId: 2800,
         })
         .await;
-    let block = boris
-        .receive::<S_USER_BLOCK_LIST>()
-        .await
-        .BlockList
-        .remove(0);
+    let block = boris.receive::<S_ADD_BLOCKED_USER>().await;
     alice.send(whisper).await;
     assert_eq!(
         alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
@@ -353,13 +351,7 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
             ServerId: 2800,
         })
         .await;
-    assert!(
-        boris
-            .receive::<S_USER_BLOCK_LIST>()
-            .await
-            .BlockList
-            .is_empty()
-    );
+    assert_eq!(boris.receive::<S_REMOVE_BLOCKED_USER>().await.Id, block.Id);
 
     alice
         .send(C_REQUEST_CONTRACT {

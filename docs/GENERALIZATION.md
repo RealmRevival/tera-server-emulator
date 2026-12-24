@@ -84,7 +84,7 @@ Checked without a change:
 - Player summons (leash 600, decoy radius 1,000). They follow and draw aggro through their AI scripts (`TargetMyOwner()`, `TargetMyOwnerTarget()`) and `SummonNpc@getAggroFromPc`. The scripts name no leash; what the server does with `getAggroFromPc` was not traced.
 - Eye heights for the line of sight (90 % of the body, at most 200). No authored value is known. Its view also ends at 500 units of height, or at the view range where that is shorter.
 - The 250 ms in which a chain skill still opens after the action's end is a deliberate allowance for latency.
-- A raid holds 30 members and a warehouse grows by pages of 72 slots up to eight; neither raids nor warehouse pages are modelled. Applications from the party board also lapse after 20 s; here they wait for an answer.
+- A raid holds 30 members and a warehouse grows by pages of 72 slots up to eight; neither raids nor warehouse pages are modelled. Applications from the party board lapse after 20 s, here as well.
 - Revival: 25 continents with monsters name no point anywhere, 23 of them only GF has; there the player revives in place, as before. In each other place where GF spawns monsters the table gives the point the section rule gives. The other choices of the death window (dungeon retry, revival items, battlefields, guild wars) and the buff `Revival@abnormalityId` (`999996`) are not modelled. Village scrolls follow `area/scroll_points.tsv`.
 - Gathering tools, skills and buffs should shorten a pick, and ore and plants return after a random extra time. Neither is modelled. Four quest nodes (`561`, `917`-`919`) are authored without a respawn time and use the default.
 - A duel request has no authored time limit. The 30 s here stay, because no other rule was found.
@@ -119,7 +119,6 @@ Nothing below can be replaced from what is known. Each stays as it is until ther
 | Range of 130 units for NPC skills without any | extraction | Only invisible helpers have such attacks; steps ask for no range |
 | Floating arrows reach 350 units | `ARROW_RANGE` | How high arrows float was not checked |
 | Companions stop at 95 units and walk 220 a second | `followers.rs` | The rule is known (third pass), the body of a companion is not |
-| Applications from the party board wait for an answer | `party/board.rs` | They should lapse after 20 s (**Confirmed**), not done yet |
 | A duel request lapses after 30 s, a trade after 30 s | `duel.rs`, `trade.rs` | No limit was found |
 | Eye height, body gap (25), catch-back retry (10), 500 ms between gifts | `aggro.rs`, `combat/` | **Unknown**; the last three belong to the class skills |
 

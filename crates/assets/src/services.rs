@@ -673,6 +673,17 @@ pub fn is_reusable_travel_item(item: u32) -> bool {
         .contains(&item)
 }
 
+/// The seconds between two lines with the megaphone `item` (`services/megaphones.tsv`); `None` for
+/// any other item.
+pub fn megaphone(item: u32) -> Option<u64> {
+    static TABLE: OnceLock<HashMap<u32, u64>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::MEGAPHONES);
+        rows.map(|row| (row.get(0), row.get(1))).collect()
+    });
+    table.get(&item).copied()
+}
+
 /// An item that evolves into another (`progression/equipment_evolution.tsv`), always with success.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Evolution {

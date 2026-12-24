@@ -278,6 +278,32 @@ packet C_JOIN_PRIVATE_CHANNEL {
     uint16 Password;
 }
 
+# Places count from 0.
+packet C_CHANGE_CHANNEL_PASSWORD {
+    uint16 Index;
+    uint16 Password;
+    uint16 NewPassword;
+}
+
+packet C_KICK_CHANNEL_MEMBER {
+    string Name;
+    uint16 Index;
+}
+
+packet C_REUQUEST_JOINED_CHANNEL_LIST {
+}
+
+struct JoinedChannelEntry {
+    string Name;
+    uint16 Index;
+    uint16 Password;
+    int32 Members;
+}
+
+packet S_REQUEST_JOINED_CHANNEL_LIST {
+    array<JoinedChannelEntry> Channels;
+}
+
 packet C_LEAVE_PRIVATE_CHANNEL {
     uint16 Index;
 }

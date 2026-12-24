@@ -187,6 +187,16 @@ impl Store {
         Ok(())
     }
 
+    /// Whoever blocks the player called `name`.
+    pub fn blocked_by(&self, name: &str) -> Result<Vec<i32>> {
+        self.connection
+            .prepare_cached(
+                "SELECT character_id FROM character_blocked_users WHERE blocked_name = ?1",
+            )?
+            .query_map([name.trim()], |row| row.get(0))?
+            .collect()
+    }
+
     pub fn blocks(&self, owner: i32, sender: &str) -> Result<bool> {
         self.connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM character_blocked_users
