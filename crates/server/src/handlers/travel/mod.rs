@@ -213,6 +213,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         binding,
         options,
         expansion,
+        raising,
         boxes,
         parcel,
         ingame_store,
@@ -243,6 +244,10 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         (evolution::CONTRACT, evolution),
         (dismantling::CONTRACT, dismantling.map(|open| open.id)),
         (expansion::CONTRACT, expansion),
+        (
+            crate::companions::raising::CONTRACT,
+            raising.map(|open| open.id),
+        ),
         (crate::handlers::boxes::CONTRACT, boxes.map(|open| open.id)),
         (mail::CONTRACT, parcel.map(|open| open.id)),
         (crate::handlers::dressing_room::CONTRACT_TYPE, dressing_room),

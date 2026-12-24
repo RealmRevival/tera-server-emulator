@@ -427,6 +427,11 @@ async fn use_configured_item(
             .await
             .map(Some);
     }
+    if let Some(more) = catalog.items.companion_places(item) {
+        return crate::companions::make_room(db, catalog, visit, (item, id), more)
+            .await
+            .map(Some);
+    }
     let Some(effect) = catalog.items.use_effect(item).cloned() else {
         return use_for_task(db, catalog, visit, item, id).await;
     };

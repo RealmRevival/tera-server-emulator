@@ -130,6 +130,21 @@ CREATE TABLE IF NOT EXISTS companion_looks (
     companion_id INTEGER PRIMARY KEY REFERENCES owned_companions(id) ON DELETE CASCADE,
     look INTEGER NOT NULL
 );
+-- What a companion can do, as ability IDs, once that is not what its kind can do at first.
+CREATE TABLE IF NOT EXISTS companion_abilities (
+    companion_id INTEGER PRIMARY KEY REFERENCES owned_companions(id) ON DELETE CASCADE,
+    list TEXT NOT NULL
+);
+-- The gifts of a partner.
+CREATE TABLE IF NOT EXISTS companion_gifts (
+    companion_id INTEGER PRIMARY KEY REFERENCES owned_companions(id) ON DELETE CASCADE,
+    list TEXT NOT NULL
+);
+-- How many more companions a character can keep than at first.
+CREATE TABLE IF NOT EXISTS companion_places (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    more INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS character_dungeon_entries (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     continent_id INTEGER NOT NULL,

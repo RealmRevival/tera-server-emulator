@@ -39,6 +39,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Fish Soup and the fish buffets raise healing, and Veil of Shadows of the Reaper heals as it begins.
 - Sickles, picks, extractors and Gatherfaster Scrolls make gathering faster, and so do the talents of High Elves, Amans and Popori.
 - With Pledge of Protection the Lancer takes a fifth of the damage of the party members around it.
+- Companions grow: items give pets experience, pets evolve into partners or are combined, partners are promoted with other partners and learn abilities, and vouchers draw another gifted skill or make room for more companions.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

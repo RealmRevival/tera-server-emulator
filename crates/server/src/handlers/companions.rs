@@ -8,8 +8,10 @@
 
 mod care;
 mod clothes;
+mod growth;
 mod helps;
 mod looks;
+pub(crate) mod raising;
 
 use std::{f32::consts::PI, io, sync::Arc, time::Duration};
 
@@ -20,6 +22,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
 
 pub(crate) use clothes::{dress, may_dress};
+pub(crate) use growth::make_room;
 
 use crate::{
     actors,
@@ -183,6 +186,42 @@ pub async fn dispatch(
             let request = C_CHANGE_LOOKS_SERVANT::decode(packet)?;
             looks::change(db, catalog, visit, request).await
         }
+        opcode::C_REQUEST_SERVANT_LEVEL_UP if visit.entered() => {
+            let request = C_REQUEST_SERVANT_LEVEL_UP::decode(packet)?;
+            growth::promote(db, catalog, visit, request).await
+        }
+        opcode::C_REQUEST_SERVANT_EVOLUTION if visit.entered() => {
+            let request = C_REQUEST_SERVANT_EVOLUTION::decode(packet)?;
+            growth::evolve(db, catalog, visit, request).await
+        }
+        opcode::C_REQUEST_SERVANT_COMPOSE if visit.entered() => {
+            let request = C_REQUEST_SERVANT_COMPOSE::decode(packet)?;
+            growth::combine(db, catalog, visit, request).await
+        }
+        opcode::C_REQUEST_ABILITY_TRANSFER if visit.entered() => {
+            let request = C_REQUEST_ABILITY_TRANSFER::decode(packet)?;
+            growth::transfer(db, catalog, visit, request).await
+        }
+        opcode::C_DELETE_SERVANT_ABILITY if visit.entered() => {
+            let request = C_DELETE_SERVANT_ABILITY::decode(packet)?;
+            growth::forget(db, catalog, visit, request).await
+        }
+        opcode::C_CHANGE_SERVANT_CONDITIONAL_SKILL if visit.entered() => {
+            let request = C_CHANGE_SERVANT_CONDITIONAL_SKILL::decode(packet)?;
+            growth::change_gift(db, catalog, visit, request).await
+        }
+        opcode::C_PET_LEVEL_UP_ITEM_ADD_TO_LIST if visit.entered() => {
+            let request = C_PET_LEVEL_UP_ITEM_ADD_TO_LIST::decode(packet)?;
+            raising::add(db, catalog, visit, request).await
+        }
+        opcode::C_PET_LEVEL_UP_ITEM_REMOVE_FROM_LIST if visit.entered() => {
+            let request = C_PET_LEVEL_UP_ITEM_REMOVE_FROM_LIST::decode(packet)?;
+            raising::remove(db, catalog, visit, request).await
+        }
+        opcode::C_REQUEST_PET_CONSUME_EXP_ITEM if visit.entered() => {
+            let request = C_REQUEST_PET_CONSUME_EXP_ITEM::decode(packet)?;
+            raising::consume(db, catalog, visit, request).await
+        }
         _ => Ok(Vec::new()),
     }
 }
@@ -200,27 +239,43 @@ fn shown_name(companion: &Companion, template: &CompanionTemplate) -> String {
     }
 }
 
+/// What a companion can do.
+fn own_abilities(companion: &Companion) -> Vec<i32> {
+    let first = || tera_assets::companion_abilities(companion.template).to_vec();
+    companion.abilities.clone().unwrap_or_else(first)
+}
+
 /// What a companion can do, and what of it is turned on.
 fn abilities(catalog: &RuntimeCatalog, companion: &Companion) -> Vec<ServantAbility> {
-    let own = tera_assets::companion_abilities(companion.template).iter();
-    let known = own.filter(|&&id| catalog.companions.ability(id).is_some());
+    let own = own_abilities(companion).into_iter();
+    let known = own.filter(|&id| catalog.companions.ability(id).is_some());
     known
-        .map(|&id| ServantAbility {
+        .map(|id| ServantAbility {
             Id: id,
             Active: companion.switches.contains(&id),
         })
         .collect()
 }
 
-/// All companions of the player.
+/// All companions of the player. A partner that has no gift yet gets one.
 async fn owned(db: Database, visit: &Visit) -> io::Result<Vec<Companion>> {
     let owner = visit.character().Id;
     with_database(db, move |store| {
+        let now = store.clock().now();
         store
-            .companions(owner, store.clock().now())
+            .companions_with_gifts(owner, now, |one| growth::first_gifts(one.template))
             .map_err(io::Error::other)
     })
     .await
+}
+
+/// How many companions the player can keep.
+async fn storage(db: Database, catalog: &RuntimeCatalog, visit: &Visit) -> io::Result<u32> {
+    let owner = visit.character().Id;
+    let more = with_database(db, move |store| {
+        store.companion_places(owner).map_err(io::Error::other)
+    });
+    Ok(catalog.companions.storage + more.await?)
 }
 
 async fn list(
@@ -229,14 +284,14 @@ async fn list(
     visit: &Visit,
     mode: u8,
 ) -> io::Result<Vec<u8>> {
+    let storage = storage(db.clone(), catalog, visit).await?;
     let owned = owned(db, visit).await?;
     let servants = owned
         .iter()
         .filter_map(|companion| {
             let template = catalog.companions.get(companion.template)?;
             Some(ServantInfo {
-                // Three gift places, all of them empty.
-                Gifts: vec![ServantGift::default(); 3],
+                Gifts: growth::shown_gifts(companion),
                 Abilities: abilities(catalog, companion),
                 Name: shown_name(companion, template),
                 CompanionId: companion.id as u64,
@@ -258,7 +313,7 @@ async fn list(
     S_REQUEST_SERVANT_INFO_LIST {
         Servants: servants,
         Mode: mode,
-        Storage: catalog.companions.storage as i32,
+        Storage: storage as i32,
     }
     .encode()
 }
@@ -276,10 +331,11 @@ pub async fn adopt(
         return Ok(Vec::new());
     };
     let owner = visit.character().Id;
-    let storage = catalog.companions.storage;
+    let storage = storage(db.clone(), &catalog, visit).await?;
     let now = visit.clock.now();
     let new = NewCompanion {
         template: template.id,
+        level: tera_assets::companion_level(template.id),
         energy: template.max_energy,
         expires_at: match gives.days {
             0 => 0,

@@ -567,6 +567,9 @@ pub(crate) struct ItemUse {
     /// The kind of clothes for partners an `EQUIP_STYLE_PARTNER` item is (`combatItemArg1`).
     #[serde(skip_serializing_if = "is_zero")]
     companion_style: i32,
+    /// How many more companions an `INC_SERVANTINVEN_SLOT` item makes room for.
+    #[serde(skip_serializing_if = "is_zero")]
+    companion_places: i32,
     #[serde(flatten)]
     effect: LinkSkillEffect,
 }
@@ -733,6 +736,7 @@ fn item_use_row(
         && ![
             "DOCUMENT",
             "GET_SERVANT",
+            "INC_SERVANTINVEN_SLOT",
             "POTION",
             "DISPEL",
             "TELEPORT",
@@ -778,6 +782,7 @@ fn item_use_row(
         companion_id: companion_arg("GET_SERVANT", "combatItemArg1"),
         companion_days: companion_arg("GET_SERVANT", "combatItemArg3"),
         companion_style: companion_arg("EQUIP_STYLE_PARTNER", "combatItemArg1"),
+        companion_places: companion_arg("INC_SERVANTINVEN_SLOT", "combatItemArg1"),
         effect,
     })
 }

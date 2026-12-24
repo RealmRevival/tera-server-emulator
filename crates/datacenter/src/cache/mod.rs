@@ -57,7 +57,10 @@ pub use abnormalities::{
 };
 pub use adventure_coins::{AdventureCoins, CoinLevel};
 pub use boxes::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recipients};
-pub use companions::CareSlot;
+pub use companions::{
+    AdventureReward, AdventureRewards, AdventureRun, AdventureTicket, CareSlot,
+    CompanionAdventures, CompanionArea, CompanionGrowth, Evolution,
+};
 pub use crests::{Crest, CrestOwner};
 pub use dungeon_matching::{
     ClassRole, Composition, DungeonMatching, MatchRole, MatchedDungeon, RoleCounts,
@@ -127,6 +130,10 @@ pub struct Companions {
     pub auto_meals: Vec<CareSlot>,
     #[serde(default)]
     pub auto_potions: Vec<CareSlot>,
+    #[serde(default)]
+    pub growth: CompanionGrowth,
+    #[serde(default)]
+    pub adventures: CompanionAdventures,
 }
 
 /// Something a companion can do for its owner (`ServantSkill/AbilityInfo`).
@@ -140,12 +147,28 @@ pub struct CompanionAbility {
     pub switch: bool,
     /// Only one of a kind can be on (`Category@kind`); 0 for none.
     pub kind: i32,
+    /// A companion has one ability of each category at most.
+    #[serde(default)]
+    pub category: i32,
+    /// The player can remove it.
+    #[serde(default)]
+    pub deletable: bool,
+    /// What becomes of it when it moves to a partner; none for one that cannot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transfer: Option<AbilityTransfer>,
     /// The potions it uses by itself, the first one that is there (`Ability@value1`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub potions: Vec<u32>,
     /// It uses one below this part of the owner's HP or MP (`Ability@value2`).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub below: f64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AbilityTransfer {
+    pub ability: i32,
+    pub price: i64,
 }
 
 fn is_zero(value: &f64) -> bool {
@@ -171,6 +194,9 @@ pub struct CompanionTemplate {
     pub max_energy: i32,
     #[serde(default)]
     pub max_level: i32,
+    /// 0 for pets, 1 to 3 for partners (`rareGrade`).
+    #[serde(default)]
+    pub grade: i32,
     /// The kinds of clothes it can wear (`wearableStyleId`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub styles: Vec<i32>,
