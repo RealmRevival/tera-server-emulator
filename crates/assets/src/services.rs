@@ -983,6 +983,51 @@ pub fn guild_weekly_reward(size: i32, step: i32) -> Option<GuildReward> {
         .copied()
 }
 
+/// A ranking of the leaderboard window (`services/leaderboards.tsv`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Leaderboard {
+    /// `dungeon` or `battlefield`.
+    pub kind: &'static str,
+    /// The continent of the dungeon, or the battleground.
+    pub content: i32,
+    /// The bosses whose fights make up the time, as hunting zone and template. Without any the
+    /// ranking stays empty.
+    pub bosses: Vec<(u16, u32)>,
+}
+
+/// Every ranking, in the order of the window.
+pub fn leaderboards() -> &'static [Leaderboard] {
+    static TABLE: OnceLock<Vec<Leaderboard>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let boss = |text: &str| {
+            let (zone, template) = text.split_once(':').expect("zone:template");
+            (
+                zone.parse().expect("zone"),
+                template.parse().expect("template"),
+            )
+        };
+        let boards = rows(crate::tables::LEADERBOARDS);
+        boards
+            .map(|row| Leaderboard {
+                kind: row.text(0),
+                content: row.get(1),
+                bosses: match row.text(2) {
+                    "-" => Vec::new(),
+                    list => list.split(',').map(boss).collect(),
+                },
+            })
+            .collect()
+    })
+}
+
+/// The bosses that make up the time of the dungeon `continent_id`; none for one without times.
+pub fn ranked_bosses(continent_id: i32) -> &'static [(u16, u32)] {
+    let mut boards = leaderboards().iter();
+    boards
+        .find(|board| board.kind == "dungeon" && board.content == continent_id)
+        .map_or(&[], |board| &board.bosses)
+}
+
 /// The present of one day of accumulated logins (`services/login_rewards.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoginReward {

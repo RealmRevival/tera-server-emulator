@@ -47,6 +47,7 @@ pub(crate) mod peers;
 pub(crate) mod polishing;
 pub(crate) mod proficiency;
 pub(crate) mod quests;
+pub(crate) mod rankings;
 pub(crate) mod repair;
 pub(crate) mod resurrection;
 pub(crate) mod rewards;
@@ -477,6 +478,10 @@ impl Registry {
             C_REQUEST_STACK_ATTENDANCE_EVENT_INFO_UPDATE => LoginRewardInfoPacket => Services,
             C_REQUEST_STACK_ATTENDANCE_EVENT_REWARD => C_REQUEST_STACK_ATTENDANCE_EVENT_REWARD => Services,
             C_RETURN_USER_GIFT => ReturnGiftPacket => Services,
+            C_REQUEST_PVE_RANKING => C_REQUEST_PVE_RANKING => Services,
+            C_REQUEST_USER_PVE_RANKING => C_REQUEST_USER_PVE_RANKING => Services,
+            C_REQUEST_PVP_RANKING => C_REQUEST_PVP_RANKING => Services,
+            C_REQUEST_USER_PVP_RANKING => C_REQUEST_USER_PVP_RANKING => Services,
             C_AVAILABLE_EVENT_MATCHING_LIST => C_AVAILABLE_EVENT_MATCHING_LIST => Vanguard,
             C_COMPLETE_DAILY_EVENT => C_COMPLETE_DAILY_EVENT => Vanguard,
             C_COMPLETE_EXTRA_EVENT => C_COMPLETE_EXTRA_EVENT => Vanguard,

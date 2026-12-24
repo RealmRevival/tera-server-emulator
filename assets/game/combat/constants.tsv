@@ -134,3 +134,7 @@ guardian_reward_points	100000
 guardian_rewards_a_day	40
 return_after_days	30
 return_gift_days	30
+leaderboard_season	1
+leaderboard_seasons_shown	3
+leaderboard_places	100
+leaderboard_own_places	1000

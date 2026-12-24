@@ -50,6 +50,7 @@ mod population;
 mod presentation;
 pub(crate) use presentation::is_objective_arrow;
 mod reactions;
+mod records;
 pub use reactions::area_reaction;
 mod spawn;
 mod summons;
@@ -729,6 +730,7 @@ pub struct NpcRegistry {
     impact_deadlines: Option<BinaryHeap<Reverse<ImpactDeadline>>>,
     catalog: Option<Arc<RuntimeCatalog>>,
     events: events::EventRuntime,
+    records: records::Records,
     geo: geo::GeoRuntime,
     missions: missions::Missions,
     npc_hits: Vec<fights::PendingNpcHit>,
@@ -799,6 +801,7 @@ impl NpcRegistry {
         self.npcs.forget_spaces(&gone);
         self.drops.retain(|_, drop| !gone(drop.space));
         self.events.forget_spaces(&gone);
+        self.records.forget_spaces(&gone);
         self.geo.forget_spaces(&gone);
     }
 

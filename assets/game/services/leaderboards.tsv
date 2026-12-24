@@ -1,0 +1,18 @@
+kind	content_id	bosses	empty
+dungeon	3047	3047:1000	-
+dungeon	3209	3209:1000,3209:2000	-
+dungeon	3205	-	nobody can enter it
+dungeon	3206	-	nobody can enter it
+dungeon	3204	3204:1000	-
+dungeon	3203	3203:1000	-
+dungeon	3126	3126:1000	-
+dungeon	9044	444:1000,444:2000	-
+dungeon	3036	3036:91606,3036:1000	-
+dungeon	3201	3201:1000,3201:2000	-
+dungeon	9982	982:1000,982:2000,982:3000	-
+dungeon	9920	920:1000,920:2000,920:3000	-
+dungeon	9126	-	nobody can enter it
+battlefield	37	-	no rating is kept yet
+battlefield	26	-	the battleground is missing
+battlefield	10	-	the battleground is missing
+battlefield	30	-	the battleground is missing

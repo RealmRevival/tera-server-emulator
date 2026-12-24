@@ -34,6 +34,7 @@ impl NpcRegistry {
         (key, count): (QuestNpc, u32),
         (origin, heading): ([f32; 3], i16),
     ) -> usize {
+        self.void_attempt(space);
         self.ensure_space(space, catalog);
         let mut spawned = 0;
         for index in 0..count {
@@ -72,6 +73,7 @@ impl NpcRegistry {
         range: f32,
         action: GmNpcAction,
     ) -> usize {
+        self.void_attempt(space);
         let now = Instant::now();
         let ids: Vec<u64> = self
             .npcs
@@ -118,6 +120,7 @@ impl NpcRegistry {
         range: f32,
         (attacker, damage): (i32, i64),
     ) -> usize {
+        self.void_attempt(space);
         let ids: Vec<u64> = self
             .npcs
             .within(space)
@@ -144,6 +147,7 @@ impl NpcRegistry {
     /// Removes every NPC of `space` (`despawnallnpc`); `spawnallnpc` places the zone's spawns
     /// again. Returns how many NPCs were removed.
     pub fn gm_despawn_all(&mut self, online: &Online, space: WorldSpace) -> usize {
+        self.void_attempt(space);
         let ids: Vec<u64> = self.npcs.within(space).map(|npc| npc.game_id).collect();
         for id in &ids {
             if let Some(npc) = self.npcs.remove(id)
@@ -168,6 +172,7 @@ impl NpcRegistry {
 
     /// Places the zone's spawns in `space` again (`spawnallnpc`).
     pub fn gm_spawn_all(&mut self, online: &Online, catalog: &RuntimeCatalog, space: WorldSpace) {
+        self.void_attempt(space);
         self.ensure_space(space, catalog);
         super::events::notify_space(online, space, || WorkEvent::RefreshNpcs);
     }
@@ -175,6 +180,7 @@ impl NpcRegistry {
     /// Sets a dungeon event flag of `space` (`dungeon_flag`); a non-zero value starts the
     /// flag's groups.
     pub fn gm_flag(&mut self, space: WorldSpace, name: &str, value: i32) {
+        self.void_attempt(space);
         self.set_event_flag(space, name, value);
     }
 
@@ -209,6 +215,7 @@ impl NpcRegistry {
         space: WorldSpace,
         origin: [f32; 3],
     ) -> Option<QuestNpc> {
+        self.void_attempt(space);
         let id = self
             .npcs
             .within(space)
@@ -240,6 +247,7 @@ impl NpcRegistry {
         territory: u32,
         spawn: bool,
     ) -> bool {
+        self.void_attempt(space);
         if catalog
             .combat
             .dungeon_events()

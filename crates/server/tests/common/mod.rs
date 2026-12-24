@@ -114,7 +114,7 @@ pub struct HeadlessClient {
     pub recipes: S_ARTISAN_RECIPE_LIST,
     /// Area section item rules, collected aside: the client keeps them as background state.
     pub item_rules: Vec<S_ENABLE_DISABLE_SELLABLE_ITEM_LIST>,
-    /// What the server said about presents for logins, unread.
+    /// What the server said about presents for logins and about rankings, unread.
     pub presents: Vec<Vec<u8>>,
     /// What the character carried when it entered.
     pub abnormalities: Vec<S_ABNORMALITY_BEGIN>,
@@ -308,6 +308,8 @@ impl HeadlessClient {
                     | S_UPDATE_STACK_ATTENDANCE_EVENT_INFO::OPCODE
                     | S_UPDATE_STACK_ATTENDANCE_EVENT_RESET_TIME::OPCODE
                     | S_RETURN_USER::OPCODE
+                    | S_PVE_LEADER_BOARD_INFO::OPCODE
+                    | S_PVP_LEADER_BOARD_INFO::OPCODE
             ) {
                 self.presents.push(frame);
                 continue;

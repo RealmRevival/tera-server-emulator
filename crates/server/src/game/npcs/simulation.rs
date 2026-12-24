@@ -574,6 +574,10 @@ impl NpcRegistry {
         for space in refreshed {
             events::notify_space(&online, space, || crate::online::WorkEvent::RefreshNpcs);
         }
+        self.end_attempts(|space| by_space.contains_key(&space));
+        for (&space, there) in &by_space {
+            self.watch_attempt(space, there.iter().map(|&(player, _)| player), now);
+        }
         self.npcs.settle(|space| by_space.contains_key(&space));
     }
 }

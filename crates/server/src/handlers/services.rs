@@ -47,6 +47,12 @@ pub async fn dispatch(
         | opcode::C_RETURN_USER_GIFT => {
             crate::handlers::rewards::dispatch(db, visit, code, packet).await
         }
+        opcode::C_REQUEST_PVE_RANKING
+        | opcode::C_REQUEST_USER_PVE_RANKING
+        | opcode::C_REQUEST_PVP_RANKING
+        | opcode::C_REQUEST_USER_PVP_RANKING => {
+            crate::handlers::rankings::dispatch(db, visit, code, packet).await
+        }
         opcode::C_REQUEST_ACHIEVEMENT_LIST => {
             Ok(vec![crate::achievements::list(db, &catalog, visit).await?])
         }

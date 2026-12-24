@@ -487,7 +487,11 @@ pub async fn entries_left(db: Database, visit: &Visit) -> io::Result<Vec<Dungeon
 
 /// Clears the run the player is on when [`before_kill`] has found that this kill does: the
 /// character's clears of the dungeon go up, once per run.
-pub async fn on_kill(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
+pub async fn on_kill(
+    db: Database,
+    npcs: &crate::npcs::WorldNpcs,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
     if !std::mem::take(&mut visit.dungeon_run.clears) {
         return Ok(Vec::new());
     }
@@ -499,13 +503,15 @@ pub async fn on_kill(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>
         visit.dungeon_run.copy,
     );
     visit.note_cleared(copy);
-    let clears = with_database(db, move |store| {
+    let clears = with_database(db.clone(), move |store| {
         store
             .record_dungeon_clear(owner, zone, copy)
             .map_err(io::Error::other)
     })
     .await?;
-    system_chat(&format!("Dungeon cleared ({clears} in all)."))
+    let mut frames = system_chat(&format!("Dungeon cleared ({clears} in all)."))?;
+    frames.extend(super::rankings::on_clear(db, npcs, visit, zone).await?);
+    Ok(frames)
 }
 
 /// `C_DUNGEON_CLEAR_COUNT_LIST`: the clears of the named online player for every dungeon with

@@ -2,10 +2,8 @@ request	contract	reason
 C_VIEW_BATTLEFIELD_STORE	-	the shop for the credits of battlegrounds is missing
 C_VIEW_DUNGEONWORK_STORE	-	the points for this shop cannot be earned
 C_ENTER_SCENARIO_DUNGEON	-	the matching window opens no dungeons of the story
-C_REQUEST_PVE_RANKING	-	no rankings are kept
-C_REQUEST_PVP_RANKING	-	no rankings are kept
-C_REQUEST_DUNGEON_RESONANCE_RANKING_LIST	-	no rankings are kept
-C_DUNGEON_RANK_SEASON_LIST	-	no rankings are kept
+C_REQUEST_DUNGEON_RESONANCE_RANKING_LIST	-	resonance dungeons are missing
+C_DUNGEON_RANK_SEASON_LIST	-	the dungeons of festivals keep no points
 C_CREATE_GROUP_DUEL	-	duels between groups are missing
 C_TRADE_BROKER_SUGGEST_DEAL	-	the broker sells only at the price asked
 C_PETITION_CHECK_CREATABLE	-	nobody receives petitions

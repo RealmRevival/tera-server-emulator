@@ -158,6 +158,7 @@ tables! {
     MERCHANT_ITEMS => "services/merchant_items.tsv",
     GUILD_QUESTS => "quest/guild_quests.tsv",
     GUILD_REWARDS => "quest/guild_rewards.tsv",
+    LEADERBOARDS => "services/leaderboards.tsv",
     LOGIN_REWARDS => "services/login_rewards.tsv",
     RETURN_GIFTS => "services/return_gifts.tsv",
     GUILD_JOINING => "services/guild_joining.tsv",

@@ -196,6 +196,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Token shops: use an XX token and a class glyph token, buy twice in a row, and check the titles, the token count and the refusals (too few tokens, full bag). Then the merchants that take tokens (`services/merchant_token_shops.tsv`).
 - [ ] Items that do not stack take one slot each, and stacks end at the client's size; then the same for merging stacks in the bank, and `ItemData@slotLimit`.
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
+- [ ] The leaderboard window: its tabs, a time after a clear, the class and season filters, the own place, and an empty battleground.
 - [ ] The window of accumulated logins at login, its present in the mailbox, another login on the same day, a day that begins at 07:00 UTC while playing, and the page for players who return after 30 days.
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
 - [ ] Copies of dungeons: two parties in the same dungeon who do not meet, "Reset all instances" alone and with the vote of a party, and the way out of a dungeon after leaving the party. Then join a party after paying alone, and look for the plants in 9920 before and after a reset.

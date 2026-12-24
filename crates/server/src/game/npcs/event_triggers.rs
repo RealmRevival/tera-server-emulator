@@ -238,6 +238,9 @@ impl NpcRegistry {
         self.notify_party_death(space, key, party);
         self.note_spent(space, key);
         let layer = self.events.layer(space);
+        if layer.encore.is_none() {
+            self.note_fall(space, key, tokio::time::Instant::now());
+        }
         let reached: Vec<(String, u32)> = self
             .events
             .triggers

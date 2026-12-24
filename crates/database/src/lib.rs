@@ -25,6 +25,7 @@ mod polishing;
 mod production;
 mod proficiency;
 mod quest_progress;
+mod records;
 mod requests;
 mod rewards;
 mod schema;
@@ -78,6 +79,7 @@ pub use quest_progress::{
     CharacterProgression, QuestEffects, QuestEvent, QuestItemChange, QuestItemMode, QuestRecovery,
     QuestRestore, QuestStart, QuestTransition, QuestTravel,
 };
+pub use records::{Board, Ranked};
 pub use requests::{
     PaidItems, ReputationPaid, ReputationPay, RequestCount, RequestPaid, RequestPeriod,
     RequestReport, RequestState,

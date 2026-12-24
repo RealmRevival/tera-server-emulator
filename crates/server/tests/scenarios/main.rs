@@ -89,6 +89,7 @@ mod pledges;
 mod point_shops;
 mod polishing;
 mod quest_world;
+mod rankings;
 mod reactions;
 mod resurrection;
 mod rewards;

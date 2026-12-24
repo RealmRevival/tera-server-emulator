@@ -914,3 +914,127 @@ packet S_RETURN_USER_REWARD_END {
 
 packet C_RETURN_USER_GIFT {
 }
+
+# The leaderboard window. Season, content and class are the filters of a ranking; a class beyond the
+# known ones stands for all.
+struct LeaderBoardReward {
+    int32 Places;
+    int32 Unk1;
+    int32 Unk2;
+}
+
+struct LeaderBoardContent {
+    array<LeaderBoardReward> Rewards;
+    int32 Id;
+    # Its place in the list.
+    int32 Place;
+}
+
+struct LeaderBoardContentId {
+    int32 Id;
+}
+
+struct LeaderBoardPastSeason {
+    array<LeaderBoardContentId> Contents;
+    int32 Season;
+}
+
+# The rankings of the running season and those of past ones. Without contents there is no tab.
+# Dates of 0 are not shown.
+packet S_PVE_LEADER_BOARD_INFO {
+    array<LeaderBoardContent> Contents;
+    array<LeaderBoardPastSeason> Past;
+    int32 Season;
+    int64 Start = 0;
+    int64 End = 0;
+}
+
+packet S_PVP_LEADER_BOARD_INFO {
+    array<LeaderBoardContent> Contents;
+    array<LeaderBoardPastSeason> Past;
+    int32 Season;
+    int64 Start = 0;
+    int64 End = 0;
+}
+
+packet C_REQUEST_PVE_RANKING {
+    int32 Season;
+    int32 Content;
+    int32 Class;
+}
+
+packet C_REQUEST_USER_PVE_RANKING {
+    int32 Season;
+    int32 Content;
+    int32 Class;
+}
+
+packet C_REQUEST_PVP_RANKING {
+    int32 Season;
+    int32 Content;
+    int32 Class;
+}
+
+packet C_REQUEST_USER_PVP_RANKING {
+    int32 Season;
+    int32 Content;
+    int32 Class;
+}
+
+# New and Change give the arrow: a new entry, or the places won or lost.
+struct PveRankingEntry {
+    string Name;
+    bool New = false;
+    bool HasBattleInfo = false;
+    int32 Change = 0;
+    int32 Rank;
+    int32 Grade = 0;
+    int64 TimeMs;
+    int32 Class;
+}
+
+packet S_PVE_RANKING_LIST {
+    array<PveRankingEntry> Places;
+    int32 Season;
+    int32 Content;
+    int32 Class;
+}
+
+# The player's own place; Rank 0 for none.
+packet S_USER_PVE_RANKING {
+    int32 Season;
+    int32 Content;
+    int32 Class;
+    bool New = false;
+    bool HasBattleInfo = false;
+    int32 Change = 0;
+    int32 Rank;
+    int32 Grade = 0;
+    int64 TimeMs;
+}
+
+struct PvpRankingEntry {
+    string Name;
+    bool New = false;
+    int32 Change = 0;
+    int32 Rank;
+    int32 Rating;
+    int32 Class;
+}
+
+packet S_PVP_RANKING_LIST {
+    array<PvpRankingEntry> Places;
+    int32 Season;
+    int32 Content;
+    int32 Class;
+}
+
+packet S_USER_PVP_RANKING {
+    int32 Season;
+    int32 Content;
+    int32 Class;
+    bool New = false;
+    int32 Change = 0;
+    int32 Rank = 0;
+    int32 Rating = 0;
+}
