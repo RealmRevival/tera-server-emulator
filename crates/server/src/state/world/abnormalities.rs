@@ -511,7 +511,9 @@ impl Visit {
                 .encode()
             })
             .transpose()?;
-        let damage = self.damage_guard.limit(damage - absorbed, hp).min(most);
+        let damage = self.damage_guard.limit(damage - absorbed, hp);
+        let damage = player.incoming_stats.survived(damage, hp, player.max_hp);
+        let damage = damage.min(most);
         Ok((damage, frame))
     }
 

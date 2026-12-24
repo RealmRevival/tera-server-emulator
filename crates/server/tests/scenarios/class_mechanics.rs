@@ -1177,3 +1177,58 @@ async fn a_strike_without_power_misses_the_untouchable_and_may_do_nothing() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_valkyrie_takes_its_marks_back_and_passes_them_on() {
+    const RECLAIM: u32 = 190_100;
+    const PLAIN: u32 = 10_100;
+    const GAIN: u32 = 10_155_300;
+    const BACK: u32 = 10_155_280;
+    const ALL_BACK: u32 = 10_155_284;
+    const CARRIES: u32 = 10_155_282;
+    let mut files = valkyrie();
+    let more = format!(
+        r#"[{{"TemplateId":10113,"SkillId":{RECLAIM},"StageDurationsMs":[1000],"Categories":[13019],
+             "SparesEnemies":true,
+             "StartAbnormalities":[{{"DelayMs":0,"AbnormalityId":{GAIN}}}],
+             "SelfAbnormalities":[{{"DelayMs":800,"AbnormalityId":{BACK}}},
+               {{"DelayMs":800,"AbnormalityId":{CARRIES}}},
+               {{"DelayMs":900,"AbnormalityId":{ALL_BACK}}}]}},
+            {{"TemplateId":10113,"SkillId":{PLAIN},"StageDurationsMs":[150],"Categories":[761],
+             "PhysicalFactor":1.0,"MagicalFactor":1.0,"Impacts":[{{"DelayMs":30,"Power":100.0,
+               "TargetingId":1,"TargetingIndex":0,"Areas":[{{"Radius":300.0,"Atk":1.0}}]}}]}},"#
+    );
+    files[0].1 = files[0].1.replacen('[', &more, 1);
+    files[1] = learned(VALKYRIE, &[GLAIVE, CRESCENT, RUNEBURST, RECLAIM, PLAIN]);
+    let held = format!(
+        r#"[{{"Id":{GAIN},"DurationMs":1000,"IsBuff":true,
+             "TooltipValues":[{{"EffectType":172,"Value":1.0}}]}},
+            {{"Id":{BACK},"DurationMs":15000,"IsBuff":true}},
+            {{"Id":{ALL_BACK},"DurationMs":15000,"IsBuff":true}},
+            {{"Id":{CARRIES},"DurationMs":15000,"IsBuff":true,"BySkillCategory":[761],
+             "TooltipValues":[{{"EffectType":172,"Value":0.0}}]}},"#
+    );
+    files[2].1 = files[2].1.replacen('[', &held, 1);
+    let (_temp, mut client, target, server) = before_a_target(VALKYRIE, &files).await;
+    let own = player_game_id(1);
+    assert_eq!(cast(&mut client, GLAIVE, 0).await.marks, [(0, 2, 0)]);
+    // They come back with one more, before the target is dead.
+    let back = cast(&mut client, RECLAIM, 0).await;
+    assert_eq!(back.marks, [(2, 0, 3), (0, 3, 0)]);
+    assert_eq!(back.marked, [target, own]);
+    assert!(back.begun.contains(&BACK) && !back.begun.contains(&ALL_BACK));
+    // The next strike takes them along, though it adds none itself.
+    let passed = cast(&mut client, PLAIN, 0).await;
+    assert_eq!(passed.marks, [(3, 0, 3), (0, 3, 0)]);
+    assert_eq!(passed.marked, [own, target]);
+    // Another such strike has nothing to take along.
+    assert!(cast(&mut client, PLAIN, 0).await.marks.is_empty());
+    // All seven bring more.
+    cast(&mut client, GLAIVE, 0).await;
+    cast(&mut client, GLAIVE, 0).await;
+    let full = cast(&mut client, RECLAIM, 0).await;
+    assert_eq!(full.marks, [(7, 0, 3), (0, 7, 0)]);
+    assert!(full.begun.contains(&ALL_BACK));
+    drop(client);
+    server.await.unwrap();
+}

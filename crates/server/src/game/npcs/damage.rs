@@ -186,7 +186,8 @@ impl NpcRegistry {
         let killed = npc.hp == 0;
         // Ambient spawns are only non-aggressive: like any monster without
         // `isAggressiveMonster`, they fight back once attacked.
-        let engages = !debug_passive(npc.template.key);
+        let engages =
+            !debug_passive(npc.template.key) && !self.unnoticed.contains(&attacker_char_id);
         let prev_aggro = npc.aggro_target;
         let mut cancelled_attack = None;
         if killed {

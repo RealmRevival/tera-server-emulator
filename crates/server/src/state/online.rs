@@ -561,6 +561,8 @@ pub enum WorkEvent {
         zone: i32,
         xyz: [f32; 3],
         heading: i16,
+        /// How long it waits for an answer.
+        timeout: std::time::Duration,
     },
     /// A scripted event of the player's space finished a quest's dungeon-event task.
     QuestTask {
@@ -804,6 +806,12 @@ impl Player {
                     let elapsed = action.elapsed_ms(now);
                     f64::from(window.start) < elapsed && elapsed < f64::from(window.end)
                 })))
+    }
+
+    /// What is left of `damage` to its HP after what keeps it alive.
+    pub fn limit_damage(&self, damage: i64) -> i64 {
+        let damage = self.damage_guard.limit(damage, self.hp);
+        self.incoming_stats.survived(damage, self.hp, self.max_hp)
     }
 
     pub fn template_id(&self) -> u32 {

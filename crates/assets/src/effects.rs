@@ -95,6 +95,13 @@ pub enum AbnormalityEffectType {
     CritChance = 167,
     /// Ends the cooldown of the skills in category `value`, for another skill of a glyph.
     LinkedCooldownReset = 169,
+    /// Runemarks that a strike adds besides its own. With 0 a strike without any still takes
+    /// along those its Valkyrie holds.
+    RunemarkGain = 172,
+    /// Monsters do not notice the holder, and nothing it does draws their hatred.
+    Unnoticed = 216,
+    /// A blow for less than the maximum HP of the holder leaves it one HP.
+    LastStand = 275,
     /// Class resource when it begins.
     StaminaAtOnce = 181,
     /// No recovery of HP (method 1) or MP (method 2).
@@ -276,6 +283,9 @@ impl AbnormalityEffectType {
         Self::HealingGiven,
         Self::CritChance,
         Self::LinkedCooldownReset,
+        Self::RunemarkGain,
+        Self::Unnoticed,
+        Self::LastStand,
         Self::StaminaAtOnce,
         Self::RecoveryBlock,
         Self::Noctenium,
@@ -390,6 +400,9 @@ impl AbnormalityEffectType {
             164 => Some(Self::HealingGiven),
             167 => Some(Self::CritChance),
             169 => Some(Self::LinkedCooldownReset),
+            172 => Some(Self::RunemarkGain),
+            216 => Some(Self::Unnoticed),
+            275 => Some(Self::LastStand),
             181 => Some(Self::StaminaAtOnce),
             202 => Some(Self::RecoveryBlock),
             203 => Some(Self::Noctenium),
@@ -510,6 +523,9 @@ impl AbnormalityEffectType {
             Self::HealingGiven => "HealingGiven",
             Self::CritChance => "CritChance",
             Self::LinkedCooldownReset => "LinkedCooldownReset",
+            Self::RunemarkGain => "RunemarkGain",
+            Self::Unnoticed => "Unnoticed",
+            Self::LastStand => "LastStand",
             Self::StaminaAtOnce => "StaminaAtOnce",
             Self::RecoveryBlock => "RecoveryBlock",
             Self::Noctenium => "Noctenium",

@@ -491,6 +491,14 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - **Open:** frightened players. The server tells their client nothing, so only the abnormality shows.
 - Encrypted scenarios cover three kinds of lost control, a debuff that takes none, and a flight from its first run to its end. Unverified on desktop.
 
+## Skills that save their caster or call the party (2026-12-24)
+
+- **No hatred** (effect 216, **Confirmed**): monsters neither notice nor hate the holder more, whatever it does; a taunt does nothing either. Hatred from before stays. Feign Death, Shrouded Escape, Stone Skin and Divine Prayer end that one: every living monster that hates the caster forgets it, unless its level is above the limit of the skill rank (`combat/skills/aggro_resets.tsv`, 10 to 75). A monster finishes the attack it has begun (emulator choice). Whom a monster sees again afterwards is a matter of its eyes, as before. Not modelled: some monsters see through it (effect 256).
+- **Unbreakable** (effect 275, **Confirmed**, also by its text): a blow that would kill leaves 1 HP, unless it does at least the maximum HP at once. It counts for hits, damage over time and falls (the last one is Inferred).
+- **Summon: Group** (**Confirmed**: 5 seconds before its speed, members on the same map within 300,000 units, 10 seconds to answer by its text): asks every living party member in the same place who is not on a flight. Which other places refuse it is Unknown.
+- **Reclamation** (effect 172, **Confirmed**): the counter goes from the marked enemy to the Valkyrie, with one more, 800 ms after the start. While it holds marks, its next strike takes them along even if that adds none. The buff for all seven marks came 100 ms after the start with any number of them, and now only with seven.
+- Scenarios: two wolves of which one forgets, a blow at 20 HP during and after Unbreakable, a summon that is answered too late and one in time, and marks that go back and forth. Unverified on desktop.
+
 ## Skills aimed at the ground (2026-12-24)
 
 - Bombardment (Gunner) and Divine Wrath (Brawler) are cast in two steps. **Confirmed** in the GF client: the second comes as `C_START_INSTANCE_SKILL` without a target and with one endpoint, the place on the ground. The projectile that this skill leaves lands there at the time of its first targeting; the eleven shells of Bombardment then strike around it one after the other.

@@ -271,6 +271,18 @@ fn apply_cast_abnormalities(
             ));
         }
     }
+    let after =
+        |ms: u32| now_stage + Duration::from_millis(scale_ms(ms as i32, speed).max(0) as u64);
+    if let Some((level, times)) = tera_assets::aggro_reset(cast.template_id, player_skill_id) {
+        let resets = times
+            .iter()
+            .map(|&ms| (action_id, Call::Forget(*level), after(ms)));
+        visit.combat.pending_calls.extend(resets);
+    }
+    if let Some(ms) = tera_assets::party_summon(cast.template_id, player_skill_id) {
+        let summon = (action_id, Call::Party, after(ms));
+        visit.combat.pending_calls.push(summon);
+    }
     if skill_info.is_some_and(|skill| skill.is_held) {
         frames.extend(visit.charging_started(categories)?);
     }

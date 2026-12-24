@@ -308,7 +308,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
   | Priest, Mystic | Plague of Exhaustion and Regression take no buffs off enemies | Which buffs may go |
 - [ ] Weak points in duels, and the Archer passives 16090 to 16093 (Weakness Exploited), which nobody can learn yet.
 - [x] Blocks by the punches of the Brawler, with perfect blocks (Concentrate, Pugilism Mastery).
-- [ ] Reclamation of the Valkyrie.
+- [x] Reclamation of the Valkyrie, skills that end hatred, Unbreakable and Summon: Group.
 - [ ] Item options run headless; confirm the tooltip on desktop. Unidentified gear and the window that chooses options run headless too; confirm on desktop that a right click opens it, or players need "Identify all gear" or `/@identify_items` to wear that gear. Missing: a source of the item later choices cost (94412, "[Event] Special Companion Pass", an event currency), taking back a draw of a reroll token (contract 108, the tokens work headless), the second set (86, 87), merging (96), masterwork, the lines of the 234 items of `RandomEquipmentTemplate`, and passivity types 10 to 12, 14 to 16, 169, 213, 220, 226 and 232.
 - [ ] Binding of gear runs headless; confirm the question and the bar on desktop. Missing: unbinding (contract 75).
 - [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 106 and 169, and crystal fusion (contract 70).

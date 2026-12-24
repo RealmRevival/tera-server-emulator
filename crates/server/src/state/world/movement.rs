@@ -503,6 +503,8 @@ impl Visit {
             return Ok(Vec::new());
         }
         let damage = self.damage_guard.limit(damage, vitals.hp);
+        let stats = self.incoming_stats();
+        let damage = stats.survived(damage, vitals.hp, vitals.max_hp);
         if damage <= 0 {
             return Ok(Vec::new());
         }

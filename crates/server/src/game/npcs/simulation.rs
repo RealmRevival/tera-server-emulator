@@ -94,6 +94,7 @@ impl NpcRegistry {
         let lock = emu_telemetry::scope!("npc.tick.lock_players");
         let mut online = players.lock();
         lock.stop();
+        self.heed_unnoticed(&online);
 
         // 1. Expire old loot drops.
         let drops = emu_telemetry::scope!("npc.tick.drops");

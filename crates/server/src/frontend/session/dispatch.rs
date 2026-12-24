@@ -405,8 +405,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         Vec::new()
                                     }
                                 }
-                                online::WorkEvent::TeleportOffer { from, zone, xyz, heading } => {
-                                    crate::teleports::offer_from_event(active, &from, zone, xyz, heading)?
+                                online::WorkEvent::TeleportOffer { from, zone, xyz, heading, timeout } => {
+                                    crate::teleports::offer_from_event(active, &from, (zone, xyz, heading), timeout)?
                                 }
                                 online::WorkEvent::Inspect { viewer, zoom } => {
                                     crate::handlers::paperdoll::show(&ctx, active, viewer, zoom).await?;

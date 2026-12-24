@@ -33,7 +33,7 @@ pub(super) fn skill_abnormalities(
     let mut primary_times = HashMap::new();
     for targeting in doc.children(targetings)? {
         let timing = fields(doc, Some(targeting))?;
-        if timing.text("type") != "second_hit" {
+        if !matches!(timing.text("type"), "second_hit" | "delayed") {
             primary_times.insert(timing.number("id"), timing.integer("time", 0));
         }
     }
@@ -90,8 +90,10 @@ pub(super) fn skill_abnormalities(
                     continue;
                 }
                 if caster {
+                    let leader = primary_times.get(&timing.number("id")).copied();
+                    let leader = leader.filter(|_| late).unwrap_or(0);
                     out.push(SelfAbnormality {
-                        delay_ms: delay,
+                        delay_ms: delay + scaled(leader),
                         abnormality_id: id as u32,
                         on_hit,
                     });

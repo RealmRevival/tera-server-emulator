@@ -21,6 +21,8 @@ use crate::{
 const POSITION_LIMIT: usize = 15;
 /// How long a teleport offer waits for an answer.
 const OFFER_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the offer of Summon: Group waits, by the text of the skill.
+const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A teleport another player or a GM offered this player.
 pub struct TeleportOffer {
@@ -159,10 +161,11 @@ pub async fn position_list(db: Database, owner: i32) -> io::Result<Vec<u8>> {
 
 /// Offers this player a teleport and asks them (`S_ASK_TELEPORT`).
 pub fn offer(visit: &mut Visit, from: &str, offer: TeleportOffer) -> io::Result<Vec<Vec<u8>>> {
+    let timeout = offer.expires.saturating_duration_since(Instant::now());
     visit.teleport_offer = Some(offer);
     Ok(vec![
         S_ASK_TELEPORT {
-            Timeout: OFFER_TIMEOUT.as_secs() as u32,
+            Timeout: timeout.as_secs() as u32,
             Name: from.to_owned(),
         }
         .encode()?,
@@ -184,18 +187,47 @@ pub fn summon_party(visit: &Visit) -> usize {
                     zone,
                     xyz,
                     heading: visit.heading(),
+                    timeout: OFFER_TIMEOUT,
                 },
             )
         })
         .count()
 }
 
+/// Offers the party members on the map of this player a teleport to it (Summon: Group). Those
+/// elsewhere are not asked.
+pub fn call_party(visit: &Visit) {
+    let (zone, xyz) = visit.location();
+    let id = visit.character().Id;
+    let members = visit.party_member_names();
+    let online = visit.online().lock();
+    let Some(caller) = online.players.get(&id) else {
+        return;
+    };
+    for player in online.players.values() {
+        let asked = player.id != id
+            && player.hp > 0
+            && !player.flying
+            && player.soaring.is_none()
+            && online.same_space(caller, player)
+            && members.contains(&player.name);
+        if asked {
+            let _ = player.work_mailbox.try_send(WorkEvent::TeleportOffer {
+                from: visit.character().Name.clone(),
+                zone,
+                xyz,
+                heading: visit.heading(),
+                timeout: CALL_TIMEOUT,
+            });
+        }
+    }
+}
+
 pub fn offer_from_event(
     visit: &mut Visit,
     from: &str,
-    zone: i32,
-    xyz: [f32; 3],
-    heading: i16,
+    (zone, xyz, heading): (i32, [f32; 3], i16),
+    timeout: Duration,
 ) -> io::Result<Vec<Vec<u8>>> {
     offer(
         visit,
@@ -204,7 +236,7 @@ pub fn offer_from_event(
             zone,
             xyz,
             heading,
-            expires: Instant::now() + OFFER_TIMEOUT,
+            expires: Instant::now() + timeout,
         },
     )
 }

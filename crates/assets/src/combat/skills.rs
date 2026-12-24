@@ -335,6 +335,69 @@ pub fn leaps_to_its_place(template_id: u32, skill_id: u32) -> bool {
         .contains(&key_of(template_id, skill_id))
 }
 
+/// Skills that let monsters forget their caster (`combat/skills/aggro_resets.tsv`): the highest
+/// level of such a monster, and when, from the start of the skill.
+pub fn aggro_reset(template_id: u32, skill_id: u32) -> Option<&'static (i32, Vec<u32>)> {
+    type Resets = HashMap<(i32, u32), (i32, Vec<u32>)>;
+    static TABLE: OnceLock<Resets> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut found = HashMap::new();
+            for row in rows(crate::tables::SKILL_AGGRO_RESETS) {
+                let (class, reset) = (row.get(0), (row.get(1), ids(&row, 2).collect::<Vec<_>>()));
+                found.extend(ids(&row, 3).map(|skill| ((class, skill), reset.clone())));
+            }
+            found
+        })
+        .get(&key_of(template_id, skill_id))
+}
+
+/// When `skill_id` offers the party a teleport to its caster, from its start in milliseconds
+/// (`combat/skills/party_summons.tsv`).
+pub fn party_summon(template_id: u32, skill_id: u32) -> Option<u32> {
+    static TABLE: OnceLock<HashMap<(i32, u32), u32>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut found = HashMap::new();
+            for row in rows(crate::tables::SKILL_PARTY_SUMMONS) {
+                let (class, delay) = (row.get(0), row.get(1));
+                found.extend(ids(&row, 2).map(|skill| ((class, skill), delay)));
+            }
+            found
+        })
+        .get(&key_of(template_id, skill_id))
+        .copied()
+}
+
+/// A skill with which a Valkyrie takes its runemarks back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RunemarkReturn {
+    /// The abnormality of the skill that they come with.
+    pub comes_with: u32,
+    /// Another one of the skill, which only the full number of marks brings.
+    pub full_only: u32,
+}
+
+/// Whether `skill_id` takes runemarks back (`combat/skills/runemark_returns.tsv`).
+pub fn runemark_return(template_id: u32, skill_id: u32) -> Option<RunemarkReturn> {
+    static TABLE: OnceLock<HashMap<(i32, u32), RunemarkReturn>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut found = HashMap::new();
+            for row in rows(crate::tables::SKILL_RUNEMARK_RETURNS) {
+                let class = row.get(0);
+                let back = RunemarkReturn {
+                    comes_with: row.get(1),
+                    full_only: row.get(2),
+                };
+                found.extend(ids(&row, 3).map(|skill| ((class, skill), back)));
+            }
+            found
+        })
+        .get(&key_of(template_id, skill_id))
+        .copied()
+}
+
 /// A projectile that chains whom it strikes and pulls them to itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Capture {

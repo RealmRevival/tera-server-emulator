@@ -356,7 +356,17 @@ impl Visit {
         met: &[Met],
     ) -> io::Result<Vec<Vec<u8>>> {
         let mut frames = Vec::new();
-        if let Some((met, count)) = changed(met, self.marked_enemy()) {
+        // A strike that adds none may still take along those the Valkyrie holds itself.
+        let categories = skill.map_or(&[][..], |skill| &skill.categories);
+        let carried = || {
+            let now = tokio::time::Instant::now();
+            let holds = self.combat.runemarks.on(None, now) > 0;
+            (holds && self.runemark_gains(categories).any(|gain| gain == 0))
+                .then(|| met.iter().find(|met| !met.blocked))
+                .flatten()
+                .map(|met| (met, 0))
+        };
+        if let Some((met, count)) = changed(met, self.marked_enemy()).or_else(carried) {
             let now = tokio::time::Instant::now();
             let outcome = self.combat.runemarks.add(Some(met.target), count, now);
             frames.extend(self.show_marks(&outcome, skill_id)?);
@@ -368,6 +378,23 @@ impl Visit {
             }
         }
         Ok(frames)
+    }
+
+    /// Whether the Valkyrie itself holds as many marks as there are.
+    pub(super) fn holds_all_marks(&self) -> bool {
+        self.combat.runemarks.on(None, tokio::time::Instant::now()) == most()
+    }
+
+    /// Takes the marks back from the enemy that carries them (Reclamation).
+    pub(super) fn take_marks_back(
+        &mut self,
+        categories: &[i32],
+        skill_id: u32,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let gain = self.runemark_gains(categories).sum();
+        let now = tokio::time::Instant::now();
+        let outcome = self.combat.runemarks.add(None, gain, now);
+        self.show_marks(&outcome, skill_id)
     }
 
     /// Marks go when their Valkyrie dies and when a duel ends, whoever carries them.

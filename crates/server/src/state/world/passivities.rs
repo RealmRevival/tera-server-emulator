@@ -347,6 +347,24 @@ impl Visit {
         self.catalog.clone()
     }
 
+    /// What running abnormalities add to the marks of a strike with `categories` (effect 172).
+    pub(crate) fn runemark_gains(&self, categories: &[i32]) -> impl Iterator<Item = i32> {
+        let effect = tera_assets::effects::AbnormalityEffectType::RunemarkGain.id() as u32;
+        let catalog = &self.catalog;
+        let held = self.held_abnormalities().into_iter();
+        let meant = held.filter(|&id| {
+            let asked = catalog.abnormality_categories(id);
+            asked.is_empty() || asked.iter().any(|it| categories.contains(it))
+        });
+        let gains = meant.flat_map(|id| {
+            let values = catalog.abnormality_tooltip_values(id).iter();
+            values
+                .filter(|value| value.effect_type == effect)
+                .map(|value| value.value as i32)
+        });
+        gains.collect::<Vec<_>>().into_iter()
+    }
+
     /// The abnormalities the character carries.
     pub(crate) fn held_abnormalities(&self) -> Vec<u32> {
         self.running_abnormalities().map(|(id, ..)| id).collect()

@@ -207,6 +207,10 @@ pub(crate) struct IncomingStats {
     pub block_damage_reduction: i64,
     /// Abnormalities that scale the block value (effect 113).
     pub block_scales: Vec<BlockScale>,
+    /// Until when monsters do not notice the player (effect 216).
+    pub unnoticed: Vec<tokio::time::Instant>,
+    /// Until when no ordinary blow kills it (effect 275).
+    pub last_stands: Vec<tokio::time::Instant>,
 }
 
 /// Somebody who takes a share of the damage of another player near.
@@ -231,6 +235,24 @@ pub(crate) struct BlockScale {
 }
 
 impl IncomingStats {
+    /// Whether monsters neither notice nor hate the player.
+    pub fn is_unnoticed(&self) -> bool {
+        let now = tokio::time::Instant::now();
+        self.unnoticed.iter().any(|&until| until > now)
+    }
+
+    /// What is left of `damage` when an abnormality keeps the player alive: a blow that would
+    /// kill leaves one of its `hp`, unless it does as much as its `max_hp` at once.
+    pub fn survived(&self, damage: i64, hp: i64, max_hp: i64) -> i64 {
+        let now = tokio::time::Instant::now();
+        let stands = || self.last_stands.iter().any(|&until| until > now);
+        if hp > 0 && (hp..max_hp).contains(&damage) && stands() {
+            hp - 1
+        } else {
+            damage
+        }
+    }
+
     /// Whether the player can regain no HP, and no MP.
     pub fn recovery_blocked(&self) -> (bool, bool) {
         let now = tokio::time::Instant::now();
@@ -387,6 +409,21 @@ mod tests {
         // Stacked reductions never turn the value negative.
         stats.block_scales = vec![scale(1, -1.4, &[])];
         assert_eq!(stats.block_value(&[]), 0.0);
+    }
+
+    #[tokio::test]
+    async fn no_blow_below_the_maximum_kills_the_unbreakable() {
+        let now = tokio::time::Instant::now();
+        let mut stats = IncomingStats::default();
+        assert_eq!(stats.survived(500, 100, 1_000), 500);
+        stats.last_stands = vec![now + Duration::from_secs(8)];
+        assert_eq!(stats.survived(500, 100, 1_000), 99);
+        assert_eq!(stats.survived(500, 1, 1_000), 0);
+        // It does not lessen what it survives anyway, and gives way to one great blow.
+        assert_eq!(stats.survived(99, 100, 1_000), 99);
+        assert_eq!(stats.survived(1_000, 100, 1_000), 1_000);
+        stats.last_stands = vec![now];
+        assert_eq!(stats.survived(500, 100, 1_000), 500);
     }
 
     /// A full set: weapon, body, hands and feet with `enchant`, belt and brooch, and the ring,

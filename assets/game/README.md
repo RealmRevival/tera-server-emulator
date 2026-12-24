@@ -74,6 +74,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/cooldown_on_hit.tsv` | Skills whose cooldown starts with the first landed hit |
 | `combat/skills/vanishing_projectiles.tsv` | Projectiles lying in the world that burst once and disappear when a target sets them off |
 | `combat/skills/target_conditions.tsv` | What a targeting of a player skill asks of whom it strikes: an abnormality of one of `kinds`, none of `not_kinds`, or (`struck`) an earlier strike of the same cast. GF does not ship it |
+| `combat/skills/aggro_resets.tsv` | Skills that let every monster up to `level_limit` forget their caster, `delays_ms` after their start. GF does not ship it |
+| `combat/skills/party_summons.tsv` | Skills that offer the party a teleport to their caster, and when |
+| `combat/skills/runemark_returns.tsv` | Skills that take runemarks back: with which of their abnormalities the marks come, and which one only comes with all seven |
 | `combat/skills/aiming.tsv` | Skills that only let their caster aim: it needs their price, and the skill that follows takes it |
 | `combat/skills/leaps.tsv` | Skills that carry their caster in their first stage to the place it has picked (`MoveToDest`) |
 | `combat/skills/captures.tsv` | Projectiles that chain whom they strike, pull them after `pull_ms` and leave them `ahead` units before themselves |

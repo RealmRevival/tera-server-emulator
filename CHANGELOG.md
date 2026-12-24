@@ -139,6 +139,10 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - In dungeons without a price and a daily limit, a boss killed too early comes back for the quest that asks for it.
 - Monsters follow equally far wherever a fight begins, and go back to that place. Before, those on patrol gave up early when they were struck far from their post.
 - Monsters and bosses speak in a fight: 1,361 kinds announce attacks in a balloon over their head.
+- Feign Death, Shrouded Escape, Stone Skin and Divine Prayer make monsters forget you, and the first three keep you unnoticed.
+- Unbreakable of the Berserker keeps you at 1 HP, unless one blow does more than your maximum HP.
+- Summon: Group of the Priest and the Mystic offers party members on the same map a teleport.
+- Reclamation of the Valkyrie takes the Runemarks back from a living enemy, and the next strike passes them on.
 
 ## [0.6.0-alpha] - 2026-12-23
 

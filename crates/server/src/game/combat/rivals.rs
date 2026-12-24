@@ -480,7 +480,7 @@ pub(super) fn strike(
     // Such a hit still lands and drains shields.
     let unharmed = damage > 0 && immunity.blocks_hit_damage();
     let damage = if unharmed { 0 } else { damage - absorbed };
-    let damage = target.damage_guard.limit(damage, before);
+    let damage = target.limit_damage(damage);
     // A duel never kills: the beaten player keeps one HP. A battleground does.
     let beaten = damage >= before;
     let killed = beaten && target.side.is_some();
@@ -761,7 +761,7 @@ fn recoil(
         return Ok(Vec::new());
     }
     let before = player.hp;
-    let damage = player.damage_guard.limit(damage, before);
+    let damage = player.limit_damage(damage);
     if damage <= 0 {
         return Ok(Vec::new());
     }
