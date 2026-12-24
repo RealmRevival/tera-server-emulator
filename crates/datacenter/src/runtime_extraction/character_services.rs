@@ -9,9 +9,9 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    AbilityTransfer, CareSlot, CompanionAbility, CompanionFood, CompanionTemplate, Companions,
-    Decomposition, Document, Element, EpSystem, FixedOutput, PolishingEffect, PolishingScroll,
-    QuestNpc, SkillPolishing, cache::QuestItemAmount, export::write_json,
+    AbilityTransfer, CardSystem, CareSlot, CompanionAbility, CompanionFood, CompanionTemplate,
+    Companions, Decomposition, Document, Element, EpSystem, FixedOutput, PolishingEffect,
+    PolishingScroll, QuestNpc, SkillPolishing, cache::QuestItemAmount, export::write_json,
 };
 
 use super::{Attributes, class_index, fields, first_child, gear::GearTables, rows, sheets};
@@ -25,7 +25,10 @@ pub(crate) fn write(
     let gear = GearTables::read(doc)?;
     let polishing = skill_polishing(doc)?;
     let ep = super::ep::ep_system(doc)?;
-    let (crests, passivities) = crests_and_passivities(doc, &gear, &polishing, &ep)?;
+    let cards = super::cards::card_system(doc)?;
+    let (crests, passivities) = crests_and_passivities(doc, &gear, &polishing, &ep, &cards)?;
+    write_json(&directory.join("cards.json"), &cards)?;
+    counts.insert("cards", cards.cards.len());
     write_json(&directory.join("ep.json"), &ep)?;
     counts.insert("ep", ep.perks.len());
     write_json(&directory.join("crest_max_points.json"), &crest_costs)?;
@@ -122,6 +125,9 @@ struct Passivity {
     /// `mobSize`: the creatures the passivity is limited to, when not `all`.
     #[serde(skip_serializing_if = "Option::is_none")]
     mob_size: Option<crate::PassiveTarget>,
+    /// `targetSpeciesId`: works against this kind of creature alone.
+    #[serde(skip_serializing_if = "is_zero_i32")]
+    species: i32,
     /// `needHaveAbnormalId`: works only while its owner carries this abnormality.
     #[serde(skip_serializing_if = "Option::is_none")]
     needed_abnormality: Option<u32>,
@@ -184,6 +190,7 @@ fn crests_and_passivities(
     gear: &GearTables,
     polishing: &[SkillPolishing],
     ep: &EpSystem,
+    cards: &CardSystem,
 ) -> io::Result<(Vec<Crest>, Vec<Passivity>)> {
     let mut crests = BTreeMap::new();
     let mut referenced: HashSet<_> = super::skills(doc)?
@@ -204,6 +211,16 @@ fn crests_and_passivities(
                 .flat_map(|perk| &perk.levels)
                 .flat_map(|level| level.effects.iter().map(|effect| effect.passivity)),
         )
+        .chain(
+            cards
+                .cards
+                .iter()
+                .flat_map(|card| card.passivities.iter().copied()),
+        )
+        .chain(cards.sets.iter().flat_map(|set| {
+            let bonuses = set.bonuses.iter().map(|bonus| bonus.1);
+            set.passivities.iter().copied().chain(bonuses)
+        }))
         .chain(tera_assets::etching_effects())
         .chain(
             guild_perks(doc)?
@@ -279,6 +296,7 @@ fn crests_and_passivities(
                     condition: row.integer("condition", 0),
                     condition_value: row.precise("conditionValue"),
                     mob_size: crate::PassiveTarget::parse(row.text("mobSize")),
+                    species: row.integer("targetSpeciesId", 0),
                     needed_abnormality: u32::try_from(row.integer("needHaveAbnormalId", 0))
                         .ok()
                         .filter(|&id| id > 0),

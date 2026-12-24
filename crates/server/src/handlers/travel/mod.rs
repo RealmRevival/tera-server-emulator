@@ -221,6 +221,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         polishing,
         ep,
         ep_reset,
+        fusion,
         travel: _,
         pegasus_map: _,
         merchant: _,
@@ -256,6 +257,10 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         (
             crate::handlers::ep::RESET_CONTRACT,
             ep_reset.map(|open| open.id),
+        ),
+        (
+            crate::handlers::cards::fusion::CONTRACT,
+            fusion.map(|open| open.id),
         ),
     ] {
         if let Some(id) = open {

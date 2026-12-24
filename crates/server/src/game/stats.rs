@@ -2,7 +2,7 @@
 
 use std::io;
 
-use tera_database::{Container, EpState, Item, PolishingState, Store};
+use tera_database::{CardState, Container, EpState, Item, PolishingState, Store};
 use tera_datacenter::{EquipmentCombatStats, RuntimeCatalog, WornItem};
 
 use crate::{
@@ -31,6 +31,9 @@ pub(crate) struct Inputs {
     pub guild_passives: Vec<i32>,
     /// The tabs of its bank.
     pub guild_bank_tabs: u32,
+    pub cards: CardState,
+    /// Passivities of the cards in the preset in use and of the chosen sets.
+    pub card_passives: Vec<i32>,
 }
 
 impl Inputs {
@@ -60,9 +63,14 @@ impl Inputs {
             .filter(|perk| !perk.active)
             .map(|perk| perk.id)
             .collect();
+        let cards = store.cards(owner).map_err(io::Error::other)?;
         Ok(Self {
             guild_passives,
             guild_bank_tabs: catalog.guild_effect(tera_datacenter::GuildEffect::BankTabs, &perks),
+            card_passives: catalog
+                .cards
+                .passivities(&cards.copies, cards.worn(), &cards.sets),
+            cards,
             polishing,
             polishing_passives,
             ep_passives: catalog.ep().passivities(ep.perks()),

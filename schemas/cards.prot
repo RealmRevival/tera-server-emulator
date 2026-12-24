@@ -1,0 +1,222 @@
+# Cards and their collection book (GF 115.02).
+
+struct OwnedCard {
+    int32 Id;
+    # Registered fragments.
+    int32 Copies;
+}
+
+struct WornCard {
+    int32 Id;
+}
+
+struct CardPreset {
+    array<WornCard> Cards;
+    int32 Index;
+}
+
+struct TakenBookReward {
+    int32 Id;
+}
+
+# The book of the player, or of the one the player asked about.
+packet S_CARD_DATA {
+    array<OwnedCard> Cards;
+    array<CardPreset> Presets;
+    array<TakenBookReward> Rewards;
+    string Name;
+    uint64 GameId;
+    int32 ServerId = 2800;
+    int32 PresetCount;
+    int32 Preset;
+    int32 Level;
+    int32 Points;
+}
+
+packet S_REGISTER_CARD {
+    int32 Id;
+    int32 Copies;
+    int32 Points;
+}
+
+packet S_CARD_COLLECTION_BOOK_LEVEL_UP {
+    int32 Level;
+}
+
+packet C_MOUNT_CARD {
+    stamp Stamp;
+    int32 Preset;
+    int32 Card;
+}
+
+packet S_MOUNT_CARD {
+    int32 Preset;
+    int32 Card;
+}
+
+packet C_UNMOUNT_CARD {
+    int32 Preset;
+    int32 Card;
+}
+
+packet S_UNMOUNT_CARD {
+    int32 Preset;
+    int32 Card;
+}
+
+packet C_CHANGE_CARD_PRESET {
+    int32 Preset;
+}
+
+packet S_CHANGE_CARD_PRESET {
+    int32 Preset;
+}
+
+packet S_INCREASE_CARD_PRESET {
+    int32 PresetCount;
+}
+
+# The rank is not read.
+struct ChosenCardSet {
+    int32 Id;
+    int32 Rank;
+}
+
+packet S_ACTIVATE_CARD_COMBINE_LIST_DATA {
+    array<ChosenCardSet> Sets;
+}
+
+packet C_ACTIVATE_CARD_COMBINE_LIST {
+    int32 Id;
+}
+
+packet S_ACTIVATE_CARD_COMBINE_LIST {
+    int32 Id;
+}
+
+packet C_DEACTIVATE_CARD_COMBINE_LIST {
+    int32 Id;
+}
+
+packet S_DEACTIVATE_CARD_COMBINE_LIST {
+    int32 Id;
+}
+
+# The book is one the client knows by a number of its own; the reply repeats it.
+packet C_RECEIVE_COLLECTION_BOOK_REWARD {
+    stamp Stamp;
+    int32 Book;
+    int32 Id;
+}
+
+packet S_RECEIVE_COLLECTION_BOOK_REWARD {
+    int32 Book;
+    int32 Id;
+}
+
+packet C_REQUEST_OTHERS_CARD_DATA {
+    string Name;
+    int32 ServerId;
+}
+
+packet C_REQUEST_OTHERS_CARD_DATA_WITH_GAMEID {
+    uint64 GameId;
+}
+
+packet C_REQUEST_OTHERS_ACTIVATE_CARD_COMBINE_LIST_DATA_WITH_GAMEID {
+    uint64 GameId;
+}
+
+# Fusion, contract 103. Mode 0 is none, 1 random, 2 many fragments of one card, 3 the season.
+packet C_RQ_CHANGE_CARD_COMPOSE_CONTRACT_MODE {
+    int32 Requester;
+    int32 ContractId;
+    int32 Mode;
+}
+
+packet S_RP_CHANGE_CARD_COMPOSE_CONTRACT_MODE {
+    int32 Requester;
+    int32 ContractId;
+    int32 Mode;
+}
+
+packet C_RQ_ADD_ITEM_TO_CARD_COMPOSE_CONTRACT {
+    int32 Requester;
+    int32 ContractId;
+    int32 Mode;
+    uint32 ItemId;
+    int32 Slot;
+    int32 Amount;
+    uint64 DbId;
+}
+
+# Anything but 0 is a refusal, which the client ignores.
+packet S_RP_ADD_ITEM_TO_CARD_COMPOSE_CONTRACT {
+    int32 Requester;
+    int32 ContractId;
+    int32 Mode;
+    uint32 ItemId;
+    int32 Slot;
+    int32 Amount;
+    uint64 DbId;
+    int32 Error = 0;
+}
+
+packet C_RQ_DEL_ITEM_FROM_CARD_COMPOSE_CONTRACT {
+    int32 Requester;
+    int32 ContractId;
+    int32 Mode;
+    uint32 ItemId;
+    int32 Amount;
+    uint64 DbId;
+}
+
+packet S_RP_DEL_ITEM_FROM_CARD_COMPOSE_CONTRACT {
+    int32 Requester;
+    int32 ContractId;
+    int32 Mode;
+    uint32 ItemId;
+    int32 Amount;
+    uint64 DbId;
+    int32 Error = 0;
+}
+
+packet C_RQ_EXECUTE_CARD_COMPOSE_CONTRACT {
+    int32 Requester;
+    int32 ContractId;
+    int32 Mode;
+}
+
+# Anything but 0 empties the window.
+packet S_RP_EXECUTE_CARD_COMPOSE_CONTRACT {
+    int32 Requester;
+    int32 ContractId;
+    int32 Mode;
+    int32 Finished;
+}
+
+packet S_CARD_COMPOSE_REWARDS {
+    int32 Unk4 = 0;
+    bool Success;
+    uint32 ItemId;
+    int32 Amount;
+    int32 Unk17 = 0;
+    bool Jackpot;
+}
+
+# Until is a Unix time.
+packet S_CARD_COMPOSE_SEASON_INFO {
+    int32 Season;
+    int64 Until;
+}
+
+packet S_CARD_COMPOSE_MILEAGE_POINTS {
+    int32 Points;
+}
+
+packet S_RP_RECEIVE_CARD_COMPOSE_MILEAGE_POINTS_REWARD {
+    int32 Error = 0;
+    int32 Unk8 = 0;
+    int32 Unk12 = 0;
+    int32 Points;
+}

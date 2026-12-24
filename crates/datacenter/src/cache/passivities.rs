@@ -46,6 +46,9 @@ pub(crate) struct Passivity {
     pub(crate) condition_value: f64,
     #[serde(default)]
     pub(crate) mob_size: Option<crate::PassiveTarget>,
+    /// It works against this kind of creature alone; 0 for any.
+    #[serde(default)]
+    pub(crate) species: i32,
     #[serde(default)]
     pub(crate) needed_abnormality: Option<u32>,
     #[serde(default)]
@@ -112,7 +115,8 @@ pub struct ConditionalPassive {
     /// `103` reactions taken, `153` reactions caused, `154` landing of own abnormalities, `105`
     /// chance to be struck critically, `111` damage of critical hits taken, `102` damage taken, `152` damage dealt, `161` skill power, `155` critical chance, `179`
     /// critical chance against airborne targets, `167` critical power, `113` PvP defence, `176`
-    /// PvP attack, `181` attack of EP perks.
+    /// PvP attack, `181` attack of EP perks. Against one species: `1101` and `1102` physical and
+    /// magical attack, `1005` and `1006` such critical power, `116` and `117` such defence.
     pub kind: u16,
     /// `2` adds the value, `3` is a share (`value − 1`).
     pub method: u8,
@@ -120,6 +124,8 @@ pub struct ConditionalPassive {
     pub condition: i32,
     pub condition_value: f64,
     pub mob_size: Option<crate::PassiveTarget>,
+    /// The species it is limited to (`NpcTemplate::species`), 0 for none.
+    pub species: i32,
     /// The skill category the effect is limited to, when any (`9999` and `0` mean any).
     pub skill_category: Option<i32>,
     /// A second one the skill has to have as well.
@@ -355,6 +361,7 @@ impl RuntimeCatalog {
             _ => false,
         };
         (condition_ok
+            && effect.species == 0
             && effect.skill_category.is_none()
             && (1..=3).contains(&effect.method)
             && effect.value.is_finite())
@@ -419,6 +426,7 @@ impl RuntimeCatalog {
         let valid = match effect.r#type {
             102 | 152 | 178 => effect.method == 3,
             111 | 113 | 167 | 176 | 181 => effect.method == 2,
+            116 | 117 | 1005 | 1006 | 1101 | 1102 => effect.method == 2 && effect.species > 0,
             103 | 105 | 153 | 154 | 155 | 161 | 179 => matches!(effect.method, 2 | 3),
             _ => false,
         };
@@ -431,6 +439,7 @@ impl RuntimeCatalog {
                 condition: effect.condition,
                 condition_value: effect.condition_value,
                 mob_size: effect.mob_size,
+                species: effect.species,
                 skill_category: effect.skill_category.filter(|&c| c != 9999),
                 also_category: effect.also_category,
                 prob: effect.prob,
@@ -1015,15 +1024,28 @@ impl RuntimeCatalog {
         faster.map(|effect| 1.0 - effect.value).sum()
     }
 
-    /// Multiplier of the time that work of `profession` takes (204): `1 + Σ (value − 1)`.
+    /// Multiplier that passivities of `kind` give something outside of fights: `1 + Σ (value − 1)`.
+    pub fn passive_share(
+        &self,
+        passivities: &[i32],
+        kind: tera_assets::effects::PassivityEffectType,
+    ) -> f64 {
+        self.summed_shares(kind.id(), Some(0), passivities, &[])
+    }
+
+    /// Multiplier of the time that work of `profession` takes (204): `1 + Σ (value − 1)`. Talents
+    /// of a race name a profession, cards none.
     pub fn passive_crafting_time(&self, passivities: &[i32], profession: i32) -> f64 {
         let kind = tera_assets::effects::PassivityEffectType::CraftingTime.id();
         let known = passivities.iter().filter_map(|id| self.passivities.get(id));
         let faster = known.filter(|effect| {
             effect.r#type == kind
                 && effect.method == 3
-                && effect.condition == 1
-                && effect.condition_value as i32 == profession
+                && match effect.condition {
+                    0 => true,
+                    1 => effect.condition_value as i32 == profession,
+                    _ => false,
+                }
         });
         let sum: f64 = faster.map(|effect| effect.value - 1.0).sum();
         (1.0 + sum).max(0.0)
@@ -1231,6 +1253,64 @@ impl RuntimeCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cards_add_to_what_shortens_work() {
+        use tera_assets::effects::PassivityEffectType as Effect;
+        let mut catalog = RuntimeCatalog::default();
+        // The talent of humans for processing, a card for all professions, two for plants and
+        // ore, and two for fishing.
+        for (id, kind, value, condition, of) in [
+            (1, 204, 0.9, 1, 22.0),
+            (2, 204, 0.97, 0, 0.0),
+            (3, 65, 0.954, 42, 1.0),
+            (4, 65, 0.928, 42, 2.0),
+            (5, 258, 0.95, 0, 0.0),
+            (6, 258, 0.97, 0, 0.0),
+        ] {
+            let mut effect = passive(id, kind, 3, value, condition, None);
+            effect.condition_value = of;
+            catalog.passivities.insert(id, effect);
+        }
+        let all = [1, 2, 3, 4, 5, 6];
+        for (made, wanted) in [
+            (catalog.passive_crafting_time(&all, 22), 0.87),
+            (catalog.passive_crafting_time(&all, 5), 0.97),
+            (catalog.passive_gathering_share(&all, Some(1)), 0.046),
+            (catalog.passive_gathering_share(&all, Some(2)), 0.072),
+            (catalog.passive_share(&all, Effect::BiteTime), 0.92),
+            (catalog.passive_share(&all, Effect::PolishingExpGain), 1.0),
+        ] {
+            assert!((made - wanted).abs() < 1e-6, "{made} is not {wanted}");
+        }
+    }
+
+    /// A bonus against one species is no stat of its own, which would count against everybody.
+    #[test]
+    fn bonuses_against_a_species_stay_out_of_the_stats() {
+        let mut catalog = RuntimeCatalog::default();
+        for (id, kind, condition, species) in [
+            (1, 1005, 0, 8),
+            (2, 1005, 0, 0),
+            (3, 1101, 25, 8),
+            (4, 1101, 25, 0),
+        ] {
+            let effect = Passivity {
+                id,
+                r#type: kind,
+                method: 2,
+                value: 0.5,
+                condition,
+                species,
+                ..Default::default()
+            };
+            catalog.passivities.insert(id, effect);
+        }
+        let stats = [1, 2, 3, 4].map(|id| catalog.passive_stat_effect(id, 60).is_some());
+        assert_eq!(stats, [false, true, false, false]);
+        let against = [1, 2, 3, 4].map(|id| catalog.conditional_passive(id).map(|it| it.species));
+        assert_eq!(against, [Some(8), None, Some(8), None]);
+    }
 
     fn passive(
         id: i32,

@@ -266,12 +266,13 @@ impl Visit {
         }
     }
 
-    /// After a change of the perks, which had the passivities `before`: ends what those that are
-    /// gone have brought the character, and nothing it still has brings. It may have no end of its
+    /// After a change of the perks or cards, which had the passivities `before`: ends what those
+    /// that are gone have brought the character, and nothing it still has brings. It may have no end of its
     /// own.
     pub(crate) fn end_what_perks_brought(&mut self, before: &[i32]) -> io::Result<Vec<Vec<u8>>> {
-        let now = self.ep_passives();
-        let gone = before.iter().filter(|id| !now.contains(id));
+        let (perks, cards) = (self.ep_passives(), self.card_passives());
+        let stays = |id: &&i32| perks.contains(id) || cards.contains(id);
+        let gone = before.iter().filter(|id| !stays(id));
         let gone: Vec<i32> = gone.copied().collect();
         if gone.is_empty() {
             return Ok(Vec::new());

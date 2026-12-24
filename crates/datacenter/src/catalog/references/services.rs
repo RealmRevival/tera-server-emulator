@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 28, manifest.service_tables.len())?;
+    count("service tables", 29, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("inventory_expansion", "inventory_expansion.json", "Id"),
         ("flight_paths", "flight_paths.json", "Id"),
@@ -298,6 +298,37 @@ pub(super) fn check(
             }
         }
     }
+    let cards = service(directory, manifest, "cards", "cards.json")?;
+    let system: crate::CardSystem = read_json(directory, cards.name)?;
+    cards.count(system.cards.len())?;
+    let mut keys = Keys::new();
+    let mut categories = std::collections::BTreeSet::new();
+    for card in &system.cards {
+        cards.unique(&mut keys, id(card.id))?;
+        categories.insert(card.category);
+        for &passivity in &card.passivities {
+            granted(cards.name, id(card.id), "Passivities", passivity);
+        }
+    }
+    for set in &system.sets {
+        let bonuses = set.bonuses.iter().map(|bonus| bonus.1);
+        for passivity in set.passivities.iter().copied().chain(bonuses) {
+            granted(cards.name, id(set.id), "Sets", passivity);
+        }
+        if let Some(missing) = set.categories.iter().find(|it| !categories.contains(it)) {
+            let problem = format!("card set {} names unknown cards {missing}", set.id);
+            return Err(io::Error::new(io::ErrorKind::InvalidData, problem));
+        }
+    }
+    let rewards = system.rewards.iter().map(|reward| (reward.id, reward.item));
+    let gifts = rewards.chain([(0, system.mileage.item)]);
+    let superior = system.cards.iter().map(|card| (card.id, card.superior));
+    let made = system.fusions.iter().flat_map(|fusion| {
+        let seasons = fusion.seasons.iter().flat_map(|season| &season.success);
+        let goods = fusion.failure.iter().chain(&fusion.success).chain(seasons);
+        goods.map(|&item| (fusion.id, item))
+    });
+    let card_items: Vec<_> = gifts.chain(superior).chain(made).collect();
     let polishings = service(
         directory,
         manifest,
@@ -316,6 +347,13 @@ pub(super) fn check(
             materials.extend(effect.items.iter().map(|item| (key, item.item_id)));
         }
         materials.extend(row.scrolls.iter().map(|scroll| (key, scroll.item_id)));
+    }
+    for (key, item) in card_items.into_iter().filter(|named| named.1 > 0) {
+        reference(
+            findings,
+            (cards.name, id(key), "Items"),
+            ("item index", id(item), &index.items),
+        );
     }
     for (key, item) in materials {
         reference(

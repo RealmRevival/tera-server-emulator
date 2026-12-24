@@ -10,6 +10,7 @@ use crate::{Document, Element, Value, cache::SkillGrant};
 mod abnormalities;
 mod adventure_coins;
 mod boxes;
+mod cards;
 pub(crate) mod character_services;
 pub(crate) mod combat_skills;
 mod companion_growth;

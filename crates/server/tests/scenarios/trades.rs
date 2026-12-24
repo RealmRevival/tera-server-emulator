@@ -139,7 +139,7 @@ impl Market {
     }
 }
 
-fn ask(name: &str) -> C_REQUEST_CONTRACT {
+pub(super) fn ask(name: &str) -> C_REQUEST_CONTRACT {
     C_REQUEST_CONTRACT {
         Name: name.into(),
         Type: TRADE,

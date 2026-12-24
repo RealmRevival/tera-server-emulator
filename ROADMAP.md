@@ -66,6 +66,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Adventure coins on desktop: lobby, profile, a run, and the window for too few. The higher maximum of accounts with a benefit.
 - [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
 - [ ] The 16 glyphs that do nothing yet (`docs/STATUS.md`): overcharge damage, thralls and totems, the HP of held charges, a perfect evasion.
+- [ ] Cards on desktop: the book, a preset, a set, a reward, all three kinds of fusion and the mileage shop. Then what cards do to flying and to the speed of mounts, and fragments of about forty monsters and dungeons whose chances are unknown (`docs/STATUS.md`).
 - [ ] Glyphs on desktop: the window, sets, a glyph item, the notice after a level.
 - [ ] Enhancement points on desktop: the window, a page, a reset item, the bar after a kill. Then the 12 effects of perks that do nothing yet, and auras that thralls carry (`docs/STATUS.md`).
 - [ ] Mystery merchants: a stock that changes, and limits per account.
@@ -73,7 +74,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Gathering on desktop: the nodes in the world, the bar, the points, two players at one node. Then proficiency, the buff after a pick, kits, and items that restore points.
 - [ ] Crafting on desktop: a design, a series, an additive, walking away. Then the proficiency tests for grades 1 and 2 (they need fishing for two professions) and extraction.
 - [ ] Boxes on desktop: the window with one and with several boxes, a full bag, a box without a window. Boxes without known chances (21 of quests, two others) and boxes with a choice stay shut; rare finds are not announced yet.
-- [ ] What nothing can use yet and shops hold back: cards, dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
+- [ ] What nothing can use yet and shops hold back: dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
 - [x] Champions' Skyring (37, 38), the frame for all battlegrounds of rounds.
 - [ ] Battlegrounds on desktop: prompt, doors, clock, scoreboard, result, and what the dead see.
@@ -81,7 +82,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Fishing on desktop: the bait switch, the charge and where the bait lands, both ways to catch a fish, a second player who watches. Then the mission "Let's Go Fishing" at level 68.
 - [ ] The [Fishing] quests from 61902 on: they want dishes, so they wait for crafting. Besides, 61903 has a step without a known way on.
 - [x] Quests that begin at once, whether or not they have a giver.
-- [ ] The tasks that keep 6370, 50540, 61903, 210601 and 320501 from beginning by themselves; 61903 comes first, since eleven fishing quests wait behind it.
+- [ ] The tasks that keep 50540, 61903, 210601 and 320501 from beginning by themselves; 61903 comes first, since eleven fishing quests wait behind it.
 - [ ] The rest of companions, and the rest of guilds.
 
 ### 6. Effects that still do nothing
@@ -101,7 +102,7 @@ Ranked by what players would notice, with who carries them ([registry](docs/COMB
 - [ ] Something for each hit (161): Mangle of the Warrior and two items.
 - [ ] Mechanics of bosses: 271, 295, 311 and airborne players (274), 5 to 15 debuffs each.
 - [ ] Shove immunity (287, 55 buffs) and the equipment lock (338, 51 buffs): both only take something away, and hardly anybody would miss it.
-- [ ] Cards (passivities 116, 117, 1101, 1102) wait for the card system; two options of skill polishing need 83 and 260.
+- [ ] Two options of skill polishing need 83 and 260.
 - [x] Nothing to do for the server: 190, 244, 330 and 331 only change what the client shows (**Inferred**: no rule for them is known). For the size and shape of characters (192, 193), inner armour (265, 266) and wings (297) that is not looked into yet.
 
 ## Release and sessions
@@ -313,7 +314,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Rest of the monster AI: the message with their answer to runners, the counter of monsters after a block of their own (414:8000), works of several monsters together, and a way home that counts from where the fight began.
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
-- [ ] Value 7 of the knockdown triggers (208) and the trigger 107 (hits taken). Passivities of cards.
+- [ ] Value 7 of the knockdown triggers (208) and the trigger 107 (hits taken).
 - [ ] Validate damage formulas, rounding, per-NPC critical stats, effect stacking and further glyph and abnormality types against GF evidence. [Hardcoded value audit](docs/GENERALIZATION.md#hardcoded-value-audit-2026-12-03)
 
 ## Quests and world content

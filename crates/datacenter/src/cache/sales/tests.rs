@@ -657,3 +657,54 @@ fn one_player_makes_no_money_with_what_bosses_drop() {
         assert!(evening < 100.0, "{dungeon}: {evening}");
     }
 }
+
+/// Fragments sell for next to nothing, so whatever a fusion gives is worth less than its price.
+#[test]
+#[ignore = "reads the runtime catalog of the client"]
+fn cards_make_no_money() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let catalog = RuntimeCatalog::load(&path).unwrap();
+    let pays = |item: u32| catalog.merchant_pays(item, None).unwrap_or(0);
+    let system = &catalog.cards;
+    let bar = system.mileage;
+    let tokens: i64 = tera_assets::token_offers(bar.item)
+        .map(|(item, price)| i64::from(bar.amount) / i64::from(price) * pays(item))
+        .max()
+        .unwrap();
+    assert_eq!(pays(bar.item), 0);
+    for fusion in &system.fusions {
+        let odds = tera_assets::card_odds(fusion.id).expect("every fusion has odds");
+        let seasons = fusion.seasons.iter();
+        let seasonal = seasons.flat_map(|season| season.success.iter().chain(&season.favoured));
+        let goods = fusion.failure.iter().chain(&fusion.success).chain(seasonal);
+        let same = system.cards.iter().map(|card| &card.superior);
+        let best = goods.chain(same).map(|&item| pays(item)).max().unwrap();
+        let most = best * i64::from(odds.amount.max(odds.jackpot_amount));
+        // A failure is worth its share of the bar as well.
+        let points = i64::from(fusion.mileage) * i64::from(fusion.kinds * fusion.each);
+        let most = most + tokens * points / i64::from(bar.full);
+        println!(
+            "{}: costs {}, gives at most {most}",
+            fusion.id, fusion.money
+        );
+        assert!(most * 10 < fusion.money, "{}: {most}", fusion.id);
+        assert!((0.0..=1.0).contains(&odds.chance));
+        assert!(fusion.kinds * fusion.each > odds.amount.max(odds.jackpot_amount) / 2);
+    }
+    // What the mileage points buy are fragments that can be registered.
+    for (item, _) in tera_assets::token_offers(bar.item) {
+        assert!(
+            system.fragment(item).is_some_and(|card| card.level < 2),
+            "{item}"
+        );
+    }
+    // The rewards of the book come once for each account.
+    let once: i64 = system
+        .rewards
+        .iter()
+        .map(|reward| pays(reward.item) * i64::from(reward.amount))
+        .sum();
+    println!("the whole book sells for {} gold, once", once / 10_000);
+    assert!(once < 2_500_000);
+}

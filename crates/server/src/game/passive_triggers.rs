@@ -99,6 +99,8 @@ pub struct Struck<'a> {
     pub block: Option<bool>,
     /// Who struck, unless a perfect block cannot strike back at it.
     pub attacker: Option<u64>,
+    /// The monster that struck.
+    pub npc: Option<tera_datacenter::QuestNpc>,
 }
 
 /// Whether `trigger` answers a hit on its holder.
@@ -160,6 +162,7 @@ pub fn answers_of(
         triggers,
         perfect,
         strike_back,
+        from: blow.npc,
     })
 }
 

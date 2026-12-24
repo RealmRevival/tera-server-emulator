@@ -395,6 +395,7 @@ impl NpcRegistry {
         (npc.space == space && npc.alive).then(|| NpcAttackContext {
             direction: crate::damage::Direction::from_positions(npc.xyz, npc.heading, attacker),
             size: npc.template.size,
+            species: npc.template.species,
             hp_ratio: npc.hp as f64 / npc.max_hp.max(1) as f64,
             enraged: npc.is_enraged(now),
             aggro_on_attacker: npc.aggro_target == Some(attacker_char_id),
@@ -408,6 +409,7 @@ impl NpcRegistry {
 pub struct NpcAttackContext {
     pub direction: crate::damage::Direction,
     pub size: tera_datacenter::NpcSize,
+    pub species: i32,
     pub hp_ratio: f64,
     pub enraged: bool,
     pub aggro_on_attacker: bool,

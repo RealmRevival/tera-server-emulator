@@ -10,8 +10,8 @@
 use std::{io, sync::Arc, time::Duration};
 
 use tera_assets::{
-    FishingCatch, FishingRod, constant, fishing_area, fishing_draws, fishing_least_games,
-    fishing_rod,
+    FishingCatch, FishingRod, constant, effects::PassivityEffectType, fishing_area, fishing_draws,
+    fishing_least_games, fishing_rod,
 };
 use tera_database::{Container, Landed, NewParcel};
 use tera_datacenter::RuntimeCatalog;
@@ -435,6 +435,7 @@ async fn cast(
     let spread = constant("fishing_bite_spread_sec");
     let wait = constant("fishing_bite_sec") + (dice().unit() * 2.0 - 1.0) * spread;
     let faster: f64 = values(catalog, &active(visit), BITE_WAIT).iter().product();
+    let faster = faster * visit.passive_share(PassivityEffectType::BiteTime);
     session.place = place;
     session.bait = bait_on(catalog, visit);
     session.stage = Stage::Waiting {
@@ -556,7 +557,8 @@ async fn bite(
     };
     let shorter = values(&catalog, &active(visit), AUTOMATIC_WAIT);
     let shorter: f64 = shorter.iter().map(|value| 1.0 - value).sum();
-    let wait = seconds("fishing_automatic_sec").mul_f64((1.0 - shorter).max(0.0));
+    let share = visit.passive_share(PassivityEffectType::AutomaticFishingTime);
+    let wait = seconds("fishing_automatic_sec").mul_f64((1.0 - shorter).max(0.0) * share);
     if let Some(session) = &mut visit.fishing.0 {
         session.used_up = !more;
         session.stage = Stage::Bitten {

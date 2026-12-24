@@ -140,6 +140,9 @@ mod tests {
         if items.slot(item).is_some() {
             return Some("worn");
         }
+        if catalog.cards.fragment(item).is_some() {
+            return Some("card");
+        }
         if let Some(token) = catalog.option_changes.token(item) {
             return gear(&|gear| token.group(gear).is_some()).then_some("options");
         }

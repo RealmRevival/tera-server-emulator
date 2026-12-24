@@ -369,6 +369,8 @@ pub struct NpcTemplate {
     pub obstacle: bool,
     /// `elite`: made for a party (see `tera_assets::enemy_tier`).
     pub elite: bool,
+    /// `speciesId`: what kind of creature it is, for bonuses against one; 0 for none.
+    pub species: i32,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]

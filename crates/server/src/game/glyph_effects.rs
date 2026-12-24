@@ -645,6 +645,7 @@ impl Class<'_> {
                     _ => Direction::Back,
                 },
                 target_size: size,
+                target_species: 0,
                 target_hp: if is(2) { 0.05 } else { 1.0 },
                 own_hp: if is(3) { 0.05 } else { 1.0 },
                 target_enraged: is(4),

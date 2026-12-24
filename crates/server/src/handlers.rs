@@ -3,6 +3,7 @@
 pub(crate) mod binding;
 pub(crate) mod boxes;
 pub(crate) mod broker;
+pub(crate) mod cards;
 pub(crate) mod channels;
 pub(crate) mod client_options;
 pub(crate) mod coins;
@@ -113,6 +114,9 @@ type AchievementListPacket = RawPacket<{ opcode::C_REQUEST_ACHIEVEMENT_LIST }>;
 type SkillLearnListPacket = RawPacket<{ opcode::C_SKILL_LEARN_LIST }>;
 type SkillPolishingListPacket = RawPacket<{ opcode::C_RQ_SKILL_POLISHING_LIST }>;
 type SkillPolishingExpPacket = RawPacket<{ opcode::C_RQ_SKILL_POLISHING_EXP_INFO }>;
+type MoreCardPresetsPacket = RawPacket<{ opcode::C_REQUEST_INCREASE_CARD_PRESET }>;
+type OwnCardSetsPacket = RawPacket<{ opcode::C_REQUEST_MY_ACTIVATE_CARD_COMBINE_LIST_DATA }>;
+type MileageRewardPacket = RawPacket<{ opcode::C_RQ_RECEIVE_CARD_COMPOSE_MILEAGE_POINTS_REWARD }>;
 type EpInfoPacket = RawPacket<{ opcode::C_LOAD_EP_INFO }>;
 type ClassEnhanceListPacket = RawPacket<{ opcode::C_CLASS_ENHANCE_SKILL_LIST }>;
 type StoreProductsPacket = RawPacket<{ opcode::C_REQUEST_INGAMESTORE_PRODUCT_LIST }>;
@@ -153,6 +157,7 @@ pub enum Handler {
     Channels,
     Interactions,
     NameCards,
+    Cards,
     Trade,
     Companions,
     /// The state of skill polishing; what changes it belongs to [`Self::Enchanting`].
@@ -204,6 +209,7 @@ impl Handler {
             Self::Channels => "session.route.channels",
             Self::Interactions => "session.route.interactions",
             Self::NameCards => "session.route.name_cards",
+            Self::Cards => "session.route.cards",
             Self::Trade => "session.route.trade",
             Self::Polishing => "session.route.polishing",
             Self::EpInfo => "session.route.ep_info",
@@ -307,6 +313,22 @@ impl Registry {
             C_RQ_SKILL_POLISHING_UNLOCK_OPTION => C_RQ_SKILL_POLISHING_UNLOCK_OPTION => Enchanting,
             C_RQ_SKILL_POLISHING_UPGRADE_LEVEL => C_RQ_SKILL_POLISHING_UPGRADE_LEVEL => Enchanting,
             C_RQ_SKILL_POLISHING_CHANGE_OPTION => C_RQ_SKILL_POLISHING_CHANGE_OPTION => Enchanting,
+            C_RQ_CHANGE_CARD_COMPOSE_CONTRACT_MODE => C_RQ_CHANGE_CARD_COMPOSE_CONTRACT_MODE => Enchanting,
+            C_RQ_ADD_ITEM_TO_CARD_COMPOSE_CONTRACT => C_RQ_ADD_ITEM_TO_CARD_COMPOSE_CONTRACT => Enchanting,
+            C_RQ_DEL_ITEM_FROM_CARD_COMPOSE_CONTRACT => C_RQ_DEL_ITEM_FROM_CARD_COMPOSE_CONTRACT => Enchanting,
+            C_RQ_EXECUTE_CARD_COMPOSE_CONTRACT => C_RQ_EXECUTE_CARD_COMPOSE_CONTRACT => Enchanting,
+            C_RQ_RECEIVE_CARD_COMPOSE_MILEAGE_POINTS_REWARD => MileageRewardPacket => Enchanting,
+            C_MOUNT_CARD => C_MOUNT_CARD => Cards,
+            C_UNMOUNT_CARD => C_UNMOUNT_CARD => Cards,
+            C_CHANGE_CARD_PRESET => C_CHANGE_CARD_PRESET => Cards,
+            C_REQUEST_INCREASE_CARD_PRESET => MoreCardPresetsPacket => Cards,
+            C_ACTIVATE_CARD_COMBINE_LIST => C_ACTIVATE_CARD_COMBINE_LIST => Cards,
+            C_DEACTIVATE_CARD_COMBINE_LIST => C_DEACTIVATE_CARD_COMBINE_LIST => Cards,
+            C_REQUEST_MY_ACTIVATE_CARD_COMBINE_LIST_DATA => OwnCardSetsPacket => Cards,
+            C_REQUEST_OTHERS_ACTIVATE_CARD_COMBINE_LIST_DATA_WITH_GAMEID => C_REQUEST_OTHERS_ACTIVATE_CARD_COMBINE_LIST_DATA_WITH_GAMEID => Cards,
+            C_REQUEST_OTHERS_CARD_DATA => C_REQUEST_OTHERS_CARD_DATA => Cards,
+            C_REQUEST_OTHERS_CARD_DATA_WITH_GAMEID => C_REQUEST_OTHERS_CARD_DATA_WITH_GAMEID => Cards,
+            C_RECEIVE_COLLECTION_BOOK_REWARD => C_RECEIVE_COLLECTION_BOOK_REWARD => Cards,
             C_LOAD_EP_INFO => EpInfoPacket => EpInfo,
             C_LEARN_EP_PERK => C_LEARN_EP_PERK => Enchanting,
             C_LOAD_EP_PAGE => C_LOAD_EP_PAGE => Enchanting,

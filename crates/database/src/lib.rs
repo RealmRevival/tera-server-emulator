@@ -5,6 +5,7 @@ mod abnormalities;
 mod achievements;
 mod battlegrounds;
 mod broker;
+mod cards;
 mod clock;
 mod coins;
 mod companions;
@@ -36,6 +37,7 @@ pub use broker::{
     Collected, Listing, NewOffer, Offer, OfferLimits, OfferOutcome, PricedKind, Purchase, Sale,
     Withdrawal,
 };
+pub use cards::{CardChange, CardDeal, CardState};
 pub use clock::{Clock, ClockStart, computer_time};
 pub use companions::{
     AdoptOutcome, Adventure, Change, ChangeOutcome, Clothes, Companion, CompanionCare,

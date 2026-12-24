@@ -38,6 +38,7 @@ use quest_types::JournalObjective;
 pub use quest_types::*;
 mod adventure_coins;
 mod boxes;
+mod cards;
 mod companions;
 mod crests;
 mod quests;
@@ -57,6 +58,10 @@ pub use abnormalities::{
 };
 pub use adventure_coins::{AdventureCoins, CoinLevel};
 pub use boxes::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recipients};
+pub use cards::{
+    BookLevel, BookReward, Card, CardRefusal, CardSet, CardSystem, Fusion, FusionKind, Mileage,
+    Season,
+};
 pub use companions::{
     AdventureReward, AdventureRewards, AdventureRun, AdventureTicket, CareSlot,
     CompanionAdventures, CompanionArea, CompanionGrowth, Evolution,
@@ -342,6 +347,7 @@ pub struct RuntimeCatalog {
     ep: EpSystem,
     pub inventory_expansion: InventoryExpansion,
     pub option_changes: OptionChanges,
+    pub cards: CardSystem,
     pub companions: Companions,
     pub dungeon_matching: DungeonMatching,
     pub guild_rules: GuildRules,

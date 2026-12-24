@@ -182,6 +182,7 @@ impl RuntimeCatalog {
             ep,
             inventory_expansion,
             option_changes: read_json(&directory.join("option_changes.json"))?,
+            cards: read_json(&directory.join("cards.json"))?,
             companions: read_json(&directory.join("companions.json"))?,
             vanguard: read_json(&directory.join("vanguard.json"))?,
             adventure_coins: read_json(&directory.join("adventure_coins.json"))?,

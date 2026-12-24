@@ -298,6 +298,7 @@ pub(super) fn strike(
         categories,
         direction,
         target_size: None,
+        target_species: 0,
         target_hp: target.hp as f64 / target.max_hp.max(1) as f64,
         own_hp: vitals.hp as f64 / vitals.max_hp.max(1) as f64,
         target_enraged: false,
@@ -321,6 +322,7 @@ pub(super) fn strike(
     let defence = crate::passive_conditions::Defence {
         direction,
         attacker_size: None,
+        attacker_species: 0,
         own_hp: attack.target_hp,
         attacker_enraged: false,
         attacker_has_aggro_on_self: false,
@@ -436,6 +438,7 @@ pub(super) fn strike(
         // Nobody strikes back at what strikes back.
         attacker: (!blow.spec.strikes_back && block::strikes_back(at, visit.location().1, 0.0))
             .then(|| visit.game_id()),
+        npc: None,
     };
     if blocks {
         let blocked = target.block_hit(block::Hit {

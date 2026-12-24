@@ -442,6 +442,8 @@ pub enum WorkEvent {
         triggers: Vec<tera_datacenter::PassiveTrigger>,
         perfect: Option<u32>,
         strike_back: Option<StrikeBack>,
+        /// The monster that struck.
+        from: Option<tera_datacenter::QuestNpc>,
     },
     /// A blocked hit cost stamina or ended the block: book [`Player::block_toll`].
     BlockedHit,

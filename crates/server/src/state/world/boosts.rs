@@ -2,7 +2,7 @@
 //! What scrolls, food and other boosts add to experience, gold, points and loot.
 
 use super::{presence::Teammate, *};
-use tera_assets::effects::AbnormalityEffectType;
+use tera_assets::effects::{AbnormalityEffectType, PassivityEffectType};
 
 /// What the abnormalities `ids` make of `effect`: their shares add up, and each counts once
 /// whatever its stacks.
@@ -30,9 +30,16 @@ fn running(active: &HashMap<u32, Instant>) -> impl Iterator<Item = u32> {
 }
 
 impl Visit {
-    /// Multiplier that running abnormalities give `effect`.
+    /// Multiplier that running abnormalities give `effect`. Cards raise the polishing
+    /// experience too, and their shares join the same sum.
     pub(crate) fn boost(&self, effect: AbnormalityEffectType) -> f64 {
-        factor(&self.catalog, running(&self.abnormalities.active), effect)
+        let own = factor(&self.catalog, running(&self.abnormalities.active), effect);
+        match effect {
+            AbnormalityEffectType::PolishingExp => {
+                own + self.passive_share(PassivityEffectType::PolishingExpGain) - 1.0
+            }
+            _ => own,
+        }
     }
 
     /// Multiplier of the healing by the character's skills (164); several multiply.

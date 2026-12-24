@@ -2045,6 +2045,37 @@ async fn party_experience_on_its_way_survives_a_logout() {
 }
 
 #[tokio::test]
+async fn cards_join_the_scrolls_for_polishing_experience() {
+    use tera_assets::effects::AbnormalityEffectType::{EpExp, PolishingExp};
+    let dir = tempfile::tempdir().unwrap();
+    for (file, text) in [
+        (
+            "abnormalities.json",
+            r#"[{"Id":999,"Kind":1,"DurationMs":60000,"IsBuff":true,
+                "TooltipValues":[{"EffectType":47,"Value":2.0},{"EffectType":289,"Value":2.0}]}]"#,
+        ),
+        (
+            "passivities.json",
+            r#"[{"Id":7,"Type":47,"Method":3,"Value":1.01,"Condition":0},
+                {"Id":8,"Type":47,"Method":3,"Value":1.02,"Condition":0}]"#,
+        ),
+    ] {
+        std::fs::write(dir.path().join(file), text).unwrap();
+    }
+    let db = empty_inventory_fixture(&dir.path().join("test.db"));
+    let selected = select_first(&db, Default::default()).await;
+    let mut visit = selected.unwrap().unwrap();
+    visit.catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    visit.stat_inputs.card_passives = vec![7, 8];
+    assert_eq!(visit.boosted(10_000, PolishingExp), 10_300);
+    // The scroll doubles the experience alone, not what the cards add.
+    visit.apply_abnormality(999, 60_000).unwrap();
+    assert_eq!(visit.boosted(10_000, PolishingExp), 20_300);
+    assert_eq!(visit.boosted(10_000, EpExp), 20_000, "no card for this");
+}
+
+#[tokio::test]
 async fn a_mana_barrier_takes_damage_after_the_shield_and_ends_when_it_is_empty() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(

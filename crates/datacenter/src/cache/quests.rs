@@ -197,12 +197,22 @@ impl RuntimeCatalog {
             .any(|(_, spawn)| spawn.npc == giver)
     }
 
+    /// Whether a card or a set of cards marks its owner with `mark` when somebody strikes.
+    fn card_marks(&self, mark: u32) -> bool {
+        let cards = self.cards.cards.iter().map(|card| &card.passivities);
+        let sets = self.cards.sets.iter().map(|set| &set.passivities);
+        let given: Vec<i32> = cards.chain(sets).flatten().copied().collect();
+        let when_hit = [tera_assets::effects::PassivityEffectType::AbnormalityWhenHit];
+        let mut brought = self.passive_answers(&given, &when_hit).into_iter();
+        brought.any(|trigger| trigger.abnormality == mark)
+    }
+
     pub(super) fn marks_can_come(&self, quest: &JournalQuest) -> bool {
         let marks = quest.tasks().iter().flat_map(|task| task.marks());
         marks.into_iter().all(|(npc, mark)| {
             let skills = self.combat.npc_attack_skills(npc).iter();
             let mut given = skills.flat_map(|skill| &skill.target_abnormalities);
-            given.any(|given| given.abnormality_id == mark)
+            given.any(|given| given.abnormality_id == mark) || self.card_marks(mark)
         })
     }
 
