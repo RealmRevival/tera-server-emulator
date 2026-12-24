@@ -520,7 +520,7 @@ async fn world_visit(
         );
         replies.extend(crate::handlers::rewards::enter(db.clone(), v).await?);
         if v.first_entry {
-            replies.extend(crate::handlers::rankings::enter()?);
+            replies.extend(crate::handlers::rankings::enter(db.clone()).await?);
         }
         replies.push(crate::handlers::mail::counters(db.clone(), v.character().Id).await?);
         if v.first_entry {

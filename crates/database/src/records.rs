@@ -2,9 +2,12 @@
 //! The best times of characters in ranked dungeons, by season. Every question reads a bounded part
 //! of an index, however many times there are.
 
-use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, params};
 
-use crate::Store;
+use crate::{
+    Store,
+    parcels::{NewParcel, mail_copies},
+};
 
 /// A ranking: season, dungeon and class, or all classes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +25,64 @@ pub struct Ranked {
     pub time_ms: i64,
 }
 
+/// A season of the leaderboards, with its times in Unix seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Season {
+    pub number: i32,
+    pub began: i64,
+    pub ends: i64,
+}
+
 impl Store {
+    /// The running season. When the last one is over, its best of every class get their prizes by
+    /// mail and the next one begins, all at once. Seasons in which the server did not run are not
+    /// counted.
+    pub fn season(&mut self) -> Result<Season> {
+        let length = tera_assets::constant("leaderboard_season_days") as i64 * 86_400;
+        let now = self.clock().now();
+        let read = |db: &rusqlite::Connection| {
+            db.prepare_cached("SELECT number,began FROM leaderboard_season")?
+                .query_row([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()
+        };
+        let season = |(number, began): (i32, i64)| Season {
+            number,
+            began,
+            ends: began + length,
+        };
+        if let Some(known) = read(&self.connection)?.map(season)
+            && now < known.ends
+        {
+            return Ok(known);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let next = match read(&tx)? {
+            Some((number, began)) if now >= began + length => {
+                pay_season(&tx, number)?;
+                (number + 1, now - (now - began) % length)
+            }
+            Some(known) => known,
+            // Times from before seasons ended belong to the first one that does.
+            None => (
+                tx.query_row(
+                    "SELECT COALESCE(MAX(season),1) FROM dungeon_records",
+                    [],
+                    |row| row.get(0),
+                )?,
+                now,
+            ),
+        };
+        tx.execute(
+            "INSERT INTO leaderboard_season (only_row,number,began) VALUES (0,?1,?2)
+             ON CONFLICT(only_row) DO UPDATE SET number=?1,began=?2",
+            params![next.0, next.1],
+        )?;
+        tx.commit()?;
+        Ok(season(next))
+    }
+
     /// Notes a time of `owner` and returns whether it is its best one of the season.
     pub fn record_dungeon_time(
         &mut self,
@@ -111,6 +171,37 @@ impl Store {
     }
 }
 
+/// Mails the prizes of `season` to the best of every class.
+fn pay_season(tx: &Transaction<'_>, season: i32) -> Result<()> {
+    let mut places = tx.prepare(
+        "SELECT character_id FROM dungeon_records
+         WHERE season=?1 AND continent_id=?2 AND class=?3
+         ORDER BY time_ms,set_at,character_id LIMIT ?4 OFFSET ?5",
+    )?;
+    for prize in tera_assets::leaderboard_prizes() {
+        let title = format!("@Leaderboards:{}", prize.title);
+        let letter = NewParcel {
+            sender: "@Leaderboards:3001",
+            title: &title,
+            body: "@Leaderboards:3003",
+            money: 0,
+            item_id: 0,
+            item_amount: 0,
+        };
+        for class in 0..13 {
+            let (before, many) = (prize.from - 1, prize.to + 1 - prize.from);
+            let who = places
+                .query_map(params![season, prize.content, class, many, before], |row| {
+                    row.get::<_, i32>(0)
+                })?;
+            for owner in who.collect::<Result<Vec<_>>>()? {
+                mail_copies(tx, owner, &letter, &prize.items)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,6 +259,45 @@ mod tests {
         assert_eq!(rank(3, board(None), 2), None, "too far behind");
         assert_eq!(rank(2, board(Some(0)), 9), None, "another class");
         assert_eq!(rank(99, board(None), 9), None);
+    }
+
+    #[test]
+    fn a_season_ends_after_four_weeks_and_pays_its_best_once() {
+        const DAY: i64 = 86_400;
+        let mut store = store(&[0, 0, 1]);
+        let first = store.season().unwrap();
+        assert_eq!(
+            (first.number, first.began, first.ends),
+            (1, 1_000, 1_000 + 28 * DAY)
+        );
+        for (owner, time) in [(1, 9_000), (2, 8_000), (3, 9_500)] {
+            store.record_dungeon_time(owner, 1, 9982, time).unwrap();
+        }
+        let paid = |store: &Store| -> Vec<(i32, i64, i64)> {
+            let sql = "SELECT character_id,item_id,SUM(amount) FROM inventory_items
+                 WHERE item_id IN (98649,98650,98651) GROUP BY 1,2 ORDER BY 1,2";
+            let mut query = store.connection.prepare(sql).unwrap();
+            let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+            rows.unwrap().map(Result::unwrap).collect()
+        };
+        store.clock().stop(first.ends - 1);
+        assert_eq!(store.season().unwrap(), first);
+        assert_eq!(paid(&store), []);
+        // The best of each class, and the second one of a class, ten days late.
+        store.clock().stop(first.ends + 38 * DAY);
+        let second = store.season().unwrap();
+        assert_eq!((second.number, second.began), (2, first.ends + 28 * DAY));
+        let prizes = [
+            (1, 98_649, 10),
+            (1, 98_650, 1),
+            (2, 98_649, 15),
+            (2, 98_651, 1),
+            (3, 98_649, 15),
+            (3, 98_651, 1),
+        ];
+        assert_eq!(paid(&store), prizes);
+        assert_eq!(store.season().unwrap(), second);
+        assert_eq!(paid(&store), prizes);
     }
 
     #[test]

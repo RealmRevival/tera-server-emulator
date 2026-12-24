@@ -936,6 +936,12 @@ CREATE INDEX IF NOT EXISTS idx_dungeon_records_time
     ON dungeon_records(season, continent_id, time_ms, set_at, character_id);
 CREATE INDEX IF NOT EXISTS idx_dungeon_records_class
     ON dungeon_records(season, continent_id, class, time_ms, set_at, character_id);
+-- The running season of the leaderboards and when it began, in Unix seconds. One row.
+CREATE TABLE IF NOT EXISTS leaderboard_season (
+    only_row INTEGER PRIMARY KEY CHECK (only_row = 0),
+    number INTEGER NOT NULL,
+    began INTEGER NOT NULL
+);
 -- When an account was last in the world, and since when it has a gift for returning players waiting,
 -- both in Unix seconds.
 CREATE TABLE IF NOT EXISTS account_visits (

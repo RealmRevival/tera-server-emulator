@@ -1068,6 +1068,33 @@ pub fn leaderboards() -> &'static [Leaderboard] {
     })
 }
 
+/// What the places of a class ranking get when a season ends
+/// (`services/leaderboard_prizes.tsv`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeaderboardPrize {
+    /// The continent of the dungeon.
+    pub content: i32,
+    /// The title of the letter in the client's `Leaderboards` texts.
+    pub title: u32,
+    pub from: u32,
+    pub to: u32,
+    pub items: Vec<(u32, u32)>,
+}
+
+pub fn leaderboard_prizes() -> &'static [LeaderboardPrize] {
+    static TABLE: OnceLock<Vec<LeaderboardPrize>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let prize = |row: crate::table::Row| LeaderboardPrize {
+            content: row.get(0),
+            title: row.get(1),
+            from: row.get(2),
+            to: row.get(3),
+            items: row.items(4),
+        };
+        rows(crate::tables::LEADERBOARD_PRIZES).map(prize).collect()
+    })
+}
+
 /// The bosses that make up the time of the dungeon `continent_id`; none for one without times.
 pub fn ranked_bosses(continent_id: i32) -> &'static [(u16, u32)] {
     let mut boards = leaderboards().iter();

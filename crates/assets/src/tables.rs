@@ -182,6 +182,7 @@ tables! {
     DUNGEON_RETRIES => "services/dungeon_retries.tsv",
     DUNGEON_RETRY_PLACES => "services/dungeon_retry_places.tsv",
     LEADERBOARDS => "services/leaderboards.tsv",
+    LEADERBOARD_PRIZES => "services/leaderboard_prizes.tsv",
     LOGIN_REWARDS => "services/login_rewards.tsv",
     RETURN_GIFTS => "services/return_gifts.tsv",
     GUILD_JOINING => "services/guild_joining.tsv",

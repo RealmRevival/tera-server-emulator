@@ -7,7 +7,7 @@
 use std::{io, time::Duration};
 
 use tera_assets::{constant, leaderboards};
-use tera_database::Board;
+use tera_database::{Board, Season};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
@@ -20,18 +20,22 @@ use crate::{
 const CLASSES: std::ops::Range<i32> = 0..13;
 
 /// The running season. Its times go into a ranking of their own.
-fn season() -> i32 {
-    constant("leaderboard_season") as i32
+async fn running(db: Database) -> io::Result<Season> {
+    with_database(db, |store| store.season().map_err(io::Error::other)).await
 }
 
-/// The seasons a player can look at, the running one first.
-fn seasons() -> impl Iterator<Item = i32> {
+/// The seasons a player can look at while `running` is on, that one first.
+fn seasons(running: i32) -> impl Iterator<Item = i32> {
     let shown = constant("leaderboard_seasons_shown") as i32;
-    (1..=season()).rev().take(shown.max(1) as usize)
+    (1..=running).rev().take(shown.max(1) as usize)
 }
 
 /// Tells the client which rankings there are.
-pub(crate) fn enter() -> io::Result<Vec<Vec<u8>>> {
+pub(crate) async fn enter(db: Database) -> io::Result<Vec<Vec<u8>>> {
+    told(running(db).await?)
+}
+
+fn told(running: Season) -> io::Result<Vec<Vec<u8>>> {
     let contents = |kind: &'static str| {
         let boards = leaderboards()
             .iter()
@@ -44,24 +48,27 @@ pub(crate) fn enter() -> io::Result<Vec<Vec<u8>>> {
         contents.collect::<Vec<_>>()
     };
     let dungeons = contents("dungeon");
-    let past = seasons().skip(1).map(|season| LeaderBoardPastSeason {
-        Contents: dungeons
-            .iter()
-            .map(|content| LeaderBoardContentId { Id: content.Id })
-            .collect(),
-        Season: season,
-    });
+    let past = seasons(running.number)
+        .skip(1)
+        .map(|season| LeaderBoardPastSeason {
+            Contents: dungeons
+                .iter()
+                .map(|content| LeaderBoardContentId { Id: content.Id })
+                .collect(),
+            Season: season,
+        });
     Ok(vec![
         S_PVE_LEADER_BOARD_INFO {
             Past: past.collect(),
             Contents: dungeons.clone(),
-            Season: season(),
-            ..Default::default()
+            Season: running.number,
+            Start: running.began,
+            End: running.ends,
         }
         .encode()?,
         S_PVP_LEADER_BOARD_INFO {
             Contents: contents("battlefield"),
-            Season: season(),
+            Season: running.number,
             ..Default::default()
         }
         .encode()?,
@@ -69,9 +76,9 @@ pub(crate) fn enter() -> io::Result<Vec<Vec<u8>>> {
 }
 
 /// The ranking of dungeon times a request is about, if there is one.
-fn board(season: i32, content: i32, class: i32) -> Option<Board> {
-    let known =
-        seasons().any(|one| one == season) && !tera_assets::ranked_bosses(content).is_empty();
+fn board(running: i32, season: i32, content: i32, class: i32) -> Option<Board> {
+    let known = seasons(running).any(|one| one == season)
+        && !tera_assets::ranked_bosses(content).is_empty();
     // The client has a number of its own for all classes.
     known.then_some(Board {
         season,
@@ -87,11 +94,12 @@ pub(super) async fn dispatch(
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
+    let season = running(db.clone()).await?.number;
     let frame = match code {
         opcode::C_REQUEST_PVE_RANKING => {
             let asked = C_REQUEST_PVE_RANKING::decode(packet)?;
             let most = constant("leaderboard_places") as u32;
-            let ranking = match board(asked.Season, asked.Content, asked.Class) {
+            let ranking = match board(season, asked.Season, asked.Content, asked.Class) {
                 Some(board) => {
                     with_database(db, move |store| {
                         let ranking = store.dungeon_ranking(board, most);
@@ -122,7 +130,7 @@ pub(super) async fn dispatch(
         opcode::C_REQUEST_USER_PVE_RANKING => {
             let asked = C_REQUEST_USER_PVE_RANKING::decode(packet)?;
             let most = constant("leaderboard_own_places") as u32;
-            let own = match board(asked.Season, asked.Content, asked.Class) {
+            let own = match board(season, asked.Season, asked.Content, asked.Class) {
                 Some(board) => {
                     with_database(db, move |store| {
                         let own = store.dungeon_rank(owner, board, most);
@@ -187,7 +195,8 @@ pub(crate) async fn on_clear(
     };
     let ms = time.as_millis() as i64;
     with_database(db, move |store| {
-        let best = store.record_dungeon_time(owner, season(), continent, ms);
+        let season = store.season().map_err(io::Error::other)?.number;
+        let best = store.record_dungeon_time(owner, season, continent, ms);
         best.map_err(io::Error::other)
     })
     .await?;
@@ -206,20 +215,28 @@ mod tests {
 
     #[test]
     fn only_known_rankings_are_looked_up() {
-        assert_eq!(board(1, 9982, 3).unwrap().class, Some(3));
+        assert_eq!(board(1, 1, 9982, 3).unwrap().class, Some(3));
         for all in [14, 16, -1, i32::MAX] {
-            assert_eq!(board(1, 9982, all).unwrap().class, None);
+            assert_eq!(board(1, 1, 9982, all).unwrap().class, None);
         }
         for (season, content) in [(0, 9982), (2, 9982), (1, 3205), (1, 37), (1, 13)] {
-            assert_eq!(board(season, content, 0), None);
+            assert_eq!(board(1, season, content, 0), None);
         }
     }
 
     #[test]
     fn the_client_hears_of_all_rankings_with_the_running_season_first() {
-        let frames = enter().unwrap();
+        let running = Season {
+            number: 5,
+            began: 100,
+            ends: 200,
+        };
+        let frames = told(running).unwrap();
         let dungeons = S_PVE_LEADER_BOARD_INFO::decode(&frames[0]).unwrap();
-        assert_eq!((dungeons.Season, dungeons.Contents.len()), (season(), 13));
+        assert_eq!((dungeons.Season, dungeons.Contents.len()), (5, 13));
+        assert_eq!((dungeons.Start, dungeons.End), (100, 200));
+        let past: Vec<i32> = dungeons.Past.iter().map(|past| past.Season).collect();
+        assert_eq!(past, [4, 3]);
         let last = S_PVP_LEADER_BOARD_INFO::decode(frames.last().unwrap()).unwrap();
         let ids: Vec<i32> = last.Contents.iter().map(|content| content.Id).collect();
         assert_eq!(ids, [37, 26, 10, 30]);

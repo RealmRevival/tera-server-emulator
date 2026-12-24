@@ -2,6 +2,7 @@
 
 ## Latest changes
 
+- **2026-12-24 leaderboard seasons with prizes (`Store::season` in `records.rs`, `services/leaderboard_prizes.tsv`; no catalog rebuild; databases keep working and get one table)**: whoever asks for the running season ends the last one and pays it. The constant `leaderboard_season` is gone. On desktop: look at the dates in the window.
 - **2026-12-24 EP grow three times as fast (`ep_day_factor`; no catalog rebuild)**: gains and daily limits had been taken once, though everybody on the last official servers had the highest factor. `STATUS.md` has the reason.
 - **2026-12-24 mythic gear (`handlers/gear/mythic.rs`, `progression/mythic_crafts.tsv`, `schemas/inventory.prot`; no catalog rebuild, databases keep working)**: contract 104 turns 220 heroic pieces into mythic ones, and Fovarth sells the core it takes. It goes through `Store::rework_item` like the other work on gear. On desktop: find the menu that opens the window, then make one piece.
 - **2026-12-24 exact loot, class gear and advert times (`npcs/loot.rs`, `npcs/drops.rs`, `state/world/kills.rs`, `assets/world/npc/loot`; no catalog rebuild)**: `chanceBp` takes fractions and may pass 10,000, and the new table `class_bags.tsv` holds bags of one class, chosen by `loot_class` from the damage of the owners. Adverts of players who look for a guild last 7 days, with a day between two. `STATUS.md` has the numbers. On desktop: kill monsters of a dungeon alone and see gear of the own class.
