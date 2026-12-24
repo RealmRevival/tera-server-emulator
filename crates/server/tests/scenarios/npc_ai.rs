@@ -3,47 +3,6 @@
 use super::*;
 
 #[tokio::test]
-async fn a_monster_hit_puts_a_peaceful_player_into_combat_stance() {
-    let temp = tempfile::tempdir().unwrap();
-    let db = test_store(&temp.path().join("test.db"));
-    let rules_path = temp.path().join("gameplay.json");
-    std::fs::write(
-        &rules_path,
-        r#"{"Npcs":[{
-            "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
-            "Name": "Wolf",
-            "Level": 5,
-            "MaxHp": 5000,
-            "Behavior": {"Aggressive": true, "AggroRadius": 300.0, "AttackRange": 250.0,
-                "AttackDamage": 1, "AttackCooldownMs": 500},
-            "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
-        }]}"#,
-    )
-    .unwrap();
-    put(
-        &temp,
-        "npc_skills.json",
-        r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
-    );
-    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    catalog.load_gameplay_rules(&rules_path).unwrap();
-    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
-    let mut client = TestClient::connect(address, "first", 1).await;
-
-    // The player never casts: the status update starts the stance on PvE damage
-    // taken, and the stance follows the hit.
-    let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
-    assert_eq!(hit.Target, player_game_id(1));
-    let stance = client.receive_next::<S_USER_STATUS>().await;
-    assert_eq!(
-        (stance.GameId, stance.Status, stance.BySkill),
-        (player_game_id(1), 1, false)
-    );
-    drop(client);
-    server.await.unwrap();
-}
-
-#[tokio::test]
 async fn a_hit_on_a_party_member_puts_the_whole_party_into_combat() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
@@ -99,6 +58,12 @@ async fn a_hit_on_a_party_member_puts_the_whole_party_into_combat() {
         .await;
     let hit = alice.receive_next::<S_EACH_SKILL_RESULT>().await;
     assert_eq!(hit.Target, player_game_id(1));
+    // Alice has cast nothing; the damage she took starts her stance.
+    let stance = alice.receive_next::<S_USER_STATUS>().await;
+    assert_eq!(
+        (stance.GameId, stance.Status, stance.BySkill),
+        (player_game_id(1), 1, false)
+    );
     // Boris enters combat from Alice's damage, without a bite of his own.
     loop {
         let frame = boris.read().await;
@@ -764,37 +729,23 @@ async fn held_defence_skill_blocks_frontal_npc_attacks_only() {
 }
 
 #[tokio::test]
-async fn some_npc_attacks_can_be_blocked_from_behind() {
-    let temp = tempfile::tempdir().unwrap();
+async fn some_npc_attacks_pass_a_block_and_some_can_be_blocked_from_behind() {
+    const UNBLOCKABLE: &str =
+        r#"{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0, "IgnoreDefence": true}"#;
     // Skill 1106 of 9:5006 is listed in `combat/npc/blockable_all_around.tsv`.
-    let (address, server) = wolf_world_as(&temp, 5006, WOLF_BITE, PLAIN_BLOCK).await;
-    let mut client = TestClient::connect(address, "first", 1).await;
-    client.send(press_block(true, i16::MIN)).await;
-    assert!(
-        next_bite_blocked(&mut client, player_game_id(1)).await,
-        "the bite passed a block that covers every side"
-    );
-    drop(client);
-    server.await.unwrap();
-}
-
-#[tokio::test]
-async fn ignore_defence_npc_attack_passes_through_a_block() {
-    let temp = tempfile::tempdir().unwrap();
-    let (address, server) = wolf_world(
-        &temp,
-        r#"{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0, "IgnoreDefence": true}"#,
-        PLAIN_BLOCK,
-    )
-    .await;
-    let mut client = TestClient::connect(address, "first", 1).await;
-    client.send(press_block(true, 0)).await;
-    assert!(
-        !next_bite_blocked(&mut client, player_game_id(1)).await,
-        "an unblockable bite was blocked"
-    );
-    drop(client);
-    server.await.unwrap();
+    for (template, bite, heading, blocked) in [
+        (502, UNBLOCKABLE, 0, false),
+        (5006, WOLF_BITE, i16::MIN, true),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let (address, server) = wolf_world_as(&temp, template, bite, PLAIN_BLOCK).await;
+        let mut client = TestClient::connect(address, "first", 1).await;
+        client.send(press_block(true, heading)).await;
+        let stopped = next_bite_blocked(&mut client, player_game_id(1)).await;
+        assert_eq!(stopped, blocked, "a bite of {template}");
+        drop(client);
+        server.await.unwrap();
+    }
 }
 
 /// Reads until the server starts or refuses `skill`; true when it started.

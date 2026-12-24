@@ -395,41 +395,45 @@ async fn a_proficiency_test_opens_the_next_grade_until_it_is_given_up() {
 }
 
 #[tokio::test]
-async fn a_craft_shop_without_a_title_sells_its_designs() {
-    /// Design: Dauntless Mahtnan Twin Swords, for 30,000 gold, and a Craft Kit.
-    const DESIGN: u32 = 4_811;
-    const KIT: u32 = 204_050;
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("test.db");
-    let db = empty_inventory_fixture(&path);
-    let sql = rusqlite::Connection::open(&path).unwrap();
-    sql.execute("UPDATE characters SET money=300020000", [])
-        .unwrap();
-    let file = |name: &str, text: &str| put(&temp, name, text);
-    file(
-        "crafting_recipes.json",
-        r#"[{"Id":4811,"CategoryId":2001,"ResultItemId":4717,"ResultCount":1,
-            "CriticalItemId":4718,"CriticalCount":1,"RequiredSkillId":21,
-            "RequiredProficiency":0,"Grade":0,"MostProficiency":500,"ProficiencyGain":2,
-            "ProductionPoints":800,"DesignItemId":4811,"Materials":[]}]"#,
-    );
-    file(
-        "gameplay.json",
-        r#"{"Npcs":[{"Npc":{"HuntingZoneId":183,"TemplateId":2007},"Name":"Rukan",
-            "Level":1,"MaxHp":5000,"Exp":0,"IsVillager":true,
-            "Spawns":[{"ZoneId":5,"X":16290.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
-    );
-    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    catalog
-        .load_gameplay_rules(&temp.path().join("gameplay.json"))
-        .unwrap();
-    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    let smith = alice.receive_next::<S_SPAWN_NPC>().await;
-    let contact = C_NPC_CONTACT {
-        GameId: smith.GameId,
-    };
-    alice.send(contact).await;
+async fn merchants_without_a_title_sell_their_designs() {
+    // Rukan: Dauntless Mahtnan Twin Swords for 30,000 gold, and two Craft Kits. Gharol: an
+    // Alchemy Reagent, which the test for Alchemy asks for.
+    sells_designs(2007, (4_811, 21), Some((204_050, 2)), 300_020_000, Some(0)).await;
+    sells_designs(2012, (204_150, 6), None, 1_000_000_000, None).await;
+}
+
+/// Buys the design for a profession, and more, from a merchant of Highwatch and reads it.
+async fn sells_designs(
+    merchant: u32,
+    (design, profession): (u32, i32),
+    more: Option<(u32, u32)>,
+    money: i64,
+    left: Option<i64>,
+) {
+    let world = Setup::new()
+        .sql(&format!("UPDATE characters SET money={money}"))
+        .file(
+            "crafting_recipes.json",
+            format!(
+                r#"[{{"Id":{design},"CategoryId":2001,"ResultItemId":4717,"ResultCount":1,
+                "CriticalItemId":4718,"CriticalCount":1,"RequiredSkillId":{profession},
+                "RequiredProficiency":0,"Grade":0,"MostProficiency":500,"ProficiencyGain":2,
+                "ProductionPoints":50,"DesignItemId":{design},"Materials":[]}}]"#
+            ),
+        )
+        .file(
+            "gameplay.json",
+            format!(
+                r#"{{"Npcs":[{{"Npc":{{"HuntingZoneId":183,"TemplateId":{merchant}}},
+                "Name":"Merchant","Level":1,"MaxHp":5000,"Exp":0,"IsVillager":true,
+                "Spawns":[{{"ZoneId":5,"X":16290.0,"Y":1253.0,"Z":-4410.0}}]}}]}}"#
+            ),
+        )
+        .host(1)
+        .await;
+    let mut alice = world.alice().await;
+    let merchant = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    alice.send(C_NPC_CONTACT { GameId: merchant }).await;
     let menu = alice.receive_next::<S_DIALOG>().await;
     let entry = menu.Buttons.iter().find(|entry| entry.Text == "@npc:3");
     let answer = C_DIALOG {
@@ -439,7 +443,9 @@ async fn a_craft_shop_without_a_title_sells_its_designs() {
     };
     alice.send(answer).await;
     let shop = alice.receive_next::<S_STORE_SELL_LIST>().await;
-    for (item, amount) in [(DESIGN, 1), (KIT, 2)] {
+    let mut goods = shop.Tabs.iter().flat_map(|tab| &tab.Items);
+    assert!(goods.any(|good| good.ItemId == design));
+    for (item, amount) in [(design, 1)].into_iter().chain(more) {
         let basket = C_STORE_BUY_ADD_BASKET {
             GameId: player_game_id(1),
             ContractId: shop.ContractId,
@@ -452,87 +458,17 @@ async fn a_craft_shop_without_a_title_sells_its_designs() {
         GameId: player_game_id(1),
         ContractId: shop.ContractId,
     };
-    alice.send(commit).await;
-    alice.frames_so_far().await;
-    assert_eq!(db.lock().money(1).unwrap(), 0);
+    ask(&mut alice, commit).await;
+    if let Some(left) = left {
+        assert_eq!(world.db.lock().money(1).unwrap(), left);
+    }
     let using = C_USE_ITEM {
-        ItemId: DESIGN,
+        ItemId: design,
         ..Default::default()
     };
     alice.send(using).await;
     alice.receive_next::<S_ARTISAN_RECIPE_LIST>().await;
-    assert_eq!(db.lock().recipes(1).unwrap()[0].id, DESIGN as i32);
+    assert_eq!(world.db.lock().recipes(1).unwrap()[0].id, design as i32);
     drop(alice);
-    server.await.unwrap();
-}
-
-#[tokio::test]
-async fn a_merchant_without_a_title_sells_the_design_for_the_alchemy_test() {
-    /// Design of an Alchemy Reagent, which the test for Alchemy asks for.
-    const DESIGN: u32 = 204_150;
-    let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("test.db");
-    let db = empty_inventory_fixture(&path);
-    let sql = rusqlite::Connection::open(&path).unwrap();
-    sql.execute("UPDATE characters SET money=1000000000", [])
-        .unwrap();
-    let file = |name: &str, text: &str| put(&temp, name, text);
-    file(
-        "crafting_recipes.json",
-        r#"[{"Id":204150,"CategoryId":1003,"ResultItemId":5271,"ResultCount":1,
-            "CriticalItemId":5272,"CriticalCount":1,"RequiredSkillId":6,
-            "RequiredProficiency":0,"Grade":0,"MostProficiency":500,"ProficiencyGain":2,
-            "ProductionPoints":50,"DesignItemId":204150,"Materials":[]}]"#,
-    );
-    file(
-        "gameplay.json",
-        r#"{"Npcs":[{"Npc":{"HuntingZoneId":183,"TemplateId":2012},"Name":"Gharol",
-            "Level":1,"MaxHp":5000,"Exp":0,"IsVillager":true,
-            "Spawns":[{"ZoneId":5,"X":16290.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
-    );
-    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    catalog
-        .load_gameplay_rules(&temp.path().join("gameplay.json"))
-        .unwrap();
-    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    let gharol = alice.receive_next::<S_SPAWN_NPC>().await;
-    assert_eq!(gharol.TemplateId, 2012);
-    let contact = C_NPC_CONTACT {
-        GameId: gharol.GameId,
-    };
-    alice.send(contact).await;
-    let menu = alice.receive_next::<S_DIALOG>().await;
-    let entry = menu.Buttons.iter().find(|entry| entry.Text == "@npc:3");
-    let answer = C_DIALOG {
-        Id: menu.Id,
-        Index: entry.expect("he sells something").Index,
-        ..Default::default()
-    };
-    alice.send(answer).await;
-    let shop = alice.receive_next::<S_STORE_SELL_LIST>().await;
-    let goods = shop.Tabs.iter().flat_map(|tab| &tab.Items);
-    assert!(goods.into_iter().any(|good| good.ItemId == DESIGN));
-    let basket = C_STORE_BUY_ADD_BASKET {
-        GameId: player_game_id(1),
-        ContractId: shop.ContractId,
-        ItemId: DESIGN,
-        Amount: 1,
-    };
-    alice.send(basket).await;
-    let commit = C_STORE_COMMIT {
-        GameId: player_game_id(1),
-        ContractId: shop.ContractId,
-    };
-    alice.send(commit).await;
-    alice.frames_so_far().await;
-    let using = C_USE_ITEM {
-        ItemId: DESIGN,
-        ..Default::default()
-    };
-    alice.send(using).await;
-    alice.receive_next::<S_ARTISAN_RECIPE_LIST>().await;
-    assert_eq!(db.lock().recipes(1).unwrap()[0].id, DESIGN as i32);
-    drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
