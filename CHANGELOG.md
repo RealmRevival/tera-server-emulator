@@ -33,6 +33,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Parties of three or more vote before they kick a member or end, and any member can ask for a kick.
 - Guild masters upload an emblem that everybody sees, also in the character list. A server can switch uploads off, and /@remove_guildlogo takes an emblem away.
 - Guilds rise in level when their members do, and the guild master spends the points on skills that strengthen every member, speed up mounts or make room for more members.
+- Partners wear the clothes that are made for them, and everybody sees it.
+- A Companion Appearance Change Voucher gives a pet or partner the look of another one, which is used up.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
@@ -62,6 +64,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Saleron talks to players on the platform before him, so the main story goes on there.
 - Bosses such as Nightmare Antaroth, Nightmare Lachelith and Nightmare Kylos give experience worth the fight instead of about 2,500 points.
 - Monsters move on as soon as a quick attack or step is over instead of standing still for up to 0.7 seconds.
+- Over 1,100 guards, monsters and bosses walk their patrols in the open world instead of standing or strolling about, among them those of the Kelba, the Devans and the Lokians.
 
 ## [0.6.0-alpha] - 2026-12-23
 

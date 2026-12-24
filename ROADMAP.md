@@ -172,6 +172,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
 - [ ] The companion window: adopting a store pet, the list, summoning, swapping and dismissing, its return after a map change and login, and the view from a second client. Then the switch for Auto-Loot, the energy that falls, and food by a right click.
+- [ ] Clothes of partners: put a piece on a partner that is out by a right click and by dragging it into the window, agree to the question, look at it from a second client, and take it off again.
+- [ ] The look of companions: use a Companion Appearance Change Voucher, choose two companions, and look at the result in the list, beside the player and from a second client.
 - [ ] Companions beyond that: special storage, potions, eating by themselves, gathering and big fish, names, deleting, sorting and more storage; then partner skills, gifts, fusion, evolution and adventures.
 - [ ] Changing the bank page (`C_VIEW_WARE` has no send counter, unlike `C_PUT_WARE_ITEM` and `C_GET_WARE_ITEM`).
 - [ ] Put an ephemeral and a lasting etching on worn and on other gear: does the client ask first, and what do the tooltip and its time say?
@@ -266,7 +268,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [x] Blocks by the punches of the Brawler, with perfect blocks (Concentrate, Pugilism Mastery).
 - [ ] Reclamation of the Valkyrie.
 - [ ] Item options run headless; confirm the tooltip on desktop. Unidentified gear and the window that chooses options run headless too; confirm on desktop that a right click opens it, or players need "Identify all gear" or `/@identify_items` to wear that gear. Missing: a source of the item later choices cost (94412, "[Event] Special Companion Pass", an event currency), taking back a draw of a reroll token (contract 108, the tokens work headless), the second set (86, 87), merging (96), masterwork, the lines of the 234 items of `RandomEquipmentTemplate`, and passivity types 10 to 12, 14 to 16, 169, 213, 220, 226 and 232.
-- [ ] Binding of gear runs headless; confirm the question and the bar on desktop. Missing: unbinding (contract 75), and companion gear, for which the client asks for the same contract before `C_EQUIP_SERVANT_ITEM`.
+- [ ] Binding of gear runs headless; confirm the question and the bar on desktop. Missing: unbinding (contract 75).
 - [ ] Crystals run headless; confirm attaching, taking out, binding and the loss on death on desktop. Missing: crystal effects 106 and 169, and crystal fusion (contract 70).
 - [ ] Passivities of masterwork gear, once items carry them.
 - [ ] The level gap of the critical chance for attacking monsters and between players, and the level compensation of some dungeons.

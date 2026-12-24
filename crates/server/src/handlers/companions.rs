@@ -7,7 +7,9 @@
 //! owner, by the same rules as if the owner had bent down.
 
 mod care;
+mod clothes;
 mod helps;
+mod looks;
 
 use std::{f32::consts::PI, io, sync::Arc, time::Duration};
 
@@ -16,6 +18,8 @@ use tera_database::{AdoptOutcome, Companion, Meal, MealOutcome, NewCompanion};
 use tera_datacenter::{CompanionAbility, CompanionItem, CompanionTemplate, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
+
+pub(crate) use clothes::{dress, may_dress};
 
 use crate::{
     actors,
@@ -163,6 +167,22 @@ pub async fn dispatch(
             let request = C_DELETE_SERVANT::decode(packet)?;
             care::release(db, visit, request).await
         }
+        opcode::C_EQUIP_SERVANT_ITEM if visit.entered() => {
+            let request = C_EQUIP_SERVANT_ITEM::decode(packet)?;
+            clothes::equip(db, catalog, visit, request).await
+        }
+        opcode::C_UNEQUIP_SERVANT_ITEM if visit.entered() => {
+            let request = C_UNEQUIP_SERVANT_ITEM::decode(packet)?;
+            clothes::unequip(db, catalog, visit, request).await
+        }
+        opcode::C_REQUEST_CHANGE_LOOKS_SERVANT if visit.entered() => {
+            C_REQUEST_CHANGE_LOOKS_SERVANT::decode(packet)?;
+            looks::offer(db, &catalog, visit).await
+        }
+        opcode::C_CHANGE_LOOKS_SERVANT if visit.entered() => {
+            let request = C_CHANGE_LOOKS_SERVANT::decode(packet)?;
+            looks::change(db, catalog, visit, request).await
+        }
         _ => Ok(Vec::new()),
     }
 }
@@ -192,19 +212,24 @@ fn abilities(catalog: &RuntimeCatalog, companion: &Companion) -> Vec<ServantAbil
         .collect()
 }
 
+/// All companions of the player.
+async fn owned(db: Database, visit: &Visit) -> io::Result<Vec<Companion>> {
+    let owner = visit.character().Id;
+    with_database(db, move |store| {
+        store
+            .companions(owner, store.clock().now())
+            .map_err(io::Error::other)
+    })
+    .await
+}
+
 async fn list(
     db: Database,
     catalog: &RuntimeCatalog,
     visit: &Visit,
     mode: u8,
 ) -> io::Result<Vec<u8>> {
-    let owner = visit.character().Id;
-    let owned = with_database(db, move |store| {
-        store
-            .companions(owner, store.clock().now())
-            .map_err(io::Error::other)
-    })
-    .await?;
+    let owned = owned(db, visit).await?;
     let servants = owned
         .iter()
         .filter_map(|companion| {
@@ -224,7 +249,9 @@ async fn list(
                 Fellowship: companion.fellowship,
                 ExpiresAt: companion.expires_at,
                 SlotOrder: companion.slot_order,
-                ..Default::default()
+                StyleItem: companion.clothes.map_or(0, |worn| worn.template as i32),
+                StyleItemId: companion.clothes.map_or(0, |worn| worn.db_id as u64),
+                ChangedLook: companion.look,
             })
         })
         .collect();
@@ -380,6 +407,7 @@ pub async fn enter(
     if visit.vitals().hp <= 0 {
         return Ok(Vec::new());
     }
+    let mut frames = let_expired_go(db.clone(), visit).await?;
     let owner = visit.character().Id;
     let active = with_database(db, move |store| {
         store
@@ -387,12 +415,27 @@ pub async fn enter(
             .map_err(io::Error::other)
     })
     .await?;
-    let Some(companion) = active else {
-        return Ok(Vec::new());
-    };
-    match actor(catalog, visit, &companion) {
-        Some(actor) => show(catalog, visit, &companion, actor),
-        None => Ok(Vec::new()),
+    if let Some(companion) = active
+        && let Some(actor) = actor(catalog, visit, &companion)
+    {
+        frames.extend(show(catalog, visit, &companion, actor)?);
+    }
+    Ok(frames)
+}
+
+/// Lets companions go whose time is over. What they wore comes back by mail.
+async fn let_expired_go(db: Database, visit: &Visit) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let mailed = with_database(db.clone(), move |store| {
+        let now = store.clock().now();
+        let gone = store.release_expired_companions(owner, now);
+        gone.map_err(io::Error::other)
+    })
+    .await?;
+    if mailed {
+        Ok(vec![crate::handlers::mail::counters(db, owner).await?])
+    } else {
+        Ok(Vec::new())
     }
 }
 
@@ -429,6 +472,8 @@ fn actor(catalog: &RuntimeCatalog, visit: &Visit, companion: &Companion) -> Opti
         } else {
             -1
         },
+        StyleItem: companion.clothes.map_or(0, |worn| worn.template as i32),
+        ChangedLook: companion.look,
         ..Default::default()
     }))
 }
@@ -512,7 +557,9 @@ pub(crate) async fn tick(
     let now = Instant::now();
     let due = |at: Option<Instant>| at.is_some_and(|at| at <= now);
     if due(visit.outing.leaves_at) {
-        hide(visit)
+        let mut frames = hide(visit)?;
+        frames.extend(let_expired_go(db, visit).await?);
+        Ok(frames)
     } else if due(visit.outing.tires_at) {
         tire(db, visit).await
     } else if due(visit.outing.cares_at) {

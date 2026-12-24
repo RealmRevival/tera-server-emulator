@@ -305,7 +305,7 @@ impl Inventory<'_> {
             OwnerId: game_id(owner),
             Slot: item.position.slot,
             Container: match item.position.container {
-                Container::Pocket | Container::Broker => 0,
+                Container::Pocket | Container::Broker | Container::Companion => 0,
                 container => container as i32,
             },
             Pocket: i32::from(item.position.container == Container::Pocket),

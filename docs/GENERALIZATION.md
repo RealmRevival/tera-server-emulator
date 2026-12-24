@@ -9,7 +9,7 @@
 | Consumable cooldown | `ItemData@coolTime` and `@coolTimeGroup` | An accepted use begins the declared duration. Positive groups share lockout within the visit. The client gets the used item ID, and items without a timer skip the cooldown packet. GF item `6552` has 10 seconds and group 66. |
 | Quest item mixing | `ItemData@itemMixId` to `ItemMixData@progressTime` and `@progressSocial` | Needle and Thread resolves recipe `801` to 5,000 ms and social 37. Explicit quest task overrides retain priority. The GF contract start and execute exchange still need wire evidence. |
 
-Area-of-interest margins, NPC spawn grace, root-motion stop distance and the remaining service limits listed below stay emulator defaults pending independent evidence. The GF shape speeds provide a movement baseline. Terrain navigation and the territory-specific area-of-interest origin still need reconstruction.
+What is still chosen by the emulator stands under [What is left](#what-is-left-2026-12-24).
 
 This plan replaces per-ID branches in the Rust server with rules driven by the GF DataCenter catalog and the curated tables in [`assets/game`](../assets/game/README.md). Each entry names the current special case, the data that describes the behavior for every case, and the replacement.
 
@@ -18,14 +18,13 @@ This plan replaces per-ID branches in the Rust server with rules driven by the G
 | Current special case | Location | Data that generalizes it | Replacement |
 | --- | --- | --- | --- |
 | Warrior roll: `class == 0 && skill == 20100`, fixed 500 RE cost, `MAX_RE = 1000`, estimated RE recovery | `combat/` | Skill `Precondition/Cost@st`; GF `WorldData/{Class}@maxST`; `assets/game/combat/resources/stamina.tsv` (maximum, tick and recovery rate per class, dynamic maximum by level) | Done: `tera_assets::class_resource` gives every class with a `Stamina` entry its pool. Costs come from `Cost@st`, regenerating pools recover `recovery_normal × max` every `tick_ms`, and pools that skills generate start empty without decay yet. GF `WorldData` carries no `maxST`. |
-| Skirmish Running: `skill == 9020100 && race == 3`, abnormality `90300` | `combat/`, `cache/` | Skill `TargetingList/Targeting/AreaList/Area/Effect/AbnormalityOnCommon` and `Abnormality` effect types | Apply authored self-abnormalities at their targeting time for every skill; read speed bonuses from the abnormality effect list. |
-| Backward evade skill list `70100 | 60100 | 260100` and fixed evade distance | `combat/` | `Action/StageList/Stage/AnimSeq@rootMotionXYRate` and the animation root-motion distance | Use the authored root-motion vector; its sign gives the direction. Keep the distance fallback only when the animation has none. |
-| Fireball projectile range 465 and radius 45 by category `5001` | `combat_skills.rs` | `Bullet` (`flyingDuration`, `shotSkill`) and the projectile skill's `Projectile/TargetingList/.../Area@maxRadius` | Derive range from speed × flight time and radius from the projectile area for every bullet skill. |
-| NPC hit delay and duration clamps (`250–300`, `700–4500`) | `combat_skills.rs`, `npcs.rs` | `Targeting@time`, stage durations, `timeRate` | Use authored values; keep a fallback counter instead of clamping authored data. |
-| Potion IDs `6550`, `6551`/`6552`, Needle and Thread `81252` | `consumables.rs`, `npcs.rs` | `ItemData` use effects (`item_use.json`), abnormality-based recovery | Drive all consumables from the item-use catalog. The two potion constants disagree on the mana potion ID today. |
-| Critter detection by Korean template names | `world_npcs.rs` | `NpcData/Template` flags (`isObjectNpc`, `villager`, `size`, `npcType`, `speciesId`) and territory groups | Classify ambient NPCs by template flags and their territory group. |
-| Achievement condition `templateId == 4012` | `world_services.rs` | The achievement condition schema (`type`, `templateId`, `value1`) | Name the condition kinds in one table and interpret every supported kind. |
-| Quest `59902` and item `81251` branches | `quests.rs` | Quest task types and work-object effects | Express them as task and work-object rules. |
+| Skirmish Running: `skill == 9020100 && race == 3`, abnormality `90300` | `combat/`, `cache/` | Skill `Effect/AbnormalityOnCommon` and `Abnormality` effect types | Done: targetings of type `me` and `abnormalityOnShot` apply their abnormalities for every skill. |
+| Backward evade skill list `70100 | 60100 | 260100` and fixed evade distance | `combat/` | `AnimSeq@rootMotionXYRate` and the distance of the clip | Done: the authored root motion gives length and direction. |
+| Fireball projectile range 465 and radius 45 by category `5001` | `runtime_extraction/combat_skills/player.rs` | `Bullet` and the projectile skill | Open, belongs to the class skills. |
+| NPC hit delay and duration clamps | `npcs/combat/launch.rs` | `Targeting@time`, stage durations, `timeRate` | Done: see the fourth pass. |
+| Potion IDs `6550`, `6551`/`6552`, Needle and Thread `81252`, quest `59902`, item `81251` | `consumables.rs`, `quests.rs` | The item-use catalog, `ItemMixData`, quest tasks | Done: no rule asks for these IDs any more. The in-game store still lists 6550 among the goods it offers without a configuration. |
+| Critter detection by Korean template names | `world_npcs.rs` | `NpcData/Template` flags and territory groups | Open: goats, rabbits and deer are still found by name. |
+| Achievement condition `templateId == 4012` | `achievements.rs`, `world_services.rs` | The achievement condition schema | Done in the server, which names the kinds in one place. The extraction still asks for 4012 itself. |
 | Class HP/MP formula, `500 × L^2.2` experience | `database`, `progression.rs` | `assets/game/progression/class_levels.tsv`, `levels.tsv` | Done: the tables drive both. |
 | Fixed critical ×2 and 25 % critical chance | `stats.rs`, `combat/` | Damage engine inputs | Done: `damage.rs` with `assets/game/combat`. |
 
@@ -44,17 +43,7 @@ Replaced with `assets/game/combat/constants.tsv` values:
 | Revival to full HP | `Revival@recoveryRateHp` (30 %) |
 | NPC return distance 1,400 without authored perception | `Aggro@returnDistance` (2,500) |
 
-Open, with the data that can replace them:
-
-| Value | Location | Source | Status |
-|---|---|---|---|
-| Class mana recovery and decay | `vitals.rs` | `UserData/Template/ManaPoint` projected to `combat/resources/mana.tsv` | The runtime uses the inherited one-second heartbeat. `tickCycle` gives the number of heartbeats and `effectValue` is signed. Type A recovers in and out of combat. Type B uses `decayStartTime` or `decayStartTimeMpFull` after a gain. GF timing and state-specific decay exceptions still need a desktop check. |
-| NPC walk 60, run 160, step 36 and 12 | `npcs.rs` | `NpcData/Template/Stat@walkSpeed`, `@runSpeed` | `combat/npc/speeds.tsv` supplies non-default walk/run pairs with `60`/`110` as the default. |
-| NPC attack fallbacks: damage `level × 18 + 25`, duration 600–10,000 ms, hit delay at least 150 ms | `npcs.rs` | Authored NPC skills | Fallback usage is already recorded. Remove the fallbacks once the catalog covers the observed NPCs. |
-| Player stage duration clamp 150–10,000 ms | `combat/` | Authored stage durations | Same approach as the NPC clamps above. |
-| Companion stop range 95 and speed 220 | `followers.rs` | `ServantConfig/ServantAi@distMarginFromOwner` (60), not in GF. `WorldData/FollowConfig` is not it: only the client reads it, for following another player | The rule is known (third pass, below) but needs the body radius of the companion, which a configured companion does not have. |
-| NPC visibility 2,048 (4,096 for wide broadcasters) and despawn 512 later; players see everyone in the zone | `npcs/presentation.rs`, `peers.rs` | A grid of 2,048-unit cells, 3×3 around the viewer, 5×5 for wide broadcasters | Kept, see the third pass below. |
-| Return-to-village point | `services.rs` | `WorldData/VillagePos` and `GlobalSysReturn` hold other return points. | Open. |
+The table of open values that stood here is settled: mana, walking speeds, NPC attack fallbacks, stage durations and return points come from data by now, and the rest stands under [What is left](#what-is-left-2026-12-24).
 
 ### Second pass (2026-12-04)
 
@@ -66,8 +55,6 @@ Replaced with GF DataCenter data:
 | Fallback loot "mana potion" `6551` | `6560`, the Minor Replenishment Potable. The fallback loot itself is still an estimate. |
 | Skirmish Running `9020100` applies `90300` after 300 ms to Castanic characters | `Targeting` areas of type `me` apply their `AbnormalityOnCommon` to the caster at the targeting time, and `abnormalityOnShot` applies at its invoke time. 7,827 player skills carry such buffs. The Aman Archer variant applies `90400`, not `90300`. |
 | NPC skill duration 4.5 s and stage 4 s caps, root motion 0 | `AnimationData` clip lengths and distances (catalog format 10). |
-
-Still open: the Needle and Thread recipe special case `(59902, 7, 81252)`, NPC walk and run speeds, and MP regeneration.
 
 ### Third pass: checked values (2026-12-22)
 
@@ -97,13 +84,44 @@ Checked without a change:
 - Player summons (leash 600, decoy radius 1,000). They follow and draw aggro through their AI scripts (`TargetMyOwner()`, `TargetMyOwnerTarget()`) and `SummonNpc@getAggroFromPc`. The scripts name no leash; what the server does with `getAggroFromPc` was not traced.
 - Eye heights for the line of sight (90 % of the body, at most 200). No authored value is known. Its view also ends at 500 units of height, or at the view range where that is shorter.
 - The 250 ms in which a chain skill still opens after the action's end is a deliberate allowance for latency.
-- Not looked up yet: NPC spawn grace (1.5 s), patrol dwell (3 s), root-motion stop distance (40), body gap (25), catch-back retry (10) and the 500 ms between gifts of a placed projectile.
 - A raid holds 30 members and a warehouse grows by pages of 72 slots up to eight; neither raids nor warehouse pages are modelled. Applications from the party board also lapse after 20 s; here they wait for an answer.
-- Revival: 25 continents with monsters name no point anywhere, 23 of them only GF has; there the player revives in place, as before. In each other place where GF spawns monsters the table gives the point the section rule gives. The other choices of the death window (dungeon retry, revival items, battlefields, guild wars) and the buff `Revival@abnormalityId` (`999996`) are not modelled. `Section@recallScrollPos` holds the return point of village scrolls and could replace the fixed village in `services.rs`.
-- NPC conversations: the authored range is 180 units over the ground (`NpcTalk@interactionDist` 150 plus 30) and 150 up or down, or the villager's own `villagerVolumeInteractionDist` and `villagerVolumeHalfHeight`. The emulator still allows 350, also for NPCs that stand in for a work object, because the catalog lacks the villager volumes.
+- Revival: 25 continents with monsters name no point anywhere, 23 of them only GF has; there the player revives in place, as before. In each other place where GF spawns monsters the table gives the point the section rule gives. The other choices of the death window (dungeon retry, revival items, battlefields, guild wars) and the buff `Revival@abnormalityId` (`999996`) are not modelled. Village scrolls follow `area/scroll_points.tsv`.
 - Gathering tools, skills and buffs should shorten a pick, and ore and plants return after a random extra time. Neither is modelled. Four quest nodes (`561`, `917`-`919`) are authored without a respawn time and use the default.
 - A duel request has no authored time limit. The 30 s here stay, because no other rule was found.
 - The longest parcel title and body (64 and 1,000 characters) are the emulator's; only the client's input box was found to limit them.
+
+### Fourth pass (2026-12-24)
+
+| Rule | Before | Now | Source |
+|---|---|---|---|
+| Kills of monsters far below | Full experience, gold and items at any level; the table lay there unread | Less from four levels on, no experience and no gold from seven | `progression/exp_level_gap.tsv`; the rule of the experience shares. **Confirmed** |
+| Party experience | All living members in the space, 20% more per member | Within 3,000 units, in dungeons all; 20, 40, 60 and 100%; less for members far below the highest | `party_exp_bonus.tsv`, `party_level_gap.tsv`. **Confirmed** |
+| Experience of 176 monsters whose level GF changed | 35 per level | What is recorded for the monster | `monster_exp.tsv`. **Inferred** |
+| Reach of conversations | 350 units in space | 180 over the ground, 150 up or down, or the volume of the NPC | GF `ActionKey@interactionDist`, GF `villagerVolume*` (`services/talk_reach.tsv`). **Confirmed** |
+| Windows of shops, camps and flight masters | 350, others 200 | 200 for all | Rule of the contracts. **Confirmed** distance |
+| Length of short NPC attacks | At least 600 or 700 ms | As authored | GF stage durations. **Confirmed** |
+| Fallback report | "Missing hit delay" for every NPC skill that strikes nobody | Only where an estimate is used | - |
+| Patrols | One NPC, 3 s of rest at each corner | 1,142 more NPCs of 250 kinds, no rest | `npc/patrols.tsv`, matched to GF's own spawns. **Confirmed** |
+
+### What is left (2026-12-24)
+
+Nothing below can be replaced from what is known. Each stays as it is until there is evidence.
+
+| Value | Where | Why it stays |
+|---|---|---|
+| 35 points of experience per level for 45 monsters | `npc_key_exp` | **Unknown**: neither GF nor another source has a value |
+| Who owns a kill: the last to strike | `on_monster_killed` | The first to strike should (**Confirmed**), and what others struck should lower the shares. Needs the damage per player, and changes who may loot |
+| NPCs show up at 2,048 units and leave 512 later; players see the whole zone | `npcs/presentation.rs`, `peers.rs` | The origin of the real grid is **Unknown**, see the third pass |
+| Monsters wait 1.5 s after they appear | `NPC_SPAWN_GRACE` | **Unknown** |
+| Two attacks of a monster without a linked work begin at least 2.2 s apart | `default_attack_cooldown_ms` | **Unknown**; it sets how often monsters strike, so a change needs evidence |
+| Critters rest 3 s at the edge of their territory | `CORNER_REST` | Walking that edge is the emulator's own idea |
+| Routes of 1,650 more NPCs | `npc/patrols.tsv` | They belong to places where GF spawns nobody, or to groups without a place of their own. Motions at the corners are not played |
+| Range of 130 units for NPC skills without any | extraction | Only invisible helpers have such attacks; steps ask for no range |
+| Floating arrows reach 350 units | `ARROW_RANGE` | How high arrows float was not checked |
+| Companions stop at 95 units and walk 220 a second | `followers.rs` | The rule is known (third pass), the body of a companion is not |
+| Applications from the party board wait for an answer | `party/board.rs` | They should lapse after 20 s (**Confirmed**), not done yet |
+| A duel request lapses after 30 s, a trade after 30 s | `duel.rs`, `trade.rs` | No limit was found |
+| Eye height, body gap (25), catch-back retry (10), 500 ms between gifts | `aggro.rs`, `combat/` | **Unknown**; the last three belong to the class skills |
 
 Quest marker icons, contract types and work-object states are protocol enumerations, not gameplay data, and stay as named constants.
 

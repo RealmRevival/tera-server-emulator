@@ -439,6 +439,10 @@ fn companions(doc: &Document) -> io::Result<Companions> {
                 },
                 max_energy: row.integer("maxEnergy", 0).max(0),
                 max_level: row.integer("maxLevel", 1).max(1),
+                styles: super::option_changes::item_ids(&row, "wearableStyleId")
+                    .into_iter()
+                    .filter_map(|style| style.try_into().ok())
+                    .collect(),
                 name: row.text("defaultName").to_owned(),
             };
             templates.insert(id, template);
