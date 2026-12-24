@@ -84,5 +84,10 @@ and commit Cargo.lock. Keep game protocols, schemas and gameplay here.
 Run cargo fmt --all -- --check, cargo build --workspace --locked,
 cargo test --workspace --locked and cargo clippy --workspace --all-targets --locked -- -D warnings.
 Also run cargo run --locked -p tera-codegen -- progress --check.
+Before every release run the tests that CI cannot, those on the data of the client:
+cargo run --locked -p tera-codegen -- real-data --datacenter <DataCenter_Final_EUR.dat>. It builds a
+new catalog in target/real-data and runs every ignored test on it. During work, --catalog <directory>
+or TERA_TEST_CATALOG saves that build. All of them have to pass before the tag. A new test that needs
+the client is #[ignore = "requires a local GF catalog"] and reads TERA_TEST_CATALOG.
 The CI result job aggregates checks. A version tag publishes a release.
 Keep the updater package names and SHA256SUMS.txt stable.
