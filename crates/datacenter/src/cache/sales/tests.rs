@@ -465,7 +465,7 @@ fn a_recipe_that_pays_on_average_is_found() {
 }
 
 #[test]
-#[ignore = "reads the runtime catalog of the client"]
+#[ignore = "requires a local GF catalog"]
 fn nothing_free_or_cheaper_turns_into_gold_in_the_client_catalog() {
     let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
     let path = path.unwrap_or_else(|| "../../data/game_data".into());
@@ -551,7 +551,7 @@ fn nothing_free_or_cheaper_turns_into_gold_in_the_client_catalog() {
 /// seals and glyphs: even with materials for no more than merchants pay for them, nothing on the
 /// way sells for more than it costs.
 #[test]
-#[ignore = "reads the runtime catalog of the client"]
+#[ignore = "requires a local GF catalog"]
 fn crafting_mythical_gear_makes_no_money() {
     let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
     let path = path.unwrap_or_else(|| "../../data/game_data".into());
@@ -644,7 +644,7 @@ fn is_of_use(catalog: &RuntimeCatalog, item: u32) -> bool {
 }
 
 #[test]
-#[ignore = "reads the runtime catalog of the client"]
+#[ignore = "requires a local GF catalog"]
 fn nothing_that_bosses_drop_is_dead_weight() {
     let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
     let path = path.unwrap_or_else(|| "../../data/game_data".into());
@@ -668,7 +668,7 @@ fn nothing_that_bosses_drop_is_dead_weight() {
 }
 
 #[test]
-#[ignore = "reads the runtime catalog of the client"]
+#[ignore = "requires a local GF catalog"]
 fn one_player_makes_no_money_with_what_bosses_drop() {
     let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
     let path = path.unwrap_or_else(|| "../../data/game_data".into());
@@ -695,7 +695,7 @@ fn one_player_makes_no_money_with_what_bosses_drop() {
 
 /// Fragments sell for next to nothing, so whatever a fusion gives is worth less than its price.
 #[test]
-#[ignore = "reads the runtime catalog of the client"]
+#[ignore = "requires a local GF catalog"]
 fn cards_make_no_money() {
     let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
     let path = path.unwrap_or_else(|| "../../data/game_data".into());

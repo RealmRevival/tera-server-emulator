@@ -69,25 +69,18 @@ async fn strike(client: &mut TestClient, skill: u32) -> S_EACH_SKILL_RESULT {
 }
 
 #[tokio::test]
-async fn the_rate_of_a_skill_makes_its_hits_critical() {
-    let (mut client, server, _temp) = slayer("[]").await;
-    for _ in 0..4 {
-        let hit = strike(&mut client, 280_101).await;
-        // 1 x 3 x 1.7 x 1,000 / 100, times 1.2 at level 1, times 2 as a critical hit.
-        assert_eq!((hit.Crit, hit.Value), (true, 122));
-    }
-    drop(client);
-    server.await.unwrap();
-}
-
-#[tokio::test]
 async fn critical_power_against_monsters_joins_that_of_the_holder() {
     // Dragon Power: +2 critical power against monsters (36).
     let (mut client, server, _temp) = slayer(
         r#"[{"Id":6002,"DurationMs":60000,"IsBuff":true,"StatEffects":[{"Type":36,"Method":2,"Value":2.0}]}]"#,
     )
     .await;
-    assert_eq!(strike(&mut client, 280_101).await.Value, 122);
+    // The rate of the skill makes every hit critical.
+    for _ in 0..4 {
+        let hit = strike(&mut client, 280_101).await;
+        // 1 x 3 x 1.7 x 1,000 / 100, times 1.2 at level 1, times 2 as a critical hit.
+        assert_eq!((hit.Crit, hit.Value), (true, 122));
+    }
     client
         .send(C_CHAT {
             Channel: 0,
