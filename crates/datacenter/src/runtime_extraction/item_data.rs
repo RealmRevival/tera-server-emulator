@@ -83,6 +83,32 @@ fn uses_start(kind: &str) -> bool {
     !["ENCHANT_MATERIAL", "HEROPIECE"].contains(&kind)
 }
 
+/// What each row of enchantment scrolls does: by the enchant row of the gear and its level the
+/// numbers of levels that may come.
+type ScrollRows = BTreeMap<i32, BTreeMap<i32, BTreeMap<u32, Vec<i32>>>>;
+
+fn enchant_scrolls(doc: &Document) -> io::Result<ScrollRows> {
+    let mut found = ScrollRows::new();
+    for sheet in sheets(doc, "EquipmentEnchantScroll")? {
+        for scroll in doc.children(sheet)? {
+            let id = fields(doc, Some(scroll))?.integer("id", 0);
+            for gear in doc.children(scroll)? {
+                let row = fields(doc, Some(gear))?.integer("id", 0);
+                for step in doc.children(gear)? {
+                    let level = fields(doc, Some(step))?.number("enchantStep");
+                    let mut counts = Vec::new();
+                    for count in doc.children(step)? {
+                        counts.push(fields(doc, Some(count))?.integer("count", 0));
+                    }
+                    let steps = found.entry(id).or_default().entry(row).or_default();
+                    steps.entry(level).or_insert(counts);
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
 fn read_items(
     doc: &Document,
     items: &mut ItemCatalog,
@@ -165,6 +191,7 @@ fn read_items(
             items.enchant_limits.insert(id, limit);
         }
     })?;
+    items.enchant_scroll_rows = enchant_scrolls(doc)?;
     rows(doc, "ItemData", |row| {
         let id = row.number("id");
         if id == 0 {
@@ -224,6 +251,10 @@ fn read_items(
             if wearers != Wearers::default() {
                 items.wearers.entry(id).or_insert(wearers);
             }
+        }
+        let scroll = row.integer("combatItemArg1", 0);
+        if kind == "EquipmentEnchantScroll" && scroll > 0 {
+            items.enchant_scrolls.entry(id).or_insert(scroll);
         }
         let link = row.integer("linkCrestId", 0);
         if kind == "CREST" && link > 0 {

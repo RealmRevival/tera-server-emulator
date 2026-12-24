@@ -973,3 +973,10 @@ packet S_RESULT_COMBINE_ITEM {
     uint64 DbId;
     int32 ItemId;
 }
+
+# Puts an enchantment scroll on a piece of gear, contract 94. Both are instances in the bag. The
+# client asks when the bar of the contract is over, and gets S_ENCHANT_SCROLL_RESULT.
+packet C_EQUIPMENT_ENCHANT_SCROLL_USE {
+    uint64 ScrollId;
+    uint64 DbId;
+}

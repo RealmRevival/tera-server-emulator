@@ -30,7 +30,7 @@ use crate::{
 
 pub(super) const CONTRACT: i32 = 88;
 /// Motions of the running progress bar, a success and a failure.
-const PROGRESS_MOTION: u32 = 37;
+pub(super) const PROGRESS_MOTION: u32 = 37;
 pub(super) const SUCCESS_MOTION: u32 = 20;
 const FAILURE_MOTION: u32 = 29;
 static NEXT_ID: AtomicI32 = AtomicI32::new(10000);
@@ -141,6 +141,7 @@ pub(crate) fn end_on_death(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let boxes = visit.contracts.boxes.take().map(|open| open.id);
     let ep_reset = visit.contracts.ep_reset.take().map(|open| open.id);
     let raising = visit.contracts.raising.take().map(|open| open.id);
+    let scroll = visit.contracts.scroll.take();
     // A fusion that has happened still shows its result.
     let cube = &mut visit.contracts.cube;
     let cube = cube.take_if(|open| open.ready_at().is_none());
@@ -150,6 +151,7 @@ pub(crate) fn end_on_death(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         (super::binding::CONTRACT, binding),
         (super::boxes::CONTRACT, boxes),
         (super::ep::RESET_CONTRACT, ep_reset),
+        (super::enchant_scrolls::CONTRACT, scroll),
         (super::companions::raising::CONTRACT, raising),
         (
             options.map_or(0, |open| open.kind),

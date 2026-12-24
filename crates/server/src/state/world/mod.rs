@@ -296,6 +296,8 @@ pub struct Contracts {
     pub(crate) fusion: Option<crate::handlers::cards::fusion::FusionWindow>,
     pub(crate) gear: Option<crate::handlers::gear::GearContract>,
     pub(crate) cube: Option<crate::handlers::cubes::CubeWindow>,
+    /// The contract of an enchantment scroll whose bar runs.
+    pub(crate) scroll: Option<i32>,
     pub(crate) parcel: Option<crate::handlers::mail::Draft>,
     pub(crate) travel: Option<crate::handlers::travel::TravelContract>,
     /// The Pegasus menu whose map the client is opening, and where it was chosen.
@@ -357,6 +359,7 @@ impl Contracts {
             || self.fusion.is_some()
             || self.gear.is_some()
             || self.cube.is_some()
+            || self.scroll.is_some()
             || self.parcel.is_some()
             || self.travel.is_some()
             || self.ingame_store.is_some()

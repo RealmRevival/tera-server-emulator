@@ -1075,6 +1075,17 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - 17 recipes can fail, and 13 items start one; nobody can get these items yet.
 - A unit test covers the transaction, encrypted scenarios a success, a failure, early and repeated requests, breaking off, a mail that holds the material, a quest item, the wrong place, and what may happen while the bar runs: a trade, death, the bank, another map and a logout. The test that looks for free gold follows all recipes.
 
+## Enchantment scrolls (2026-12-24)
+
+A scroll dropped on gear raises its enchantment (contract 94, `handlers/enchant_scrolls.rs`). Catalog format 162 adds the scrolls and their rows to the item table. Headless only.
+
+- **Confirmed** by the client's data and code: 231 scrolls with 214 rows, which name the gear by its enchant row, the levels it works from and how many it gives; the request with scroll and gear after the bar. The gear has to be identified, in the bag and below its highest level, and never rises beyond that. "You cannot use enchanting scrolls on unbound gear" is the client's own message; that it holds for every scroll is **Inferred** from their texts.
+- 137 rows give one number of levels at each step, so they always work. 77 name several, and how often each comes is not shipped (**Unknown**): such a scroll refuses and stays.
+- **Nobody can get one yet.** The four of Frost Flower gear (+1 from +0) are the reward of "Velik's Call" in dungeon 3035, to which no way leads; the twelve of Mahtnan gear (+2, +4 and +6) belong to the quests 55120 to 55131, which nothing starts; the four of Exodor gear (+1 and +15) cost tokens from boxes without a source. They work as soon as one of these ways opens.
+- The scroll and the level are one transaction, and the gear changes only if it is as it was read. Damage and the bonus of failures stay (**Inferred**: no rule about them is known). Scrolls do not count for achievements, experience for enhancement points or quests that ask for an attempt (**Unknown**).
+- **Economy.** Scrolls bring no gold: merchants pay the same at every level. Gear dismantles to more at a higher level, so whoever opens a way to scrolls that can be repeated has to look at that first.
+- Encrypted scenarios cover one level and eleven at once, the highest level, damaged gear, a repeated request, a stopped bar, and gear that is unbound, of another row, no gear at all or gone. Unverified on desktop.
+
 ## Cubes and refiners (2026-12-24)
 
 Cubes that fuse several items into another one and refiners that make noctenium elixirs, in `handlers/cubes.rs`, `cubes.rs` of the datacenter crate and `inventory/fusing.rs` of the database crate. Catalog format 161 adds `cubes.json`. Headless only.

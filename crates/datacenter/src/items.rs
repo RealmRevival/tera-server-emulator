@@ -441,6 +441,14 @@ pub struct ItemCatalog {
     /// Gear whose options nobody can choose (`optionResetDisable`).
     #[serde(default)]
     pub(crate) fixed_options: BTreeSet<u32>,
+    /// Enchantment scrolls with their row (`ItemData@combatItemArg1`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) enchant_scrolls: BTreeMap<u32, i32>,
+    /// How many levels a scroll gives: by its row, the enchant row of the gear and its level
+    /// (`EquipmentEnchantScroll`). Several counts at one level come by chances that the client
+    /// does not ship.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) enchant_scroll_rows: BTreeMap<i32, BTreeMap<i32, BTreeMap<u32, Vec<i32>>>>,
     /// Gear that can have a second set of options (`ItemData@dualOptionAble`).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(crate) second_sets: BTreeSet<u32>,
@@ -713,6 +721,8 @@ impl ItemCatalog {
             unidentified: HashMap::new(),
             identified_drops: BTreeSet::new(),
             fixed_options: BTreeSet::new(),
+            enchant_scrolls: BTreeMap::new(),
+            enchant_scroll_rows: BTreeMap::new(),
             second_sets: BTreeSet::new(),
             merge_limits: BTreeMap::new(),
             merge_materials: BTreeSet::new(),
@@ -814,6 +824,25 @@ impl ItemCatalog {
     pub fn enchant_row(&self, template: u32) -> Option<(i32, u32)> {
         let row = *self.enchant_rows.get(&template)?;
         Some((row, *self.enchant_limits.get(&row)?))
+    }
+
+    pub fn is_enchant_scroll(&self, item: u32) -> bool {
+        self.enchant_scrolls.contains_key(&item)
+    }
+
+    /// The level that the scroll `item` gives a piece of gear of the kind `template` at `level`,
+    /// at most the highest it can have. `None` when it does nothing for it, or nobody knows how
+    /// often it does what.
+    pub fn scrolled_level(&self, item: u32, template: u32, level: u32) -> Option<u32> {
+        let (row, most) = self.enchant_row(template)?;
+        let steps = self
+            .enchant_scroll_rows
+            .get(self.enchant_scrolls.get(&item)?)?;
+        let [count] = steps.get(&row)?.get(&level)?[..] else {
+            return None;
+        };
+        let raised = level.checked_add_signed(count)?.min(most);
+        (raised > level).then_some(raised)
     }
 
     /// The repair row of `template`.
@@ -1093,6 +1122,53 @@ mod tests {
         assert_eq!(part_slot("STYLE_PARTNER"), None);
     }
     /// Run it with `--ignored` and `TERA_TEST_CATALOG` after changing the extraction.
+    #[test]
+    fn a_scroll_gives_what_its_row_names_up_to_the_highest_level() {
+        let items: ItemCatalog = serde_json::from_str(
+            r#"{"equipment":{},"categories":{},"cooldowns":{},
+                "enchant_rows":{"7":1103},"enchant_limits":{"1103":15},
+                "enchant_scrolls":{"1":10,"2":11},
+                "enchant_scroll_rows":{"10":{"1103":{"0":[1],"13":[3],"14":[0],"15":[1]}},
+                    "11":{"1103":{"0":[0,1]},"1104":{"1":[1]}}}}"#,
+        )
+        .unwrap();
+        let levels = [0, 1, 13, 14, 15].map(|level| items.scrolled_level(1, 7, level));
+        assert_eq!(levels, [Some(1), None, Some(15), None, None]);
+        // Two counts by unknown chances, another row, other gear and no scroll.
+        let nothing = [(2, 7, 0), (2, 7, 1), (1, 8, 0), (3, 7, 0)];
+        for (scroll, gear, level) in nothing {
+            assert_eq!(items.scrolled_level(scroll, gear, level), None);
+        }
+    }
+
+    #[test]
+    #[ignore = "reads the runtime catalog of the client"]
+    fn every_scroll_of_the_client_has_a_row() {
+        let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+        let path = path.unwrap_or_else(|| "../../data/game_data".into());
+        let items = crate::RuntimeCatalog::load(&path).unwrap().items;
+        let rows = &items.enchant_scroll_rows;
+        assert_eq!((items.enchant_scrolls.len(), rows.len()), (231, 214));
+        assert!(
+            items
+                .enchant_scrolls
+                .values()
+                .all(|row| rows.contains_key(row))
+        );
+        let certain = |row: &&BTreeMap<i32, BTreeMap<u32, Vec<i32>>>| {
+            let mut steps = row.values().flat_map(|steps| steps.values());
+            steps.all(|counts| counts.len() == 1)
+        };
+        assert_eq!(rows.values().filter(certain).count(), 137);
+        // The scrolls of Frost Flower gear: weapon, body, hands and feet, from +0 to +1.
+        for (scroll, row) in [(5405, 1137), (5406, 1139), (5407, 1138), (5408, 1140)] {
+            let mut gear = items.enchant_rows.iter().filter(|gear| *gear.1 == row);
+            let gear = *gear.next().unwrap().0;
+            let levels = [0, 1].map(|level| items.scrolled_level(scroll, gear, level));
+            assert_eq!(levels, [Some(1), None], "{scroll}");
+        }
+    }
+
     #[test]
     #[ignore = "requires a local GF catalog"]
     fn every_emote_of_a_costume_has_its_wearers() {

@@ -19,6 +19,7 @@ pub(crate) mod dressing_room;
 pub(crate) mod duel;
 pub(crate) mod dungeons;
 pub(crate) mod emotes;
+pub(crate) mod enchant_scrolls;
 pub(crate) mod enchanting;
 pub(crate) mod ep;
 
@@ -373,6 +374,7 @@ impl Registry {
             C_REGISTER_COMBINE_ITEM => C_REGISTER_COMBINE_ITEM => Enchanting,
             C_UNREGISTER_COMBINE_ITEM => C_UNREGISTER_COMBINE_ITEM => Enchanting,
             C_COMBINE_ITEM => C_COMBINE_ITEM => Enchanting,
+            C_EQUIPMENT_ENCHANT_SCROLL_USE => C_EQUIPMENT_ENCHANT_SCROLL_USE => Enchanting,
             C_PREMIUM_COMPOSE_ADD_ITEM => C_PREMIUM_COMPOSE_ADD_ITEM => Enchanting,
             C_PREMIUM_COMPOSE_DEL_ITEM => C_PREMIUM_COMPOSE_DEL_ITEM => Enchanting,
             C_PREMIUM_COMPOSE_RESET => C_PREMIUM_COMPOSE_RESET => Enchanting,
