@@ -1,0 +1,187 @@
+# Vouchers that change a character, dyes, and names on clothes (GF 115.02).
+
+# Opens the window for a new name.
+packet S_OPEN_CHANGE_CHARACTER_NAME_POPUP {
+}
+
+packet C_REQUEST_USABLE_CHARACTER_NAME {
+    string Name;
+}
+
+# 0 asks the player to confirm the name, 1 says that somebody has it, 2 that nobody may have it.
+packet S_RESULT_USABLE_CHARACTER_NAME {
+    int32 Result;
+}
+
+packet C_REQUEST_CHANGE_CHARACTER_NAME {
+    string Name;
+}
+
+# The client writes the name it asked for over its own character.
+packet S_RESULT_CHANGE_CHARACTER_NAME {
+    bool Success;
+}
+
+packet S_USER_CHANGE_NAME {
+    string Name;
+    uint64 GameId;
+}
+
+# What lies in the dye window. A colour has a byte each for blue, green, red and brightness.
+packet S_ITEM_COLORING_BAG {
+    string Text;
+    uint64 DbId;
+    int32 Item;
+    uint32 Colour;
+    int32 Dye;
+    int32 Look;
+    int32 Enchant;
+    bool Masterwork;
+    # Of the colour the piece has now; -1 for good.
+    int32 SecondsLeft = -1;
+    bool Awakened;
+}
+
+packet C_ITEM_COLORING_ADD_ITEM {
+    stamp Stamp;
+    uint64 DbId;
+}
+
+packet C_ITEM_COLORING_REMOVE_ITEM {
+    uint64 DbId;
+}
+
+packet C_CHANGE_ITEM_COLORING_POTION {
+    stamp Stamp;
+    int32 Dye;
+}
+
+packet C_REMOVE_COLORING_POTION {
+}
+
+packet C_ITEM_COLORING_SET_COLOR {
+    stamp Stamp;
+    uint32 Colour;
+}
+
+# Follows the chosen colour at once and uses the dye.
+packet C_REQUEST_ITEM_COLORING_VALUE {
+}
+
+packet S_RESULT_ITEM_COLORING {
+    bool Success;
+}
+
+# Counts down before the character leaves for the screen that makes characters. Kinds: 1 race,
+# 2 gender, 3 appearance.
+packet S_PREPARE_CHANGE_USER_APPEARANCE {
+    int32 Kind;
+    int32 Seconds;
+}
+
+packet C_CANCEL_PREPARE_CHANGE_USER_APPEARANCE {
+}
+
+packet S_CANCEL_PREPARE_CHANGE_USER_APPEARANCE {
+}
+
+# Gear, models and dyes stand at the places they have in the character list.
+packet S_START_CHANGE_USER_APPEARANCE {
+    blob Details;
+    blob Shape;
+    int32 Kind;
+    int32 PlayerId;
+    int32 Gender;
+    int32 Race;
+    int32 Class;
+    fixedbytes<40> Equipment;
+    fixedbytes<8> Appearance;
+    pad<40> Models;
+    fixedbytes<40> Dyes;
+    pad<12> Unknown1;
+    uint32 WeaponEnchant;
+    int32 Appearance2;
+    pad<4> Unknown2;
+}
+
+packet C_COMMIT_CHANGE_USER_APPEARANCE {
+    bytes Details;
+    bytes Shape;
+    int32 Gender;
+    int32 Race;
+    int32 Class;
+    fixedbytes<8> Appearance;
+    int32 Appearance2 = 100;
+}
+
+packet C_CANCEL_CHANGE_USER_APPEARANCE {
+    int32 Kind;
+}
+
+packet S_END_CHANGE_USER_APPEARANCE {
+    bool Changed;
+    bool Restart;
+}
+
+# Opens the hair shop for a coupon.
+packet S_CHANGE_LOOKS_PREMIUM_START {
+    int32 ContractId;
+    int32 Item;
+}
+
+struct StyleChoice {
+    int32 Id;
+}
+
+# Empty when the server draws the style.
+packet C_CHANGE_LOOKS_PREMIUM_TRY {
+    array<StyleChoice> Choices;
+    int32 ContractId;
+}
+
+packet S_CHANGE_LOOKS_PREMIUM_RESULT {
+    int32 ContractId;
+    int32 Choice;
+}
+
+# Keeps the look that was tried on; the sliders come along with a new face only.
+packet C_COMMIT_FACE_BONE_DATA {
+    bytes Details;
+    int32 ContractId;
+}
+
+packet S_USER_CHANGE_FACE_CUSTOM {
+    blob Details;
+    uint64 GameId;
+    fixedbytes<8> Appearance;
+}
+
+packet C_REQUEST_ACCESSORY_COST_INFO {
+    int32 ContractId;
+    uint64 DbId;
+}
+
+# Without an item the client saves without naming a price.
+packet S_RESPONSE_ACCESSORY_COST_INFO {
+    int32 Paid;
+    int64 Item;
+    int32 Amount;
+}
+
+packet C_COMMIT_ACCESSORY_TRANSFORM {
+    stamp Stamp;
+    int32 ContractId;
+    uint64 DbId;
+    StyleTransform Fit;
+}
+
+packet S_COMMIT_ACCESSORY_TRANSFORM_RESULT {
+    bool Success;
+}
+
+packet S_ITEM_TRANSFORM_DATA {
+    uint64 GameId;
+    int32 Item;
+    StyleTransform Fit;
+    bool Fitted;
+}

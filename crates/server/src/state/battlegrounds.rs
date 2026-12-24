@@ -766,6 +766,11 @@ impl Online {
         Ok(Some(frames))
     }
 
+    /// Whether `id` belongs to a match, also while it is away from it.
+    pub(crate) fn is_in_battleground(&self, id: i32) -> bool {
+        self.battlegrounds.match_of(id).is_some()
+    }
+
     /// The scoreboard of the match `id` is in.
     pub(crate) fn battleground_board(&self, id: i32, now: Instant) -> io::Result<Option<Vec<u8>>> {
         let found = self.battlegrounds.match_of(id);

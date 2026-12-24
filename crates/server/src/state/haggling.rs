@@ -172,7 +172,8 @@ impl Haggling {
         until.map_or(Duration::ZERO, |until| until.saturating_duration_since(now))
     }
 
-    fn talks(&self, player: i32) -> bool {
+    /// Whether `player` talks about a price or is asked to.
+    pub(crate) fn talks(&self, player: i32) -> bool {
         self.talks
             .values()
             .any(|talk| talk.seller.id == player || talk.buyer.id == player)

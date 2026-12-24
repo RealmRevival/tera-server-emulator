@@ -457,6 +457,78 @@ impl Visit {
         }
     }
 
+    /// The character is called `name` from now on, for whoever meets it too.
+    pub(crate) fn rename(&mut self, name: String) {
+        let me = self.character().Id;
+        if let Some(player) = self.online.lock().players.get_mut(&me) {
+            player.name.clone_from(&name);
+            Arc::make_mut(&mut player.avatar).Name.clone_from(&name);
+        }
+        self.parties.lock().rename(me, &name);
+        self.state.character.Name = name;
+    }
+
+    /// The costume piece `item` in `slot` sits like this from now on, for whoever meets the
+    /// character too. Returns what shows it.
+    pub(crate) fn fit(&mut self, slot: u32, item: u32, fit: StyleTransform) -> io::Result<Vec<u8>> {
+        if let Some(index) = [14, 15, 18].iter().position(|&known| known == slot) {
+            self.fittings[index] = fit.clone();
+        }
+        let me = self.character().Id;
+        if let Some(player) = self.online.lock().players.get_mut(&me) {
+            let avatar = Arc::make_mut(&mut player.avatar);
+            avatar.StyleHeadTransform = self.fittings[0].clone();
+            avatar.StyleFaceTransform = self.fittings[1].clone();
+            avatar.StyleBackTransform = self.fittings[2].clone();
+            avatar.UsedStyleHeadTransform = self.fittings[0] != StyleTransform::default();
+        }
+        S_ITEM_TRANSFORM_DATA {
+            GameId: self.game_id(),
+            Item: item as i32,
+            Fit: fit,
+            Fitted: true,
+        }
+        .encode()
+    }
+
+    /// Shows the player its own fitted pieces, which `S_LOGIN` does not tell.
+    pub(crate) fn show_fittings(&self) -> io::Result<Vec<Vec<u8>>> {
+        let styles = self.character().Styles;
+        let pieces = styles
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&item| i32::from_le_bytes(item));
+        let fitted = pieces
+            .zip(&self.fittings)
+            .filter(|&(item, fit)| item > 0 && *fit != StyleTransform::default());
+        fitted
+            .map(|(item, fit)| {
+                S_ITEM_TRANSFORM_DATA {
+                    GameId: self.game_id(),
+                    Item: item,
+                    Fit: fit.clone(),
+                    Fitted: true,
+                }
+                .encode()
+            })
+            .collect()
+    }
+
+    /// The character has another face from now on, for whoever meets it too.
+    pub(crate) fn set_face(&mut self, appearance: [u8; 8], details: Option<Vec<u8>>) {
+        let character = &mut self.state.character;
+        character.Appearance = appearance;
+        if let Some(details) = details {
+            character.Details = details;
+        }
+        if let Some(player) = self.online.lock().players.get_mut(&character.Id) {
+            let avatar = Arc::make_mut(&mut player.avatar);
+            avatar.Appearance = appearance;
+            avatar.Details.clone_from(&character.Details);
+        }
+    }
+
     /// Sends `frame` to everybody who sees this player.
     pub(crate) fn tell_viewers(&self, frame: &[u8]) {
         let me = self.character().Id;
@@ -600,7 +672,52 @@ impl Visit {
         }
     }
 
-    pub fn publish_equipment(&self, appearance: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {
+    /// Shows what the character wears to everybody, also to those it meets on the next map.
+    pub fn publish_equipment(&mut self, appearance: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {
+        let look = &appearance;
+        let character = &mut self.state.character;
+        let put = |bytes: &mut [u8], index: usize, value: u32| {
+            bytes[index * 4..index * 4 + 4].copy_from_slice(&value.to_le_bytes());
+        };
+        for (index, item, dye) in [
+            (0, look.Weapon, look.WeaponDye),
+            (3, look.Body, look.BodyDye),
+            (4, look.Hand, look.HandDye),
+            (5, look.Feet, look.FeetDye),
+            (9, look.Underwear, look.UnderwearDye),
+        ] {
+            put(&mut character.Equipment, index, item);
+            put(&mut character.Dyes, index, dye);
+        }
+        put(&mut character.Equipment, 10, look.Head);
+        put(&mut character.Equipment, 11, look.Face);
+        for (index, dye) in [
+            (10, look.StyleBackDye),
+            (11, look.StyleHeadDye),
+            (12, look.StyleFaceDye),
+        ] {
+            put(&mut character.Dyes, index, dye);
+        }
+        for (index, style) in [
+            look.StyleHead,
+            look.StyleFace,
+            look.StyleBack,
+            look.StyleWeapon,
+            look.StyleBody,
+            look.StyleFootprint,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            put(&mut character.Styles, index, style);
+        }
+        character.CostumeDye = look.StyleBodyDye;
+        self.fittings = [
+            look.StyleHeadTransform.clone(),
+            look.StyleFaceTransform.clone(),
+            look.StyleBackTransform.clone(),
+        ];
+        character.WeaponEnchant = look.WeaponEnchant;
         self.online
             .lock()
             .equipment(self.character().Id, appearance)

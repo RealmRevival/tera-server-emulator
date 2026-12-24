@@ -153,6 +153,8 @@ pub(super) struct Session {
     pub(super) account: Option<String>,
     pub(super) visit: Option<world::Visit>,
     pub(super) last_character_id: Option<i32>,
+    /// The character that is out of the world for a new appearance.
+    pub(super) makeover: Option<crate::handlers::looks::makeover::Makeover>,
     /// The server banner was shown on the first world entry.
     pub(super) greeted: bool,
     /// How many settings the client may still save now.
@@ -222,6 +224,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         account: None,
         visit: None,
         last_character_id: None,
+        makeover: None,
         greeted: false,
         saves: Allowance::new(20.0, 2.0),
         npcs: ctx.npcs.clone(),
@@ -252,7 +255,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             tokio::pin!(frame);
             if let Some(active) = &mut session.visit {
                 let mut takeover = session.out.takeover.clone();
-                loop {
+                let leaves = loop {
                     // Every way to die, by a request, a timer or a monster, comes past here.
                     settle_death(&ctx, &mut session.out, active).await?;
                     // So does every way into a fight.
@@ -302,7 +305,10 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         .filter(|_| active.entered());
                     let regeneration_deadline = active.regeneration_deadline();
                     tokio::select! {
-                        packet = &mut frame => break packet?,
+                        packet = &mut frame => {
+                            packet?;
+                            break false;
+                        }
                         () = pushed(&mut takeover) => {
                             session.out.farewell().await;
                             return Err(taken_over());
@@ -595,6 +601,15 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             session.out.send_all(frames).await?;
                             after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
                         }
+                        _ = wait_until(active.contracts.makeover.map(|waiting| waiting.at)) => {
+                            let begun = handlers::looks::makeover::begin(&ctx, active).await?;
+                            let (makeover, frames) = begun;
+                            session.out.send_all(frames).await?;
+                            if makeover.is_some() {
+                                session.makeover = makeover;
+                                break true;
+                            }
+                        }
                         _ = wait_until(active.work_objects.deadline()) => {
                             let replies = work_objects::tick(ctx.db.clone(), ctx.catalog.clone(), &ctx.npcs, active).await?;
                             session.out.send_work(replies, ctx.trace_work_travel, active.game_id()).await?;
@@ -675,6 +690,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             session.out.send_all(active.reserved_fall_recall()?).await?;
                         }
                     }
+                };
+                if leaves {
+                    routes::leave_world(&mut session, &ctx).await;
+                    // The request that was being read is still on its way.
+                    frame.await?;
                 }
             } else if session.account.is_none() {
                 // Nobody may hold a connection without saying who it is.

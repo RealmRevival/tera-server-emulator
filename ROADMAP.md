@@ -77,7 +77,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Ways to enchantment scrolls, which work but nobody can get: into dungeon 3035 ("Velik's Call", for characters that begin at a high level) and to the quests 55120 to 55131. Then the bar and the result on desktop.
 - [ ] Cubes on desktop: buy a Warlord cube, put five pieces of jewellery in, watch the result, and close the window halfway; the window of a noctenium refiner. Then the chances of the 24 cubes with several lists (`docs/STATUS.md`).
 - [ ] Boxes on desktop: the window with one and with several boxes, a full bag, a box without a window. Boxes without known chances (21 of quests, two others) and boxes with a choice stay shut; rare finds are not announced yet.
-- [ ] What nothing can use yet and shops hold back: dyes, recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
+- [ ] What nothing can use yet and shops hold back: recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
 - [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
 - [x] Champions' Skyring (37, 38), the frame for all battlegrounds of rounds.
 - [x] The shop for Bellicarium credits, watching the team when dead, and ratings.
@@ -211,6 +211,12 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The companion window: adopting a store pet, the list, summoning, swapping and dismissing, its return after a map change and login, and the view from a second client. Then the switch for Auto-Loot, the energy that falls, and food by a right click.
 - [ ] Clothes of partners: put a piece on a partner that is out by a right click and by dragging it into the window, agree to the question, look at it from a second client, and take it off again.
 - [ ] The look of companions: use a Companion Appearance Change Voucher, choose two companions, and look at the result in the list, beside the player and from a second client.
+- [ ] Fitting: wear a hat, open "Restyle Accessories" from the menu, move, turn and scale it, save, and look from a second client and after a new login.
+- [ ] Hair coupons: use one that draws (`/@makeitem 99025`) and keep the old hair once and the new one once, one that lets you choose (`99037`), and look from a second client. Does the window close by itself?
+- [ ] A new body: use an Appearance, a Gender and a Race Change Voucher (`/@makeitem 303`, `168012`, `168011`). Does the countdown stop, does the screen show the character with its gear, and does the client come back into the world after "OK" and after "Cancel"? Then close the client on the screen and log in again.
+- [ ] Dyes: use a Red Dye from the Vanguard point shop on a worn costume, choose a colour, and look at it from a second client, in the tooltip and in the character list. Then a Mystery Dye and a Veteran Apothecary Dye.
+- [ ] The vouchers for name, race and gender in the TERA Store under "Consumables": icon, text and purchase.
+- [ ] A new name: use a Name Change Voucher from the TERA Store, try a name that somebody has, take a free one, and look at the name over the head from a second client, in its friends and block list, in the guild window, in the mail and at the broker.
 - [ ] Growth of companions: feed items to a pet in the growth window, evolve one at level 10, combine two, promote a partner, move an ability and remove it, and change a gifted skill; see whether each window shows its result and can be used again after a refusal.
 - [ ] Adventures: send a partner to an area, look at the time that is left after a new login, use a ticket, take the reward, and call one back.
 - [ ] Emotes of costumes: wear a costume that has one, open the page for special emotes, play it, see it from a second client, and take the costume off.

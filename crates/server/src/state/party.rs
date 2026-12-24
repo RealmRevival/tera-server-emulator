@@ -419,6 +419,16 @@ impl Directory {
         Ok(())
     }
 
+    /// `player`, who is in no party, has a new name. Whoever waits for a match keeps waiting.
+    pub(crate) fn rename(&mut self, player: i32, name: &str) {
+        if let Some(waiting) = self.waiting.get_mut(&player) {
+            name.clone_into(&mut waiting.name);
+        }
+        // Old questions name somebody who does not exist any more.
+        let asks = |invite: &Invitation| [invite.sender.id, invite.recipient.id].contains(&player);
+        self.invites.retain(|_, invite| !asks(invite));
+    }
+
     /// Sends `frame` to the other members of `player`'s party.
     pub(crate) fn tell_others(&self, player: i32, frame: &[u8]) {
         for member in self.members(player) {

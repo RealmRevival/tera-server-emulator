@@ -9,6 +9,7 @@ mod dynamic_geo;
 pub mod export;
 mod interactions;
 mod items;
+mod looks;
 pub mod patcher;
 mod runtime_extraction;
 mod storefront;
@@ -87,6 +88,7 @@ pub use items::{
     CompanionItem, CostumeEmote, Crystal, CrystalPart, EquipmentCombatStats, ItemCatalog, ItemMix,
     ItemUseEffect, Mount, Recall, RecallTarget, Wearers, Wings,
 };
+pub use looks::{Coupon, DyeChoice, DyeList, FacePart, LookVoucher, Looks, Style};
 use std::{
     io::{self, Read, Write},
     ops::Range,

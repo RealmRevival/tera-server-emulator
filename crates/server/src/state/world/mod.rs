@@ -82,6 +82,8 @@ pub struct Visit {
     online: Players,
     parties: Parties,
     state: Selected,
+    /// How the costume pieces on head, face and back sit.
+    fittings: [StyleTransform; 3],
     catalog: Arc<RuntimeCatalog>,
     stat_inputs: Inputs,
     phase: VisitPhase,
@@ -317,6 +319,13 @@ pub struct Contracts {
     pub(crate) broker_asked: Option<tokio::time::Instant>,
     pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
     pub(crate) crafting: Option<crate::handlers::crafting::Crafting>,
+    /// The voucher for which the player chooses a new name.
+    pub(crate) new_name: Option<crate::handlers::looks::Offer>,
+    pub(crate) dyeing: Option<crate::handlers::looks::dyes::Window>,
+    pub(crate) coupon: Option<crate::handlers::looks::coupons::Window>,
+    pub(crate) fitting: Option<i32>,
+    /// A new appearance, once the countdown is over.
+    pub(crate) makeover: Option<crate::handlers::looks::makeover::Waiting>,
 }
 
 /// A stack as contracts name it: one instance, or copies of an item from any of its stacks
@@ -748,6 +757,15 @@ impl Visit {
                 .coins(id)
                 .inspect_err(|_| store.release(id))
                 .map_err(io::Error::other)?;
+            let worn = store
+                .items(id, tera_database::Container::Equipment)
+                .inspect_err(|_| store.release(id))
+                .map_err(io::Error::other)?;
+            let fittings = [14, 15, 18].map(|slot| {
+                let piece = worn.iter().find(|item| item.position.slot == slot);
+                let fitting = piece.and_then(|item| item.state.fitting);
+                crate::handlers::looks::fitting::transform(fitting)
+            });
             // A raid tells whoever joins it two things about each of its 30 members.
             let (mailbox, inbox) = mpsc::channel(128);
             let (work_mailbox, work_inbox) = mpsc::channel(64);
@@ -772,6 +790,7 @@ impl Visit {
                 online,
                 parties,
                 state,
+                fittings,
                 catalog,
                 stat_inputs,
                 phase: VisitPhase::Selected,
@@ -889,6 +908,9 @@ impl Visit {
                     .unwrap(),
             )
         };
+        let dye = |index: usize| {
+            u32::from_le_bytes(character.Dyes[index * 4..index * 4 + 4].try_into().unwrap())
+        };
         let (guild_name, guild_rank, guild_logo) = online
             .guilds
             .tag(character.Id)
@@ -922,6 +944,19 @@ impl Visit {
             StyleBody: style(4),
             StyleFootprint: style(5),
             WeaponEnchant: character.WeaponEnchant,
+            WeaponDye: dye(0),
+            BodyDye: dye(3),
+            HandDye: dye(4),
+            FeetDye: dye(5),
+            UnderwearDye: dye(9),
+            StyleBackDye: dye(10),
+            StyleHeadDye: dye(11),
+            StyleFaceDye: dye(12),
+            StyleBodyDye: character.CostumeDye,
+            StyleHeadTransform: self.fittings[0].clone(),
+            StyleFaceTransform: self.fittings[1].clone(),
+            StyleBackTransform: self.fittings[2].clone(),
+            UsedStyleHeadTransform: self.fittings[0] != StyleTransform::default(),
             Level: character.Level,
             ..Default::default()
         };
@@ -1137,6 +1172,15 @@ impl Visit {
         {
             dest.copy_from_slice(&c.Equipment[index * 4..index * 4 + 4]);
         }
+        let mut dyes = [0; 32];
+        for (dest, index) in dyes
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip([0, 3, 4, 5, 9, 10, 11, 12])
+        {
+            dest.copy_from_slice(&c.Dyes[index * 4..index * 4 + 4]);
+        }
         let [x, y, z] = self.state.xyz;
         let level = c.Level.clamp(1, tera_assets::max_level());
         let login = S_LOGIN {
@@ -1147,6 +1191,8 @@ impl Visit {
             GameId: self.game_id(),
             TemplateId: self.template_id(),
             Equipped: equipped,
+            Dyes: dyes,
+            CostumeDye: c.CostumeDye,
             Styles: c.Styles,
             WeaponEnchant: c.WeaponEnchant,
             Appearance: c.Appearance,

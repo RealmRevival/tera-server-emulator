@@ -199,6 +199,9 @@ mod tests {
                 paid.any(|paid| paid.item_id == item) || scrolls.any(|s| s.item_id == item)
             })
         };
+        if items.looks().dye(item).is_some() {
+            return Some("dye");
+        }
         if catalog.taught_by(item).is_some() {
             return Some("design");
         }

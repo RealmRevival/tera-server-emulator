@@ -236,8 +236,17 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         pending_recipe: _,
         crafting: _,
         board: _,
+        new_name,
+        dyeing,
+        makeover,
+        coupon,
+        fitting,
     } = std::mem::take(&mut visit.contracts);
     visit.contracts.broker_asked = broker_asked;
+    // Its window stays open on the way.
+    visit.contracts.new_name = new_name;
+    visit.contracts.makeover = makeover;
+    frames.extend(crate::handlers::looks::makeover::cancel(visit)?);
     for (kind, open) in [
         (warehouse::WAREHOUSE_CONTRACT, warehouse),
         (enchanting::CONTRACT, enchant.map(|open| open.id)),
@@ -258,6 +267,15 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         (mail::CONTRACT, parcel.map(|open| open.id)),
         (crate::handlers::dressing_room::CONTRACT_TYPE, dressing_room),
         (ingame_store::CONTRACT_TYPE, ingame_store),
+        (
+            crate::handlers::looks::dyes::CONTRACT,
+            dyeing.map(|open| open.id),
+        ),
+        (
+            crate::handlers::looks::coupons::CONTRACT,
+            coupon.map(|open| open.id),
+        ),
+        (crate::handlers::looks::fitting::CONTRACT, fitting),
         (crate::handlers::ep::CONTRACT, ep),
         (
             crate::handlers::ep::RESET_CONTRACT,

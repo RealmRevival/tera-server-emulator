@@ -84,6 +84,12 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Cards for mounts work: some make every mount a little faster, others make the boost of flying mounts cost less energy.
 - Shore Hold opens from level 70: two teams of up to seven fight for three pyres, alone or with your party. Hold them, defeat enemies and reach 5,000 points first. The dead are back after three seconds. Its Vanguard requests open with it.
 - The Ace Medal Shop in the matching window sells glyph boxes for every class, enchanting materials, skill scrolls and skill tomes for ace medals, wherever you are.
+- Name Change Vouchers work: friends, guild, mail and broker know the new name at once.
+- Dyes colour costumes and gear, for a while or for good, and everybody sees it.
+- Appearance, Gender and Race Change Vouchers work. Clothes the new body cannot wear go into the bag or the mail.
+- Meruma's hairstyle coupons work, also those that let you keep your old hair.
+- "Restyle Accessories" works: move, turn and scale hats, masks and wings.
+- The TERA Store has vouchers for a new name, race and gender.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

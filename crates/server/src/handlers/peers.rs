@@ -63,7 +63,20 @@ impl Online {
                 StyleWeapon,
                 StyleBody,
                 StyleFootprint,
+                WeaponDye,
+                BodyDye,
+                HandDye,
+                FeetDye,
+                UnderwearDye,
+                StyleBackDye,
+                StyleHeadDye,
+                StyleFaceDye,
+                StyleBodyDye,
+                UsedStyleHeadTransform,
             );
+            avatar.StyleHeadTransform = change.StyleHeadTransform.clone();
+            avatar.StyleFaceTransform = change.StyleFaceTransform.clone();
+            avatar.StyleBackTransform = change.StyleBackTransform.clone();
         }
         let frame = change.encode()?;
         for peer in self

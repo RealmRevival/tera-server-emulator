@@ -127,6 +127,22 @@ pub(super) async fn run(
             session.out.send_all(frames).await?;
             Ok(Handled)
         }
+        Handler::Looks
+            if matches!(
+                code,
+                opcode::C_COMMIT_CHANGE_USER_APPEARANCE | opcode::C_CANCEL_CHANGE_USER_APPEARANCE
+            ) =>
+        {
+            end_makeover(session, ctx, code, packet).await
+        }
+        Handler::Looks => {
+            let Some(active) = entered(&mut session.visit) else {
+                return Ok(Handled);
+            };
+            let frames = crate::handlers::looks::dispatch(ctx, active, code, packet).await?;
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
         Handler::Polishing => {
             // The client asks for both lists only once, while it still loads its first map.
             let Some(active) = &mut session.visit else {
@@ -251,6 +267,7 @@ async fn select_user(
         // The client may ask again.
         Err(_) => return refuse_character(session).await,
     };
+    session.makeover = None;
     session.out.takeover = Some(seat.takeover());
     visit.seat = Some(seat);
     visit.set_movement_checks(ctx.movement_checks);
@@ -309,6 +326,32 @@ async fn take_character(ctx: &ServerContext, owner: String, packet: &[u8]) -> io
     Ok(visit.map_or(Selected::Busy, |visit| {
         Selected::Character(Box::new(visit), seat)
     }))
+}
+
+/// Saves the character and takes it out of the world. The session stays.
+pub(super) async fn leave_world(session: &mut Session, ctx: &ServerContext) {
+    if let Some(visit) = session.visit.take() {
+        ctx.npcs.lock().forget_player(visit.character().Id);
+        session.out.takeover = None;
+        ctx.close_visit(visit, Departure::Meant).await;
+    }
+}
+
+/// What the player decided about the new appearance; then the character comes back.
+async fn end_makeover(
+    session: &mut Session,
+    ctx: &ServerContext,
+    code: u16,
+    packet: &[u8],
+) -> io::Result<Outcome> {
+    let Some(makeover) = session.makeover.take() else {
+        return Ok(Handled);
+    };
+    let character = makeover.character;
+    let frames = crate::handlers::looks::makeover::finish(ctx, makeover, code, packet).await?;
+    session.out.send_all(frames).await?;
+    let back = tera_protocol::frame(opcode::C_SELECT_USER, &character.to_le_bytes())?;
+    select_user(session, ctx, &back).await
 }
 
 async fn refuse_character(session: &mut Session) -> io::Result<Outcome> {
@@ -510,6 +553,7 @@ async fn world_visit(
             replies.extend(crate::ace::on_arrival(npcs, v)?);
         }
         if v.entered() {
+            replies.extend(v.show_fittings()?);
             replies.extend(crate::handlers::travel::pegasus::begin_stage(catalog, v)?);
         }
         replies.extend(npcs.lock().geo_spawns(v.world_space()));
@@ -527,11 +571,7 @@ async fn world_visit(
         }
     }
     if code == opcode::C_RETURN_TO_LOBBY {
-        npcs.lock().forget_player(v.character().Id);
-        if let Some(visit) = session.visit.take() {
-            session.out.takeover = None;
-            ctx.close_visit(visit, Departure::Meant).await;
-        }
+        leave_world(session, ctx).await;
     }
     session.out.send_all(replies).await?;
     Ok(Handled)

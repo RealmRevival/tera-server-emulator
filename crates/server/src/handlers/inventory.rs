@@ -148,6 +148,7 @@ impl Inventory<'_> {
                 .pocket_filter(self.owner)
                 .map_err(io::Error::other)?
                 .is_some();
+        let now = self.db.clock().now();
         Ok(S_ITEMLIST {
             Items: items
                 .into_iter()
@@ -160,6 +161,10 @@ impl Inventory<'_> {
                     BoundToItem: ItemDetails(&item).bound_to(),
                     Enigma: ItemDetails(&item).unidentified(),
                     HasEtching: item.state.etching.is_some(),
+                    Dye: ItemDetails(&item).dye(now).0,
+                    DyeSecRemaining: ItemDetails(&item).dye(now).1,
+                    DyeDate: ItemDetails(&item).dye(now).2,
+                    DyeExpiryDate: ItemDetails(&item).dye(now).3,
                     Id: item.template as i32,
                     DbId: item.db_id as u64,
                     OwnerId: self.owner as u64,
@@ -336,6 +341,10 @@ impl Inventory<'_> {
             EtchingSecRemaining2: etching[1].1,
             EtchingSecRemaining3: etching[2].1,
             EtchingSecRemaining4: etching[3].1,
+            Dye: ItemDetails(&item).dye(now).0,
+            DyeSecRemaining: ItemDetails(&item).dye(now).1,
+            DyeDate: ItemDetails(&item).dye(now).2,
+            DyeExpiryDate: ItemDetails(&item).dye(now).3,
             ..Default::default()
         }
         .encode()
@@ -853,6 +862,14 @@ fn notice(name: &str, parameters: &[(&str, &str)]) -> io::Result<Update> {
 fn appearance(equipment: &[Item], game_id: u64) -> S_USER_EXTERNAL_CHANGE {
     let slot = |slot| equipment.iter().find(|item| item.position.slot == slot);
     let template = |position| slot(position).map_or(0, |item| item.template);
+    let fitted = |position| {
+        let fitting = slot(position).and_then(|item| item.state.fitting);
+        super::looks::fitting::transform(fitting)
+    };
+    let dyed = |position| {
+        let dye = slot(position).and_then(|item| item.state.dye);
+        dye.map_or(0, |dye| dye.colour)
+    };
     S_USER_EXTERNAL_CHANGE {
         GameId: game_id,
         Weapon: template(1),
@@ -869,6 +886,19 @@ fn appearance(equipment: &[Item], game_id: u64) -> S_USER_EXTERNAL_CHANGE {
         StyleWeapon: template(16),
         StyleBody: template(17),
         StyleFootprint: template(21),
+        WeaponDye: dyed(1),
+        BodyDye: dyed(3),
+        HandDye: dyed(4),
+        FeetDye: dyed(5),
+        UnderwearDye: dyed(11),
+        StyleBackDye: dyed(18),
+        StyleHeadDye: dyed(14),
+        StyleFaceDye: dyed(15),
+        StyleBodyDye: dyed(17),
+        StyleHeadTransform: fitted(14),
+        StyleFaceTransform: fitted(15),
+        StyleBackTransform: fitted(18),
+        UsedStyleHeadTransform: slot(14).is_some_and(|item| item.state.fitting.is_some()),
         ..Default::default()
     }
 }

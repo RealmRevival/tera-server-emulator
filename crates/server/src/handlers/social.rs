@@ -14,6 +14,7 @@ use crate::{
     online::{Players, find_player},
     party::Parties,
     persistence::{Database, with_database},
+    session::ServerContext,
     world::{ItemCooldown, StackRef, Visit},
 };
 
@@ -166,6 +167,35 @@ fn tell_state(db: &Store, players: &Players, owner: i32, state: i32) -> io::Resu
         }
     }
     Ok(())
+}
+
+/// The character `renamed` has a new name: whoever lists it reads it at once.
+pub(crate) async fn renamed(ctx: &ServerContext, renamed: i32) -> io::Result<()> {
+    let players = ctx.players.clone();
+    with_database(ctx.db.clone(), move |db| {
+        let name = db.character_name(renamed).map_err(io::Error::other)?;
+        let [friends, blockers] = db
+            .who_lists(&name.unwrap_or_default())
+            .map_err(io::Error::other)?;
+        let mailbox = |id: i32| {
+            let online = players.lock();
+            online.players.get(&id).map(|player| player.mailbox.clone())
+        };
+        for friend in friends {
+            if let Some(mailbox) = mailbox(friend) {
+                for frame in friend_list(db, &players, friend)? {
+                    let _ = mailbox.try_send(frame);
+                }
+            }
+        }
+        for blocker in blockers {
+            if let Some(mailbox) = mailbox(blocker) {
+                let _ = mailbox.try_send(block_list(db, &players, blocker)?);
+            }
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// `owner` asks for a friendship. The client shows both sides the open request from its kind in

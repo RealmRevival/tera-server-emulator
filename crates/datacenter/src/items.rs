@@ -8,7 +8,7 @@ use std::{
 
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::cache::read_json;
+use crate::{cache::read_json, looks::Looks};
 
 /// What one item, or all worn gear together, is worth (`EquipmentData`).
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -195,6 +195,20 @@ pub struct Wearers {
     pub races: u32,
     pub genders: u32,
     pub level: u32,
+}
+
+impl Wearers {
+    fn has(set: u32, index: i32) -> bool {
+        set == 0 || u32::try_from(index).is_ok_and(|bit| set.checked_shr(bit).unwrap_or(0) & 1 != 0)
+    }
+
+    pub fn fits_race(self, race: i32) -> bool {
+        Self::has(self.races, race)
+    }
+
+    pub fn fits_gender(self, gender: i32) -> bool {
+        Self::has(self.genders, gender)
+    }
 }
 
 impl From<[u32; 4]> for Wearers {
@@ -525,6 +539,8 @@ pub struct ItemCatalog {
     /// `combatItemType="EnchantSeal"`).
     #[serde(default, serialize_with = "serialize_ordered")]
     pub(crate) etchings: HashMap<u32, u32>,
+    #[serde(default)]
+    pub(crate) looks: Looks,
     #[serde(skip)]
     use_effects: HashMap<u32, ItemUseEffect>,
     /// Items that open the village list (`combatItemType="TELEPORT_TO_VILLAGE"`).
@@ -746,6 +762,7 @@ impl ItemCatalog {
             buy_prices: HashMap::new(),
             sell_prices: HashMap::new(),
             etchings: HashMap::new(),
+            looks: Looks::default(),
             equipment: equipment
                 .into_iter()
                 .map(|row| (row.item_id, row.item_level))
@@ -1047,6 +1064,11 @@ impl ItemCatalog {
     /// Skill ID learned by using a skillbook item (`combatItemType="SKILLBOOK"`).
     pub fn skillbook_skill(&self, template: u32) -> Option<u32> {
         self.skillbooks.get(&template).copied()
+    }
+
+    /// The items that change how a character or its clothes look.
+    pub fn looks(&self) -> &Looks {
+        &self.looks
     }
 
     /// The companion using `template` gives.

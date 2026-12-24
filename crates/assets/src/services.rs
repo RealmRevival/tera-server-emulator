@@ -136,6 +136,12 @@ pub fn festival_requests() -> &'static HashMap<i32, &'static str> {
     })
 }
 
+/// Items the free store offers although the client's lists for it do not have them
+/// (`services/store_additions.tsv`).
+pub fn store_additions() -> impl Iterator<Item = u32> {
+    rows(crate::tables::STORE_ADDITIONS).map(|row| row.get(0))
+}
+
 /// The adventure coins an item gives whose use plays the skill `skill`
 /// (`services/adventure_coin_items.tsv`).
 pub fn adventure_coin_skill(skill: i32) -> Option<i32> {

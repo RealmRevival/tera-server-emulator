@@ -165,6 +165,9 @@ pub(super) async fn enchanting(
     let mut answer =
         enchanting::dispatch(db.clone(), catalog.clone(), active, code, packet).await?;
     if answer.is_none() {
+        answer = crate::handlers::looks::fitting::contract(active, code, packet)?;
+    }
+    if answer.is_none() {
         answer =
             crate::handlers::repair::dispatch(db.clone(), catalog.clone(), active, code, packet)
                 .await?;

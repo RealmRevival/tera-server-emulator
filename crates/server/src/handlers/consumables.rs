@@ -103,6 +103,9 @@ pub async fn dispatch(
             Ok(Some(Vec::new()))
         }
         opcode::C_CANCEL_CONTRACT => {
+            if let Some(frames) = super::looks::cancel(visit, packet)? {
+                return Ok(Some(frames));
+            }
             let request = C_CANCEL_CONTRACT::decode(packet)?;
             if request.Type != MERGE_CONTRACT {
                 return Ok(None);
@@ -439,6 +442,11 @@ async fn use_configured_item(
     let registered =
         crate::handlers::cards::use_item(db.clone(), &catalog, visit, item, request.Amount);
     if let Some(frames) = registered.await? {
+        return Ok(Some(frames));
+    }
+    if let Some(frames) =
+        super::looks::use_item(db.clone(), catalog.clone(), visit, item, id).await?
+    {
         return Ok(Some(frames));
     }
     if let Some(gives) = catalog.items.companion(item) {

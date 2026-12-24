@@ -205,6 +205,7 @@ tables! {
     GUARDIAN_CLASS_RATES => "services/guardian_class_rates.tsv",
     DUNGEONS_PAID_ON_ENTRY => "services/dungeons_paid_on_entry.tsv",
     FESTIVAL_REQUESTS => "services/festival_requests.tsv",
+    STORE_ADDITIONS => "services/store_additions.tsv",
     BOX_CHANCES => "services/box_chances.tsv",
     BOX_GOODS => "services/box_goods.tsv",
     ADVENTURE_COIN_ITEMS => "services/adventure_coin_items.tsv",

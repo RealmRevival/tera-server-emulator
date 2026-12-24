@@ -59,9 +59,12 @@ struct LobbyEntry {
     fixedbytes<48> Equipment;
     fixedbytes<8> Appearance;
     pad<22> AccountFlags;
-    pad<92> ModelsAndDyes;
+    pad<40> Models;
+    # Weapon, body, hands, feet, underwear, and the costume slots back, head and face, at the places of
+    # the gear.
+    fixedbytes<52> Dyes;
     fixedbytes<24> Styles;
-    pad<4> BodyDye;
+    uint32 CostumeDye;
     uint32 WeaponEnchant;
     int64 RestXp;
     int64 MaxRestXp = 100000;

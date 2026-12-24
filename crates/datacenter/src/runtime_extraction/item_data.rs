@@ -14,6 +14,7 @@ use crate::{
         Crystal, CrystalPart, EquipmentCombatStats, EquipmentStats, ItemMix, ItemMixTiming, Mount,
         Recall, RecallTarget, Wearers, Wings, category_slot, part_slot,
     },
+    looks::{Brightness, Coupon, DyeChoice, DyeList, FacePart, FaceParts, LookVoucher, Style},
 };
 
 use super::{
@@ -109,6 +110,154 @@ fn enchant_scrolls(doc: &Document) -> io::Result<ScrollRows> {
     Ok(found)
 }
 
+/// The colours of dyes and how long they stay.
+fn read_dyes(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
+    let mut brightness = Brightness::default();
+    let mut colours = HashMap::new();
+    for sheet in sheets(doc, "ChangeColorData")? {
+        let whole = fields(doc, Some(sheet))?;
+        for (field, value) in [
+            ("maxBrightnessFactor", &mut brightness.most),
+            ("brightnessFactor", &mut brightness.drawn),
+        ] {
+            let read = whole.float_or_text(field);
+            if read.is_finite() && read >= 1.0 {
+                *value = read as f32;
+            }
+        }
+        for colour in doc.children(sheet)? {
+            let row = fields(doc, Some(colour))?;
+            let parts: Vec<f32> = row
+                .text("colorVar")
+                .split(',')
+                .filter_map(|part| part.trim().parse().ok())
+                .collect();
+            if let [red, green, blue, ..] = parts[..] {
+                let packed = brightness.pack([red, green, blue]);
+                colours.insert(row.number("id"), packed);
+            }
+        }
+    }
+    for sheet in sheets(doc, "ChangeColorListData")? {
+        let least: u32 = fields(doc, Some(sheet))?.number("randomMinValue");
+        brightness.least_part = u8::try_from(least).unwrap_or(brightness.least_part);
+        for list in doc.children(sheet)? {
+            let row = fields(doc, Some(list))?;
+            let (id, life) = (row.number("id"), row.text("lifeItem"));
+            let hours = life.trim().parse::<u32>().ok().filter(|&hours| hours > 0);
+            let Some(choice) = DyeChoice::parse(row.text("selectOption")) else {
+                continue;
+            };
+            if id == 0 || hours.is_none() && life != "unlimit" {
+                continue;
+            }
+            let listed = row.text("colorId").split(',');
+            let listed = listed.filter_map(|colour| colours.get(&colour.trim().parse().ok()?));
+            let list = DyeList {
+                choice,
+                colours: listed.copied().collect(),
+                hours,
+            };
+            items.looks.dye_lists.insert(id, list);
+        }
+    }
+    items.looks.brightness = brightness;
+    Ok(())
+}
+
+/// Which characters there are, and what their faces are made of.
+fn read_bodies(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
+    rows(doc, "UserData", |row| {
+        let race = super::race_index(row.text("race"));
+        let gender = super::gender_index(row.text("gender"));
+        let class = super::class_index(row.text("class"));
+        if let (Some(race), Some(gender), Some(class)) = (race, gender, class) {
+            items.looks.characters.insert((race, gender, class));
+        }
+    })?;
+    for sheet in sheets(doc, "PCCustomizePreset")? {
+        for race in Node::new(doc, sheet).children()? {
+            let Some(whose) = super::race_index(&race.value("race")?) else {
+                continue;
+            };
+            for body in race.children()? {
+                let Some(gender) = super::gender_index(&body.value("gender")?) else {
+                    continue;
+                };
+                let numbers = |list: &str| -> io::Result<std::collections::BTreeSet<u8>> {
+                    let mut numbers = std::collections::BTreeSet::new();
+                    for entry in body.child(list)?.children()? {
+                        numbers.extend(entry.number::<u8>("id")?);
+                    }
+                    Ok(numbers)
+                };
+                let mut parts = FaceParts {
+                    skins: numbers("SkinToneList")?,
+                    hairs: numbers("HairList")?,
+                    hair_tones: numbers("HairToneList")?,
+                    ..Default::default()
+                };
+                for face in numbers("FaceList")? {
+                    parts.faces.insert(face, Default::default());
+                }
+                for (kind, list) in ["DecalList", "DecoList"].into_iter().enumerate() {
+                    for face in body.child(list)?.children()? {
+                        let known = face.number::<u8>("id")?;
+                        let Some(on_face) = known.and_then(|id| parts.faces.get_mut(&id)) else {
+                            continue;
+                        };
+                        for entry in face.children()? {
+                            on_face[kind].extend(entry.number::<u8>("id")?);
+                        }
+                    }
+                }
+                items.looks.faces.push(((whose, gender), parts));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The coupons for hair, faces and their colours.
+fn read_coupons(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
+    for sheet in sheets(doc, "ChangeLookData")? {
+        for entry in doc.children(sheet)? {
+            let row = fields(doc, Some(entry))?;
+            let item = row.number("itemTemplateId");
+            let Some(part) = FacePart::parse(row.text("category")).filter(|_| item > 0) else {
+                continue;
+            };
+            let mut styles = Vec::new();
+            for body in doc.children(entry)? {
+                let whose = fields(doc, Some(body))?;
+                let race = super::race_index(whose.text("race"));
+                let gender = super::gender_index(whose.text("gender"));
+                let (Some(race), Some(gender)) = (race, gender) else {
+                    continue;
+                };
+                let mut listed = Vec::new();
+                for style in doc.children(body)? {
+                    let style = fields(doc, Some(style))?;
+                    let number = |field| u8::try_from(style.integer(field, -1)).ok();
+                    if let Some(id) = number("id") {
+                        let hair_tone = number("optionalHairToneId");
+                        listed.push(Style { id, hair_tone });
+                    }
+                }
+                styles.push(((race, gender), listed));
+            }
+            let coupon = Coupon {
+                part,
+                drawn: row.number("selectCount") == 0,
+                may_refuse: row.flag("resultCancel"),
+                styles,
+            };
+            items.looks.coupons.insert(item, coupon);
+        }
+    }
+    Ok(())
+}
+
 fn read_items(
     doc: &Document,
     items: &mut ItemCatalog,
@@ -131,6 +280,9 @@ fn read_items(
         }
     })?;
     let groups = equipment_groups(doc)?;
+    read_dyes(doc, items)?;
+    read_bodies(doc, items)?;
+    read_coupons(doc, items)?;
     let mut effects = HashMap::new();
     rows(doc, "CustomizingItems", |row| {
         let id = row.number("id");
@@ -263,6 +415,16 @@ fn read_items(
             // Here the link is the number of points.
             let level = row.integer("requiredLevel", 1);
             items.crest_points.insert(id, (link, level));
+        }
+        if let Some(voucher) = LookVoucher::parse(kind) {
+            items.looks.vouchers.insert(id, voucher);
+        }
+        let list = row.number("linkChangeColorListId");
+        if kind == "CHANGE_COLOR_ITEM" && list > 0 {
+            items.looks.dyes.insert(id, list);
+        }
+        if row.flag("changeColorEnable") {
+            items.looks.dyeable.insert(id);
         }
         let bound = row.text("boundType");
         if bound.eq_ignore_ascii_case("Equip") {
@@ -955,6 +1117,16 @@ fn shop_offers(doc: &Document) -> io::Result<Vec<Offer>> {
             });
         }
     })?;
+    for id in tera_assets::store_additions() {
+        if seen.insert(id) {
+            offers.push(Offer {
+                id,
+                source: "Emulator",
+                amount: 1,
+                price: 0,
+            });
+        }
+    }
     Ok(offers)
 }
 
