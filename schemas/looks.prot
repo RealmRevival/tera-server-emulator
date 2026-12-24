@@ -71,3 +71,54 @@ packet C_REQUEST_ITEM_COLORING_VALUE {
 packet S_RESULT_ITEM_COLORING {
     bool Success;
 }
+
+# Counts down before the character leaves for the screen that makes characters. Kinds: 1 race,
+# 2 gender, 3 appearance.
+packet S_PREPARE_CHANGE_USER_APPEARANCE {
+    int32 Kind;
+    int32 Seconds;
+}
+
+packet C_CANCEL_PREPARE_CHANGE_USER_APPEARANCE {
+}
+
+packet S_CANCEL_PREPARE_CHANGE_USER_APPEARANCE {
+}
+
+# Gear, models and dyes stand at the places they have in the character list.
+packet S_START_CHANGE_USER_APPEARANCE {
+    blob Details;
+    blob Shape;
+    int32 Kind;
+    int32 PlayerId;
+    int32 Gender;
+    int32 Race;
+    int32 Class;
+    fixedbytes<40> Equipment;
+    fixedbytes<8> Appearance;
+    pad<40> Models;
+    fixedbytes<40> Dyes;
+    pad<12> Unknown1;
+    uint32 WeaponEnchant;
+    int32 Appearance2;
+    pad<4> Unknown2;
+}
+
+packet C_COMMIT_CHANGE_USER_APPEARANCE {
+    bytes Details;
+    bytes Shape;
+    int32 Gender;
+    int32 Race;
+    int32 Class;
+    fixedbytes<8> Appearance;
+    int32 Appearance2 = 100;
+}
+
+packet C_CANCEL_CHANGE_USER_APPEARANCE {
+    int32 Kind;
+}
+
+packet S_END_CHANGE_USER_APPEARANCE {
+    bool Changed;
+    bool Restart;
+}

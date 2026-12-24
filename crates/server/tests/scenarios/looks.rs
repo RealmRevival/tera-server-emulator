@@ -18,9 +18,14 @@ fn setup() -> Setup {
         .file(
             "item_metadata.json",
             r#"{"equipment":{},"cooldowns":{},"categories":{"16":"service",
-                "500":"style_body","501":"style_body","510":"weapon"},
-                "wearers":{"501":[8,0,0,0]},
-                "looks":{"vouchers":{"16":"Name"},
+                "500":"style_body","501":"style_body","502":"style_body","503":"style_head","510":"weapon"},
+                "wearers":{"501":[8,0,0,0],"502":[0,1,1,0],"503":[0,1,1,0]},
+                "looks":{"vouchers":{"16":"Name","301":"Race","302":"Gender","303":"Appearance"},
+                    "characters":[[0,0,0],[0,1,0],[3,1,0],[4,0,0],[4,1,0]],
+                    "faces":[
+                        [[0,0],{"skins":[0,1],"hairs":[0,1],"hair_tones":[0],"faces":{"0":[[0],[0]]}}],
+                        [[0,1],{"skins":[0,1],"hairs":[0,1],"hair_tones":[0],"faces":{"0":[[0],[0]]}}],
+                        [[3,1],{"skins":[0,1],"hairs":[0,1,2],"hair_tones":[0],"faces":{"0":[[0],[0]]}}]],
                     "dyes":{"201":100,"206":600,"208":800},
                     "dyeable":[500,501],
                     "dye_lists":{
@@ -391,5 +396,213 @@ async fn clothes_put_on_in_the_world_go_along_to_the_next_map() {
     let met = seen.iter().rfind(|met| met.PlayerId == 1).unwrap();
     assert_eq!((met.StyleBody, met.StyleBodyDye), (COSTUME, 17));
     drop((alice, boris));
+    world.end().await;
+}
+
+const RACE: u32 = 301;
+const GENDER: u32 = 302;
+const APPEARANCE: u32 = 303;
+
+/// The answer of the screen that makes characters.
+fn body(race: i32, gender: i32, hair: u8) -> C_COMMIT_CHANGE_USER_APPEARANCE {
+    C_COMMIT_CHANGE_USER_APPEARANCE {
+        Details: vec![7; 32],
+        Shape: vec![9; 64],
+        Gender: gender,
+        Race: race,
+        Class: 0,
+        Appearance: [101, 1, 0, 0, hair, 0, 2, 0],
+        ..Default::default()
+    }
+}
+
+/// Uses a voucher and waits for the screen.
+async fn screen(client: &mut TestClient, item: u32) -> S_START_CHANGE_USER_APPEARANCE {
+    client.send(voucher(item)).await;
+    let countdown = client
+        .receive_next::<S_PREPARE_CHANGE_USER_APPEARANCE>()
+        .await;
+    assert_eq!(countdown.Seconds, 10);
+    client
+        .receive_next::<S_START_CHANGE_USER_APPEARANCE>()
+        .await
+}
+
+/// Sends what the player decided. The character comes back to the world.
+async fn decide(client: &mut TestClient, decision: impl Packet) -> (bool, S_LOGIN) {
+    client.send(decision).await;
+    let end = client.receive_next::<S_END_CHANGE_USER_APPEARANCE>().await;
+    assert!(!end.Restart);
+    let login = client.receive_next::<S_LOGIN>().await;
+    client.receive_next::<S_LOAD_TOPO>().await;
+    arrive(client).await;
+    client.frames_so_far().await;
+    (end.Changed, login)
+}
+
+#[tokio::test]
+async fn a_new_race_takes_off_what_it_cannot_wear_and_the_others_see_it() {
+    let world = setup()
+        .items(&[
+            (301, 1, RACE, 0, 7, 1),
+            (500, 1, COSTUME, 14, 16, 1),
+            (502, 1, 502, 14, 17, 1),
+            (503, 1, 503, 14, 14, 1),
+        ])
+        .file(
+            "class_skills.json",
+            r#"{"-1":[{"SkillId":900,"RequiredLevel":1,"IsActive":true,"Race":0,"Gender":-1,"AutoLearn":false},
+                      {"SkillId":901,"RequiredLevel":1,"IsActive":true,"Race":0,"Gender":-1,"AutoLearn":false},
+                      {"SkillId":901,"RequiredLevel":1,"IsActive":true,"Race":3,"Gender":-1,"AutoLearn":false}]}"#,
+        )
+        .sql(
+            "INSERT INTO character_learned_skills(character_id,skill_id) VALUES (1,900),(1,901),(1,77);
+             INSERT INTO inventory_sizes(owner,container,slots) VALUES (1,0,9);",
+        )
+        .host(2)
+        .await;
+    let db = world.db.clone();
+    // One slot is free.
+    for slot in [1, 2, 3, 4, 5, 6] {
+        let filling = format!(
+            "INSERT INTO inventory_items(character_id,item_id,container,slot) VALUES (1,510,0,{slot})"
+        );
+        world.sql.execute_batch(&filling).unwrap();
+    }
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    let start = screen(&mut alice, RACE).await;
+    assert_eq!(
+        (start.Kind, start.PlayerId, start.Race, start.Gender),
+        (1, 1, 0, 0)
+    );
+    // The others see the character go, and nothing is used up yet.
+    boris.receive_next::<S_DESPAWN_USER>().await;
+    assert!(bag(&db, 1).contains(&(RACE, 1)));
+    let (changed, login) = decide(&mut alice, body(3, 1, 2)).await;
+    assert!(changed);
+    assert_eq!(
+        (login.Details.clone(), login.Shape.clone()),
+        (vec![7; 32], vec![9; 64])
+    );
+    assert_eq!(login.Appearance, [101, 1, 0, 0, 2, 0, 2, 0]);
+    loop {
+        let met = boris.receive_next::<S_SPAWN_USER>().await;
+        if met.PlayerId == 1 {
+            assert_eq!(met.TemplateId, login.TemplateId);
+            assert_eq!(
+                (met.StyleWeapon, met.StyleBody, met.StyleHead),
+                (COSTUME, 0, 0)
+            );
+            break;
+        }
+    }
+    let card = db.lock().character_card(1).unwrap().unwrap();
+    assert_eq!((card.race, card.gender), (3, 1));
+    let bag = bag(&db, 1);
+    assert!(!bag.contains(&(RACE, 1)));
+    // The voucher left a second free slot.
+    assert!(bag.contains(&(503, 1)) && bag.contains(&(502, 1)));
+    assert_eq!(db.lock().learned_skills(1).unwrap(), [77, 901]);
+    drop((alice, boris));
+    world.end().await;
+}
+
+#[tokio::test]
+async fn forged_and_foreign_bodies_change_nothing_and_cost_nothing() {
+    let world = setup()
+        .bag(
+            1,
+            &[
+                (301, RACE, 1, 1),
+                (302, GENDER, 2, 1),
+                (303, APPEARANCE, 3, 1),
+            ],
+        )
+        .host(1)
+        .await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
+    let before = db.lock().list("first").unwrap().remove(0);
+    let short = C_COMMIT_CHANGE_USER_APPEARANCE {
+        Details: vec![7; 31],
+        ..body(0, 0, 1)
+    };
+    let long = C_COMMIT_CHANGE_USER_APPEARANCE {
+        Shape: vec![7; 9_000],
+        ..body(0, 0, 1)
+    };
+    let other_class = C_COMMIT_CHANGE_USER_APPEARANCE {
+        Class: 1,
+        ..body(0, 0, 1)
+    };
+    for (item, forged) in [
+        (APPEARANCE, short),
+        (APPEARANCE, long),
+        (APPEARANCE, other_class),
+        (APPEARANCE, body(0, 0, 200)),
+        (APPEARANCE, body(0, 1, 1)),
+        (GENDER, body(3, 1, 1)),
+        (RACE, body(1, 1, 1)),
+        (RACE, body(99, 0, 1)),
+    ] {
+        screen(&mut alice, item).await;
+        let (changed, _) = decide(&mut alice, forged).await;
+        assert!(!changed, "{item}");
+    }
+    screen(&mut alice, GENDER).await;
+    let refused = C_CANCEL_CHANGE_USER_APPEARANCE { Kind: 2 };
+    assert!(!decide(&mut alice, refused).await.0);
+    // A decision without a screen is nothing.
+    let frames = ask(&mut alice, body(0, 0, 1)).await;
+    assert!(all::<S_END_CHANGE_USER_APPEARANCE>(&frames).is_empty());
+    let after = db.lock().list("first").unwrap().remove(0);
+    let looks = |entry: &LobbyEntry| {
+        (
+            entry.Race,
+            entry.Gender,
+            entry.Appearance,
+            entry.Details.clone(),
+        )
+    };
+    assert_eq!(looks(&after), looks(&before));
+    assert_eq!(bag(&db, 1).len(), 4);
+    // The countdown can be stopped.
+    alice.send(voucher(APPEARANCE)).await;
+    alice
+        .receive_next::<S_PREPARE_CHANGE_USER_APPEARANCE>()
+        .await;
+    alice.send(C_CANCEL_PREPARE_CHANGE_USER_APPEARANCE {}).await;
+    alice
+        .receive_next::<S_CANCEL_PREPARE_CHANGE_USER_APPEARANCE>()
+        .await;
+    tokio::time::sleep(Duration::from_secs(15)).await;
+    let frames = alice.frames_so_far().await;
+    assert!(all::<S_START_CHANGE_USER_APPEARANCE>(&frames).is_empty());
+    // And the right one works.
+    screen(&mut alice, GENDER).await;
+    assert!(decide(&mut alice, body(0, 1, 1)).await.0);
+    assert!(!bag(&db, 1).contains(&(GENDER, 1)));
+    drop(alice);
+    world.end().await;
+}
+
+/// The client goes away in the middle, or a second one takes the character.
+#[tokio::test]
+async fn a_lost_connection_leaves_the_character_as_it_was() {
+    let world = setup().bag(1, &[(303, APPEARANCE, 3, 1)]).host(3).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
+    screen(&mut alice, APPEARANCE).await;
+    drop(alice);
+    let mut alice = world.alice().await;
+    assert!(bag(&db, 1).contains(&(APPEARANCE, 1)));
+    screen(&mut alice, APPEARANCE).await;
+    // While the first client shows the screen, the second plays the character.
+    let second = world.alice().await;
+    alice.send(body(0, 0, 1)).await;
+    let end = alice.receive_next::<S_END_CHANGE_USER_APPEARANCE>().await;
+    assert!(!end.Changed);
+    assert!(bag(&db, 1).contains(&(APPEARANCE, 1)));
+    drop((alice, second));
     world.end().await;
 }

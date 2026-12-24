@@ -108,6 +108,19 @@ impl Brightness {
     }
 }
 
+/// What faces of a race and gender are made of (`PCCustomizePreset`): the numbers that exist.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct FaceParts {
+    pub(crate) skins: BTreeSet<u8>,
+    pub(crate) hairs: BTreeSet<u8>,
+    pub(crate) hair_tones: BTreeSet<u8>,
+    /// Decals and decorations of each face.
+    pub(crate) faces: BTreeMap<u8, [BTreeSet<u8>; 2]>,
+}
+
+/// The first byte of every appearance.
+const FACE_VERSION: u8 = 101;
+
 #[derive(Default, Deserialize, Serialize)]
 pub struct Looks {
     #[serde(default)]
@@ -122,6 +135,11 @@ pub struct Looks {
     /// What takes a dye (`ItemData@changeColorEnable`).
     #[serde(default)]
     pub(crate) dyeable: BTreeSet<u32>,
+    /// The characters there are (`UserData`): race, gender and class.
+    #[serde(default)]
+    pub(crate) characters: BTreeSet<(i32, i32, i32)>,
+    #[serde(default)]
+    pub(crate) faces: Vec<((i32, i32), FaceParts)>,
 }
 
 impl Looks {
@@ -132,6 +150,37 @@ impl Looks {
     /// What the dye `item` does.
     pub fn dye(&self, item: u32) -> Option<&DyeList> {
         self.dye_lists.get(self.dyes.get(&item)?)
+    }
+
+    /// Whether there are characters of this race, gender and class. All of them, without data.
+    pub fn exists(&self, character: (i32, i32, i32)) -> bool {
+        self.characters.is_empty() || self.characters.contains(&character)
+    }
+
+    /// Whether a character of this race and gender can look like `wanted`. What it has already
+    /// stays possible, also when no list has it.
+    pub fn is_face(&self, body: (i32, i32), wanted: [u8; 8], now: Option<[u8; 8]>) -> bool {
+        let Some((_, parts)) = self.faces.iter().find(|(whose, _)| *whose == body) else {
+            return self.faces.is_empty();
+        };
+        let kept = |index: usize| now.is_some_and(|now| now[index] == wanted[index]);
+        // Where there is nothing to choose the client sends what was left from another body.
+        let listed = |set: &BTreeSet<u8>, index: usize| {
+            set.is_empty() || set.contains(&wanted[index]) || wanted[index] == 0
+        };
+        let known = |set: &BTreeSet<u8>, index: usize| listed(set, index) || kept(index);
+        let [version, _, face, ..] = wanted;
+        let on_face = |kind: usize, index: usize| {
+            let set = parts.faces.get(&face).map(|on_face| &on_face[kind]);
+            set.is_none_or(|set| listed(set, index)) || kept(2) && kept(index)
+        };
+        (version == FACE_VERSION || kept(0))
+            && known(&parts.skins, 1)
+            && (parts.faces.contains_key(&face) || kept(2))
+            && on_face(0, 3)
+            && known(&parts.hairs, 4)
+            && known(&parts.hair_tones, 5)
+            && on_face(1, 7)
     }
 
     pub fn is_dyeable(&self, item: u32) -> bool {
@@ -158,6 +207,38 @@ mod tests {
         assert_eq!(brightness.pack([0.69, 0.1, 0.25]), 0x19_AF_19_3F);
         assert_eq!(brightness.pack([3.0, 1.0, 1.27]), 0x4C_FF_55_6B);
         assert_eq!(brightness.pack([20.0, 0.0, 0.0]) >> 24, 0xFF);
+    }
+
+    #[test]
+    fn faces_are_made_of_parts_that_exist_or_that_the_character_has() {
+        let set = |parts: &[u8]| parts.iter().copied().collect::<BTreeSet<u8>>();
+        let parts = FaceParts {
+            skins: set(&[0, 1]),
+            hairs: set(&[0, 1, 2]),
+            hair_tones: set(&[0, 9]),
+            faces: BTreeMap::from([
+                (0, [set(&[0, 5]), set(&[0])]),
+                (1, [set(&[0]), set(&[0, 1])]),
+            ]),
+        };
+        let mut looks = Looks::default();
+        let face = [101, 1, 0, 5, 2, 9, 3, 0];
+        assert!(looks.is_face((0, 0), [9; 8], None), "no data");
+        looks.faces = vec![((0, 0), parts)];
+        assert!(looks.is_face((0, 0), face, None));
+        assert!(!looks.is_face((1, 0), face, None), "another body");
+        for (index, part) in [(0, 100), (1, 2), (2, 7), (3, 6), (4, 30), (5, 1), (7, 1)] {
+            let mut forged = face;
+            forged[index] = part;
+            assert!(!looks.is_face((0, 0), forged, None), "{index}");
+            // Hair from a coupon stays when something else changes.
+            assert!(looks.is_face((0, 0), forged, Some(forged)), "{index}");
+        }
+        let other = [101, 1, 1, 5, 2, 9, 3, 0];
+        assert!(
+            !looks.is_face((0, 0), other, Some(face)),
+            "a decal of another face"
+        );
     }
 
     #[test]

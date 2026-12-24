@@ -67,6 +67,12 @@ pub(crate) fn is_name(name: &str) -> bool {
     (2..=16).contains(&name.encode_utf16().count()) && text::is_plain_name(name)
 }
 
+/// Whether the sliders of face and body have the size that every client sends, or are missing.
+/// Other clients take them as they come.
+pub(crate) fn is_body(details: &[u8], shape: &[u8]) -> bool {
+    matches!(details.len(), 0 | 32) && matches!(shape.len(), 0 | 64)
+}
+
 pub async fn dispatch(
     db: Database,
     (players, parties): (Players, Parties),
@@ -164,6 +170,12 @@ pub async fn dispatch(
                 let exists = (0..13).contains(&req.Class)
                     && (0..6).contains(&req.Race)
                     && (0..2).contains(&req.Gender);
+                let looks = catalog.items.looks();
+                let body = (req.Race, req.Gender);
+                let exists = exists
+                    && looks.exists((req.Race, req.Gender, req.Class))
+                    && is_body(&req.Details, &req.Shape)
+                    && looks.is_face(body, req.Appearance, None);
                 let created = if is_name(&req.Name) && exists {
                     if let Some(id) = db
                         .create_with_id(&account, &req)

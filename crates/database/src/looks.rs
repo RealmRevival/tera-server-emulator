@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Changes to who a character is: its name. A voucher pays for them in the same transaction.
+//! Changes to who a character is: its name, and its body. A voucher pays for them in the same transaction.
 
 use rusqlite::{OptionalExtension, Result, Transaction, params};
 
-use crate::{Store, inventory::changes::consume_inventory_item};
+use crate::{
+    Store,
+    inventory::changes::{consume_inventory_item, free_slots},
+    parcels::{NewParcel, mail_items},
+};
 
 /// The voucher that pays: its kind, and which one when the player chose it.
 #[derive(Clone, Copy, Debug)]
@@ -114,6 +118,110 @@ impl Store {
             ids("SELECT character_id FROM character_friends WHERE friend_name=?1")?,
             ids("SELECT character_id FROM character_blocked_users WHERE blocked_name=?1")?,
         ])
+    }
+}
+
+/// A new appearance, and perhaps a new race and gender with it.
+#[derive(Clone, Debug)]
+pub struct NewLook {
+    pub gender: i32,
+    pub race: i32,
+    pub appearance: [u8; 8],
+    pub details: Vec<u8>,
+    pub shape: Vec<u8>,
+    pub appearance2: i32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BodyOutcome {
+    Changed,
+    /// Somebody plays the character, or it is gone.
+    Busy,
+    NoVoucher,
+}
+
+impl Store {
+    /// Gives the character `owner`, whom nobody plays, a new body for a voucher. Gear that it does
+    /// not `wears` any more goes into the bag, or into the mail when that is full, and skills it no
+    /// longer `knows` are forgotten.
+    pub fn change_character_look(
+        &mut self,
+        owner: i32,
+        voucher: Voucher,
+        look: &NewLook,
+        wears: impl Fn(u32) -> bool,
+        knows: impl Fn(u64) -> bool,
+    ) -> Result<BodyOutcome> {
+        if self.selected_ids.contains(&owner) {
+            return Ok(BodyOutcome::Busy);
+        }
+        let tx = self.connection.transaction()?;
+        if !consume_inventory_item(&tx, owner, voucher.item, voucher.instance)? {
+            return Ok(BodyOutcome::NoVoucher);
+        }
+        let changed = tx.execute(
+            "UPDATE characters SET gender=?2,race=?3,appearance=?4,details=?5,shape=?6,appearance2=?7
+             WHERE id=?1",
+            params![
+                owner,
+                look.gender,
+                look.race,
+                look.appearance,
+                look.details,
+                look.shape,
+                look.appearance2
+            ],
+        )?;
+        if changed != 1 {
+            return Ok(BodyOutcome::Busy);
+        }
+        let of_owner = |query: &str| -> Result<Vec<(i64, i64)>> {
+            let mut rows = tx.prepare_cached(query)?;
+            rows.query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        };
+        let worn = of_owner(
+            "SELECT db_id,item_id FROM inventory_items
+             WHERE character_id=?1 AND container=14 ORDER BY slot",
+        )?;
+        let worn = worn.into_iter().filter(|&(_, item)| !wears(item as u32));
+        let worn: Vec<i64> = worn.map(|(instance, _)| instance).collect();
+        let free = free_slots(&tx, owner, worn.len())?;
+        for (instance, slot) in worn.iter().zip(&free) {
+            tx.execute(
+                "UPDATE inventory_items SET container=0,slot=?2 WHERE db_id=?1",
+                params![instance, slot],
+            )?;
+        }
+        for instance in &worn {
+            tx.execute(
+                "DELETE FROM equipment_presets WHERE instance=?1",
+                [instance],
+            )?;
+        }
+        let letter = NewParcel {
+            sender: "TERA System",
+            title: "Returned items",
+            body: "You cannot wear these items any more, and your bag was full.",
+            money: 0,
+            item_id: 0,
+            item_amount: 0,
+        };
+        if worn.len() > free.len() {
+            mail_items(&tx, owner, &worn[free.len()..], &letter, owner)?;
+        }
+        for (skill, _) in
+            of_owner("SELECT skill_id,0 FROM character_learned_skills WHERE character_id=?1")?
+        {
+            if !knows(skill as u64) {
+                tx.execute(
+                    "DELETE FROM character_learned_skills WHERE character_id=?1 AND skill_id=?2",
+                    params![owner, skill],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(BodyOutcome::Changed)
     }
 }
 

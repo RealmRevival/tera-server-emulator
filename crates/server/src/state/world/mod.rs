@@ -320,6 +320,8 @@ pub struct Contracts {
     /// The voucher for which the player chooses a new name.
     pub(crate) new_name: Option<crate::handlers::looks::Offer>,
     pub(crate) dyeing: Option<crate::handlers::looks::dyes::Window>,
+    /// A new appearance, once the countdown is over.
+    pub(crate) makeover: Option<crate::handlers::looks::makeover::Waiting>,
 }
 
 /// A stack as contracts name it: one instance, or copies of an item from any of its stacks

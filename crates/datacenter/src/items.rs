@@ -197,6 +197,20 @@ pub struct Wearers {
     pub level: u32,
 }
 
+impl Wearers {
+    fn has(set: u32, index: i32) -> bool {
+        set == 0 || u32::try_from(index).is_ok_and(|bit| set.checked_shr(bit).unwrap_or(0) & 1 != 0)
+    }
+
+    pub fn fits_race(self, race: i32) -> bool {
+        Self::has(self.races, race)
+    }
+
+    pub fn fits_gender(self, gender: i32) -> bool {
+        Self::has(self.genders, gender)
+    }
+}
+
 impl From<[u32; 4]> for Wearers {
     fn from([classes, races, genders, level]: [u32; 4]) -> Self {
         Self {

@@ -238,10 +238,13 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         board: _,
         new_name,
         dyeing,
+        makeover,
     } = std::mem::take(&mut visit.contracts);
     visit.contracts.broker_asked = broker_asked;
     // Its window stays open on the way.
     visit.contracts.new_name = new_name;
+    visit.contracts.makeover = makeover;
+    frames.extend(crate::handlers::looks::makeover::cancel(visit)?);
     for (kind, open) in [
         (warehouse::WAREHOUSE_CONTRACT, warehouse),
         (enchanting::CONTRACT, enchant.map(|open| open.id)),

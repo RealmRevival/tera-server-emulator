@@ -14,7 +14,7 @@ use crate::{
         Crystal, CrystalPart, EquipmentCombatStats, EquipmentStats, ItemMix, ItemMixTiming, Mount,
         Recall, RecallTarget, Wearers, Wings, category_slot, part_slot,
     },
-    looks::{Brightness, DyeChoice, DyeList, LookVoucher},
+    looks::{Brightness, DyeChoice, DyeList, FaceParts, LookVoucher},
 };
 
 use super::{
@@ -165,6 +165,59 @@ fn read_dyes(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
     Ok(())
 }
 
+/// Which characters there are, and what their faces are made of.
+fn read_bodies(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
+    rows(doc, "UserData", |row| {
+        let race = super::race_index(row.text("race"));
+        let gender = super::gender_index(row.text("gender"));
+        let class = super::class_index(row.text("class"));
+        if let (Some(race), Some(gender), Some(class)) = (race, gender, class) {
+            items.looks.characters.insert((race, gender, class));
+        }
+    })?;
+    for sheet in sheets(doc, "PCCustomizePreset")? {
+        for race in Node::new(doc, sheet).children()? {
+            let Some(whose) = super::race_index(&race.value("race")?) else {
+                continue;
+            };
+            for body in race.children()? {
+                let Some(gender) = super::gender_index(&body.value("gender")?) else {
+                    continue;
+                };
+                let numbers = |list: &str| -> io::Result<std::collections::BTreeSet<u8>> {
+                    let mut numbers = std::collections::BTreeSet::new();
+                    for entry in body.child(list)?.children()? {
+                        numbers.extend(entry.number::<u8>("id")?);
+                    }
+                    Ok(numbers)
+                };
+                let mut parts = FaceParts {
+                    skins: numbers("SkinToneList")?,
+                    hairs: numbers("HairList")?,
+                    hair_tones: numbers("HairToneList")?,
+                    ..Default::default()
+                };
+                for face in numbers("FaceList")? {
+                    parts.faces.insert(face, Default::default());
+                }
+                for (kind, list) in ["DecalList", "DecoList"].into_iter().enumerate() {
+                    for face in body.child(list)?.children()? {
+                        let known = face.number::<u8>("id")?;
+                        let Some(on_face) = known.and_then(|id| parts.faces.get_mut(&id)) else {
+                            continue;
+                        };
+                        for entry in face.children()? {
+                            on_face[kind].extend(entry.number::<u8>("id")?);
+                        }
+                    }
+                }
+                items.looks.faces.push(((whose, gender), parts));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn read_items(
     doc: &Document,
     items: &mut ItemCatalog,
@@ -188,6 +241,7 @@ fn read_items(
     })?;
     let groups = equipment_groups(doc)?;
     read_dyes(doc, items)?;
+    read_bodies(doc, items)?;
     let mut effects = HashMap::new();
     rows(doc, "CustomizingItems", |row| {
         let id = row.number("id");

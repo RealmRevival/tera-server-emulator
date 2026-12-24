@@ -126,6 +126,23 @@ impl RuntimeCatalog {
     }
 
     /// Whether a skill ID is active or passive according to the class skill table.
+    /// Whether a character of this class, race and gender can have learned `skill_id`. The talents of
+    /// other races it cannot; what no list has, such as skills from books, it can.
+    pub fn skill_fits(&self, (class, race, gender): (i32, i32, i32), skill_id: u64) -> bool {
+        let lists = [class, -1]
+            .into_iter()
+            .filter_map(|class| self.class_skills.get(&class));
+        let mut listed = lists
+            .flatten()
+            .filter(|skill| skill.skill_id == skill_id)
+            .peekable();
+        listed.peek().is_none()
+            || listed.any(|skill| {
+                (skill.race < 0 || skill.race == race)
+                    && (skill.gender < 0 || skill.gender == gender)
+            })
+    }
+
     pub fn skill_is_active(&self, class: i32, race: i32, gender: i32, skill_id: u64) -> bool {
         [class, -1]
             .into_iter()
