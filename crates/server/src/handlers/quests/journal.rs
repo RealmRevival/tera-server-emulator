@@ -368,51 +368,50 @@ pub async fn initial(
     let hidden = visit.quest.hidden_tracked.clone();
     let seeker = super::starts::Seeker::of(visit);
     let behind = tera_assets::quests_finished_at_creation(visit.character().Class);
-    frames.extend(
-        with_database(db, move |db| {
-            let mut frames = Vec::new();
-            let mut opening_movie = 0;
-            if let Some(opening) = catalog.opening_quest(zone)
-                && let Some(first_task) = catalog
-                    .quest(opening.quest_id)
-                    .and_then(|quest| quest.first_task())
-                    .filter(|task| task.kind() == TaskKind::VisitNpc)
-                && let Some(target_count) = first_task.target_count()
-                && db
-                    .quest_journal(owner)
-                    .map_err(io::Error::other)?
-                    .iter()
-                    .all(|row| behind.contains(&row.id))
-                && db
-                    .accept_quest(
-                        owner,
-                        tera_database::QuestStart {
-                            id: opening.quest_id,
-                            step: first_task.id,
-                            target_count,
-                        },
-                    )
-                    .map_err(io::Error::other)?
-            {
-                opening_movie = opening.movie_id;
-            }
-            if opening_movie > 0 {
-                frames.push(
-                    S_PLAY_MOVIE {
-                        Movie: opening_movie,
-                    }
-                    .encode()?,
-                );
-            }
-            // Whatever began while the character was away, or was added to the catalog since.
-            let (_, full) = super::starts::begin(db, &catalog, owner, &seeker)?;
-            frames.extend(super::starts::journal_full(full)?);
-            frames.extend(snapshot(db, &catalog, owner, zone, origin, &hidden, &[])?);
-            frames.push(S_DAILY_QUEST_COMPLETE_COUNT::default().encode()?);
-            Ok(frames)
-        })
-        .await?,
-    );
+    let (entry, full) = with_database(db, move |db| {
+        let mut frames = Vec::new();
+        let mut opening_movie = 0;
+        if let Some(opening) = catalog.opening_quest(zone)
+            && let Some(first_task) = catalog
+                .quest(opening.quest_id)
+                .and_then(|quest| quest.first_task())
+                .filter(|task| task.kind() == TaskKind::VisitNpc)
+            && let Some(target_count) = first_task.target_count()
+            && db
+                .quest_journal(owner)
+                .map_err(io::Error::other)?
+                .iter()
+                .all(|row| behind.contains(&row.id))
+            && db
+                .accept_quest(
+                    owner,
+                    tera_database::QuestStart {
+                        id: opening.quest_id,
+                        step: first_task.id,
+                        target_count,
+                    },
+                )
+                .map_err(io::Error::other)?
+        {
+            opening_movie = opening.movie_id;
+        }
+        if opening_movie > 0 {
+            frames.push(
+                S_PLAY_MOVIE {
+                    Movie: opening_movie,
+                }
+                .encode()?,
+            );
+        }
+        // Whatever began while the character was away, or was added to the catalog since.
+        let (_, full) = super::starts::begin(db, &catalog, owner, &seeker)?;
+        frames.extend(snapshot(db, &catalog, owner, zone, origin, &hidden, &[])?);
+        frames.push(S_DAILY_QUEST_COMPLETE_COUNT::default().encode()?);
+        Ok((frames, full))
+    })
+    .await?;
+    frames.extend(entry);
+    frames.extend(super::starts::others_wait(visit, full)?);
     Ok(frames)
 }
 
@@ -524,8 +523,14 @@ pub async fn dispatch(
         .collect();
     let (zone, origin) = visit.location();
     let hidden = visit.quest.hidden_tracked.clone();
+    let when = tera_database::GivenUp {
+        level: visit.character().Level,
+        day: super::starts::today(visit),
+    };
     let (abandoned, frames) = with_database(db, move |db| {
-        let abandoned = db.abandon_quests(owner, &ids).map_err(io::Error::other)?;
+        let abandoned = db
+            .abandon_quests(owner, &ids, when)
+            .map_err(io::Error::other)?;
         let frames = if abandoned.is_empty() {
             Vec::new()
         } else {
@@ -538,6 +543,7 @@ pub async fn dispatch(
     for id in abandoned {
         visit.quest.hidden_tracked.remove(&id);
         visit.quest.abandoned.insert(id);
+        visit.quest.given_up.insert(id, when);
         frames.push(
             S_DELETE_QUEST {
                 Id: id as u32,

@@ -41,6 +41,9 @@ pub struct Applicant {
 pub struct JournalQuest {
     pub quest_id: i32,
     pub is_mission: bool,
+    /// It takes one of the thirty places in the journal. Missions, daily and guild quests do not.
+    #[serde(default)]
+    pub fills_journal: bool,
     #[serde(default, deserialize_with = "null_to_default")]
     pub(crate) tasks: Vec<JournalTask>,
     #[serde(default, deserialize_with = "null_to_default")]

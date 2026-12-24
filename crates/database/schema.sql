@@ -400,6 +400,14 @@ CREATE TABLE IF NOT EXISTS character_quests (
     completed INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (character_id, quest_id)
 );
+-- Quests the player gave up, with the level and the day of that. They must not force themselves back.
+CREATE TABLE IF NOT EXISTS character_abandoned_quests (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    quest_id INTEGER NOT NULL,
+    level INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id)
+);
 CREATE TABLE IF NOT EXISTS character_hidden_quests (
     character_id INTEGER NOT NULL,
     quest_id INTEGER NOT NULL,

@@ -120,8 +120,8 @@ impl RuntimeCatalog {
     /// level. `state` tells of a quest whether the character completed it, or `None` for one it
     /// never took.
     ///
-    /// A quest whose giver stands in the open world waits there instead, but for a few, and one
-    /// that opens a map begins on that map.
+    /// Nobody asks whether the quest has a giver as well: he offers it to whom it did not come to.
+    /// One that opens a map begins on that map.
     pub fn beginning_quests(
         &self,
         who: Applicant,
@@ -140,8 +140,6 @@ impl RuntimeCatalog {
                     && quest.accepts(who)
                     && quest.prerequisites_met(|id| state(id) == Some(true))
                     && quest.begins_by_itself()
-                    && (!quest.start_npc.is_some_and(|npc| self.stands_outside(npc))
-                        || tera_assets::begins_beside_giver(quest.quest_id))
                     && !opens_elsewhere(quest.quest_id)
                     && self.marks_can_come(quest)
             })
@@ -186,16 +184,20 @@ impl RuntimeCatalog {
         !inside.is_empty() && !inside.contains(&true)
     }
 
-    /// Whether `npc` is placed on a map that is no dungeon.
-    fn stands_outside(&self, npc: QuestNpc) -> bool {
+    /// Whether the monsters of every abnormality task have a skill that gives the mark.
+    /// Whether the giver of `quest` stands on a map that is no dungeon, so that everybody can ask
+    /// for the quest again.
+    pub fn giver_stands_outside(&self, quest: &JournalQuest) -> bool {
+        let Some(giver) = quest.start_npc else {
+            return false;
+        };
         let placed = self.combat.all_spawns();
         placed
             .filter(|(zone, _)| tera_assets::dungeon_place(*zone).is_none())
-            .any(|(_, spawn)| spawn.npc == npc)
+            .any(|(_, spawn)| spawn.npc == giver)
     }
 
-    /// Whether the monsters of every abnormality task have a skill that gives the mark.
-    fn marks_can_come(&self, quest: &JournalQuest) -> bool {
+    pub(super) fn marks_can_come(&self, quest: &JournalQuest) -> bool {
         let marks = quest.tasks().iter().flat_map(|task| task.marks());
         marks.into_iter().all(|(npc, mark)| {
             let skills = self.combat.npc_attack_skills(npc).iter();

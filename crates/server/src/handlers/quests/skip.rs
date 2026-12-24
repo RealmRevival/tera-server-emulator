@@ -77,7 +77,7 @@ pub(crate) async fn skip_group(
             super::starts::begin(db, &rules, owner, &seeker)
         })
         .await?;
-        frames.extend(super::starts::journal_full(full)?);
+        frames.extend(super::starts::others_wait(visit, full)?);
     }
     frames.extend(journal::initial(db.clone(), catalog.clone(), visit).await?);
     frames.extend(dialog::refresh_markers(db, catalog, visit).await?);

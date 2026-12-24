@@ -78,7 +78,8 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Battlegrounds (over 70 quest tasks need battleground wins, 36 of them for Vanguard requests; the pool in `state/matching.rs` is ready for them), then raids.
 - [ ] Fishing on desktop: the bait switch, the charge and where the bait lands, both ways to catch a fish, a second player who watches. Then the mission "Let's Go Fishing" at level 68.
 - [ ] The [Fishing] quests from 61902 on: they want dishes, so they wait for crafting. Besides, 61903 has a step without a known way on.
-- [ ] Quests that begin at once: GF marks 61 quests with a giver in the open world so (`즉시수주`), and 59 of them wait for the giver today, among them the first one (59901). Find out what the mark means beside a giver; only its reading into a list is known, not what uses the list. Quests of events (70201, 70211) must stay held back.
+- [x] Quests that begin at once, whether or not they have a giver.
+- [ ] The tasks that keep 6370, 50540, 61903, 210601 and 320501 from beginning by themselves; 61903 comes first, since eleven fishing quests wait behind it.
 - [ ] Mounts beyond summoning, the rest of companions, and the rest of guilds.
 
 ## Release and sessions

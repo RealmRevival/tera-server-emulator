@@ -18,6 +18,7 @@ fn clear_quest_rows(tx: &Transaction<'_>, owner: i32, quest: i32) -> Result<usiz
         "quest_repeat_counts",
         "quest_completion_times",
         "character_hidden_quests",
+        "character_abandoned_quests",
         "character_quests",
     ] {
         removed += tx.execute(

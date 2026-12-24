@@ -375,6 +375,8 @@ async fn a_new_reaper_enters_its_own_story_with_the_movie() {
         "quests.json",
         r#"[{"QuestId":8701,"IsMission":true,"MinLevel":50,"Classes":[8],"StartsItself":true,"Tasks":[
             {"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":87,"TemplateId":1004}],"RequiredCount":1}]}]},
+           {"QuestId":302,"IsMission":true,"MinLevel":16,"RequiredQuestId":59901,"StartsItself":true,"Tasks":[
+            {"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]},
            {"QuestId":59901,"IsMission":true,"MinLevel":1,"StartsItself":true,"Tasks":[
             {"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]}]"#,
     );
@@ -390,7 +392,7 @@ async fn a_new_reaper_enters_its_own_story_with_the_movie() {
         ..Default::default()
     };
     assert!(db.lock().create("first", &request).unwrap());
-    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 3).await;
     let mut alice = TestClient::select(address, "first", 1).await;
     alice
         .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
@@ -400,6 +402,27 @@ async fn a_new_reaper_enters_its_own_story_with_the_movie() {
     let shown: Vec<_> = journal.Quests.iter().map(|quest| quest.Id).collect();
     assert_eq!(shown, [8701], "the earlier story is behind it");
     drop(alice);
+    // An old save has no rows for it. A Reaper who plays its own story does not get it all the
+    // same; one that an older release let begin on the first maps goes on there.
+    for &quest in tera_assets::quests_finished_at_creation(8) {
+        assert!(db.lock().gm_clear_quest(1, quest).unwrap());
+    }
+    for (played, wanted) in [(false, vec![8701]), (true, vec![302, 8701])] {
+        if played {
+            let mut db = db.lock();
+            assert!(db.gm_set_quest_step(1, 59901, 1, 0).unwrap());
+            db.gm_complete_quest(1, 59901, &Default::default()).unwrap();
+        }
+        let mut alice = TestClient::select(address, "first", 1).await;
+        alice
+            .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+            .await;
+        let journal = alice.receive_next::<S_QUEST_INFO>().await;
+        let mut shown: Vec<_> = journal.Quests.iter().map(|quest| quest.Id).collect();
+        shown.sort_unstable();
+        assert_eq!(shown, wanted, "played {played}");
+        drop(alice);
+    }
     server.await.unwrap();
 }
 
@@ -430,7 +453,8 @@ async fn an_abandoned_quest_stays_away_and_its_present_comes_only_once() {
                 {{"QuestId":41,{by_itself},"StartNpc":{{"HuntingZoneId":9,"TemplateId":96}},{plain}}},
                 {{"QuestId":42,{by_itself},"Tasks":[{{"Id":1,"Kind":19,"Objectives":[{{"Targets":[{{"HuntingZoneId":9,"TemplateId":95}}],"AbnormalityId":7,"RequiredCount":1}}]}}]}},
                 {{"QuestId":43,{by_itself},"StartingItems":[{{"ItemId":78,"Amount":10}},{{"ItemId":79,"Amount":1}}],{taking}}},
-                {{"QuestId":44,{by_itself},"MinLevel":2,{plain}}}]"#
+                {{"QuestId":44,{by_itself},"MinLevel":2,{plain}}},
+                {{"QuestId":45,"IsMission":false,"StartsItself":true,{plain}}}]"#
                 ),
             ),
             (
@@ -444,10 +468,10 @@ async fn an_abandoned_quest_stays_away_and_its_present_comes_only_once() {
             ),
         ],
     );
-    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let (address, server) = host_test_world(db.clone(), catalog, None, 3).await;
     let mut client = TestClient::connect(address, "first", 1).await;
-    // The giver of 40 waits, nobody stands there for 41, and no monster gives the mark of 42.
-    assert_eq!(active(&db), [41, 43]);
+    // The giver of 40 stands there, nobody does for 41, and no monster gives the mark of 42.
+    assert_eq!(active(&db), [40, 41, 43, 45]);
     assert_eq!((amount(&db, 78), amount(&db, 79)), (10, 1));
     let bag = db.lock().items(1, Container::Inventory).unwrap();
     let bound = |item| {
@@ -458,18 +482,34 @@ async fn an_abandoned_quest_stays_away_and_its_present_comes_only_once() {
 
     client
         .send(C_CANCEL_QUEST {
+            Quests: [40, 43, 45]
+                .map(|id| QuestCancelEntry { QuestId: id })
+                .to_vec(),
+        })
+        .await;
+    for id in [40, 43, 45] {
+        assert_eq!(client.receive_next::<S_DELETE_QUEST>().await.Id, id);
+    }
+    db.lock().exchange(1, &[(78, -10), (79, -1)], 0).unwrap();
+    client.frames_so_far().await;
+    drop(client);
+
+    // The mission nobody hands out is back. 40 has a giver to ask, and 45 waits for a new level.
+    let mut client = TestClient::connect(address, "first", 1).await;
+    assert_eq!(active(&db), [41, 43]);
+    client
+        .send(C_CANCEL_QUEST {
             Quests: vec![QuestCancelEntry { QuestId: 43 }],
         })
         .await;
-    assert_eq!(client.receive_next::<S_DELETE_QUEST>().await.Id, 43);
-    db.lock().exchange(1, &[(78, -10), (79, -1)], 0).unwrap();
+    client.receive_next::<S_DELETE_QUEST>().await;
     gm::run(&mut client, "/@level 2").await;
     client.frames_so_far().await;
-    assert_eq!(active(&db), [41, 44], "not back with the new level");
+    assert_eq!(active(&db), [41, 44, 45], "the mission is not back at once");
     drop(client);
 
     let client = TestClient::connect(address, "first", 1).await;
-    assert_eq!(active(&db), [41, 43, 44]);
+    assert_eq!(active(&db), [41, 43, 44, 45]);
     assert_eq!((amount(&db, 78), amount(&db, 79)), (0, 1));
     drop(client);
     server.await.unwrap();
@@ -500,8 +540,8 @@ async fn an_item_the_quest_gave_before_comes_back_for_the_task_that_takes_it() {
     server.await.unwrap();
 }
 
-/// Twenty quests fill the journal: the next mission begins all the same, others wait, and the
-/// player is told so.
+/// Thirty ordinary quests fill the journal: the next mission begins all the same, others wait, and
+/// the player is told so.
 #[tokio::test]
 async fn a_full_journal_never_stops_the_main_story() {
     let temp = tempfile::tempdir().unwrap();
@@ -513,24 +553,25 @@ async fn a_full_journal_never_stops_the_main_story() {
         )
     };
     let elsewhere = tasks(94);
-    let mut quests: Vec<_> = (101..=119)
-        .map(|id| format!(r#"{{"QuestId":{id},"IsMission":false,{elsewhere}}}"#))
+    let mut quests: Vec<_> = (101..=129)
+        .map(|id| {
+            format!(r#"{{"QuestId":{id},"IsMission":false,"FillsJournal":true,{elsewhere}}}"#)
+        })
         .collect();
     quests.push(format!(r#"{{"QuestId":1,"IsMission":true,{}}}"#, tasks(93)));
-    for (id, mission, before) in [(2, true, 1), (3, false, 1), (4, true, 2)] {
+    for (id, mission, before) in [(2, true, 1), (3, false, 1), (4, true, 2), (5, false, 1)] {
         quests.push(format!(
-            r#"{{"QuestId":{id},"IsMission":{mission},"RequiredQuestId":{before},{elsewhere}}}"#
+            r#"{{"QuestId":{id},"IsMission":{mission},"FillsJournal":{},"RequiredQuestId":{before},{elsewhere}}}"#,
+            !mission
         ));
     }
     let catalog = world(
         &temp,
         &[("quests.json", &format!("[{}]", quests.join(",")))],
     );
-    for id in (101..=119).chain([1]) {
+    for id in (101..=129).chain([1]) {
         begin(&db, id, 1, 1);
     }
-    // One more came from somebody who hands out quests.
-    begin(&db, 900, 1, 1);
 
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -561,7 +602,158 @@ async fn a_full_journal_never_stops_the_main_story() {
     }
     let running = active(&db);
     assert!(running.contains(&2) && !running.contains(&1), "{running:?}");
-    assert!(!running.contains(&3) && !running.contains(&4));
+    // 29 were running, so one more found room.
+    assert!(running.contains(&3) && !running.contains(&5) && !running.contains(&4));
+    gm::run(&mut client, "/@level 2").await;
+    let again = client.frames_so_far().await;
+    let again = again
+        .iter()
+        .filter(|frame| field_u16(frame, 2).unwrap() == opcode::S_SYSTEM_MESSAGE)
+        .any(|frame| S_SYSTEM_MESSAGE::decode(frame).unwrap().Message == full);
+    assert!(!again && !active(&db).contains(&5), "once is enough");
     drop(client);
+    server.await.unwrap();
+}
+
+/// A character that never took them gets all quests that begin by themselves at one login. They
+/// come as one journal, and nobody greets them one by one. A giver has nothing more to hand out
+/// once thirty ordinary quests run.
+#[tokio::test]
+async fn many_quests_begin_as_one_journal_and_thirty_fill_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let elsewhere = r#""Tasks":[{"Id":1,"Kind":1,"Objectives":[
+        {"Targets":[{"HuntingZoneId":9,"TemplateId":94}],"RequiredCount":1}]}]"#;
+    let giver = r#""StartNpc":{"HuntingZoneId":9,"TemplateId":93}"#;
+    let mut quests: Vec<_> = (201..=207)
+        .map(|id| {
+            format!(
+                r#"{{"QuestId":{id},"IsMission":false,"FillsJournal":true,"StartsItself":true,{giver},{elsewhere}}}"#
+            )
+        })
+        .collect();
+    quests.extend((301..=322).map(|id| {
+        format!(r#"{{"QuestId":{id},"IsMission":false,"FillsJournal":true,{elsewhere}}}"#)
+    }));
+    for id in [401, 402] {
+        quests.push(format!(
+            r#"{{"QuestId":{id},"Title":"Offer {id}","IsMission":false,"FillsJournal":true,{giver},{elsewhere}}}"#
+        ));
+    }
+    let catalog = world(
+        &temp,
+        &[("quests.json", &format!("[{}]", quests.join(",")))],
+    );
+    for id in 301..=322 {
+        begin(&db, id, 1, 1);
+    }
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    assert_eq!(client.journal.Quests.len(), 29);
+    let frames = client.frames_so_far().await;
+    let greeted = [opcode::S_QUEST_INFO, opcode::S_UPDATE_QUEST];
+    assert!(
+        frames
+            .iter()
+            .all(|frame| !greeted.contains(&field_u16(frame, 2).unwrap()))
+    );
+    let guide = frames
+        .iter()
+        .filter(|frame| field_u16(frame, 2).unwrap() == opcode::S_SPAWN_NPC)
+        .map(|frame| S_SPAWN_NPC::decode(frame).unwrap().GameId)
+        .next()
+        .unwrap();
+    // The thirtieth is the last one the giver hands out.
+    let full = format!(
+        "@{}",
+        tera_protocol::sysmsg::id("SMT_QUEST_COUNT_MAX").unwrap()
+    );
+    for (quest, taken) in [(401, true), (402, false)] {
+        client.send(C_NPC_CONTACT { GameId: guide }).await;
+        let mut told = false;
+        while !told && !active(&db).contains(&quest) {
+            let packet = client.read().await;
+            match field_u16(&packet, 2).unwrap() {
+                opcode::S_DIALOG => {
+                    let page = S_DIALOG::decode(&packet).unwrap();
+                    let next = C_DIALOG {
+                        Id: page.Id,
+                        Index: page.Buttons[0].Index,
+                        ..Default::default()
+                    };
+                    client.send(next).await;
+                }
+                opcode::S_SYSTEM_MESSAGE => {
+                    told = S_SYSTEM_MESSAGE::decode(&packet).unwrap().Message == full;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((active(&db).contains(&quest), told), (taken, !taken));
+        client.frames_so_far().await;
+    }
+    drop(client);
+    server.await.unwrap();
+}
+
+/// The first hours: the first quest is in the journal before the new player talks to anybody, also
+/// when the connection breaks while the first map loads or right after, and after a new login.
+#[tokio::test]
+async fn a_new_player_has_the_first_quest_at_every_login() {
+    let temp = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write(
+        "quests.json",
+        r#"[{"QuestId":59901,"IsMission":true,"MinLevel":1,"StartsItself":true,
+            "StartNpc":{"HuntingZoneId":599,"TemplateId":121},"Tasks":[
+            {"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":121}],"RequiredCount":1}]}]},
+           {"QuestId":302,"IsMission":true,"MinLevel":1,"RequiredQuestId":59901,"StartsItself":true,
+            "StartNpc":{"HuntingZoneId":599,"TemplateId":121},"Tasks":[
+            {"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":121}],"RequiredCount":1}]}]}]"#,
+    );
+    write(
+        "npcs.tsv",
+        "zone\ttemplate\tshape\tlevel\thp\tscale\tvillager\tname\n599\t121\t100\t1\t5000\t1.0\t1\tGlennock\n",
+    );
+    write(
+        "spawns.tsv",
+        "continent\tzone\ttemplate\tx\ty\tz\n5\t599\t121\t17196.0\t1537.0\t-4442.0\n",
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    catalog.load_embedded_world_content().unwrap();
+    let store = Store::open(&temp.path().join("test.db")).unwrap();
+    let db: Database = Arc::new(Mutex::new(store));
+    let request = C_CREATE_USER {
+        Name: "Alice".into(),
+        Class: 3,
+        ..Default::default()
+    };
+    assert!(db.lock().create("first", &request).unwrap());
+    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 5).await;
+    let loaded = || frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    // While the first map loads.
+    drop(TestClient::select(address, "first", 1).await);
+    // The map is there, but the client is gone before it reads anything.
+    let mut alice = TestClient::select(address, "first", 1).await;
+    alice.write(loaded()).await;
+    drop(alice);
+    for (login, quest) in [59901, 59901, 302].into_iter().enumerate() {
+        if quest == 302 {
+            // What follows comes unasked too, although its giver stands there.
+            let mut db = db.lock();
+            db.gm_complete_quest(1, 59901, &Default::default()).unwrap();
+        }
+        let mut alice = TestClient::select(address, "first", 1).await;
+        alice.write(loaded()).await;
+        let journal = alice.receive_next::<S_QUEST_INFO>().await;
+        let shown: Vec<_> = journal
+            .Quests
+            .iter()
+            .map(|quest| (quest.Id, quest.Step))
+            .collect();
+        assert_eq!(shown, [(quest, 1)], "login {login}");
+        assert_eq!(active(&db), [quest]);
+        drop(alice);
+    }
     server.await.unwrap();
 }

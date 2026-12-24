@@ -52,7 +52,7 @@ pub use inventory::{
     OptionChange, OptionOutcome, SOCKETS, Tackle, TimedItem, TradeItem, TradeOffer, TradeOutcome,
     Yield,
 };
-pub use journal::SavedQuest;
+pub use journal::{GivenUp, SavedQuest};
 pub use parcels::{
     Attach, Attachment, Letter, MailLimits, MailPage, Mailbox, NewParcel, PARCEL_SLOTS, Parcel,
     ParcelItem, ParcelKind, ParcelStatus, SendParcel, TakeParcel, TakenParcel, TakenParcels,

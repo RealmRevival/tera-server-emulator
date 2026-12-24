@@ -108,6 +108,15 @@ fn conditions_of_a_quest_reach_the_catalog() {
     let quest = |id: i32, group: i32, start: Branch, conditions: Vec<Branch>| {
         let header = vec![
             text("스토리그룹Id", &group.to_string()),
+            text(
+                "퀘스트종류",
+                match id {
+                    6359 => "추천일반",
+                    201 => "일반",
+                    8701 => "중요미션",
+                    _ => "일일",
+                },
+            ),
             node("발생조건", "", vec![start]),
             node("수행조건", "", conditions),
         ];
@@ -184,6 +193,11 @@ fn conditions_of_a_quest_reach_the_catalog() {
     assert_eq!(reaper["StartsItself"], true);
     assert!(reaper.get("Festival").is_none());
     assert_eq!(quests[&70211]["Festival"], true);
+    let fills = |id: i32| quests[&id].get("FillsJournal").is_some();
+    assert_eq!(
+        [6359, 201, 8701, 70211].map(fills),
+        [true, true, false, false]
+    );
     // A prerequisite that cannot exist withdraws the quest; it does not open it to everybody.
     let withdrawn = &quests[&201];
     assert_eq!(withdrawn["RequiredQuestId"], NEVER);

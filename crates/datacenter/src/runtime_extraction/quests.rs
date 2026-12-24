@@ -249,6 +249,10 @@ pub(crate) struct Quest {
     #[serde(flatten)]
     conditions: Conditions,
     is_mission: bool,
+    /// `퀘스트종류` of an ordinary or recommended quest: only these count toward the thirty that the
+    /// journal of the client holds.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    fills_journal: bool,
     offer_text_id: i32,
     requires_explicit_start: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -654,6 +658,7 @@ impl<'a> Reader<'a> {
             required_quest_ids: prerequisites.into_iter().skip(1).collect(),
             conditions: Conditions::read(header, &self.festivals)?,
             is_mission: header.text("퀘스트종류")? == "미션",
+            fills_journal: matches!(header.text("퀘스트종류")?.trim(), "일반" | "추천일반"),
             offer_text_id: i32::from(dialogue.iter().any(|row| row.id == 1)),
             requires_explicit_start: explicit_start,
             starting_items: tera_assets::quest_starting_items(quest_id)

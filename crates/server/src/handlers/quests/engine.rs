@@ -515,7 +515,12 @@ mod tests {
         store.accept_quest(1, start).unwrap();
         let first = gather(&mut store, &catalog, 11);
         assert_eq!(given(&first), [(204_050, 15), (300, 1)]);
-        assert_eq!(store.abandon_quests(1, &[6383]).unwrap(), [6383]);
+        assert_eq!(
+            store
+                .abandon_quests(1, &[6383], tera_database::GivenUp { level: 1, day: 0 })
+                .unwrap(),
+            [6383]
+        );
         store.accept_quest(1, start).unwrap();
         // The quest goes on, and what is no present comes again.
         let second = gather(&mut store, &catalog, 11);

@@ -19,6 +19,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
+- About forty more quests begin by themselves as soon as the level or the quest before allows it, instead of waiting for their giver. The journal holds 30 ordinary quests; missions take no place in it.
 
 ### Fixed
 - Trainers open the window for learning skills.

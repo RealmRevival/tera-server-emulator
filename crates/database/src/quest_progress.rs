@@ -138,12 +138,19 @@ pub(crate) fn insert_quest(tx: &Transaction<'_>, owner: i32, start: QuestStart) 
     if start.id <= 0 || start.step <= 0 || start.target_count < 0 {
         return Ok(false);
     }
-    Ok(tx.execute(
+    let taken = tx.execute(
         "INSERT OR IGNORE INTO character_quests
          (character_id,quest_id,step,progress,target_count,completed)
          SELECT ?1,?2,?3,0,?4,0 WHERE EXISTS (SELECT 1 FROM characters WHERE id=?1)",
         params![owner, start.id, start.step, start.target_count],
-    )? == 1)
+    )? == 1;
+    if taken {
+        tx.execute(
+            "DELETE FROM character_abandoned_quests WHERE character_id=?1 AND quest_id=?2",
+            params![owner, start.id],
+        )?;
+    }
+    Ok(taken)
 }
 
 fn stamp_completion(tx: &rusqlite::Connection, owner: i32, quest: i32) -> Result<()> {
