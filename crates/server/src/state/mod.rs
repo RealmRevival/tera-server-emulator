@@ -6,6 +6,7 @@ pub(crate) mod battlegrounds;
 pub(crate) mod duel;
 pub(crate) mod followers;
 pub(crate) mod guild;
+pub(crate) mod haggling;
 pub(crate) mod matching;
 pub(crate) mod nodes;
 pub(crate) mod online;

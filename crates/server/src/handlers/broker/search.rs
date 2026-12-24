@@ -347,13 +347,14 @@ pub(super) async fn search(
     if let Some(window) = &mut visit.contracts.broker {
         *list.found(window) = Found { hits };
     }
-    page(db, &catalog, visit, list, 0).await
+    page(db, &catalog, players, visit, list, 0).await
 }
 
 /// Sorts what was found by a column of the list and shows the first page.
 pub(super) async fn sort_by(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
+    players: &Players,
     visit: &mut Visit,
     list: List,
     order: (i32, bool),
@@ -367,7 +368,7 @@ pub(super) async fn sort_by(
         });
         list.found(window).hits = sorted.await.map_err(io::Error::other)?;
     }
-    page(db, &catalog, visit, list, 0).await
+    page(db, &catalog, players, visit, list, 0).await
 }
 
 /// Shows a page of what was found. What is gone since is left out; a page that is not there gets
@@ -375,6 +376,7 @@ pub(super) async fn sort_by(
 pub(super) async fn page(
     db: Database,
     catalog: &RuntimeCatalog,
+    players: &Players,
     visit: &mut Visit,
     list: List,
     page: i32,
@@ -399,9 +401,10 @@ pub(super) async fn page(
         .collect();
     let own = visit.character().Id;
     let pages = pages as i32;
+    let players = Arc::clone(players);
     let frame = with_database(db, move |store| match list {
         List::Offers => S_TRADE_BROKER_WAITING_ITEM_LIST {
-            Offers: offers(store, &shown, own)?,
+            Offers: offers(store, &players, &shown, own)?,
             Page: page,
             Pages: pages,
         }
@@ -428,8 +431,14 @@ struct Shown {
     rank: i32,
 }
 
-fn offers(store: &Store, shown: &[Shown], own: i32) -> io::Result<Vec<BrokerFoundOffer>> {
+fn offers(
+    store: &Store,
+    players: &Players,
+    shown: &[Shown],
+    own: i32,
+) -> io::Result<Vec<BrokerFoundOffer>> {
     let mut offers = Vec::new();
+    let now = tokio::time::Instant::now();
     for &Shown {
         id,
         item_level,
@@ -437,6 +446,11 @@ fn offers(store: &Store, shown: &[Shown], own: i32) -> io::Result<Vec<BrokerFoun
     } in shown
     {
         if let Some((offer, seller)) = store.running_offer(id).map_err(io::Error::other)? {
+            let (there, wait) = {
+                let online = players.lock();
+                let there = online.players.contains_key(&offer.seller);
+                (there, online.haggling.wait(own, offer.id, now))
+            };
             offers.push(BrokerFoundOffer {
                 Seller: seller,
                 TradeId: offer.id,
@@ -448,7 +462,11 @@ fn offers(store: &Store, shown: &[Shown], own: i32) -> io::Result<Vec<BrokerFoun
                 Unidentified: offer.unidentified as i32,
                 Price: offer.price,
                 PriceWithFee: offer.price + buy_fee(offer.price),
-                SellerState: if offer.seller == own { 3 } else { 1 },
+                SellerState: match offer.seller == own {
+                    true => 3,
+                    false => i32::from(!there),
+                },
+                BargainWait: wait.as_millis() as i64,
                 SellerId: offer.seller,
                 ItemLevel: item_level,
                 Rank: rank,

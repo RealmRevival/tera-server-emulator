@@ -6,7 +6,7 @@ use super::*;
 use tera_database::{Container, NewOptions};
 use tera_protocol::sysmsg;
 
-const SWORD: u32 = 10001;
+pub(super) const SWORD: u32 = 10001;
 const ORE: u32 = 20001;
 /// The broker does not take it.
 const LETTER: u32 = 20002;
@@ -15,7 +15,7 @@ const RELIC: u32 = 20003;
 const RUNE: u32 = 20004;
 /// Binds to whoever picks it up.
 const CHARM: u32 = 20005;
-const PURSE: i64 = 1_000_000;
+pub(super) const PURSE: i64 = 1_000_000;
 
 const ITEMS: &str = r#"{"equipment":{"10001":65},"cooldowns":{},
     "categories":{"10001":"dual","20001":"metal","20003":"etc"},
@@ -28,18 +28,18 @@ const BROKER: &str = r#"{"Days":7,"Items":[
     {"TemplateId":20003,"Name":"Relic"},
     {"TemplateId":20005,"Name":"Charm"}]}"#;
 
-struct Market {
-    db: Database,
+pub(super) struct Market {
+    pub db: Database,
     address: std::net::SocketAddr,
     server: tokio::task::JoinHandle<()>,
-    sql: rusqlite::Connection,
+    pub sql: rusqlite::Connection,
     _temp: tempfile::TempDir,
 }
 
 impl Market {
     /// Alice (1) and Boris (2) with a purse each, and a broker beside them. Rows are instance,
     /// owner, item, slot, amount and enchant.
-    async fn new(rows: &[(i64, i32, u32, u32, u32, u32)], connections: usize) -> Self {
+    pub async fn new(rows: &[(i64, i32, u32, u32, u32, u32)], connections: usize) -> Self {
         Self::prepared(rows, connections, "").await
     }
 
@@ -108,7 +108,7 @@ impl Market {
     }
 
     /// Enters the world and opens the window at the broker.
-    async fn enter(&self, id: i32) -> TestClient {
+    pub async fn enter(&self, id: i32) -> TestClient {
         let account = ["first", "second"][id as usize - 1];
         let mut client = TestClient::connect(self.address, account, id).await;
         let npc = client.receive_next::<S_SPAWN_NPC>().await.GameId;
@@ -116,7 +116,7 @@ impl Market {
         client
     }
 
-    fn bag(&self, owner: i32) -> Vec<(u32, u32)> {
+    pub fn bag(&self, owner: i32) -> Vec<(u32, u32)> {
         let items = self.db.lock().items(owner, Container::Inventory).unwrap();
         items
             .iter()
@@ -124,11 +124,11 @@ impl Market {
             .collect()
     }
 
-    fn money(&self, owner: i32) -> i64 {
+    pub fn money(&self, owner: i32) -> i64 {
         self.db.lock().money(owner).unwrap()
     }
 
-    async fn end(self, clients: Vec<TestClient>) {
+    pub async fn end(self, clients: Vec<TestClient>) {
         drop(clients);
         self.server.await.unwrap();
     }
@@ -155,7 +155,12 @@ async fn open(client: &mut TestClient, npc: u64) -> i32 {
     contract.Id
 }
 
-fn offer(instance: i64, item: u32, amount: i32, unit: i64) -> C_TRADE_BROKER_REGISTER_ITEM {
+pub(super) fn offer(
+    instance: i64,
+    item: u32,
+    amount: i32,
+    unit: i64,
+) -> C_TRADE_BROKER_REGISTER_ITEM {
     C_TRADE_BROKER_REGISTER_ITEM {
         DbId: instance,
         ItemId: item,
@@ -170,7 +175,7 @@ async fn told(client: &mut TestClient, name: &str, params: &[(&str, &str)]) {
     assert_eq!(text, sysmsg::format(name, params));
 }
 
-async fn offers(client: &mut TestClient) -> Vec<BrokerOwnOffer> {
+pub(super) async fn offers(client: &mut TestClient) -> Vec<BrokerOwnOffer> {
     client
         .receive_next::<S_TRADE_BROKER_REGISTERED_ITEM_LIST>()
         .await
@@ -388,7 +393,7 @@ type Case = (
 );
 
 /// A search that asks for nothing yet, with the values the client sends for empty fields.
-fn search() -> C_TRADE_BROKER_WAITING_ITEM_LIST_NEW {
+pub(super) fn search() -> C_TRADE_BROKER_WAITING_ITEM_LIST_NEW {
     C_TRADE_BROKER_WAITING_ITEM_LIST_NEW {
         MinItemLevel: -1,
         MaxItemLevel: -1,

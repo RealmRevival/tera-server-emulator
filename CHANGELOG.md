@@ -63,6 +63,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Blighted and other material gear gives its options to a better piece of the same kind.
 - Every day you log in brings a present by mail, once per account, and players who return after a month find a box of gear for their level.
 - The leaderboards list the fastest parties of ten dungeons, for all players and for each class.
+- Haggling at the trade broker: name a price below the one asked, talk about it in a window of your own, and buy when both agree.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

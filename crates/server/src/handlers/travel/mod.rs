@@ -276,6 +276,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let online = visit.online();
     let mut online = online.lock();
     online.leave_trade(player)?;
+    online.leave_talk(player)?;
     online.cancel_founding(player)?;
     Ok(frames)
 }

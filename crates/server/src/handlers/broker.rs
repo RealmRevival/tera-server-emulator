@@ -3,6 +3,7 @@
 //! there. The client asks for each of its lists when a tab is opened.
 
 pub(crate) mod expiry;
+mod haggling;
 pub(crate) mod sales;
 mod search;
 
@@ -31,7 +32,7 @@ use crate::{
     world::{StackRef, Visit},
 };
 
-pub(super) const CONTRACT: i32 = 28;
+const CONTRACT: i32 = 28;
 /// The shortest time between two requests of one player that look through offers or sales. It
 /// counts from the last answer, so a client that asks faster waits itself, not the others.
 ///
@@ -126,6 +127,12 @@ pub(crate) async fn dispatch(
     code: u16,
     packet: &[u8],
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
+    // The window of a broker is needed only to name a price.
+    let talk = haggling::dispatch(db.clone(), players, visit, code, packet).await?;
+    // A party and a guild ask with the same packet.
+    if talk.is_some() || code == opcode::C_REPLY_THROUGH_ARBITER_CONTRACT {
+        return Ok(talk);
+    }
     match code {
         // The client opens the window only at an NPC, by the server's contract.
         opcode::C_REQUEST_CONTRACT => {
@@ -180,12 +187,19 @@ pub(crate) async fn dispatch(
         }
         opcode::C_TRADE_BROKER_UNREGISTER_ITEM => {
             let id = C_TRADE_BROKER_UNREGISTER_ITEM::decode(packet)?.TradeId;
+            if players.lock().haggling.is_talked_about(id) {
+                return system_message("SMT_MEDIATE_CANT_CONTRACT_ALREADY_CONTRACT", &[]).map(Some);
+            }
             withdraw(db, catalog, visit, id).await?
         }
         opcode::C_TRADE_BROKER_REGISTERED_ITEM_LIST => vec![own_offers(db, visit).await?],
         opcode::C_TRADE_BROKER_BUY_IT_NOW => {
             let request = C_TRADE_BROKER_BUY_IT_NOW::decode(packet)?;
             sales::buy(db, catalog, players, visit, request).await?
+        }
+        opcode::C_TRADE_BROKER_SUGGEST_DEAL => {
+            let request = C_TRADE_BROKER_SUGGEST_DEAL::decode(packet)?;
+            haggling::name_price(db, players, visit, request).await?
         }
         opcode::C_TRADE_BROKER_SOLD_ITEM_LIST => vec![sales::sold(db, visit).await?],
         opcode::C_TRADE_BROKER_BOUGHT_ITEM_LIST => vec![sales::bought(db, visit).await?],
@@ -206,6 +220,7 @@ pub(crate) async fn dispatch(
             search::sort_by(
                 db,
                 catalog,
+                players,
                 visit,
                 List::Offers,
                 (request.Column, request.Descending),
@@ -214,7 +229,7 @@ pub(crate) async fn dispatch(
         }
         opcode::C_TRADE_BROKER_WAITING_ITEM_LIST_PAGE => {
             let page = C_TRADE_BROKER_WAITING_ITEM_LIST_PAGE::decode(packet)?.Page;
-            search::page(db, &catalog, visit, List::Offers, page).await?
+            search::page(db, &catalog, players, visit, List::Offers, page).await?
         }
         opcode::C_TRADE_BROKER_HISTORY_ITEM_LIST_NEW => {
             let request = C_TRADE_BROKER_HISTORY_ITEM_LIST_NEW::decode(packet)?;
@@ -233,6 +248,7 @@ pub(crate) async fn dispatch(
             search::sort_by(
                 db,
                 catalog,
+                players,
                 visit,
                 List::Past,
                 (request.Column, request.Descending),
@@ -241,7 +257,7 @@ pub(crate) async fn dispatch(
         }
         opcode::C_TRADE_BROKER_HISTORY_ITEM_LIST_PAGE => {
             let page = C_TRADE_BROKER_HISTORY_ITEM_LIST_PAGE::decode(packet)?.Page;
-            search::page(db, &catalog, visit, List::Past, page).await?
+            search::page(db, &catalog, players, visit, List::Past, page).await?
         }
         _ => return Ok(None),
     };

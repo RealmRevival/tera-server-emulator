@@ -5,7 +5,6 @@ C_ENTER_SCENARIO_DUNGEON	-	the matching window opens no dungeons of the story
 C_REQUEST_DUNGEON_RESONANCE_RANKING_LIST	-	resonance dungeons are missing
 C_DUNGEON_RANK_SEASON_LIST	-	the dungeons of festivals keep no points
 C_CREATE_GROUP_DUEL	-	duels between groups are missing
-C_TRADE_BROKER_SUGGEST_DEAL	-	the broker sells only at the price asked
 C_PETITION_CHECK_CREATABLE	-	nobody receives petitions
 C_PETITION_CREATE	-	nobody receives petitions
 C_USER_REPORT	-	nobody receives reports
@@ -21,7 +20,6 @@ C_SHOW_PETMANAGER	-	homunculi are missing
 C_REQUEST_CONTRACT	13	homunculi are missing
 C_REQUEST_CONTRACT	18	duels between groups are missing
 C_REQUEST_CONTRACT	25	nobody bets on duels
-C_REQUEST_CONTRACT	35	the broker sells only at the price asked
 C_REQUEST_CONTRACT	57	friends have no levels of friendship, and only close ones may summon
 C_REQUEST_CONTRACT	81	the shop for members is missing
 C_REQUEST_CONTRACT	84	guilds pay nothing to their members

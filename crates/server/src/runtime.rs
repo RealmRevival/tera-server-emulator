@@ -279,6 +279,7 @@ async fn run(
                         let now = tokio::time::Instant::now();
                         let _ = online.tick_duels(now);
                         let _ = online.tick_trades(now);
+                        let _ = online.tick_haggling(now);
                         let _ = online.expire_foundings(now);
                         online.guilds.retry();
                     }

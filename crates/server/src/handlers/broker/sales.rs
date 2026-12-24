@@ -4,7 +4,7 @@
 
 use std::{collections::BTreeSet, io, sync::Arc};
 
-use tera_database::{Purchase, Sale};
+use tera_database::{Offer, Purchase, Sale};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{packets::*, wire::Packet};
 
@@ -27,6 +27,11 @@ pub(super) async fn buy(
 ) -> io::Result<Vec<Vec<u8>>> {
     let buyer = visit.character().Id;
     let id = request.TradeId;
+    if players.lock().haggling.is_talked_about(id) {
+        let mut frames = system_message("SMT_MEDIATE_CANT_BUY_ITEM", &[])?;
+        frames.push(S_TRADE_BROKER_BUY_IT_NOW { Success: false }.encode()?);
+        return Ok(frames);
+    }
     let outcome = if request.PayWithTcat {
         Purchase::NoMoney
     } else {
@@ -40,17 +45,9 @@ pub(super) async fn buy(
     let refusal = match outcome {
         Purchase::Bought { offer, paid } => {
             let mut frames = inventory::initial(db.clone(), catalog, visit).await?;
-            let name = format!("@item:{}", offer.item);
-            let paid = paid.to_string();
-            for (text, parameter, value) in [
-                ("SMT_MEDIATE_TRADE_FINISH_USE_MONEY", "Amount", &paid),
-                ("SMT_MEDIATE_SUCCESS_BUY", "ItemName", &name),
-            ] {
-                frames.extend(system_message(text, &[(parameter, value)])?);
-            }
+            frames.extend(bought_for(&offer, paid)?);
             frames.push(S_TRADE_BROKER_BUY_IT_NOW { Success: true }.encode()?);
-            let sold = system_message("SMT_MEDIATE_SUCCESS_SELL", &[("ItemName", &name)])?;
-            tell(db, players, offer.seller, sold).await?;
+            tell_seller(db, players, &offer).await?;
             return Ok(frames);
         }
         Purchase::Gone => Some("SMT_CANT_BUY_ALREADY_SELLOUT"),
@@ -68,8 +65,26 @@ pub(super) async fn buy(
     Ok(frames)
 }
 
+/// What the buyer reads.
+pub(super) fn bought_for(offer: &Offer, paid: i64) -> io::Result<Vec<Vec<u8>>> {
+    let (name, paid) = (format!("@item:{}", offer.item), paid.to_string());
+    let mut frames = system_message("SMT_MEDIATE_TRADE_FINISH_USE_MONEY", &[("Amount", &paid)])?;
+    frames.extend(system_message(
+        "SMT_MEDIATE_SUCCESS_BUY",
+        &[("ItemName", &name)],
+    )?);
+    Ok(frames)
+}
+
+/// Tells the seller, if it is online, what was sold and how much waits for it.
+pub(super) async fn tell_seller(db: Database, players: &Players, offer: &Offer) -> io::Result<()> {
+    let name = format!("@item:{}", offer.item);
+    let sold = system_message("SMT_MEDIATE_SUCCESS_SELL", &[("ItemName", &name)])?;
+    tell(db, players, offer.seller, sold).await
+}
+
 /// Sends `frames` and what waits for `target`, if it is online.
-async fn tell(
+pub(super) async fn tell(
     db: Database,
     players: &Players,
     target: i32,

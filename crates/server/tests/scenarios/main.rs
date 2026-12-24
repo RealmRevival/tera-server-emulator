@@ -66,6 +66,7 @@ mod glyphs;
 mod gm;
 mod guardian;
 mod guilds;
+mod haggling;
 mod healing;
 mod held_monsters;
 mod inventory;

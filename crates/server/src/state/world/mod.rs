@@ -152,6 +152,8 @@ pub struct Visit {
     /// How often friends may still be told of a new introduction, and of a new state.
     pub(crate) introductions: Allowance,
     pub(crate) states: Allowance,
+    /// The prices it may still name to sellers at the broker.
+    pub(crate) prices_named: Allowance,
     /// The changes to chat channels it may still make, each of which their members hear of.
     pub(crate) channel_changes: Allowance,
     /// When the player was last told that a service is unavailable.
@@ -795,6 +797,7 @@ impl Visit {
                 raid_changes: Allowance::new(10.0, 2.0),
                 introductions: Allowance::new(3.0, 0.1),
                 states: Allowance::new(5.0, 0.2),
+                prices_named: Allowance::new(5.0, 0.1),
                 channel_changes: Allowance::new(10.0, 0.5),
                 notices: Default::default(),
                 since: tokio::time::Instant::now(),
