@@ -1438,6 +1438,8 @@ pub(in crate::game::combat) async fn play_skill(
             (cast.target, xyz, radius),
         );
     }
+    let action = (action_id, cast.skill_id);
+    hooks::schedule(visit, action, now_stage, speed, cast.dest);
     // `SummonNpc` targetings call their NPC at the targeting time (speed-scaled).
     if let Some(summon) = tera_assets::player_summon(template_id, player_skill_id) {
         if summon.delay_ms == 0 {

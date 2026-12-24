@@ -166,6 +166,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Unsheathe and Jump Smash of the Slayer and Gust Arrow of the Archer fire the shot of the level they have reached.
 - Valkyries take half the damage from falls.
 - Bosses in 21 dungeons start events they had left out, such as the eggs in 9055 and the rings of Manglemore, and switches, crystals and dice in dungeons do something.
+- Leash and Master's Leash of the Lancer pull their target, Divine Intervention of the Priest fetches an ally, and Cable Step of the Reaper takes you to yours. Chained Leash pulls players too.
 
 ## [0.6.0-alpha] - 2026-12-23
 

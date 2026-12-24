@@ -138,6 +138,7 @@ tables! {
     SKILL_AIMING => "combat/skills/aiming.tsv",
     SKILL_LEAPS => "combat/skills/leaps.tsv",
     SKILL_AGGRO_RESETS => "combat/skills/aggro_resets.tsv",
+    SKILL_HOOKS => "combat/skills/hooks.tsv",
     SKILL_OVERCHARGES => "combat/skills/overcharges.tsv",
     SKILL_PARTY_SUMMONS => "combat/skills/party_summons.tsv",
     SKILL_RUNEMARK_RETURNS => "combat/skills/runemark_returns.tsv",

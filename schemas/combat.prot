@@ -425,6 +425,20 @@ packet S_SPAWN_PROJECTILE {
     float EffectScale = 1.0f;
 }
 
+# A caster flies to whom its hook has caught.
+packet S_START_INVERSE_CAPTURE {
+    uint64 Caster;
+    uint64 Target;
+    # The part of the body that the hook holds.
+    int32 Part = 0;
+    uint64 SkillId;
+    float X;
+    float Y;
+    float Z;
+    # Without it the client does nothing.
+    bool Success;
+}
+
 # A creature grows or shrinks to `Scale` times its size.
 packet S_ABNORMALITY_SCALE_UP {
     uint64 Target;
@@ -447,8 +461,9 @@ packet S_READY_PULL {
 packet S_INSTANT_PULL {
     uint64 Projectile;
     uint64 Target;
-    # The client reads it only for players.
-    uint64 Unk = 0;
+    # A client whose own player is pulled leaves out the end of the way when that player is in
+    # another skill by then; all bits set for any.
+    uint64 Skill = 0;
     float X;
     float Y;
     float Z;

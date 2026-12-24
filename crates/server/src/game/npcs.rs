@@ -51,7 +51,7 @@ mod presentation;
 pub(crate) use presentation::is_objective_arrow;
 mod reactions;
 mod records;
-pub use reactions::area_reaction;
+pub use reactions::{CHAIN_NEAR, CHAIN_REACH, Dragged, area_reaction};
 mod spawn;
 mod summons;
 

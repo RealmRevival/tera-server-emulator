@@ -34,6 +34,26 @@ impl Visit {
         self.publish_action(Some(action));
     }
 
+    /// Puts the character at `place`, from where its running skill does not carry it further.
+    pub(super) fn set_down_at(&mut self, place: [f32; 3], heading: i16) {
+        if let Some(active) = self.combat.active_skill.as_mut() {
+            active.motion = Default::default();
+            for stage in &mut active.stage_moves {
+                stage.dest = Some(place);
+            }
+        }
+        self.publish_motion();
+        self.set_action_position(place, heading);
+        self.moved_by_server();
+    }
+
+    /// Somebody has drawn the character to `place`.
+    pub(crate) fn dragged(&mut self, place: [f32; 3]) {
+        if self.vitals().hp > 0 {
+            self.set_down_at(place, self.heading());
+        }
+    }
+
     /// Takes the running action away.
     pub(super) fn take_action(&mut self) -> Option<ActiveSkill> {
         let taken = self.combat.active_skill.take()?;

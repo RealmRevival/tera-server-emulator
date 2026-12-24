@@ -283,6 +283,8 @@ pub async fn tick(
         }
     }
 
+    // A hook pulls after the strike that has caught its target.
+    frames.extend(hooks::tick(&catalog, &npcs, visit, now)?);
     frames.extend(support::tick(&catalog, &npcs, visit, now, false)?);
     frames.extend(support::tick_flying(&catalog, &npcs, visit, now)?);
     frames.extend(placed::tick(&db, &catalog, &npcs, visit, now).await?);

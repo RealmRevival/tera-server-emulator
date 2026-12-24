@@ -54,6 +54,7 @@ use crate::{
 mod edge;
 mod elements;
 mod hits;
+mod hooks;
 pub(crate) mod loot;
 mod motes;
 mod placed;
@@ -100,6 +101,7 @@ pub struct CombatState {
     pending_hits: Vec<PendingHit>,
     pending_support: Vec<support::PendingSupport>,
     pending_costs: Vec<costs::PendingCost>,
+    pending_hooks: Vec<hooks::PendingHook>,
     /// What the targets that the running lock-on skill picks will cost.
     lock_mp: i32,
     /// Stages the last charge with [`tera_datacenter::PlayerSkill::charge_stages`] has begun.
@@ -675,6 +677,7 @@ impl CombatState {
         let hit = self.pending_hits.iter().map(|h| h.due_at).min();
         let support = self.pending_support.iter().map(|it| it.due_at).min();
         let cost = self.pending_costs.iter().map(|it| it.due_at).min();
+        let hook = self.pending_hooks.iter().map(|it| it.due_at).min();
         let flying = self.flying.iter().map(support::Flying::deadline).min();
         let stance = if self.in_combat && self.active_skill.is_none() {
             self.last_combat_at.map(|t| t + COMBAT_PEACE_GRACE)
@@ -686,6 +689,7 @@ impl CombatState {
             hit,
             support,
             cost,
+            hook,
             flying,
             self.flights.iter().map(|it| it.end_at).min(),
             self.launches.iter().map(|it| it.at).min(),

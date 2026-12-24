@@ -453,7 +453,7 @@ pub(super) async fn tick(
                         spent = vanishes || skill.collides;
                     }
                 }
-                Beat::Pull => pull(npcs, visit, &placed, &mut frames)?,
+                Beat::Pull => pull(catalog, npcs, visit, &placed, &mut frames)?,
                 Beat::Support(index) => {
                     if visit.vitals().hp > 0 && !visit.airborne() {
                         let once = skill.friendly[index].targeting_id > 0;
@@ -530,8 +530,7 @@ pub(super) async fn tick(
     Ok(frames)
 }
 
-/// Lays the chain of a projectile that pulls (`captures.tsv`) around the monsters it has just
-/// struck. Duelists are left out: what the packet tells of a pulled player is unknown.
+/// Lays the chain of a projectile that pulls (`captures.tsv`) around whom it has just struck.
 fn chain(
     npcs: &WorldNpcs,
     visit: &Visit,
@@ -547,7 +546,9 @@ fn chain(
         if placed.chained.contains(&target) {
             continue;
         }
-        let Some(movable) = npcs.lock().can_be_dragged(visit.world_space(), target) else {
+        let monster = npcs.lock().can_be_dragged(visit.world_space(), target);
+        let rival = || rivals::body_of(&rivals::bodies(visit), target).map(|_| true);
+        let Some(movable) = monster.or_else(rival) else {
             continue;
         };
         placed.chained.push(target);
@@ -558,7 +559,11 @@ fn chain(
             Captures: true,
         }
         .encode()?;
-        visit.broadcast_npc_viewers(target, &frame);
+        if monster.is_some() {
+            visit.broadcast_npc_viewers(target, &frame);
+        } else {
+            visit.broadcast_space_except(&frame);
+        }
         frames.push(frame);
     }
     Ok(())
@@ -566,6 +571,7 @@ fn chain(
 
 /// The chain of a projectile pulls whom it holds to a place just ahead of it.
 fn pull(
+    catalog: &RuntimeCatalog,
     npcs: &WorldNpcs,
     visit: &Visit,
     placed: &Placed,
@@ -576,25 +582,8 @@ fn pull(
     };
     let to = ahead(placed.xyz, placed.heading, capture.ahead);
     for &target in &placed.chained {
-        let dragged = npcs.lock().drag(visit.world_space(), target, to);
-        let Some(dragged) = dragged else {
-            continue;
-        };
-        let [x, y, z] = dragged.at;
-        let frame = S_INSTANT_PULL {
-            Projectile: placed.id,
-            Target: target,
-            X: x,
-            Y: y,
-            Z: z,
-            Heading: dragged.heading,
-            Moved: dragged.moved,
-            Captures: true,
-            ..Default::default()
-        }
-        .encode()?;
-        visit.broadcast_npc_viewers(target, &frame);
-        frames.push(frame);
+        let by = (placed.id, true);
+        frames.extend(hooks::pull((catalog, npcs), visit, by, target, to)?);
     }
     Ok(())
 }

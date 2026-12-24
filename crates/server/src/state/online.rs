@@ -440,6 +440,8 @@ pub enum WorkEvent {
     RefreshNpcs,
     /// Damage used up the player's shield: end its abnormality.
     ShieldBroken,
+    /// A chain has drawn the player to this place.
+    Dragged([f32; 3]),
     /// A hit used up the great shield: end its abnormality.
     GreatShieldBroken,
     /// A passivity has saved the player from a fatal hit and brings this abnormality.
@@ -819,6 +821,22 @@ impl Player {
     /// Puts the player at its [`place`](Self::place), where a hit finds it.
     pub(crate) fn follow_action(&mut self, now: tokio::time::Instant) {
         [self.x, self.y, self.z] = self.place(now);
+    }
+
+    /// Whether the player sits on a mount.
+    pub(crate) fn mounted(&self) -> bool {
+        self.avatar.Mount != 0
+    }
+
+    /// Puts the player at `place`, from where neither its skill nor a push carries it further.
+    pub(crate) fn put_down(&mut self, place: [f32; 3]) {
+        [self.x, self.y, self.z] = place;
+        if let Some(action) = self.action.as_mut() {
+            action.motion = Default::default();
+        }
+        if let Some(reaction) = self.reaction.as_mut() {
+            reaction.stay_at(place);
+        }
     }
 
     /// Whether a knockdown holds the player.

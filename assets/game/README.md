@@ -76,6 +76,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/target_conditions.tsv` | What a targeting of a player skill asks of whom it strikes: an abnormality of one of `kinds`, none of `not_kinds`, or (`struck`) an earlier strike of the same cast. GF does not ship it |
 | `combat/skills/aggro_resets.tsv` | Skills that let every monster up to `level_limit` forget their caster, `delays_ms` after their start. GF does not ship it |
 | `combat/skills/dispels.tsv` | Skills that take buffs off whom they strike, and up to which level. GF does not ship it |
+| `combat/skills/hooks.tsv` | Skills whose strike catches on a hook: when they pull, and whether the caster flies instead. GF does not ship it |
 | `combat/skills/overcharges.tsv` | What each step of overcharging adds to the shot, as a share, for a range of skills. GF does not ship it |
 | `combat/skills/party_summons.tsv` | Skills that offer the party a teleport to their caster, and when |
 | `combat/skills/runemark_returns.tsv` | Skills that take runemarks back: with which of their abnormalities the marks come, and which one only comes with all seven |

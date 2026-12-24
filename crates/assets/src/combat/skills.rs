@@ -443,6 +443,52 @@ pub fn capture(template_id: u32, skill_id: u32) -> Option<Capture> {
         .copied()
 }
 
+/// What a skill does with whom its strike has caught on a hook.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hook {
+    /// From the start of the skill.
+    pub at_ms: i32,
+    pub kind: HookKind,
+    /// How far ahead of the caster the targets end.
+    pub ahead: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HookKind {
+    /// It drags whom its strike has caught.
+    Drag,
+    /// It fetches the ally on whom the caster has locked.
+    Fetch,
+    /// The caster flies to its target.
+    Fly,
+}
+
+/// The hook of `skill_id` (`combat/skills/hooks.tsv`).
+pub fn skill_hook(template_id: u32, skill_id: u32) -> Option<Hook> {
+    static TABLE: OnceLock<HashMap<(i32, u32), Hook>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut found = HashMap::new();
+            for row in rows(crate::tables::SKILL_HOOKS) {
+                let class = row.get(0);
+                let hook = Hook {
+                    at_ms: row.get(1),
+                    kind: match row.text(2) {
+                        "drag" => HookKind::Drag,
+                        "fetch" => HookKind::Fetch,
+                        "fly" => HookKind::Fly,
+                        other => panic!("hooks.tsv: {other}"),
+                    },
+                    ahead: row.get(3),
+                };
+                found.extend(ids(&row, 4).map(|skill| ((class, skill), hook)));
+            }
+            found
+        })
+        .get(&key_of(template_id, skill_id))
+        .copied()
+}
+
 /// How long the second hits of `skill_id` wait after the hit they follow, besides their own time
 /// (`combat/skills/second_hit_delays.tsv`).
 pub fn second_hit_delay_ms(template_id: u32, skill_id: u32) -> u64 {
