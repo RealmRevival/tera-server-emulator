@@ -41,6 +41,20 @@ pub struct NpcCombatAi {
     pub counter_flee: Option<NpcAiCounterFlee>,
 }
 
+/// What an NPC says when it starts a work (`msg`): numbers of the client's `monsterBehavior` texts.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiSpeech {
+    /// One after the other.
+    pub messages: Vec<u32>,
+    pub probability: f32,
+    #[serde(default)]
+    pub interval_ms: u32,
+    /// Already when it chooses the work, before it walks into its reach.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub at_once: bool,
+}
+
 /// `CounterFlee`: the work an NPC starts in place of what it does when one of three times has
 /// passed. Against players who only run.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -277,6 +291,9 @@ pub struct NpcAiAttack {
     /// the chain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_trigger: Option<NpcAiNextTrigger>,
+    /// What it says with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub says: Option<Box<NpcAiSpeech>>,
     /// `distanceType` 2: once chosen, the NPC walks until the target is in reach and then plays it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub walks_into_reach: bool,

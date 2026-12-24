@@ -427,6 +427,7 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
             conditions: vec![NpcAiCondition::CombatTimeBelow(15_000)],
             nexts: Vec::new(),
             next_trigger: None,
+            says: None,
             ignores_new_target: false,
         }],
         flee: None,
@@ -502,6 +503,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
                 ],
                 nexts: Vec::new(),
                 next_trigger: None,
+                says: None,
                 ignores_new_target: false,
             },
             NpcAiAttack {
@@ -516,6 +518,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
                 conditions: Vec::new(),
                 nexts: Vec::new(),
                 next_trigger: None,
+                says: None,
                 ignores_new_target: false,
             },
         ],
@@ -613,6 +616,7 @@ fn large_monster() -> NpcRegistry {
         conditions: vec![NpcAiCondition::InSkillRange(skill, 1.0, 1.0)],
         nexts: Vec::new(),
         next_trigger: None,
+        says: None,
         ignores_new_target: false,
     };
     npc.template.behavior.combat_ai = Some(NpcCombatAi {
@@ -811,6 +815,7 @@ fn a_party_death_can_start_anger_mode_and_anger_casts_the_change_skill_first() {
             conditions: Vec::new(),
             nexts: Vec::new(),
             next_trigger: None,
+            says: None,
             ignores_new_target: false,
         }],
         ..Default::default()
@@ -2009,6 +2014,7 @@ fn hp_patterns_and_pattern_list_changes_pick_the_work_weights() {
         conditions: Vec::new(),
         nexts: Vec::new(),
         next_trigger: None,
+        says: None,
         ignores_new_target: false,
     };
     let phase = |list, default, min_health, max_health, work| NpcAiPhase {
@@ -2075,6 +2081,7 @@ fn active_rotate_works_turn_the_npc_and_wait_for_the_turn() {
             conditions: Vec::new(),
             nexts: Vec::new(),
             next_trigger: None,
+            says: None,
             ignores_new_target: false,
         }],
         rotations: vec![NpcAiRotation {

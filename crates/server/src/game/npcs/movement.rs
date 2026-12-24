@@ -254,14 +254,24 @@ impl SpawnedNpc {
         if self.wander_rng.unit() < f64::from(rule.probability) {
             let idx = self.wander_rng.between(0, rule.messages.len() as i32 - 1) as usize;
             let msg_id = rule.messages[idx];
-            if let Ok(frame) = (S_QUEST_BALLOON {
-                Source: self.game_id,
-                Message: format!("@monsterBehavior:{msg_id}"),
-            })
-            .encode()
-            {
-                self.broadcast(online, &frame);
-            }
+            self.show_balloon(online, msg_id.into());
+        }
+    }
+
+    fn show_balloon(&self, online: &Online, message: i64) {
+        let balloon = S_QUEST_BALLOON {
+            Source: self.game_id,
+            Message: format!("@monsterBehavior:{message}"),
+        };
+        if let Ok(frame) = balloon.encode() {
+            self.broadcast(online, &frame);
+        }
+    }
+
+    /// Says what its AI has to say by now.
+    pub(super) fn speak(&mut self, online: &Online, now: Instant) {
+        while let Some(message) = self.combat_ai.due_message(now) {
+            self.show_balloon(online, message.into());
         }
     }
 
