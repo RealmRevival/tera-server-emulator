@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 pub(crate) mod binding;
+pub(crate) mod boards;
 pub(crate) mod boxes;
 pub(crate) mod broker;
 pub(crate) mod cards;
@@ -529,6 +530,9 @@ impl Registry {
             C_EDIT_BLOCKED_USER_MEMO => C_EDIT_BLOCKED_USER_MEMO => Social,
             C_CHANGE_MY_STATE => C_CHANGE_MY_STATE => Social,
             C_REQUEST_MEGAPHONE => C_REQUEST_MEGAPHONE => Social,
+            C_BOARD_ITEM_LIST => C_BOARD_ITEM_LIST => Social,
+            C_REQUEST_WRITE_BOARD => C_REQUEST_WRITE_BOARD => Social,
+            C_WRITE_BOARD => C_WRITE_BOARD => Social,
             C_BLOCK_USER => C_BLOCK_USER => Social,
             C_REMOVE_BLOCKED_USER => C_REMOVE_BLOCKED_USER => Social,
             C_WHISPER => C_WHISPER => Social,

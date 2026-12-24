@@ -100,6 +100,8 @@ enum Choice {
     Banker,
     GuildBank,
     Broker,
+    /// A notice board with this number.
+    Board(i32),
     SkillTrainer,
     FoundGuild,
     ViewOffer(i32),

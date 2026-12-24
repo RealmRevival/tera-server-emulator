@@ -232,6 +232,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         broker_asked,
         pending_recipe: _,
         crafting: _,
+        board: _,
     } = std::mem::take(&mut visit.contracts);
     visit.contracts.broker_asked = broker_asked;
     for (kind, open) in [

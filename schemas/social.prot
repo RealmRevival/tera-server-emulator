@@ -463,6 +463,40 @@ packet S_CHANGE_FRIEND_STATE {
     int32 State;
 }
 
+# Notice boards (GF BoardData). The client asks for the list once the window is open.
+packet S_OPEN_BOARD {
+    int32 Board;
+}
+
+packet C_BOARD_ITEM_LIST {
+    int32 Board;
+}
+
+struct BoardMessage {
+    string Name;
+    string Text;
+    int64 Time;
+}
+
+packet S_BOARD_ITEM_LIST {
+    array<BoardMessage> Messages;
+    int32 Board;
+}
+
+packet C_REQUEST_WRITE_BOARD {
+    int32 Board;
+}
+
+packet S_REQUEST_WRITE_BOARD_RESULT {
+    int32 Board;
+    bool Allowed;
+}
+
+packet C_WRITE_BOARD {
+    string Text;
+    int32 Board;
+}
+
 # A line for the whole server, for which one megaphone is used up.
 packet C_REQUEST_MEGAPHONE {
     string Message;

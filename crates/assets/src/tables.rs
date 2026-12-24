@@ -191,6 +191,7 @@ tables! {
     BOX_CHANCES => "services/box_chances.tsv",
     BOX_GOODS => "services/box_goods.tsv",
     ADVENTURE_COIN_ITEMS => "services/adventure_coin_items.tsv",
+    BOARDS => "services/boards.tsv",
     MEGAPHONES => "services/megaphones.tsv",
     TALK_REACH => "services/talk_reach.tsv",
     DUNGEON_PLACES => "services/dungeon_places.tsv",

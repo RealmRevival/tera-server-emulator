@@ -30,6 +30,7 @@ mod auras;
 mod battlegrounds;
 mod binding;
 mod blocks;
+mod boards;
 mod boosts;
 mod boxes;
 mod broker;

@@ -292,6 +292,7 @@ pub async fn dispatch(
                     );
                 }
                 Choice::Broker => frames.extend(broker::open(visit)?),
+                Choice::Board(board) => frames.push(crate::handlers::boards::open(visit, board)?),
                 Choice::SkillTrainer => frames.extend(training::open(visit)?),
                 Choice::FoundGuild => {
                     frames.push(

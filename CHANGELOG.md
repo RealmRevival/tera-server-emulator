@@ -68,6 +68,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The trade log in the menu shows your trades with other players and what changed hands.
 - The extra pocket can be given a name.
 - A deleted character from level 40 on can be taken back for 24 hours.
+- Notice boards work: read what others left there, and leave one message a day yourself.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

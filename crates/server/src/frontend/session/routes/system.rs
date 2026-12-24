@@ -121,6 +121,15 @@ pub(super) async fn social(
             session.out.send_all(frames).await?;
             return Ok(Handled);
         }
+        if matches!(
+            code,
+            opcode::C_BOARD_ITEM_LIST | opcode::C_REQUEST_WRITE_BOARD | opcode::C_WRITE_BOARD
+        ) {
+            let db = ctx.db.clone();
+            let frames = crate::handlers::boards::dispatch(db, active, code, packet).await?;
+            session.out.send_all(frames).await?;
+            return Ok(Handled);
+        }
         let tells_friends = match code {
             opcode::C_CHANGE_MY_PROFILE => active.introductions.allows(now),
             opcode::C_CHANGE_MY_STATE => active.states.allows(now),

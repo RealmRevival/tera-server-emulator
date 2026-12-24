@@ -19,6 +19,17 @@ CREATE TABLE IF NOT EXISTS character_deletions (
     asked_at INTEGER NOT NULL,
     ends_at INTEGER NOT NULL
 );
+-- What characters wrote on the notice boards. The name stays when the character is deleted.
+CREATE TABLE IF NOT EXISTS board_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    board INTEGER NOT NULL,
+    author INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    written_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_board_messages ON board_messages(board, id);
+CREATE INDEX IF NOT EXISTS idx_board_authors ON board_messages(author, board);
 CREATE TABLE IF NOT EXISTS pocket_names (
     owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     pocket INTEGER NOT NULL,

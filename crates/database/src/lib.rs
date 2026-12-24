@@ -4,6 +4,7 @@ pub use rusqlite::{Error as StoreError, Result as StoreResult};
 mod abnormalities;
 mod achievements;
 mod battlegrounds;
+mod boards;
 mod broker;
 mod cards;
 mod clock;
@@ -35,6 +36,7 @@ mod skill_ends;
 mod upgrade;
 pub use abnormalities::SavedAbnormality;
 pub use battlegrounds::BattlegroundReport;
+pub use boards::BoardMessage;
 pub use broker::{
     Collected, Listing, NewOffer, Offer, OfferLimits, OfferOutcome, PricedKind, Purchase, Sale,
     Withdrawal,
