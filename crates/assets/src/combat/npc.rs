@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use crate::table::rows;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 /// NPC critical stats (`combat/npc/critical.tsv`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -408,6 +408,62 @@ fn npcs_by_zone(table: crate::tables::Table) -> HashSet<(u16, u32)> {
         templates.collect::<Vec<_>>()
     });
     npcs.collect()
+}
+
+/// The bodies of an NPC that belong to a part, by their place in the client's list.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PartBodies {
+    /// While the part is open the NPC has no other body.
+    All,
+    Only(Vec<usize>),
+}
+
+impl PartBodies {
+    pub fn holds(&self, body: usize) -> bool {
+        match self {
+            Self::All => true,
+            Self::Only(bodies) => bodies.contains(&body),
+        }
+    }
+}
+
+/// A breakable part and the HP of its stages.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NpcPart {
+    pub bodies: PartBodies,
+    pub stages: BTreeMap<u32, i64>,
+}
+
+/// The breakable parts of an NPC by their ID (`combat/npc/parts.tsv`).
+pub fn npc_parts(
+    hunting_zone_id: u16,
+    template_id: u32,
+) -> Option<&'static BTreeMap<u32, NpcPart>> {
+    static TABLE: OnceLock<HashMap<(u16, u32), BTreeMap<u32, NpcPart>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table: HashMap<_, BTreeMap<u32, NpcPart>> = HashMap::new();
+        for row in rows(crate::tables::NPC_PARTS) {
+            let bodies = match row.text(5) {
+                "*" => PartBodies::All,
+                "-" => PartBodies::Only(Vec::new()),
+                list => {
+                    let bodies = list.split(',').map(|body| {
+                        let body = body.parse();
+                        body.unwrap_or_else(|_| panic!("{}:{}: invalid body", row.name, row.line))
+                    });
+                    PartBodies::Only(bodies.collect())
+                }
+            };
+            let parts = table.entry((row.get(0), row.get(1))).or_default();
+            let part = parts.entry(row.get(2)).or_insert_with(|| NpcPart {
+                bodies,
+                stages: BTreeMap::new(),
+            });
+            part.stages.insert(row.get(3), row.get(4));
+        }
+        table
+    });
+    table.get(&(hunting_zone_id, template_id))
 }
 
 /// How a skill of an NPC shows whom it is about (`combat/npc/target_marks.tsv`).

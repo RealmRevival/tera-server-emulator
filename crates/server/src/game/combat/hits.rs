@@ -821,7 +821,7 @@ pub(super) async fn resolve_skill_hits(
         // The caster's summons go after what the caster strikes.
         npcs.lock().note_owner_target(char_id, outcome.npc_id);
         // A strike that does nothing leaves the weak side open.
-        if outcome.applied_damage > 0 {
+        if outcome.applied_damage + outcome.part_damage > 0 {
             hurt = true;
             found_weakness = found_weakness.or(weakness);
         }
@@ -868,7 +868,7 @@ pub(super) async fn resolve_skill_hits(
             Targeting: spec.targeting_index,
             Area: 0,
             Id: hit_id,
-            Value: outcome.applied_damage,
+            Value: outcome.applied_damage + outcome.part_damage,
             Type: 1,
             Crit: is_crit,
             StackExplode: strong.exploding.is_some(),

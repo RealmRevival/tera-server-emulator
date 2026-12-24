@@ -25,6 +25,7 @@ impl SpawnedNpc {
         let attackable = !self.template.is_villager;
         S_SPAWN_NPC {
             GameId: self.game_id,
+            Parts: self.part_entries(),
             X: x,
             Y: y,
             Z: z,
@@ -191,6 +192,7 @@ impl NpcRegistry {
                 active_attack: None,
                 air_reaction: None,
                 reaction: None,
+                parts: HashMap::new(),
                 wear: Default::default(),
                 repeats: Vec::new(),
                 effects: Default::default(),

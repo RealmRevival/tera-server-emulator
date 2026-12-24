@@ -449,6 +449,36 @@ fn dungeons_show_the_way_and_end_only_goals_they_have_shown() {
     assert!(fans.count() > 40);
 }
 
+/// Every part that events open, break or wait for has HP for that stage.
+#[test]
+fn events_name_only_parts_that_exist() {
+    use crate::DungeonEventAction::{PartBreak, PartOpen};
+    let (events, _) = dungeon_events();
+    let steps = events.iter().flat_map(|event| &event.tasks);
+    let named = steps.filter_map(|task| match &task.action {
+        PartOpen(step) => Some(step.at),
+        PartBreak(part) => Some(*part),
+        _ => None,
+    });
+    let waited = events.iter().filter_map(|event| match event.trigger {
+        crate::DungeonEventTrigger::NpcPartBreak(part) => Some(part),
+        _ => None,
+    });
+    assert_eq!(waited.clone().count(), 39);
+    let mut opened = 0;
+    for at in named.chain(waited) {
+        let key = at.npc.key();
+        let parts = tera_assets::npc_parts(key.hunting_zone_id, key.template_id);
+        let part = parts.and_then(|parts| parts.get(&at.part));
+        assert!(
+            part.is_some_and(|part| part.stages.contains_key(&at.stage)),
+            "{at:?}"
+        );
+        opened += 1;
+    }
+    assert!(opened > 100);
+}
+
 /// The champion of the arena 9830 stands in the client's map, 1,000 units below where his event
 /// dropped him. At another height he would count as a second one and stand there from the start.
 #[test]

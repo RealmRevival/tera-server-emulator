@@ -97,6 +97,8 @@ pub enum DungeonEventTrigger {
     TalkNpc(EventNpc),
     /// Started when a player finishes using a work object of this template (`workObject`).
     WorkObject(u32),
+    /// Started when a stage of a part breaks (`npcPartBreak`).
+    NpcPartBreak(EventNpcPart),
     /// Started when every player of the space is dead (`annihilated`).
     Annihilated,
     /// Started when the number of players inside the territory enters `min..=max`
@@ -314,8 +316,26 @@ pub enum DungeonEventAction {
     Background(u32),
     /// Plays a named scene of the map (`consoleEvent`).
     Scene(EventScene),
+    /// Opens a stage of a breakable part, or closes it (`activeNpcPartBreak`).
+    PartOpen(EventPartOpen),
+    /// Breaks an open part (`npcPartBreak`).
+    PartBreak(EventNpcPart),
     /// Only waits (a leading `empty` task).
     Wait,
+}
+
+/// A stage of a breakable part.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+pub struct EventNpcPart {
+    pub npc: EventNpc,
+    pub part: u32,
+    pub stage: u32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct EventPartOpen {
+    pub at: EventNpcPart,
+    pub on: bool,
 }
 
 /// A goal; the client has its text, listed like the name of an NPC.

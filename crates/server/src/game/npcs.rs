@@ -47,6 +47,7 @@ pub(crate) use loot::roll_loot_bags;
 mod missions;
 pub use missions::MissionRefusal;
 mod movement;
+mod parts;
 mod perception;
 mod player_summons;
 mod population;
@@ -283,6 +284,8 @@ pub struct SpawnedNpc {
     pub air_reaction: Option<AirReactionState>,
     /// The stagger or knockdown it is in.
     pub reaction: Option<crate::game::reactions::Reaction>,
+    /// The breakable parts that events have opened so far.
+    parts: HashMap<u32, parts::Part>,
     /// How worn it is by knockdowns and by staggers.
     wear: [reactions::Wear; 2],
     /// What its running abnormalities allow, refreshed every tick.
@@ -702,6 +705,8 @@ pub struct DamageResult {
     pub hp: i64,
     pub max_hp: i64,
     pub applied_damage: i64,
+    /// What a breakable part took in its place.
+    pub part_damage: i64,
     /// The hit counts, though a shield or an immunity may have kept the HP whole.
     pub landed: bool,
     pub killed: bool,

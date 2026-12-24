@@ -69,6 +69,16 @@ What quests give, by item level; twelve classes get the same, apart from a few l
 - Unknown or missing: the other villagers, chests, traps and barricades of ordinary territories (about 2,700 places), 1,429 of 2,724 numbered event groups that no AI of their dungeon names, `startAggro`, and the scenes of four clear bosses (3030, 9066, 9078, 9080).
 - **Hunts that need more kills than stand in a dungeon** keep their authored number. The monsters come back five seconds after the last of them has died, as often as the hunt needs them, and give nothing but its credit: 47622 asks for 20 of Killian's Hounds, and four stand there. What clears a dungeon or what a Vanguard request asks for does so only where a visit costs nothing and has no limit. So these need two runs each, and the kills are saved with the character in between: 6372, 55034, 55049, 55064, 55079, 55091, 55092, 55125, 55150 and 55151 (9031 and 9032), and 55154 (9809). None belongs to the main story.
 
+## Breakable parts of bosses (2026-12-24)
+
+- Five bosses have parts: Vergos in three of his phases (950:1000, 3000 and 4000) and both RK-9 of the last fight (3034:3000, 935:3000). 109 event steps open, close or break them, and 39 event groups that wait for a broken part are new; they set the flags that lead to the next phase.
+- **Confirmed** by the server rules: an open part has HP of its own, takes a strike in place of the boss, and breaks at zero; the boss loses nothing by that strike. Opening a stage makes it whole again. **Confirmed** in the client: the look of a part comes from the last stage that broke, also for who comes later (`S_SPAWN_NPC` had this list with a wrong layout, which nothing had used).
+- Which part a strike meets: the body that is nearest to whoever strikes. That is an emulator choice for shots, whose way the server does not compare with single bodies. The RK-9 show another body with one cylinder while the part is open, so every strike meets it.
+- The number over the boss shows the damage to the part, and it counts for hatred. Damage over time goes past the parts to the boss (emulator choice).
+- A boss who is back for a quest has parts of his own, whose breaking starts the events of his fight only.
+- Open: a player cannot lock on to a part of its own; parts of the client do not blink, as no data asks for it; 20 steps that take work objects away.
+- Unit tests cover both legs, breaking, closing and opening again, the events and what a spawn tells. Unverified on desktop, and no party has fought these bosses here.
+
 ## Marks, combos and deaths in fights (2026-12-24)
 
 - 1,104 skills of monsters mark their target at the start of a stage (`S_SKILL_ATTENTION_TARGET`), and the mark of 1,205 blasts follows it (`S_SKILL_CHASE_EFFECT_TARGET`). The stages come from server data, since GF leaves them out; GF has all these skills with the same number of stages (`combat/npc/target_marks.tsv`). Everybody who sees the monster gets one frame per marked stage.

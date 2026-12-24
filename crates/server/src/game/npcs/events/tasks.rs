@@ -266,6 +266,10 @@ impl NpcRegistry {
             DungeonEventAction::Goal(goal) => self.set_goal(online, space, goal),
             DungeonEventAction::GoalOff(id) => self.end_goal(online, space, *id),
             DungeonEventAction::Scene(scene) => self.set_scene(online, space, scene),
+            DungeonEventAction::PartOpen(step) => {
+                self.open_part(online, layer, &step.at, step.on);
+            }
+            DungeonEventAction::PartBreak(part) => self.break_part(layer, part),
             DungeonEventAction::Background(group) => self.set_background(online, space, *group),
             DungeonEventAction::NpcPose(pose) => self.set_pose(layer, pose),
             DungeonEventAction::NpcBody(body) => self.set_body(layer, body),

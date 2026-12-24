@@ -4,7 +4,7 @@ use super::*;
 
 impl SpawnedNpc {
     /// Whether a step of the scripts of `layer` for `npc` means it.
-    pub(super) fn matches(&self, layer: Layer, npc: EventNpc) -> bool {
+    pub(in crate::game::npcs) fn matches(&self, layer: Layer, npc: EventNpc) -> bool {
         self.layer() == layer && self.alive && self.template.key == npc.key()
     }
 }

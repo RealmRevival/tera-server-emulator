@@ -7,9 +7,12 @@ struct NpcSeatEntry {
     uint64 PassengerId = 0;
 }
 
+# A breakable part. Broken is the last stage that broke; the client draws it from that.
 struct NpcPartEntry {
     uint32 Id;
-    uint32 State = 0;
+    uint32 Stage = 0;
+    bool Active = false;
+    uint32 Broken = 0;
 }
 
 packet S_SPAWN_NPC {
@@ -182,6 +185,21 @@ packet S_NPC_STATUS {
 packet S_NPC_TARGET_USER {
     uint64 Target;
     byte Status;
+}
+
+# A stage of a part opens, so that strikes can break it, or closes.
+packet S_NPC_PART_BREAK_ACTIVE {
+    uint64 GameId;
+    uint32 Part;
+    uint32 Stage;
+    bool Active;
+}
+
+# A stage of a part has broken
+packet S_NPC_PARTIAL_DESTRUCT {
+    uint64 GameId;
+    uint32 Part;
+    uint32 Stage;
 }
 
 # A ring at a player's feet. Kind 2: the NPC hates it most, 3: it picked it for an attack.

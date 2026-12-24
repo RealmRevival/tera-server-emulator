@@ -123,6 +123,8 @@ pub(super) struct EventRuntime {
     formations: HashMap<PartyKey, [f32; 3]>,
     /// Player-driven triggers and kill counters.
     pub(super) triggers: super::event_triggers::TriggerState,
+    /// Parts of bosses that have broken since the last tick.
+    pub(super) broken_parts: Vec<super::parts::BrokenPart>,
     /// Goals, scenes and figures that events left standing; see [`scenery`].
     scenery: HashMap<WorldSpace, scenery::Scenery>,
     /// Named event gauges (`eventGage`) by space and whitespace-free name.
@@ -374,6 +376,7 @@ impl NpcRegistry {
         };
         self.run_missions(online, &catalog, now);
         self.end_encores(online, now);
+        self.settle_parts(online);
         self.check_npc_states();
         self.check_player_counts(online);
         self.update_geo(online, now);
