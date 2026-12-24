@@ -229,6 +229,22 @@ pub fn conversion_rule(item: u32) -> Option<(f64, bool)> {
     table.get(&item).copied()
 }
 
+/// What the refiner `item` makes: the chance of each yield with its least and most
+/// (`progression/refiner_yields.tsv`), from the usual one to the rare ones.
+pub fn refiner_yields(item: u32) -> &'static [(f64, u32, u32)] {
+    type Yields = HashMap<u32, Vec<(f64, u32, u32)>>;
+    static TABLE: OnceLock<Yields> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table = Yields::new();
+        for row in rows(crate::tables::REFINER_YIELDS) {
+            let one = (row.get(1), row.get(2), row.get(3));
+            table.entry(row.get(0)).or_default().push(one);
+        }
+        table
+    });
+    table.get(&item).map_or(&[], Vec::as_slice)
+}
+
 type GearPrices = HashMap<(String, i32), i64>;
 
 fn gear_prices(table: crate::tables::Table) -> GearPrices {

@@ -22,6 +22,7 @@ pub(crate) mod emotes;
 pub(crate) mod enchanting;
 pub(crate) mod ep;
 
+pub(crate) mod cubes;
 mod etching;
 pub(crate) mod evolution;
 pub(crate) mod expansion;
@@ -369,6 +370,14 @@ impl Registry {
             C_REGISTER_COMBINE_ITEM => C_REGISTER_COMBINE_ITEM => Enchanting,
             C_UNREGISTER_COMBINE_ITEM => C_UNREGISTER_COMBINE_ITEM => Enchanting,
             C_COMBINE_ITEM => C_COMBINE_ITEM => Enchanting,
+            C_PREMIUM_COMPOSE_ADD_ITEM => C_PREMIUM_COMPOSE_ADD_ITEM => Enchanting,
+            C_PREMIUM_COMPOSE_DEL_ITEM => C_PREMIUM_COMPOSE_DEL_ITEM => Enchanting,
+            C_PREMIUM_COMPOSE_RESET => C_PREMIUM_COMPOSE_RESET => Enchanting,
+            C_PREMIUM_COMPOSE_TRY => C_PREMIUM_COMPOSE_TRY => Enchanting,
+            C_PREMIUM_COMPOSE_CANCEL => C_PREMIUM_COMPOSE_CANCEL => Enchanting,
+            C_ITEMSYNTHESIZER_REQUEST_MATERIAL => C_ITEMSYNTHESIZER_REQUEST_MATERIAL => Enchanting,
+            C_ITEMSYNTHESIZER_REQUEST_START => C_ITEMSYNTHESIZER_REQUEST_START => Enchanting,
+            C_ITEMSYNTHESIZER_REQUEST_CANCEL => C_ITEMSYNTHESIZER_REQUEST_CANCEL => Enchanting,
             C_REGISTER_ENCHANT_ITEM => C_REGISTER_ENCHANT_ITEM => Enchanting,
             C_UNREGISTER_ENCHANT_ITEM => C_UNREGISTER_ENCHANT_ITEM => Enchanting,
             C_START_ENCHANT => C_START_ENCHANT => Enchanting,

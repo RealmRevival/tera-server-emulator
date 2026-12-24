@@ -260,6 +260,41 @@ fn recipes(catalog: &RuntimeCatalog) -> Vec<Exchange> {
         found.extend(additives.map(|(item, more)| work(recipe, Some(item), known + more)));
     }
     found.extend(combinations(catalog));
+    found.extend(fusions(catalog));
+    found
+}
+
+/// Cubes with each of their materials alone, and refiners, with the average yield.
+fn fusions(catalog: &RuntimeCatalog) -> Vec<Exchange> {
+    let mut found = Vec::new();
+    for cube in &catalog.cubes.cubes {
+        for &material in &cube.materials {
+            let results = cube.outcomes(&[material]);
+            let all: f64 = results.iter().map(|result| result.2).sum();
+            let gives = results.iter();
+            let gives = gives.map(|one| (one.0, f64::from(one.1) * one.2 / all));
+            found.push(Exchange {
+                by: format!("fuse {material} with {}", cube.id),
+                price: 0.0,
+                takes: vec![(material, f64::from(cube.slots)), (cube.id, 1.0)],
+                gives: gives.collect(),
+            });
+        }
+    }
+    for refiner in &catalog.cubes.refiners {
+        let yields = tera_assets::refiner_yields(refiner.id).iter();
+        let average = yields
+            .map(|one| one.0 * f64::from(one.1 + one.2) / 2.0)
+            .sum();
+        for &(material, amount) in &refiner.materials {
+            found.push(Exchange {
+                by: format!("refine {material} with {}", refiner.id),
+                price: 0.0,
+                takes: vec![(material, f64::from(amount)), (refiner.id, 1.0)],
+                gives: vec![(refiner.result, average)],
+            });
+        }
+    }
     found
 }
 

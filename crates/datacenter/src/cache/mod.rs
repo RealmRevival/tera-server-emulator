@@ -42,6 +42,7 @@ mod cards;
 mod companions;
 mod conversions;
 mod crests;
+mod cubes;
 mod quests;
 mod reach;
 mod recipes;
@@ -69,6 +70,7 @@ pub use companions::{
 };
 pub use conversions::Conversion;
 pub use crests::{Crest, CrestOwner};
+pub use cubes::{Cube, Cubes, Refiner};
 pub use dungeon_matching::{
     ClassRole, Composition, DungeonMatching, MatchRole, MatchedDungeon, RoleCounts,
 };
@@ -351,6 +353,7 @@ pub struct RuntimeCatalog {
     pub option_changes: OptionChanges,
     pub cards: CardSystem,
     pub conversions: Vec<Conversion>,
+    pub cubes: Cubes,
     pub companions: Companions,
     pub dungeon_matching: DungeonMatching,
     pub guild_rules: GuildRules,

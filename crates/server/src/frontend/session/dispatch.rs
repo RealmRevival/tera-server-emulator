@@ -571,6 +571,11 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             let frames = handlers::crafting::finish(ctx.db.clone(), ctx.catalog.clone(), active).await?;
                             session.out.send_all(frames).await?;
                         }
+                        _ = wait_until(active.contracts.cube.as_ref().and_then(|cube| cube.ready_at())) => {
+                            let frames = handlers::cubes::finish(ctx.db.clone(), ctx.catalog.clone(), active).await?;
+                            session.out.send_all(frames).await?;
+                            after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
+                        }
                         _ = wait_until(active.work_objects.deadline()) => {
                             let replies = work_objects::tick(ctx.db.clone(), ctx.catalog.clone(), &ctx.npcs, active).await?;
                             session.out.send_work(replies, ctx.trace_work_travel, active.game_id()).await?;

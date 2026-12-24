@@ -143,6 +143,22 @@ mod tests {
         if catalog.cards.fragment(item).is_some() {
             return Some("card");
         }
+        // What a cube or refiner takes has to be had as well: Vanguard requests pay noctenium.
+        let requests = catalog.vanguard().requests.iter();
+        let had = |material: &u32| {
+            let mut paid = requests.clone().flat_map(|request| &request.pay);
+            reach.contains(material) || paid.any(|pay| pay.item_id == *material)
+        };
+        let cubes = &catalog.cubes;
+        let takes = cubes
+            .refiner(item)
+            .into_iter()
+            .flat_map(|one| &one.materials);
+        let fuses = cubes.cube(item).filter(|cube| !cube.results.is_empty());
+        let fuses = fuses.into_iter().flat_map(|cube| &cube.materials);
+        if takes.map(|one| &one.0).chain(fuses).any(had) {
+            return Some("cube");
+        }
         if let Some(token) = catalog.option_changes.token(item) {
             return gear(&|gear| token.group(gear).is_some()).then_some("options");
         }
