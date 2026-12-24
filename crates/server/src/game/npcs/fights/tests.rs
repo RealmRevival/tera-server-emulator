@@ -366,7 +366,7 @@ fn stepstone_catalog() -> RuntimeCatalog {
 }
 
 #[test]
-#[ignore = "requires a locally generated GF 115.02 catalog"]
+#[ignore = "requires a local GF catalog"]
 fn emun_damages_a_player_engaged_enemy_in_shadetree() {
     let catalog = Arc::new(stepstone_catalog());
     let space = WorldSpace::Solo(9828, 1);
@@ -485,7 +485,7 @@ fn assert_assist(
 }
 
 #[test]
-#[ignore = "requires a locally generated GF 115.02 catalog"]
+#[ignore = "requires a local GF catalog"]
 fn stepstone_runtime_catalog() {
     let catalog = stepstone_catalog();
     let letter = catalog.document_page(81257).unwrap();

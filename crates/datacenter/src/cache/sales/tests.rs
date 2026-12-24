@@ -430,7 +430,7 @@ fn a_recipe_that_pays_on_average_is_found() {
 }
 
 #[test]
-#[ignore = "reads the runtime catalog of the client"]
+#[ignore = "requires a local GF catalog"]
 fn nothing_free_or_cheaper_turns_into_gold_in_the_client_catalog() {
     let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
     let path = path.unwrap_or_else(|| "../../data/game_data".into());

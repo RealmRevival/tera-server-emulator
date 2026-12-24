@@ -280,7 +280,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Engineering
 
-- [ ] The tests on a real catalog are ignored in CI, so they fall behind unseen: four of them had on 2026-12-23. Run them before every release (`cargo test --release -- --ignored` with `TERA_TEST_CATALOG`).
 - [ ] `ItemData@requiredClass` is stored twice in the catalog (`wearers` for gear, `class_masks` for looting); keep one.
 - [ ] Some scenarios (`abnormality_stats`) are reported to fail now and then on a loaded machine. Make timing-bound ones wait for events instead of elapsed time.
 - [ ] Port the encrypted combat-deadline benchmark client to Rust.
