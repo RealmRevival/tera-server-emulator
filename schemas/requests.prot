@@ -124,6 +124,17 @@ packet S_EVENT_MATCHING_DUNGEON_DETAIL_INFO {
     bool Skilled = false;
 }
 
+# Opens the page of a request for a battleground.
+packet C_EVENT_MATCHING_BATTLEFIELD_DETAIL_INFO {
+    int32 Request;
+}
+
+# The window calls the number the players of the battleground; which of them GF counted is not known.
+packet S_EVENT_MATCHING_BATTLEFIELD_DETAIL_INFO {
+    int32 Request;
+    int32 Players;
+}
+
 struct RequestIdEntry {
     int32 Request;
 }

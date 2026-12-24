@@ -354,6 +354,13 @@ impl Battlegrounds {
         units.map(|unit| unit.battleground).collect()
     }
 
+    /// How many players wait for `battleground`.
+    pub fn waiting(&self, battleground: i32) -> usize {
+        let units = self.queue.iter();
+        let units = units.filter(|unit| unit.battleground == battleground);
+        units.map(|unit| unit.members.len()).sum()
+    }
+
     /// How long `player` still has to rest after its last match.
     pub fn rest(&self, player: i32, now: Instant) -> Option<Duration> {
         let until = self.resting.get(&player)?;

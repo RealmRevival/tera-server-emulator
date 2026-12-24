@@ -288,8 +288,16 @@ impl JournalQuest {
 }
 
 impl JournalTask {
+    /// What the task wants. The server does not know one that asks for a battleground it does not
+    /// run.
     pub fn kind(&self) -> TaskKind {
-        TaskKind::from_number(self.kind)
+        let kind = TaskKind::from_number(self.kind);
+        let runs =
+            |goal: &JournalObjective| tera_assets::battleground(goal.battleground_id).is_some();
+        if kind == TaskKind::WinBattleground && !self.objectives.iter().all(runs) {
+            return TaskKind::Unsupported;
+        }
+        kind
     }
 
     /// The branch NPC of a branch task.
@@ -571,6 +579,24 @@ impl JournalTask {
             .iter()
             .enumerate()
             .filter(|(_, goal)| goal.item_id == item_id && goal.required_count > 0)
+            .map(|(index, goal)| (index as i32, goal.required_count))
+            .collect()
+    }
+
+    /// The battleground the task wants won.
+    pub fn battleground(&self) -> Option<i32> {
+        let goal = self.objectives.first()?;
+        (self.kind() == TaskKind::WinBattleground).then_some(goal.battleground_id)
+    }
+
+    /// Objectives winning a match in the battleground `id` advances.
+    pub fn victory_credits(&self, id: i32) -> Vec<(i32, i32)> {
+        if self.kind() != TaskKind::WinBattleground {
+            return Vec::new();
+        }
+        let goals = self.objectives.iter().enumerate();
+        goals
+            .filter(|(_, goal)| goal.battleground_id == id && goal.required_count > 0)
             .map(|(index, goal)| (index as i32, goal.required_count))
             .collect()
     }

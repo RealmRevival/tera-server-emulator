@@ -177,6 +177,8 @@ struct Objective {
     #[serde(skip_serializing_if = "is_zero")]
     abnormality_id: u32,
     #[serde(skip_serializing_if = "is_zero")]
+    battleground_id: u32,
+    #[serde(skip_serializing_if = "is_zero")]
     social_id: u32,
     /// What this NPC says when a task visits several.
     #[serde(skip_serializing_if = "is_zero")]

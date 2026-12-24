@@ -266,6 +266,35 @@ fn what_a_task_collects_lies_in_the_bag_for_the_delivery() {
 }
 
 #[test]
+fn a_condition_asks_for_victories_in_a_battleground() {
+    let victory = |battleground: &str, count: &str| {
+        let row = vec![text("승리횟수", count), text("전장Id", battleground)];
+        vec![node("완료조건", "", vec![node("전장승리", "", row)])]
+    };
+    let quests = stored(vec![node(
+        "Quest",
+        "id=100",
+        vec![
+            node("Header", "", Vec::new()),
+            node(
+                "Tasks",
+                "",
+                vec![
+                    task(1, "조건Task", "2", victory("37", "3")),
+                    task(2, "조건Task", "", victory("0", "1")),
+                ],
+            ),
+        ],
+    )]);
+    let tasks = quests[&100]["Tasks"].as_array().unwrap();
+    assert_eq!(tasks[0]["Kind"], Kind::WinBattleground as u8);
+    let goal = &tasks[0]["Objectives"][0];
+    assert_eq!(goal["BattlegroundId"], 37);
+    assert_eq!(goal["RequiredCount"], 3);
+    assert_eq!(tasks[1]["Kind"], Kind::Unsupported as u8);
+}
+
+#[test]
 fn an_item_the_tables_name_several_times_is_given_as_often() {
     // Four traders of quest 3101 give one each at task 9.
     let mut tasks = vec![Task {

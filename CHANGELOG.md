@@ -52,6 +52,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Megaphones work: one line of up to 50 letters for the whole server.
 - Owners of a private chat channel change its password (/password) and throw players out (/chatkick).
 - Champions' Skyring opens from level 70: queue alone or with your party in the battleground window, fight up to three rounds, and win Bellicarium credits and boxes. When few players are on, smaller teams of the same size fight after a minute, down to one against one.
+- Vanguard requests for victories in Champions' Skyring are handed out.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

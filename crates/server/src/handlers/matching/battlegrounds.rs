@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use tera_assets::{Battleground, battleground};
 use tera_database::{BattlegroundReport, NewParcel, ReputationPay};
-use tera_datacenter::{MatchRole, RuntimeCatalog};
+use tera_datacenter::{JournalTask, MatchRole, RuntimeCatalog};
 use tokio::time::Instant;
 
 use super::*;
@@ -338,6 +338,13 @@ async fn pay(
         ..Default::default()
     };
     frames.push(result.encode()?);
+    // A win that does not pay is none for quests and requests either.
+    if outcome.won && paid.is_some() {
+        let id = field.id;
+        let won = move |_, task: &JournalTask| task.victory_credits(id);
+        let credited = crate::quests::credit_objectives(db.clone(), catalog.clone(), visit, won);
+        frames.extend(credited.await?);
+    }
     if let Some(paid) = paid {
         for reputation in &paid.reputation {
             frames.extend(vanguard::reputation_paid(&catalog, visit, reputation)?);

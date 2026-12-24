@@ -478,3 +478,107 @@ async fn small_matches_against_the_same_player_pay_three_times_a_day() {
     drop((alice, boris));
     world.end().await;
 }
+
+/// The request to win alone in the Skyring, and one for a battleground nobody runs.
+const REQUEST: i32 = 2205;
+const KUMAS: i32 = 800_050;
+
+fn requests() -> (String, String) {
+    let quest = |id: i32, battleground: i32| {
+        format!(
+            r#"{{"QuestId":{id},"IsMission":false,"Title":"Win","Tasks":[
+                {{"Id":1,"NextId":2,"Kind":28,"Objectives":[
+                    {{"RequiredCount":1,"BattlegroundId":{battleground}}}]}},
+                {{"Id":2,"Kind":1,"Objectives":[
+                    {{"Targets":[{{"HuntingZoneId":9999,"TemplateId":9999}}],"RequiredCount":1}}]}}]}}"#
+        )
+    };
+    let request = |id: i32| {
+        format!(
+            r#"{{"Id":{id},"Kind":"Battleground","QuestId":{id},"Category":{id},"FullPay":true,
+                "Repeats":true,"ItemLevel":0.0,"MinLevel":70,"MaxLevel":0,"KeepLevel":0,"Places":[],
+                "Pay":[{{"Kind":"Money","ItemId":20000000,"Amount":5000000}}]}}"#
+        )
+    };
+    let letter = r#"{"Sender":"Vanguard Request","Title":"Rewards","Body":""}"#;
+    let rules = format!(
+        r#"{{"FromLevel":20,"Reputation":609,"ResetWeekday":2,
+            "Limits":[{{"MinLevel":10,"MaxLevel":70,
+                "Total":16,"Dungeons":16,"Battlegrounds":16,"Fields":16}}],
+            "WeeklyBonuses":[],"PayLetter":{letter},"BonusLetter":{letter},
+            "Requests":[{},{}]}}"#,
+        request(REQUEST),
+        request(KUMAS)
+    );
+    (
+        format!("[{},{}]", quest(REQUEST, ALONE), quest(KUMAS, 118)),
+        rules,
+    )
+}
+
+#[tokio::test]
+async fn a_victory_finishes_the_request_for_it() {
+    let (quests, rules) = requests();
+    let world = setup()
+        .file("quests.json", quests)
+        .file("vanguard.json", rules)
+        .host(2)
+        .await;
+    let mut alice = TestClient::select(world.address, "first", 1).await;
+    let mut boris = TestClient::select(world.address, "second", 2).await;
+    for client in [&mut alice, &mut boris] {
+        kit::arrive(client).await;
+        // The greeting comes last.
+        client.receive_next::<S_CHAT>().await;
+    }
+    alice
+        .send(C_AVAILABLE_EVENT_MATCHING_LIST { Show: true })
+        .await;
+    let list = alice
+        .receive_next::<S_AVAILABLE_EVENT_MATCHING_LIST>()
+        .await;
+    let held: Vec<_> = list
+        .Requests
+        .iter()
+        .map(|request| request.Request)
+        .collect();
+    assert_eq!(held, [REQUEST], "only what can be won here");
+
+    boris.send(wish(ALONE, &[2])).await;
+    boris.receive_next::<S_ADD_INTER_PARTY_MATCH_POOL>().await;
+    let page = C_EVENT_MATCHING_BATTLEFIELD_DETAIL_INFO { Request: REQUEST };
+    alice.send(page).await;
+    let page = alice
+        .receive_next::<S_EVENT_MATCHING_BATTLEFIELD_DETAIL_INFO>()
+        .await;
+    assert_eq!((page.Request, page.Players), (REQUEST, 1));
+    boris
+        .send(C_MATCH_DEL {
+            Contents: vec![MatchContent {
+                Id: ALONE,
+                Type: 1,
+                ..Default::default()
+            }],
+        })
+        .await;
+    boris.receive_next::<S_DEL_INTER_PARTY_MATCH_POOL>().await;
+
+    pair_up(&mut alice, &mut boris).await;
+    for round in 0..2 {
+        if round > 0 {
+            travels(&mut alice).await;
+            travels(&mut boris).await;
+        }
+        boris.receive_next::<S_ROUND_START>().await;
+        kill(&mut alice, &mut boris, base(2)).await;
+    }
+    let ready = alice
+        .receive_next::<S_COMPLETE_EVENT_MATCHING_QUEST>()
+        .await;
+    assert_eq!(ready.Request, REQUEST);
+    boris.receive_next::<S_BATTLE_FIELD_RESULT>().await;
+    let lost = boris.frames_so_far().await;
+    assert!(all::<S_COMPLETE_EVENT_MATCHING_QUEST>(&lost).is_empty());
+    drop((alice, boris));
+    world.end().await;
+}

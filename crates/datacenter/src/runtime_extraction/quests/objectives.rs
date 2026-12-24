@@ -245,7 +245,7 @@ pub(super) fn task_objectives(
 }
 
 /// `조건Task` completed by one `완료조건`: using `아이템갯수` of `아이템사용/아이템Id`, or learning
-/// `스킬습득/스킬Id`. Battlefield wins, enchant and gamble attempts are not supported.
+/// `스킬습득/스킬Id`. Gamble attempts are not supported.
 fn condition(body: Node<'_>) -> io::Result<(Kind, Vec<Objective>)> {
     let mut conditions = body.child("완료조건")?.children()?;
     let (Some(condition), None) = (conditions.next(), conditions.next()) else {
@@ -275,6 +275,20 @@ fn condition(body: Node<'_>) -> io::Result<(Kind, Vec<Objective>)> {
                     .then_some(Objective {
                         skill_id: skill as u32,
                         required_count: 1,
+                        ..Objective::default()
+                    })
+                    .into_iter()
+                    .collect(),
+            )
+        }
+        "전장승리" => {
+            let battleground = condition.number_at("전장Id")?;
+            (
+                Kind::WinBattleground,
+                (battleground > 0)
+                    .then_some(Objective {
+                        battleground_id: battleground as u32,
+                        required_count: condition.number_at("승리횟수")?.max(1),
                         ..Objective::default()
                     })
                     .into_iter()
