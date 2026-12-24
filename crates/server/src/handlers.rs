@@ -119,6 +119,7 @@ type DashLocationPacket = RawPacket<{ opcode::C_NOTIFY_LOCATION_IN_DASH }>;
 type WebShopPacket = RawPacket<{ opcode::C_SHOW_AWESOMIUMWEB_SHOP }>;
 type PlaytimePacket = RawPacket<{ opcode::C_REQUEST_PLAYTIME }>;
 type RightItemsPacket = RawPacket<{ opcode::C_REQUEST_RIGHT_ITEM_LIST }>;
+type AceShopPacket = RawPacket<{ opcode::C_VIEW_DUNGEONWORK_STORE }>;
 type DungeonWorkListPacket = RawPacket<{ opcode::C_REQUEST_DUNGEON_WORK_LIST }>;
 type DungeonWorkLeavePacket = RawPacket<{ opcode::C_DUNGEON_WORK_LEAVE }>;
 type LoginRewardInfoPacket = RawPacket<{ opcode::C_REQUEST_STACK_ATTENDANCE_EVENT_INFO_UPDATE }>;
@@ -624,6 +625,10 @@ impl Registry {
             C_REQUEST_DUNGEON_WORK_LIST => DungeonWorkListPacket => Matching,
             C_DUNGEON_WORK_ENTER => C_DUNGEON_WORK_ENTER => Matching,
             C_DUNGEON_WORK_LEAVE => DungeonWorkLeavePacket => Matching,
+            C_VIEW_DUNGEONWORK_STORE => AceShopPacket => Merchant,
+            C_DUNGEON_WORK_POINT_STORE_BUY_ADD_BASKET => C_DUNGEON_WORK_POINT_STORE_BUY_ADD_BASKET => Merchant,
+            C_DUNGEON_WORK_POINT_STORE_BUY_DEL_BASKET => C_DUNGEON_WORK_POINT_STORE_BUY_DEL_BASKET => Merchant,
+            C_DUNGEON_WORK_POINT_STORE_COMMIT => C_DUNGEON_WORK_POINT_STORE_COMMIT => Merchant,
             C_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST => C_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST => Matching,
             C_ENTER_BATTLE_FIELD => C_ENTER_BATTLE_FIELD => Matching,
             C_BATTLE_FIELD_BOARD_REQUEST => C_BATTLE_FIELD_BOARD_REQUEST => Matching,

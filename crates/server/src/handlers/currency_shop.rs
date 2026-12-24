@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Shops that take something else than gold: a token (contract type 20) or the points of a
+//! Shops that take something else than gold; the matching window has one for the medals of Ace
+//! dungeons (contract type 80), which opens anywhere. The others take a token (contract type 20) or the points of a
 //! reputation (type 49). Using a token from the bag opens its own shop
 //! (`services/token_shops.tsv`) and does not use it up; other shops are at merchants
 //! (`services/shop_npcs.tsv`). What points buy, and for how much, comes from the client data.
@@ -27,6 +28,7 @@ use crate::{
     world::{StackRef, Visit},
 };
 
+const ACE_CONTRACT: i32 = 80;
 const TOKEN_CONTRACT: i32 = 20;
 const POINT_CONTRACT: i32 = 49;
 const BATTLEGROUND_CONTRACT: i32 = 50;
@@ -34,8 +36,14 @@ const BATTLEGROUND_CONTRACT: i32 = 50;
 const MAX_STACKS: u32 = 18;
 static NEXT_ID: AtomicI32 = AtomicI32::new(80_000);
 
+/// Whether these are the medals of Ace dungeons.
+fn is_medals(currency: Currency) -> bool {
+    tera_assets::ace_shop().is_some_and(|shop| shop.currency == currency)
+}
+
 fn contract_type(currency: Currency) -> i32 {
     match currency {
+        currency if is_medals(currency) => ACE_CONTRACT,
         Currency::Token(_) => TOKEN_CONTRACT,
         Currency::Reputation(id) if tera_assets::battleground_shop(id).is_some() => {
             BATTLEGROUND_CONTRACT
@@ -211,6 +219,29 @@ impl OpenShop {
     fn sell_list(&self, game_id: u64, contract: i32, held: Held) -> io::Result<Vec<u8>> {
         let tabs = &self.goods.tabs;
         match self.goods.currency {
+            Currency::Reputation(reputation) if is_medals(self.goods.currency) => {
+                let tabs = tabs.iter().map(|(name, offers)| AceShopTab {
+                    Items: offers
+                        .iter()
+                        .map(|offer| AceShopItem {
+                            ItemId: offer.item,
+                            Price: offer.price,
+                            Grade: offer.grade,
+                        })
+                        .collect(),
+                    NameId: *name,
+                });
+                S_DUNGEON_WORK_POINT_STORE_SELL_LIST {
+                    Tabs: tabs.collect(),
+                    GameId: game_id,
+                    ContractId: contract,
+                    MenuId: self.goods.menu_id,
+                    Points: held.amount as i32,
+                    Grade: held.grade,
+                    Reputation: reputation,
+                }
+                .encode()
+            }
             Currency::Token(token) => {
                 let tabs = tabs.iter().map(|(name, offers)| TokenShopTab {
                     Items: offers
@@ -297,6 +328,15 @@ impl OpenShop {
         let items = self.basket.stacks(|item| catalog.items.max_stack(item));
         let cost = self.basket.cost(&self.goods);
         match self.goods.currency {
+            currency if is_medals(currency) => S_DUNGEON_WORK_POINT_STORE_BASKET {
+                Items: items,
+                GameId: game_id,
+                ContractId: contract,
+                Points: held.amount as i32,
+                Grade: held.grade,
+                Cost: cost,
+            }
+            .encode(),
             Currency::Token(_) => S_MEDAL_STORE_BASKET {
                 Items: items,
                 GameId: game_id,
@@ -415,6 +455,23 @@ pub(crate) async fn use_token(
     } else {
         "No shop for this token is known."
     })
+}
+
+/// Opens the shop for ace medals from the matching window, wherever the player is.
+async fn for_medals(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    if visit.vitals().hp <= 0 {
+        return Ok(Vec::new());
+    }
+    let shop = tera_assets::ace_shop();
+    let Some(goods) = shop.and_then(|shop| Goods::on_offer(catalog, shop)) else {
+        return Ok(Vec::new());
+    };
+    let here = visit.location();
+    begin(db, catalog, visit, goods, here).await
 }
 
 /// Opens `shop` at its merchant.
@@ -536,6 +593,19 @@ fn wish(code: u16, packet: &[u8]) -> io::Result<Option<(i32, u64, i32, Wish)>> {
         }};
     }
     let wish = match code {
+        opcode::C_DUNGEON_WORK_POINT_STORE_BUY_ADD_BASKET => change!(
+            C_DUNGEON_WORK_POINT_STORE_BUY_ADD_BASKET,
+            ACE_CONTRACT,
+            Wish::Add
+        ),
+        opcode::C_DUNGEON_WORK_POINT_STORE_BUY_DEL_BASKET => change!(
+            C_DUNGEON_WORK_POINT_STORE_BUY_DEL_BASKET,
+            ACE_CONTRACT,
+            Wish::Remove
+        ),
+        opcode::C_DUNGEON_WORK_POINT_STORE_COMMIT => {
+            commit!(C_DUNGEON_WORK_POINT_STORE_COMMIT, ACE_CONTRACT)
+        }
         opcode::C_REQUEST_CONTRACT => {
             let request = C_REQUEST_CONTRACT::decode(packet)?;
             let menu = <[u8; 4]>::try_from(request.Data.as_slice()).ok();
@@ -575,9 +645,14 @@ fn wish(code: u16, packet: &[u8]) -> io::Result<Option<(i32, u64, i32, Wish)>> {
         }
         _ => return Ok(None),
     };
-    Ok([TOKEN_CONTRACT, POINT_CONTRACT, BATTLEGROUND_CONTRACT]
-        .contains(&wish.0)
-        .then_some(wish))
+    Ok([
+        ACE_CONTRACT,
+        TOKEN_CONTRACT,
+        POINT_CONTRACT,
+        BATTLEGROUND_CONTRACT,
+    ]
+    .contains(&wish.0)
+    .then_some(wish))
 }
 
 pub(crate) async fn dispatch(
@@ -592,6 +667,9 @@ pub(crate) async fn dispatch(
         return from_battleground_window(db, &catalog, visit, reputation)
             .await
             .map(Some);
+    }
+    if code == opcode::C_VIEW_DUNGEONWORK_STORE {
+        return for_medals(db, &catalog, visit).await.map(Some);
     }
     let Some((kind, user, contract, wish)) = wish(code, packet)? else {
         return Ok(None);
@@ -744,6 +822,10 @@ async fn commit(
             id,
             left.amount as i32,
         )?);
+        if is_medals(currency) {
+            let medals = left.amount as i32;
+            frames.push(S_DUNGEON_WORK_UPDATE_MEDAL_COUNT { Medals: medals }.encode()?);
+        }
     }
     frames.extend(inventory::initial(db, catalog, visit).await?);
     Ok(frames)

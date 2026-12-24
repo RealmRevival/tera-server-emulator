@@ -1371,6 +1371,13 @@ pub fn battleground_shop(reputation: i32) -> Option<&'static CurrencyShop> {
     shops.find(|shop| shop.currency == Currency::Reputation(reputation))
 }
 
+/// The shop of the matching window that takes the medals of Ace dungeons.
+pub fn ace_shop() -> Option<&'static CurrencyShop> {
+    let medals = Currency::Reputation(crate::constant("ace_medal_reputation") as i32);
+    let mut shops = merchant_shops().values();
+    shops.find(|shop| shop.currency == medals)
+}
+
 /// Merchants that take something else than gold, with the menu of their shop.
 fn shop_npcs() -> impl Iterator<Item = ((u16, u32), &'static CurrencyShop)> {
     rows(crate::tables::SHOP_NPCS).map(|row| {

@@ -59,8 +59,8 @@ mod tests {
     /// What battlegrounds pay.
     const CREDITS: i32 = 901;
 
-    /// What placed monsters drop, what tokens among that or from quests buy, and the gear for
-    /// credits of battlegrounds.
+    /// What placed monsters drop, what tokens and boxes among that or from quests give, and the
+    /// gear for credits of battlegrounds.
     fn within_reach(catalog: &RuntimeCatalog) -> HashSet<u32> {
         let mut found = HashSet::new();
         for (_, spawn) in catalog.combat.all_spawns() {
@@ -82,6 +82,22 @@ mod tests {
         );
         let mut tokens: Vec<u32> = found.iter().copied().collect();
         while let Some(token) = tokens.pop() {
+            let known = catalog.item_box(token);
+            for class in (0..13).filter(|_| known.is_some()) {
+                let opener = Opener {
+                    class,
+                    race: 0,
+                    gender: 0,
+                };
+                if let BoxContents::Known { fixed, draws } = catalog.box_contents(token, opener) {
+                    let drawn = draws.iter().flat_map(|draw| &draw.goods);
+                    for &(item, _, _) in fixed.iter().chain(drawn) {
+                        if found.insert(item) {
+                            tokens.push(item);
+                        }
+                    }
+                }
+            }
             let shop = tera_assets::token_shop(token);
             let shop = shop.filter(|_| !catalog.items.is_event_item(token));
             for &(item, _) in shop
@@ -170,6 +186,9 @@ mod tests {
         if takes.map(|one| &one.0).chain(fuses).any(had) {
             return Some("cube");
         }
+        if items.companion(item).is_some() {
+            return Some("companion");
+        }
         if let Some(token) = catalog.option_changes.token(item) {
             return gear(&|gear| token.group(gear).is_some()).then_some("options");
         }
@@ -223,10 +242,11 @@ mod tests {
         let (mut uses, mut useless) = (BTreeMap::new(), Vec::new());
         let merchants =
             MERCHANTS.map(|(zone, template)| tera_assets::merchant_shop(zone, template));
-        for shop in merchants
-            .into_iter()
-            .chain([tera_assets::battleground_shop(CREDITS)])
-        {
+        let windows = [
+            tera_assets::battleground_shop(CREDITS),
+            tera_assets::ace_shop(),
+        ];
+        for shop in merchants.into_iter().chain(windows) {
             let shop = shop.unwrap();
             for &(item, _) in shop.tabs.iter().flat_map(|tab| &tab.goods) {
                 let combined = || {
