@@ -24,7 +24,7 @@ use crate::{
     cache::{null_to_default, read_json},
 };
 
-pub(crate) const NPC_TABLE_HEADER: &str = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\trun_speed\thit_cylinders\tanger_gauge\tspawn_script_id\tdespawn_script_id\tobstacle\tbody\telite\tspecies";
+pub(crate) const NPC_TABLE_HEADER: &str = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\trun_speed\thit_cylinders\tanger_gauge\tspawn_script_id\tdespawn_script_id\tobstacle\tbody\telite\tspecies\tshows_target\tshows_pick";
 
 fn default_crit_bp() -> u32 {
     2500
@@ -235,6 +235,8 @@ impl CombatCatalog {
                 obstacle: false,
                 elite: false,
                 species: 0,
+                shows_target: false,
+                shows_pick: false,
             });
             if !rule.name.is_empty() {
                 entry.name = rule.name;

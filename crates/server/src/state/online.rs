@@ -96,6 +96,8 @@ pub struct Player {
     pub combo: crate::combat::Combo,
     /// What it does for the tasks of the Ace dungeon it is in.
     pub feats: Option<crate::ace::SharedFeats>,
+    /// The name of whoever killed it, until its session tells of the death.
+    pub killer: Option<String>,
     pub duel: Option<crate::duel::Duel>,
     /// The team it fights for in a battleground.
     pub side: Option<crate::battlegrounds::Side>,
@@ -193,6 +195,19 @@ impl Player {
     /// Whether monsters and duelists can attack this player.
     pub fn targetable(&self) -> bool {
         self.hp > 0 && !self.flying
+    }
+
+    /// `by` struck the player and took `lost` HP: its combo ends, and a death has a name.
+    pub(crate) fn note_blow(&mut self, by: &str, lost: i64) {
+        if lost <= 0 {
+            return;
+        }
+        if let Some(frame) = self.combo.end(tokio::time::Instant::now()) {
+            let _ = self.mailbox.try_send(frame);
+        }
+        if self.hp <= 0 {
+            self.killer = Some(by.to_owned());
+        }
     }
 
     /// The longest window AI conditions ask about (`PcTargetBySkillCategoryUsed`).

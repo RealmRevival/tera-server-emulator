@@ -51,6 +51,8 @@ pub(super) fn check(
             body,
             elite,
             species,
+            shows_target,
+            shows_pick,
         ]| {
             let zone = number::<u16>("hunting zone", zone)?;
             let template = number::<u32>("NPC template", template)?;
@@ -68,6 +70,8 @@ pub(super) fn check(
                 || !matches!(villager, "0" | "1")
                 || !matches!(obstacle, "0" | "1")
                 || !matches!(elite, "0" | "1")
+                || !matches!(shows_target, "0" | "1")
+                || !matches!(shows_pick, "0" | "1")
                 || !matches!(hide_at_start, "0" | "1")
                 || !matches!(wide_broadcaster, "0" | "1")
             {

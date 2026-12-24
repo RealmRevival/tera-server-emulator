@@ -69,6 +69,42 @@ What quests give, by item level; twelve classes get the same, apart from a few l
 - Unknown or missing: the other villagers, chests, traps and barricades of ordinary territories (about 2,700 places), 1,429 of 2,724 numbered event groups that no AI of their dungeon names, `startAggro`, and the scenes of four clear bosses (3030, 9066, 9078, 9080).
 - **Hunts that need more kills than stand in a dungeon** keep their authored number. The monsters come back five seconds after the last of them has died, as often as the hunt needs them, and give nothing but its credit: 47622 asks for 20 of Killian's Hounds, and four stand there. What clears a dungeon or what a Vanguard request asks for does so only where a visit costs nothing and has no limit. So these need two runs each, and the kills are saved with the character in between: 6372, 55034, 55049, 55064, 55079, 55091, 55092, 55125, 55150 and 55151 (9031 and 9032), and 55154 (9809). None belongs to the main story.
 
+## Breakable parts of bosses (2026-12-24)
+
+- Five bosses have parts: Vergos in three of his phases (950:1000, 3000 and 4000) and both RK-9 of the last fight (3034:3000, 935:3000). 109 event steps open, close or break them, and 39 event groups that wait for a broken part are new; they set the flags that lead to the next phase.
+- **Confirmed** by the server rules: an open part has HP of its own, takes a strike in place of the boss, and breaks at zero; the boss loses nothing by that strike. Opening a stage makes it whole again. **Confirmed** in the client: the look of a part comes from the last stage that broke, also for who comes later (`S_SPAWN_NPC` had this list with a wrong layout, which nothing had used).
+- Which part a strike meets: the body that is nearest to whoever strikes. That is an emulator choice for shots, whose way the server does not compare with single bodies. The RK-9 show another body with one cylinder while the part is open, so every strike meets it.
+- The number over the boss shows the damage to the part, and it counts for hatred. Damage over time goes past the parts to the boss (emulator choice).
+- A boss who is back for a quest has parts of his own, whose breaking starts the events of his fight only.
+- Open: a player cannot lock on to a part of its own; parts of the client do not blink, as no data asks for it; 20 steps that take work objects away.
+- Unit tests cover both legs, breaking, closing and opening again, the events and what a spawn tells. Unverified on desktop, and no party has fought these bosses here.
+
+## Marks, combos and deaths in fights (2026-12-24)
+
+- 1,104 skills of monsters mark their target at the start of a stage (`S_SKILL_ATTENTION_TARGET`), and the mark of 1,205 blasts follows it (`S_SKILL_CHASE_EFFECT_TARGET`). The stages come from server data, since GF leaves them out; GF has all these skills with the same number of stages (`combat/npc/target_marks.tsv`). Everybody who sees the monster gets one frame per marked stage.
+- Hits in a row (`S_HIT_COMBO`): **Confirmed** by the server rules, a strike that costs somebody HP counts once however many it hits, four seconds without one begin a new count (`hit_combo_ms`), and a blow that costs the player HP ends it, whether of a monster or a rival. **Inferred:** damage over time does not. The server does not tell when the four seconds are over; whether the number on the screen goes by itself is Unknown and needs a look at a desktop.
+- The dead and their party hear who died and by whom (`S_USER_DEATH`). A death without a monster or a rival behind it names nobody.
+- Open: 106 of the blasts are meant for everybody in range. The server lets them strike the main target only, so only that one is marked.
+- Unit tests cover the count and its ends; an encrypted scenario the count, the mark, and a blow that kills two members of a party. Unverified on desktop.
+
+## Goals and scenes of dungeons (2026-12-24)
+
+- 1,033 steps of dungeon events that were skipped run now (`npcs/events/scenery.rs`): 577 goals with 211 ends in 100 dungeons (`S_DUNGEON_GUIDE_ON`, `S_DUNGEON_GUIDE_OFF`), 178 named scenes of the map in 3034, 9735, 9935 and 9950 (`S_DUNGEON_CONSOLE_EVENT`), poses and bodies of NPCs, backgrounds of 9069, 9739 and 9939, looks at an NPC, and 14 countdowns. 38 groups had nothing else and are new.
+- **Confirmed** in the client: the goal becomes a mark on the map with a trail, and its text is a name of `StrSheet_Creature`. GF has the text of 577 of 580 goals; the other three are left out, with what ended them.
+- **Confirmed** by the server rules: who comes later gets the goals, scenes and background that are there, and who leaves loses the goals. Switching a scene off tells nobody and only lets it play again. Emulator choice: a pose or body is told again for each NPC that comes into view, since the client gives it only to those it has.
+- Each change is one frame per player; nothing is repeated while nothing changes.
+- Everything stays in the copy of the party it belongs to. The fight of a boss who is back for a quest moves no goal, scene, background or camera, as they belong to the dungeon; poses and bodies of whom it brings are its own.
+- Open: the server keeps its own hit area when an NPC changes its body (3000 of 3034 and 9935); 330 steps that bring or take work objects, of which the client data places only a few; steps after a broken part.
+- Unit tests cover latecomers, leaving, two copies, the fight for a quest, scenes that play already and NPCs that come and go; a table test finds a goal for every end. Unverified on desktop.
+
+## Marks of bosses (2026-12-24)
+
+- A ring lies under the player a boss hates most (`S_USER_EFFECT`, kind 2) and another one under whoever it picks for an attack in between (kind 3). GF says which monsters have them: 1,442 the first (`showAggroTarget`), 1,483 the second (`showShorttermTarget`); catalog format 167 carries both. **Confirmed** in the data, the client and the server rules: the player and its party see a ring, it begins with the first monster and goes with the last, and it keeps the look of the monster it began with. Triggers that show nobody stand in `combat/npc/hidden_picks.tsv` (68 monsters).
+- Emulator choice: a member who comes near later, joins or returns sees the ring that is there, and one who leaves loses it. **Inferred:** a pick without a selector shows whom the boss fights anyway.
+- Only changes are sent, never more than one frame per viewer and change. Without a boss in a fight nothing is done.
+- Announcements of coming patterns (instant death, swap, berserk) are in the data of about 700 works, but the client of GF ignores their packet, so the server does not send them.
+- Unit tests cover several monsters on one player, members who come, go and join, and a full mailbox; an encrypted scenario a party that forms and ends in the middle of a fight. Unverified on desktop.
+
 ## Learned passive skills (2026-12-23)
 
 - An encrypted scenario learns two ranks of a passive, forgets them, changes the level and starts a new session, with a granted passive that is learned as well. With the real catalog, an ignored test learns all 106 passives one at a time: no stat moves by more than 35% or 20 points. The end of a passive learned for some days has no test of its own. Unverified on desktop.

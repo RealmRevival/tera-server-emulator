@@ -183,6 +183,8 @@ pub(super) struct CombatAiState {
     /// The player the chosen work aims at, when a selector picked someone other than the
     /// aggro target.
     pub(super) aimed: Option<TargetView>,
+    /// The player a short-term trigger picked, while its works go on and players may see it.
+    picked: Option<i32>,
     /// When the NPC took its recent hits (`GetDamagedCount`).
     damaged: DamagedHits,
     /// How often each work started this fight (`GetWorkIdExeCount`).
@@ -216,6 +218,8 @@ struct Queued {
     work: u32,
     /// Whom the target selectors of the trigger chose.
     target: Option<TargetView>,
+    /// Players see whom it is about.
+    shown: bool,
 }
 
 /// How long an NPC stands without anything to do before it comes nearer.
@@ -517,6 +521,11 @@ impl CombatAiState {
         self.spawns_started = self.spawns_started.saturating_sub(1);
     }
 
+    /// Whom a short-term trigger picked, as long as its works go on.
+    pub(super) fn picked(&self, attacking: bool) -> Option<i32> {
+        self.picked.filter(|_| attacking || self.is_busy())
+    }
+
     /// Whether a scripted move is under way or a work waits.
     pub(super) fn is_busy(&self) -> bool {
         self.is_walking() || self.has_queued()
@@ -524,7 +533,11 @@ impl CombatAiState {
 
     /// Lets `work` run next, whatever its cooldown, conditions and range say.
     pub(super) fn start_at_once(&mut self, work: u32) {
-        self.queued = Some(Queued { work, target: None });
+        self.queued = Some(Queued {
+            work,
+            target: None,
+            shown: false,
+        });
     }
 
     /// The work whose time has come since the last check.
@@ -998,6 +1011,7 @@ impl SpawnedNpc {
         let mut chained = false;
         let mut distance_rate = None;
         let stance = self.stance(world.facing(target.char_id));
+        let mut picked = None;
         let was_linked = ended
             .filter(|_| self.combat_ai.links < LONGEST_CHAIN)
             .and_then(|work| profile.attack(work));
@@ -1027,6 +1041,7 @@ impl SpawnedNpc {
                 self.combat_ai.pended.push_back(Queued {
                     work: trigger.attack,
                     target: Some(chosen),
+                    shown: self.template.shows_picks_of(trigger.id),
                 });
             }
             let roll = self.wander_rng.unit();
@@ -1058,6 +1073,7 @@ impl SpawnedNpc {
             let waiting = self.combat_ai.queued.take();
             let waiting = waiting.or_else(|| self.combat_ai.pended.pop_front());
             aimed = waiting.and_then(|waiting| waiting.target);
+            picked = waiting.filter(|waiting| waiting.shown).and(aimed);
             selected = waiting.and_then(|waiting| profile.attack(waiting.work));
         }
         if selected.is_none() && ended.is_some() {
@@ -1140,6 +1156,10 @@ impl SpawnedNpc {
         let selector_choice = at.selected.get();
         let category_asked = at.category_asked.get();
         let aim = aimed.unwrap_or(target);
+        if !chained {
+            let picked = picked.filter(|picked: &TargetView| picked.npc.is_none());
+            self.combat_ai.picked = picked.map(|picked| picked.char_id);
+        }
         self.combat_ai.chain_target = Some((aim.char_id, aim.npc));
         self.combat_ai.aimed = aimed.filter(|chosen| {
             (chosen.char_id, chosen.npc) != (aggro_target.char_id, aggro_target.npc)
@@ -1384,6 +1404,7 @@ impl SpawnedNpc {
         self.combat_ai.queued = Some(Queued {
             work: trigger.attack,
             target: aimed,
+            shown: self.template.shows_picks_of(trigger.id),
         });
         true
     }
@@ -2762,6 +2783,7 @@ mod tests {
             npc.combat_ai.queued = Some(Queued {
                 work: 75,
                 target: None,
+                shown: false,
             });
             let wait = npc.choose_work_for(views[0], &views, world, now);
             assert!(matches!(wait, Chosen::Act(NpcAiAction::Skill(1310))));
@@ -2829,6 +2851,7 @@ mod tests {
             npc.combat_ai.queued = Some(Queued {
                 work: 220,
                 target: None,
+                shown: false,
             });
             let first = npc.choose_work_for(views[0], &views, world, now);
             assert!(matches!(first, Chosen::Act(NpcAiAction::Skill(1321))));
@@ -2883,7 +2906,11 @@ mod tests {
                 ..AiWorld::default()
             };
             npc.combat_ai.started = Some(now);
-            npc.combat_ai.queued = Some(Queued { work, target: None });
+            npc.combat_ai.queued = Some(Queued {
+                work,
+                target: None,
+                shown: false,
+            });
             let chosen = npc.choose_work_for(views[0], &views, world, now);
             assert!(matches!(chosen, Chosen::Act(NpcAiAction::Event(0))));
             assert_eq!(npc.combat_ai.pending_event, None);

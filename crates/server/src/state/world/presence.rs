@@ -84,6 +84,23 @@ impl Visit {
         self.parties.lock().tell_others(self.character().Id, frame);
     }
 
+    /// Tells the party that the character died and by whom. Returns the same for itself.
+    pub(crate) fn tell_death(&self) -> io::Result<Vec<u8>> {
+        let id = self.character().Id;
+        let mut online = self.online.lock();
+        let player = online.players.get_mut(&id);
+        let killer = player.and_then(|player| player.killer.take());
+        drop(online);
+        let frame = S_USER_DEATH {
+            Name: self.character().Name.clone(),
+            Killer: killer.unwrap_or_default(),
+            ..Default::default()
+        }
+        .encode()?;
+        self.tell_party(&frame);
+        Ok(frame)
+    }
+
     /// Tells the other members of the character's party who are in the same world space.
     pub(crate) fn tell_party_here(&self, frame: &[u8]) {
         let mates = self.party_teammates_in_space();

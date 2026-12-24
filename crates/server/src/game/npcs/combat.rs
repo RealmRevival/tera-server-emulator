@@ -764,6 +764,7 @@ impl SpawnedNpc {
                 {
                     self.broadcast(online, &stage);
                 }
+                self.mark_target(online, &attack, index);
             }
 
             if !use_deadlines && attack.arrow_at.is_some_and(|at| at <= now) {

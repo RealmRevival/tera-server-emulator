@@ -97,6 +97,8 @@ pub enum DungeonEventTrigger {
     TalkNpc(EventNpc),
     /// Started when a player finishes using a work object of this template (`workObject`).
     WorkObject(u32),
+    /// Started when a stage of a part breaks (`npcPartBreak`).
+    NpcPartBreak(EventNpcPart),
     /// Started when every player of the space is dead (`annihilated`).
     Annihilated,
     /// Started when the number of players inside the territory enters `min..=max`
@@ -300,8 +302,81 @@ pub enum DungeonEventAction {
     Dialog(i32),
     /// Lets the matching NPCs use a skill at once, whatever they do (`aiCombatWork`).
     NpcSkill(NpcSkillOrder),
+    /// Shows a goal on the map with the trail to it (`guideOn`).
+    Goal(EventGoal),
+    /// Takes the goal with this ID away (`guideOff`).
+    GoalOff(u32),
+    /// Turns the cameras toward an NPC, or back (`lookAtNpc`).
+    LookAt(EventLook),
+    /// Gives an NPC other animations for standing and running (`changeNpcAnim`).
+    NpcPose(EventNpcPose),
+    /// Gives an NPC another of its bodies (`changeNpcCylinder`).
+    NpcBody(EventNpcBody),
+    /// Shows another background of the map (`visibleBG`).
+    Background(u32),
+    /// Plays a named scene of the map (`consoleEvent`).
+    Scene(EventScene),
+    /// Opens a stage of a breakable part, or closes it (`activeNpcPartBreak`).
+    PartOpen(EventPartOpen),
+    /// Breaks an open part (`npcPartBreak`).
+    PartBreak(EventNpcPart),
     /// Only waits (a leading `empty` task).
     Wait,
+}
+
+/// A stage of a breakable part.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+pub struct EventNpcPart {
+    pub npc: EventNpc,
+    pub part: u32,
+    pub stage: u32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct EventPartOpen {
+    pub at: EventNpcPart,
+    pub on: bool,
+}
+
+/// A goal; the client has its text, listed like the name of an NPC.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct EventGoal {
+    pub id: u32,
+    pub text: EventNpc,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct EventLook {
+    pub npc: EventNpc,
+    pub on: bool,
+    /// `followOnce`: a short look instead of one that lasts until it is turned off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub once: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct EventNpcPose {
+    pub npc: EventNpc,
+    pub idle: String,
+    pub run: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+pub struct EventNpcBody {
+    pub npc: EventNpc,
+    pub cylinder: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct EventScene {
+    pub name: String,
+    pub on: bool,
+    /// `overlapConsoleEvent` of the dungeon: the scene joins those that play.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub overlap: bool,
 }
 
 /// The AI an `npcAi` step gives to NPCs; 0 is the one they begin with.

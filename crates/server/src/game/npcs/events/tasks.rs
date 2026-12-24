@@ -263,6 +263,30 @@ impl NpcRegistry {
                     }
                 }
             }
+            DungeonEventAction::Goal(goal) => self.set_goal(online, space, goal),
+            DungeonEventAction::GoalOff(id) => self.end_goal(online, space, *id),
+            DungeonEventAction::Scene(scene) => self.set_scene(online, space, scene),
+            DungeonEventAction::PartOpen(step) => {
+                self.open_part(online, layer, &step.at, step.on);
+            }
+            DungeonEventAction::PartBreak(part) => self.break_part(layer, part),
+            DungeonEventAction::Background(group) => self.set_background(online, space, *group),
+            DungeonEventAction::NpcPose(pose) => self.set_pose(layer, pose),
+            DungeonEventAction::NpcBody(body) => self.set_body(layer, body),
+            DungeonEventAction::LookAt(look) => {
+                let mut npcs = self.npcs.within(space);
+                if let Some(npc) = npcs.find(|npc| npc.matches(layer, look.npc))
+                    && let Ok(frame) = (S_DUNGEON_LOOK_AT_NPC {
+                        GameId: npc.game_id,
+                        Action: i32::from(look.once),
+                        On: look.on,
+                        ..Default::default()
+                    })
+                    .encode()
+                {
+                    broadcast_space(online, space, &frame);
+                }
+            }
             DungeonEventAction::Wait => {}
         }
     }
@@ -442,6 +466,11 @@ fn belongs_to_dungeon(action: &DungeonEventAction) -> bool {
         DungeonEventAction::AbnormalityTerritory(_)
             | DungeonEventAction::CameraSet(_)
             | DungeonEventAction::Sound(_)
+            | DungeonEventAction::Goal(_)
+            | DungeonEventAction::GoalOff(_)
+            | DungeonEventAction::LookAt(_)
+            | DungeonEventAction::Background(_)
+            | DungeonEventAction::Scene(_)
             | DungeonEventAction::DynamicGeo(_)
             | DungeonEventAction::Shuttle(_)
             | DungeonEventAction::MovePlayers(_)

@@ -349,7 +349,48 @@ impl SpawnedNpc {
         {
             self.broadcast(online, &stage);
         }
+        if let Some(attack) = &self.active_attack {
+            self.mark_target(online, attack, 0);
+        }
         true
+    }
+
+    /// Shows whom `stage` of the attack is about, where the data has a mark for it.
+    pub(super) fn mark_target(&self, online: &Online, attack: &ActiveNpcAttack, stage: u32) {
+        let key = self.template.key.skill_lender();
+        let skill = (attack.skill_id & 0xFFFF) as u32;
+        let marks = tera_assets::npc_target_marks(key.hunting_zone_id, key.template_id, skill);
+        let Some(marks) = marks else {
+            return;
+        };
+        let target = attack.target_npc;
+        let target = target.unwrap_or_else(|| game_id(attack.target_id));
+        if marks.follows
+            && stage == 0
+            && let Ok(frame) = (S_SKILL_CHASE_EFFECT_TARGET {
+                Source: self.game_id,
+                TemplateId: key.template_id,
+                SkillId: attack.skill_id,
+                Stage: stage,
+                Target: target,
+            })
+            .encode()
+        {
+            self.broadcast(online, &frame);
+        }
+        if marks.stages.contains(&stage)
+            && let Ok(frame) = (S_SKILL_ATTENTION_TARGET {
+                Source: self.game_id,
+                TemplateId: key.template_id,
+                SkillId: attack.skill_id,
+                Stage: stage,
+                Target: target,
+                ..Default::default()
+            })
+            .encode()
+        {
+            self.broadcast(online, &frame);
+        }
     }
 
     /// What `skill` strikes and launches. `clock` gives the moment of a delay, and `until` the

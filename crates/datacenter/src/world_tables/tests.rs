@@ -417,6 +417,68 @@ fn every_ai_an_event_switches_to_is_known() {
     }
 }
 
+/// The steps that show players where to go, and what a scene changes on the map.
+#[test]
+fn dungeons_show_the_way_and_end_only_goals_they_have_shown() {
+    use crate::DungeonEventAction::{Goal, GoalOff, Scene};
+    let (events, _) = dungeon_events();
+    let steps = |zone: i32| {
+        let events = events.iter().filter(move |event| event.zone_id == zone);
+        events
+            .flat_map(|event| &event.tasks)
+            .map(|task| &task.action)
+    };
+    let zones: std::collections::BTreeSet<i32> = events.iter().map(|event| event.zone_id).collect();
+    let mut shown = 0;
+    for &zone in &zones {
+        let goals: Vec<_> = steps(zone)
+            .filter_map(|step| match step {
+                Goal(goal) => Some(goal.id),
+                _ => None,
+            })
+            .collect();
+        shown += usize::from(!goals.is_empty());
+        for step in steps(zone) {
+            if let GoalOff(id) = step {
+                assert!(goals.contains(id), "{zone}: goal {id} is never shown");
+            }
+        }
+    }
+    assert_eq!(shown, 100);
+    let fans = steps(3034).filter(|step| matches!(step, Scene(scene) if scene.overlap));
+    assert!(fans.count() > 40);
+}
+
+/// Every part that events open, break or wait for has HP for that stage.
+#[test]
+fn events_name_only_parts_that_exist() {
+    use crate::DungeonEventAction::{PartBreak, PartOpen};
+    let (events, _) = dungeon_events();
+    let steps = events.iter().flat_map(|event| &event.tasks);
+    let named = steps.filter_map(|task| match &task.action {
+        PartOpen(step) => Some(step.at),
+        PartBreak(part) => Some(*part),
+        _ => None,
+    });
+    let waited = events.iter().filter_map(|event| match event.trigger {
+        crate::DungeonEventTrigger::NpcPartBreak(part) => Some(part),
+        _ => None,
+    });
+    assert_eq!(waited.clone().count(), 39);
+    let mut opened = 0;
+    for at in named.chain(waited) {
+        let key = at.npc.key();
+        let parts = tera_assets::npc_parts(key.hunting_zone_id, key.template_id);
+        let part = parts.and_then(|parts| parts.get(&at.part));
+        assert!(
+            part.is_some_and(|part| part.stages.contains_key(&at.stage)),
+            "{at:?}"
+        );
+        opened += 1;
+    }
+    assert!(opened > 100);
+}
+
 /// The champion of the arena 9830 stands in the client's map, 1,000 units below where his event
 /// dropped him. At another height he would count as a second one and stand there from the start.
 #[test]

@@ -134,6 +134,7 @@ impl Fight {
         npc.combat_ai.queued = Some(Queued {
             work: first,
             target: None,
+            shown: false,
         });
         npc.threat = [(1, 100.0)].into();
         npc.aggro_target = Some(1);

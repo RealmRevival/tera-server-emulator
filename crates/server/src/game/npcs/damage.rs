@@ -192,6 +192,9 @@ impl NpcRegistry {
         // absorbs whole; one without any damage does not.
         let landed = damage.is_some_and(|damage| damage > 0);
         let left = damage.map_or(0, |damage| npc.absorb(damage));
+        // An open part takes the strike in place of the boss.
+        let (part_damage, broken) = npc.strike_part(left, source.xyz).unwrap_or_default();
+        let left = left - part_damage;
         let applied_damage = if immunity.blocks_hit_damage() {
             0
         } else {
@@ -229,7 +232,8 @@ impl NpcRegistry {
             // and as anger.
             let flat = source.effect.map_or(0.0, |effect| effect.aggro);
             if damage.is_some() {
-                npc.add_attack_aggro(source, applied_damage.max(1) as f64 + flat, now);
+                let hurt = (applied_damage + part_damage).max(1);
+                npc.add_attack_aggro(source, hurt as f64 + flat, now);
                 npc.add_anger(applied_damage, now);
                 npc.combat_ai.record_damaged(now, applied_damage);
             } else if flat > 0.0 {
@@ -256,6 +260,7 @@ impl NpcRegistry {
             hp: npc.hp,
             max_hp: npc.max_hp,
             applied_damage,
+            part_damage,
             landed,
             killed,
             lingers: npc.last_act.is_some(),
@@ -273,6 +278,7 @@ impl NpcRegistry {
         };
         let (event_territory, npc_key) = (npc.event_territory, npc.template.key);
         let event_party = npc.event_party;
+        self.events.broken_parts.extend(broken);
         if applied_damage > 0 {
             if let Some((mission, rate)) = points {
                 let left = result.hp.max(0) as f64 / result.max_hp.max(1) as f64;

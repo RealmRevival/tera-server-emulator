@@ -7,9 +7,12 @@ struct NpcSeatEntry {
     uint64 PassengerId = 0;
 }
 
+# A breakable part. Broken is the last stage that broke; the client draws it from that.
 struct NpcPartEntry {
     uint32 Id;
-    uint32 State = 0;
+    uint32 Stage = 0;
+    bool Active = false;
+    uint32 Broken = 0;
 }
 
 packet S_SPAWN_NPC {
@@ -79,6 +82,65 @@ packet S_DUNGEON_EVENT_GAGE {
     int32 Value;
 }
 
+# A goal on the map and the trail to it. The two numbers name its text in StrSheet_Creature.
+packet S_DUNGEON_GUIDE_ON {
+    uint32 Id;
+    int32 HuntingZoneId;
+    int32 TemplateId;
+    int32 ZoneId;
+    float X;
+    float Y;
+    float Z;
+}
+
+packet S_DUNGEON_GUIDE_OFF {
+    uint32 Id;
+}
+
+# The camera follows an NPC as long as On is set. Action 1 is one look instead.
+packet S_DUNGEON_LOOK_AT_NPC {
+    uint64 GameId;
+    int32 Action;
+    bool On;
+    int32 Duration = 0;
+}
+
+struct DungeonNpcAnimation {
+    string Idle;
+    string Run;
+    int32 HuntingZoneId;
+    int32 TemplateId;
+}
+
+# Other animations for all NPCs of a kind that the client has at the moment.
+packet S_DUNGEON_CHANGE_NPC_ANIM {
+    array<DungeonNpcAnimation> Npcs;
+}
+
+struct DungeonNpcCylinder {
+    int32 HuntingZoneId;
+    int32 TemplateId;
+    int32 Cylinder;
+}
+
+packet S_DUNGEON_CHANGE_NPC_CYLINDER {
+    array<DungeonNpcCylinder> Npcs;
+}
+
+packet S_DUNGEON_VISIBLE_BG {
+    uint32 Group;
+}
+
+struct DungeonConsoleEvent {
+    string Name;
+}
+
+# Named scenes of the map. Without Overlap the client first ends those that play.
+packet S_DUNGEON_CONSOLE_EVENT {
+    array<DungeonConsoleEvent> Events;
+    bool Overlap;
+}
+
 # The timer of a dungeon on the screen. Direction: 1 counts up, 2 counts down, 3 stands still.
 packet S_CONTENTS_TIMER {
     bool Shown;
@@ -123,6 +185,30 @@ packet S_NPC_STATUS {
 packet S_NPC_TARGET_USER {
     uint64 Target;
     byte Status;
+}
+
+# A stage of a part opens, so that strikes can break it, or closes.
+packet S_NPC_PART_BREAK_ACTIVE {
+    uint64 GameId;
+    uint32 Part;
+    uint32 Stage;
+    bool Active;
+}
+
+# A stage of a part has broken
+packet S_NPC_PARTIAL_DESTRUCT {
+    uint64 GameId;
+    uint32 Part;
+    uint32 Stage;
+}
+
+# A ring at a player's feet. Kind 2: the NPC hates it most, 3: it picked it for an attack.
+# Change 1 shows it, 2 takes it away. The client knows the look from the kind of NPC.
+packet S_USER_EFFECT {
+    uint64 Player;
+    uint64 Npc;
+    int32 Kind;
+    int32 Change;
 }
 
 # S_NPC_LOCATION.3

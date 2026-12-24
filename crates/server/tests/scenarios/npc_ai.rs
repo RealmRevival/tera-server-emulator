@@ -1651,3 +1651,114 @@ async fn a_villager_without_a_dialogue_stays_silent() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_party_sees_under_whom_a_boss_hates_most() {
+    // An ordinary monster, apart from the last two columns.
+    let names = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname";
+    let blank = "\t".repeat(20);
+    let npcs = format!(
+        "{names}{blank}\tshows_target\tshows_pick\n9\t502\t300\t5\t90000\t1\t0\tBoss{blank}\t1\t0\n"
+    );
+    let world = Setup::new()
+        .file("npcs.tsv", npcs)
+        .file(
+            "npc_skills.json",
+            r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [
+                {"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
+        )
+        .file(
+            "gameplay.json",
+            r#"{"Npcs":[{
+                "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
+                "Name": "Boss", "Level": 5, "MaxHp": 90000,
+                "Behavior": {"Aggressive": true, "AggroRadius": 300.0, "AttackRange": 250.0,
+                    "AttackDamage": 1, "AttackCooldownMs": 500},
+                "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+            }]}"#,
+        )
+        .host(2)
+        .await;
+    let mut alice = world.alice().await;
+    let boss = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let ring = |change| (player_game_id(1), boss, 2, change);
+    let next = async |client: &mut TestClient| {
+        let ring = client.receive_next::<S_USER_EFFECT>().await;
+        (ring.Player, ring.Npc, ring.Kind, ring.Change)
+    };
+    assert_eq!(next(&mut alice).await, ring(1));
+    // Who joins the party sees the ring that is there already, and only as long as it stays.
+    let mut boris = world.boris().await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    assert_eq!(next(&mut boris).await, ring(1));
+    send_empty(&mut boris, opcode::C_LEAVE_PARTY).await;
+    assert_eq!(next(&mut boris).await, ring(2));
+    let quiet = frames_within(&mut alice, Duration::from_secs(5)).await;
+    assert!(all::<S_USER_EFFECT>(&quiet).is_empty());
+    drop((alice, boris));
+    world.end().await;
+}
+
+/// A boss that marks whom its skill is about and kills everybody near with one blow.
+#[tokio::test]
+async fn hits_count_up_until_a_blow_which_the_party_hears_of_when_it_kills() {
+    let world = Setup::new()
+        .file(
+            "npc_skills.json",
+            r#"[{"HuntingZoneId": 10, "TemplateId": 9816, "Skills": [
+                {"SkillId": 1106, "DurationMs": 1400, "HitDelayMs": 500,
+                 "AttackRange": 250.0, "StageDurationsMs": [1400],
+                 "StageAnimSeqs": [[]]}]}]"#,
+        )
+        .file(
+            "player_skills.json",
+            r#"[{"TemplateId": 10101, "SkillId": 10100, "AttackRange": 300.0,
+                 "AttackAngle": 360.0, "DamageMultiplier": 1.0,
+                 "StageDurationsMs": [100]}]"#,
+        )
+        .file(
+            "gameplay.json",
+            r#"{"Npcs":[{
+                    "Npc": {"HuntingZoneId": 10, "TemplateId": 9816},
+                    "Name": "Marker", "Level": 5, "MaxHp": 9000000,
+                    "Behavior": {"Aggressive": false, "AttackRange": 250.0,
+                        "AttackDamage": 100000000, "AttackCooldownMs": 60000},
+                    "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0,
+                        "Z": -4410.0}]
+                }]}"#,
+        )
+        .host(2)
+        .await;
+    let mut alice = world.alice().await;
+    let mut boris = world.boris().await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    for _ in 0..2 {
+        alice
+            .send(C_START_SKILL {
+                SkillId: action(10_100),
+                X: 16_260.0,
+                Y: 1_253.0,
+                Z: -4_410.0,
+                ..Default::default()
+            })
+            .await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    let seen = frames_within(&mut alice, Duration::from_secs(3)).await;
+    let combo = all::<S_HIT_COMBO>(&seen);
+    let combo: Vec<i32> = combo.iter().map(|combo| combo.Hits).collect();
+    assert_eq!(combo, [1, 2, 0]);
+    let marks = all::<S_SKILL_ATTENTION_TARGET>(&seen);
+    assert_eq!((marks[0].Target, marks[0].Stage), (player_game_id(1), 0));
+    // The blow struck both of them, and both hear of both.
+    let told = frames_within(&mut boris, Duration::from_secs(1)).await;
+    for frames in [seen, told] {
+        let deaths = all::<S_USER_DEATH>(&frames);
+        let mut names: Vec<_> = deaths.iter().map(|death| death.Name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["Alice", "Boris"]);
+        assert!(deaths.iter().all(|death| death.Killer == "Marker"));
+    }
+    drop((alice, boris));
+    world.end().await;
+}

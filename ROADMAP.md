@@ -165,7 +165,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] **Motes of the Mystic**: Arun's Vitae and Arun's Tears put a mote ahead, farther the longer the key is held, 18 m at most. Walking over it heals and takes debuffs off, or gives MP; party members can take it for 45 seconds before anybody else.
 - [ ] **Unblockable attacks**: monster skills flagged `ignoreDefence` (and areas with `subIgnoreDefence`) hurt through a held block.
 - [ ] **Block follow-ups**: Riposte and the Warrior follow-ups are refused without a block and after letting go of it, and work once while the block that stopped a hit is still held. Berserker and Warrior blocks (no stamina cost) still hold.
-- [ ] **Anger mode and aggro**: Stepstone monsters never show the enrage icon; a monster with an authored gauge enrages, runs faster and plays its anger works; boss side and rear works fire; a second player takes aggro only by out-damaging the bonus.
+- [ ] **Anger mode and aggro**: Stepstone monsters never show the enrage icon; a monster with an authored gauge enrages, runs faster and plays its anger works; boss side and rear works fire; a second player takes aggro only by out-damaging the bonus; rings lie under whom a boss hates and whom it picks, for the whole party.
 - [ ] Held charge limits and the 60° block arc; Valkyrie runemarks (`S_WEAK_POINT`) and their detonation.
 - [ ] Shield abnormalities show the absorb text and disappear when used up; party members see each other's buffs.
 - [ ] **Abnormality lifecycle**: a stance change swaps both of its icons; a potion keeps its remaining time over a teleport and a relog; death removes ordinary buffs and keeps Adoration; stack counters show their number.

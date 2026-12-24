@@ -201,6 +201,7 @@ impl NpcRegistry {
                     npc.air_reaction = None;
                     npc.reaction = None;
                     npc.wear = Default::default();
+                    npc.parts.clear();
                     npc.repeats.clear();
                     npc.next_attack_at = None;
                     npc.combat_ai.reset();
