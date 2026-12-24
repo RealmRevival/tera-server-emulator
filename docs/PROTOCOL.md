@@ -23,6 +23,7 @@ Read from the client's writers and handlers; no desktop run has confirmed it. La
 - `S_BATTLE_FIELD_SCORE` drives the clock; matches of rounds send no points in it. `S_ROUND_PVP_BATTLE_FIELD_BOARD` has 51 bytes for each player besides its names.
 - "Give up" on the scoreboard sends `C_LEAVE_PARTY`, "Leave" in the result window `C_BATTLE_FIELD_REWARD`.
 - Players of the other team have relation 8 (inferred).
+- The shop for credits: `C_VIEW_BATTLEFIELD_STORE` (8 bytes: reputation) opens contract 50. `C_BATTLE_FIELD_POINT_STORE_BUY_ADD_BASKET`, `_BUY_DEL_BASKET` (32 bytes) and `_COMMIT` (24 bytes) are laid out as those of contract 49. `S_BATTLE_FIELD_POINT_STORE_SELL_LIST` (36 bytes and tabs) has no byte for limits, and its goods (16 bytes) hold item, price and grade. `S_BATTLE_FIELD_POINT_STORE_BASKET` is the basket of contract 49.
 
 ## Arrows of monsters (2026-12-23)
 

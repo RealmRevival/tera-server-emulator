@@ -1223,7 +1223,7 @@ pub fn token_offers(token_id: u32) -> impl Iterator<Item = (u32, i32)> {
         .flat_map(|tab| tab.goods.iter().copied())
 }
 
-/// The shops of merchants by menu (`services/point_shops.tsv`,
+/// The shops of merchants and of the battleground window by menu (`services/point_shops.tsv`,
 /// `services/merchant_token_shops.tsv`). Goods that nothing on the server can use yet are held
 /// back; a shop whose goods all are stays without tabs.
 fn merchant_shops() -> &'static HashMap<i32, CurrencyShop> {
@@ -1251,6 +1251,17 @@ fn merchant_shops() -> &'static HashMap<i32, CurrencyShop> {
         }
         table
     })
+}
+
+/// The shop of the battleground window that takes the points of `reputation`, if battlegrounds
+/// pay in them.
+pub fn battleground_shop(reputation: i32) -> Option<&'static CurrencyShop> {
+    let pays = |field: &crate::Battleground| field.reputation == reputation;
+    if !crate::battlegrounds().iter().any(pays) {
+        return None;
+    }
+    let mut shops = merchant_shops().values();
+    shops.find(|shop| shop.currency == Currency::Reputation(reputation))
 }
 
 /// Merchants that take something else than gold, with the menu of their shop.

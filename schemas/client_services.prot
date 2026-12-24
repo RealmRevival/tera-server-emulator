@@ -543,6 +543,67 @@ packet S_POINT_STORE_BASKET {
     int32 Cost = 0;
 }
 
+# The battleground window asks for the shop that takes its credits. The shop answers with contract
+# 50 and works as one for reputation points.
+packet C_VIEW_BATTLEFIELD_STORE {
+    int32 Reputation;
+}
+
+packet C_BATTLE_FIELD_POINT_STORE_BUY_ADD_BASKET {
+    stamp Stamp;
+    uint64 GameId;
+    int32 ContractId;
+    uint32 ItemId;
+    int32 Amount;
+}
+
+packet C_BATTLE_FIELD_POINT_STORE_BUY_DEL_BASKET {
+    stamp Stamp;
+    uint64 GameId;
+    int32 ContractId;
+    uint32 ItemId;
+    int32 Amount;
+}
+
+packet C_BATTLE_FIELD_POINT_STORE_COMMIT {
+    stamp Stamp;
+    uint64 GameId;
+    int32 ContractId;
+}
+
+# Without the limits of PointShopItem.
+struct BattlegroundShopItem {
+    uint32 ItemId;
+    int32 Price;
+    int32 Grade;
+}
+
+struct BattlegroundShopTab {
+    array<BattlegroundShopItem> Items;
+    # StrSheet_Npc
+    int32 NameId;
+}
+
+packet S_BATTLE_FIELD_POINT_STORE_SELL_LIST {
+    array<BattlegroundShopTab> Tabs;
+    uint64 GameId;
+    int32 ContractId;
+    # Titles the window (MenuList).
+    int32 MenuId;
+    int32 Points;
+    int32 Grade;
+    int32 Reputation;
+}
+
+packet S_BATTLE_FIELD_POINT_STORE_BASKET {
+    array<ShopBasketItem> Items;
+    uint64 GameId;
+    int32 ContractId;
+    int32 Points;
+    int32 Grade;
+    int32 Cost = 0;
+}
+
 # Native Mail / Parcel UI. The handler of S_LIST_PARCEL is empty in the GF client.
 packet C_LIST_PARCEL {
     # 0 received, 1 sent

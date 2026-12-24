@@ -71,6 +71,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Notice boards work: read what others left there, and leave one message a day yourself.
 - Cubes fuse items: a Warlord cube turns five spare rings, necklaces, earrings or circlets into a scroll that changes all options of such a piece. Cubes whose chances are unknown stay shut.
 - Noctenium refiners turn 500 infusions into an elixir, and the reputation shop sells one of them.
+- The battleground window sells gear for fights between players, enchanting materials, skill scrolls and boosters for Bellicarium credits.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

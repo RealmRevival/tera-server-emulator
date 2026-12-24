@@ -476,9 +476,22 @@ fn merchants_take_points() {
             held += 1;
         }
     }
-    assert_eq!((sold, held), (75, 32));
+    assert_eq!((sold, held), (163, 35));
     let place = reputation_merchants_place();
     assert_eq!((place.min_level, place.zone_id), (65, 7031));
+}
+
+#[test]
+fn the_battleground_window_has_the_shop_for_its_credits() {
+    let shop = battleground_shop(901).unwrap();
+    assert_eq!(
+        (shop.currency, shop.menu_id),
+        (Currency::Reputation(901), 141)
+    );
+    let tabs: Vec<_> = shop.tabs.iter().map(|tab| tab.name_id).collect();
+    assert_eq!(tabs, [1411, 1412, 1413, 1414]);
+    // Shops of merchants open at their merchants alone.
+    assert_eq!(battleground_shop(609), None);
 }
 
 #[test]

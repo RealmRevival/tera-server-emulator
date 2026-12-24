@@ -765,3 +765,25 @@ fn converted_gear_makes_no_money() {
     println!("{gains:?}");
     assert!(gains.len() < 5 && gains.iter().all(|gain| gain.3 < 50_000));
 }
+
+/// The credits of battlegrounds are for gear and materials, not for gold.
+#[test]
+#[ignore = "reads the runtime catalog of the client"]
+fn the_credits_of_a_victory_bring_next_to_no_gold() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let catalog = RuntimeCatalog::from_cache(&path).unwrap();
+    for field in tera_assets::battlegrounds() {
+        let shop = tera_assets::battleground_shop(field.reputation).unwrap();
+        let prices = &catalog.reputation(field.reputation).unwrap().goods;
+        let gold = |item: u32| {
+            let won = f64::from(field.win.points) / f64::from(prices[&item].price);
+            won * worth(&catalog, item, &mut Vec::new()) / 10_000.0
+        };
+        let goods = shop.tabs.iter().flat_map(|tab| &tab.goods);
+        let mut brings: Vec<_> = goods.map(|&(item, _)| (gold(item), item)).collect();
+        brings.sort_by(|a, b| b.0.total_cmp(&a.0));
+        println!("{}: {:?}", field.id, &brings[..5]);
+        assert!(brings[0].0 < 5.0, "{}: {:?}", field.id, brings[0]);
+    }
+}
