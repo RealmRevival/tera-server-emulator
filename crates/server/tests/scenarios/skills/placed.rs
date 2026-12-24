@@ -270,7 +270,7 @@ async fn cascade_of_stuns(late: Duration) {
         for expected in [1, 2] {
             client.send(cast(210_100)).await;
             client.receive_next::<S_ACTION_STAGE>().await;
-            std::thread::sleep(late);
+            tokio::time::advance(late).await;
             let frames = until::<S_ACTION_END>(&mut client).await;
             assert_eq!(hits_on(mob, &frames), expected);
         }

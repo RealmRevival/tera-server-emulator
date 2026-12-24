@@ -281,7 +281,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 ## Engineering
 
 - [ ] `ItemData@requiredClass` is stored twice in the catalog (`wearers` for gear, `class_masks` for looting); keep one.
-- [ ] Some scenarios (`abnormality_stats`) are reported to fail now and then on a loaded machine. Make timing-bound ones wait for events instead of elapsed time.
 - [ ] Port the encrypted combat-deadline benchmark client to Rust.
 - [ ] Replace the remaining per-ID special cases following the [generalization plan](docs/GENERALIZATION.md).
 - [ ] Measure GF desktop presentation and denser production workloads, compare simulation ownership and entity storage, and record the architecture decision. [Architecture gate](docs/SIMULATION_RESEARCH.md#timing-fixtures-for-the-architecture-decision)
