@@ -792,6 +792,8 @@ pub enum PassivityEffectType {
     GatheringTalent = 65,
     /// Multiplies the time gathering takes.
     GatheringTime = 67,
+    /// Multiplies what the boost of a flying mount costs.
+    FlightBoostCost = 68,
     SkillCooldownScale = 71,
     SkillMpCostDelta = 72,
     SkillHpCostScale = 73,
@@ -938,6 +940,8 @@ pub enum PassivityEffectType {
     ComboHotkeyTrigger = 247,
     /// Brings an abnormality while a held skill runs.
     AbnormalityWhileCharging = 248,
+    /// Added to the run speed of a mount.
+    MountSpeed = 249,
     /// A perfect block brings an abnormality (method 4).
     AbnormalityOnPerfectBlock = 252,
     /// Brings an abnormality while enough of the class resource is left.
@@ -995,6 +999,7 @@ impl PassivityEffectType {
         Self::MpRegeneration,
         Self::GatheringTalent,
         Self::GatheringTime,
+        Self::FlightBoostCost,
         Self::SkillCooldownScale,
         Self::SkillMpCostDelta,
         Self::SkillHpCostScale,
@@ -1081,6 +1086,7 @@ impl PassivityEffectType {
         Self::AbnormalityOnMount,
         Self::ComboHotkeyTrigger,
         Self::AbnormalityWhileCharging,
+        Self::MountSpeed,
         Self::AbnormalityOnPerfectBlock,
         Self::AbnormalityByResource,
         Self::AutomaticFishingTime,
@@ -1129,6 +1135,7 @@ impl PassivityEffectType {
             52 => Some(Self::MpRegeneration),
             65 => Some(Self::GatheringTalent),
             67 => Some(Self::GatheringTime),
+            68 => Some(Self::FlightBoostCost),
             71 => Some(Self::SkillCooldownScale),
             72 => Some(Self::SkillMpCostDelta),
             73 => Some(Self::SkillHpCostScale),
@@ -1220,6 +1227,7 @@ impl PassivityEffectType {
             241 => Some(Self::AbnormalityOnMount),
             247 => Some(Self::ComboHotkeyTrigger),
             248 => Some(Self::AbnormalityWhileCharging),
+            249 => Some(Self::MountSpeed),
             252 => Some(Self::AbnormalityOnPerfectBlock),
             255 => Some(Self::AbnormalityByResource),
             261 => Some(Self::PerfectBlockTime),
@@ -1270,6 +1278,7 @@ impl PassivityEffectType {
             Self::MpRegeneration => "MpRegeneration",
             Self::GatheringTalent => "GatheringTalent",
             Self::GatheringTime => "GatheringTime",
+            Self::FlightBoostCost => "FlightBoostCost",
             Self::SkillCooldownScale => "SkillCooldownScale",
             Self::SkillMpCostDelta => "SkillMpCostDelta",
             Self::SkillHpCostScale => "SkillHpCostScale",
@@ -1361,6 +1370,7 @@ impl PassivityEffectType {
             Self::AbnormalityOnMount => "AbnormalityOnMount",
             Self::ComboHotkeyTrigger => "ComboHotkeyTrigger",
             Self::AbnormalityWhileCharging => "AbnormalityWhileCharging",
+            Self::MountSpeed => "MountSpeed",
             Self::AbnormalityOnPerfectBlock => "AbnormalityOnPerfectBlock",
             Self::AbnormalityByResource => "AbnormalityByResource",
             Self::PerfectBlockTime => "PerfectBlockTime",
@@ -1418,6 +1428,7 @@ impl PassivityEffectType {
                 | Self::HealPower
                 | Self::ResurrectionShare
                 | Self::PvpAttack
+                | Self::FlightBoostCost
                 | Self::SkillCooldownScale
                 | Self::SkillMpCostDelta
                 | Self::SkillHpCostScale
@@ -1437,6 +1448,7 @@ impl PassivityEffectType {
                 | Self::CritPowerScale
                 | Self::CooldownResetOnHit
                 | Self::AbnormalityWhileCharging
+                | Self::MountSpeed
                 | Self::AbnormalityOnPerfectBlock
                 | Self::AbnormalityByResource
                 | Self::SkillAbnormalityTrigger

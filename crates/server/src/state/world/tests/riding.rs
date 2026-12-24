@@ -38,6 +38,14 @@ async fn rider(dir: &tempfile::TempDir, players: online::Players) -> (Database, 
         ),
     )
     .unwrap();
+    // Two cards for the boost, one for the speed of mounts.
+    std::fs::write(
+        dir.path().join("passivities.json"),
+        r#"[{"Id":7,"Type":68,"Method":3,"Value":0.956,"Condition":0},
+            {"Id":8,"Type":68,"Method":3,"Value":0.544,"Condition":0},
+            {"Id":9,"Type":249,"Method":2,"Value":3,"Condition":0}]"#,
+    )
+    .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(dir.path()).unwrap());
     let mut visit = select_first(&db, players).await.unwrap().unwrap();
     visit.catalog = catalog;
@@ -388,6 +396,37 @@ async fn without_energy_everybody_comes_down_and_pays() {
         );
         assert!(movement::fall_cost(1_000.0, max) > 0);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn cards_make_the_boost_cheaper_and_mounts_faster() {
+    let mut costs = Vec::new();
+    for (kind, speed) in [(BOOST, 500.0), (LEVEL, 250.0)] {
+        for cards in [vec![], vec![7, 8, 9]] {
+            let dir = tempfile::tempdir().unwrap();
+            let (_db, mut pilot) = Pilot::new(&dir).await;
+            pilot.visit.stat_inputs.card_passives = cards;
+            pilot.go(2.0, LEVEL, 250.0, UP).await.unwrap();
+            for _ in 0..4 {
+                pilot.go(1.0, kind, speed, EAST).await.unwrap();
+                pilot.back_to_the_middle();
+            }
+            costs.push(pilot.spent());
+        }
+    }
+    let [boost, cheaper, level, same] = costs[..] else {
+        unreachable!()
+    };
+    // Four seconds at 100: the shares of 4.4% and 45.6% add up to half of it.
+    assert!((boost - cheaper - 200.0).abs() < 15.0, "{costs:?}");
+    assert_eq!(level, same, "level flight costs what it did");
+
+    let dir = tempfile::tempdir().unwrap();
+    let (_db, mut visit) = rider(&dir, Default::default()).await;
+    visit.set_mount(1, HORSE).unwrap();
+    assert_eq!(visit.mount_speed(), Some(250));
+    visit.stat_inputs.card_passives = vec![7, 9];
+    assert_eq!(visit.mount_speed(), Some(253));
 }
 
 #[tokio::test(start_paused = true)]

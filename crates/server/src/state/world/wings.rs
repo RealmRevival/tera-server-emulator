@@ -180,17 +180,27 @@ impl Visit {
     }
 
     fn wings(&self) -> Option<Wings> {
-        self.mount()?.wings
+        let wings = self.mount()?.wings?;
+        // Cards make the boost cheaper, and nothing else of a flight.
+        let share = self.catalog.passive_share(
+            self.card_passives(),
+            tera_assets::effects::PassivityEffectType::FlightBoostCost,
+        );
+        Some(Wings {
+            boost_cost: wings.boost_cost * share as f32,
+            ..wings
+        })
     }
 
     /// The run speed of the mount. In the saddle it counts instead of the rider's own, whatever
-    /// class, gear and effects make of that; only the skills of a guild add to it.
+    /// class, gear and effects make of that; only the skills of a guild and cards add to it.
     pub(super) fn mount_speed(&self) -> Option<i32> {
-        let guild = &self.stat_inputs.guild_passives;
+        let faster = |passives| self.catalog.passive_mount_speed(passives);
+        let more = faster(&self.stat_inputs.guild_passives) + faster(self.card_passives());
         self.mount()
             .map(|mount| mount.speed)
             .filter(|&speed| speed > 0)
-            .map(|speed| speed + self.catalog.passive_mount_speed(guild))
+            .map(|speed| speed + more)
     }
 
     /// The speed the player may have. What slows the rider on the ground slows it in the air.
