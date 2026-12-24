@@ -125,6 +125,17 @@ mod tests {
         assert_eq!(vouchers(LookVoucher::Appearance), 14);
         assert_eq!(vouchers(LookVoucher::Race), 23);
         assert_eq!(vouchers(LookVoucher::Gender), 19);
+        // The free store has one of each kind that boxes do not give.
+        let sold: Vec<_> = tera_assets::store_additions()
+            .map(|id| {
+                let offer = catalog.shop_items().iter().find(|it| it.template_id == id);
+                assert_eq!(offer.unwrap().shop_category, "Consumables", "{id}");
+                assert!(!catalog.items.is_tradable(id), "{id}");
+                looks.voucher(id).unwrap()
+            })
+            .collect();
+        let kinds = [LookVoucher::Name, LookVoucher::Race, LookVoucher::Gender];
+        assert_eq!(sold, kinds);
         let dyes: Vec<_> = all.clone().filter_map(|item| looks.dye(item)).collect();
         assert_eq!(dyes.len(), 62);
         assert!(dyes.iter().all(|dye| !dye.colours.is_empty()));

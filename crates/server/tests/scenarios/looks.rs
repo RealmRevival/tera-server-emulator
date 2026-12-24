@@ -784,3 +784,41 @@ async fn a_fitted_hat_sits_the_same_for_everybody_and_after_a_login() {
     drop((alice, boris));
     world.end().await;
 }
+
+#[tokio::test]
+async fn the_free_store_gives_the_vouchers_and_they_work() {
+    let product = |id: u32| {
+        format!(
+            r#"{{"TemplateId":{id},"Name":"Voucher","ShopCategory":"Consumables","RawCategory":"service","Source":"Emulator","Price":0,"Amount":1}}"#
+        )
+    };
+    let products = [NAME, 301, 302].map(product).join(",");
+    let world = setup()
+        .sql("DELETE FROM inventory_items")
+        .file("shop_items.json", format!("[{products}]"))
+        .host(1)
+        .await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
+    alice
+        .write(frame(opcode::C_SHOW_AWESOMIUMWEB_SHOP, &[]).unwrap())
+        .await;
+    let contract = alice.receive::<S_REQUEST_CONTRACT>().await.Id;
+    for item in [NAME, 301, 302] {
+        let purchase = C_BUY_INGAMESTORE_TCATPRODUCT {
+            ContractId: contract,
+            ProductId: item as i32,
+            Quantity: 1,
+        };
+        ask(&mut alice, purchase).await;
+    }
+    let mut got = bag(&db, 1);
+    got.sort_unstable();
+    assert_eq!(got, [(NAME, 1), (301, 1), (302, 1)]);
+    ask(&mut alice, voucher(NAME)).await;
+    take_name(&mut alice, "Selene").await;
+    assert_eq!(screen(&mut alice, RACE).await.Kind, 1);
+    assert_eq!(bag(&db, 1).len(), 2);
+    drop(alice);
+    world.end().await;
+}

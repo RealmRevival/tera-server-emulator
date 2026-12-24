@@ -1117,6 +1117,16 @@ fn shop_offers(doc: &Document) -> io::Result<Vec<Offer>> {
             });
         }
     })?;
+    for id in tera_assets::store_additions() {
+        if seen.insert(id) {
+            offers.push(Offer {
+                id,
+                source: "Emulator",
+                amount: 1,
+                price: 0,
+            });
+        }
+    }
     Ok(offers)
 }
 
