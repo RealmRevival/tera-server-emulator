@@ -784,6 +784,22 @@ CREATE TABLE IF NOT EXISTS guild_bank_log (
     money INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_guild_bank_log ON guild_bank_log(guild_id, id);
+-- When a guild last shared out its funds, in Unix seconds.
+CREATE TABLE IF NOT EXISTS guild_incentives (
+    guild_id INTEGER PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+    paid_at INTEGER NOT NULL
+);
+-- What happened in a guild: the kind of the event, who did it, and whom or what it is about.
+CREATE TABLE IF NOT EXISTS guild_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL,
+    kind INTEGER NOT NULL,
+    who TEXT NOT NULL,
+    first TEXT NOT NULL,
+    second TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guild_log ON guild_log(guild_id, id);
 -- The skills a guild learned, and the points each of them took.
 CREATE TABLE IF NOT EXISTS guild_perks (
     guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,

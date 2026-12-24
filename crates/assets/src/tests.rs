@@ -574,6 +574,32 @@ fn every_ranked_dungeon_ends_with_the_boss_whose_death_clears_it() {
     }
 }
 
+/// Tokens come from deeds only and limit the funds of a week. What a whole guild makes of them
+/// stays below what one player gets for the Vanguard requests of one day at level 70.
+#[test]
+fn a_week_of_guild_quests_brings_less_gold_than_a_day_of_vanguard_requests() {
+    const VANGUARD_DAY: f64 = 30_000.0;
+    let limits = ["small", "medium", "large"].map(|size| {
+        let limit = constant(&format!("guild_weekly_tokens_{size}"));
+        (size, limit)
+    });
+    let quests = guild_quests().iter();
+    let best = quests
+        .map(|quest| quest.funds as f64 / f64::from(quest.tokens as i32))
+        .fold(0.0, f64::max);
+    let gold = constant("guild_fund_copper") / 10_000.0;
+    let kept = 1.0 - constant("guild_incentive_fee_percent") / 100.0;
+    for (size, tokens) in limits {
+        let week = tokens * best * gold * kept;
+        assert!((1_000.0..VANGUARD_DAY).contains(&week), "{size}: {week}");
+    }
+    for size in 0..=4 {
+        let percent = guild_incentive_percent(size);
+        assert!(*percent.start() > 0 && percent.end() > percent.start());
+        assert!(*percent.end() <= 60);
+    }
+}
+
 #[test]
 fn registered_tables_have_unique_paths_headers_and_consistent_width() {
     let mut paths = std::collections::BTreeSet::new();

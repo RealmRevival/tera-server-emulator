@@ -5,8 +5,8 @@
 use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 
 use super::{
-    AUTHORITY_INVITE, GuildAnswer, GuildRefusal, INVITATION_SECONDS, Recruiting, led_guild,
-    not_blocked, open_invitation, seat,
+    AUTHORITY_INVITE, GuildAnswer, GuildEvent, GuildRefusal, INVITATION_SECONDS, Recruiting,
+    led_guild, log, not_blocked, note, open_invitation, seat,
 };
 use crate::Store;
 
@@ -89,6 +89,8 @@ impl Store {
         if changed == 0 {
             return Ok(Err(GuildRefusal::TooSoon(now)));
         }
+        let name = log::name(&tx, leader)?;
+        note(&tx, guild, GuildEvent::Recruiting, leader, [&name, ""])?;
         tx.commit()?;
         Ok(Ok(guild))
     }

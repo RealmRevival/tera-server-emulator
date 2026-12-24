@@ -3,9 +3,9 @@
 
 use std::io;
 
-use tera_database::{Guild, GuildMember, GuildRank};
+use tera_database::{Guild, GuildEntry, GuildEvent, GuildMember, GuildRank};
 use tera_datacenter::GuildRules;
-use tera_protocol::{packets::*, wire::Packet};
+use tera_protocol::{packets::*, sysmsg, wire::Packet};
 
 use crate::guild::{Guilds, OFFLINE, ONLINE};
 
@@ -14,6 +14,30 @@ pub(super) const CHANGED: i32 = 0;
 /// Members in one `S_GUILD_MEMBER_LIST`.
 const MEMBERS_PER_PAGE: usize = 31;
 const INVITATIONS_PER_PAGE: usize = 8;
+
+/// The line of the log for `entry`, which the client writes in its own language.
+pub(super) fn log_text(entry: &GuildEntry) -> String {
+    let (text, values): (&str, &[&str]) = match entry.event {
+        GuildEvent::Founded => ("SMT_GUILDLOG_CREATE_GUILD", &[]),
+        GuildEvent::Joined => ("SMT_GUILDLOG_ADD_MEMBER", &["UserName"]),
+        GuildEvent::Left => ("SMT_GUILDLOG_LEAVE_GUILD", &["UserName"]),
+        GuildEvent::Banished => ("SMT_GUILDLOG_BAN", &["UserName"]),
+        GuildEvent::RankAdded => ("SMT_GUILDLOG_CREATE_GROUP", &["GroupName"]),
+        GuildEvent::RankRemoved => ("SMT_GUILDLOG_DESTROY_GROUP", &["GroupName"]),
+        GuildEvent::NewLeader => ("SMT_GUILDLOG_CHANGE_CHIEF", &["UserName"]),
+        GuildEvent::RankGiven => ("SMT_GUILDLOG_CHANGE_GROUP", &["UserName", "GroupName"]),
+        GuildEvent::Announcement => ("SMT_GUILDLOG_CHANGE_ANNOUNCE", &["UserName"]),
+        GuildEvent::Incentive => (
+            "SMT_GUILDLOG_CHANGE_GUILD_MONEY_BY_INCENTIVE",
+            &["UserName"],
+        ),
+        GuildEvent::Recruiting => ("SMT_GUILDLOG_CHANGE_PROMOTION", &["UserName"]),
+    };
+    let about = entry.about.iter().map(String::as_str);
+    let values: Vec<_> = values.iter().copied().zip(about).collect();
+    let line = sysmsg::format(text, &values);
+    format!("@guild:{}", line.trim_start_matches('@'))
+}
 
 /// The guild as `viewer` sees it. Whoever is no member gets what the page of a guild shows, and
 /// nothing of what the guild keeps to itself: announcement, ranks and their rights, funds,

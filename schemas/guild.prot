@@ -332,6 +332,21 @@ packet S_GUILD_ACCOUNT_LIMIT_INFO_CHANGED {
     int32 Accounts;
 }
 
+# An event of a guild. Text names one of the client's own texts, `@guild:` and its number, with
+# the values it needs. Name is who did it.
+struct GuildHistoryEntry {
+    string Name;
+    string Text;
+    int64 At;
+    int32 Kind;
+}
+
+packet S_GUILD_HISTORY {
+    array<GuildHistoryEntry> Entries;
+    int32 Page;
+    int32 Pages;
+}
+
 # Action 1 item taken, 2 money taken, 3 item stored, 4 money stored.
 struct GuildWareEntry {
     string Name;
@@ -470,6 +485,17 @@ packet S_RESULT_LEARN_GUILD_PERK {
 packet C_REQUEST_GUILD_INFO {
     int32 GuildId;
     int32 Kind;
+}
+
+# Shares out funds. Rate is a whole percentage divided by 100.
+packet C_REQUEST_GUILD_INCENTIVE {
+    int32 GuildId;
+    int32 ContractId;
+    float Rate;
+}
+
+packet C_GET_GUILD_HISTORY {
+    int32 Page;
 }
 
 packet C_GET_GUILD_WARE_HISTORY {

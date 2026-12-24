@@ -9,6 +9,7 @@ mod applications;
 mod emblem;
 mod frames;
 mod growth;
+mod incentive;
 mod manage;
 pub(crate) mod quests;
 mod search;
@@ -44,8 +45,8 @@ const OWN_GUILD: i32 = 2;
 const OTHER_GUILD: i32 = 3;
 const MEMBERS: i32 = 5;
 const QUESTS: i32 = 6;
-/// Entries on a page of the bank log (an emulator choice).
-const BANK_LOG_PAGE: usize = 20;
+/// The entries on a page of the log, and of that of the bank.
+const LOG_PAGE: usize = 20;
 
 /// The store and everyone online, while a request reads or changes a guild.
 struct Hall<'a> {
@@ -84,7 +85,7 @@ async fn enter_hall<T: Send + 'static>(
     .await
 }
 
-/// Contract 10 requests and answers; `None` for other packets.
+/// Requests and answers of contract 10, and the window of contract 84; `None` for other packets.
 pub async fn contract(
     ctx: &ServerContext,
     player: i32,
@@ -94,6 +95,10 @@ pub async fn contract(
     match code {
         opcode::C_REQUEST_CONTRACT => {
             let request = C_REQUEST_CONTRACT::decode(packet)?;
+            if request.Type == incentive::CONTRACT {
+                let window = in_hall(ctx, move |hall| hall.open_incentive(player));
+                return window.await.map(Some);
+            }
             if request.Type != CONTRACT {
                 return Ok(None);
             }
@@ -109,7 +114,11 @@ pub async fn contract(
             Ok(Some(Vec::new()))
         }
         opcode::C_CANCEL_CONTRACT => {
-            if C_CANCEL_CONTRACT::decode(packet)?.Type != CONTRACT {
+            let request = C_CANCEL_CONTRACT::decode(packet)?;
+            if request.Type == incentive::CONTRACT {
+                return incentive::closed(player, request.Id).map(Some);
+            }
+            if request.Type != CONTRACT {
                 return Ok(None);
             }
             ctx.players.lock().cancel_founding(player)?;
@@ -347,6 +356,14 @@ pub async fn dispatch(
                 hall.window(player, request.GuildId, request.Kind)
             })
             .await
+        }
+        opcode::C_REQUEST_GUILD_INCENTIVE => {
+            let request = C_REQUEST_GUILD_INCENTIVE::decode(packet)?;
+            in_hall(ctx, move |hall| hall.share_funds(player, &request)).await
+        }
+        opcode::C_GET_GUILD_HISTORY => {
+            let page = C_GET_GUILD_HISTORY::decode(packet)?.Page;
+            in_hall(ctx, move |hall| hall.log(player, page)).await
         }
         opcode::C_GET_GUILD_WARE_HISTORY => {
             let page = C_GET_GUILD_WARE_HISTORY::decode(packet)?.Page;
@@ -815,12 +832,33 @@ impl Hall<'_> {
         Ok(Vec::new())
     }
 
+    /// A page of what happened in the guild of `player`, the newest first.
+    fn log(&self, player: i32, page: i32) -> io::Result<Frames> {
+        let Some(guild) = self.store.guild_of(player).map_err(io::Error::other)? else {
+            return Ok(Vec::new());
+        };
+        let log = self.store.guild_log(guild, page, LOG_PAGE);
+        let (entries, page, pages) = log.map_err(io::Error::other)?;
+        let entries = entries.into_iter().map(|entry| GuildHistoryEntry {
+            Text: frames::log_text(&entry),
+            Name: entry.by,
+            At: entry.at,
+            Kind: entry.event as i32,
+        });
+        let list = S_GUILD_HISTORY {
+            Entries: entries.collect(),
+            Page: page as i32,
+            Pages: pages as i32,
+        };
+        Ok(vec![list.encode()?])
+    }
+
     /// A page of what members stored in the guild bank and took out of it.
     fn bank_log(&self, player: i32, page: i32) -> io::Result<Frames> {
         let Some(guild) = self.store.guild_of(player).map_err(io::Error::other)? else {
             return Ok(Vec::new());
         };
-        let log = self.store.guild_bank_log(guild, page, BANK_LOG_PAGE);
+        let log = self.store.guild_bank_log(guild, page, LOG_PAGE);
         let (entries, page, pages) = log.map_err(io::Error::other)?;
         let entries = entries.into_iter().map(|entry| GuildWareEntry {
             Name: entry.who,

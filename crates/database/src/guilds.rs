@@ -6,11 +6,16 @@ mod adverts;
 mod applications;
 mod emblems;
 pub(crate) mod growth;
+mod incentive;
+pub(crate) mod log;
 mod quests;
 
 pub use adverts::{Advert, Adverts, Wish};
 pub use applications::{Application, Applied};
 pub use growth::{GuildGrowth, PerkRefusal, PerkTerms};
+pub use incentive::{Incentive, IncentiveRefusal, IncentiveRules};
+pub(crate) use log::note;
+pub use log::{GuildEntry, GuildEvent};
 pub use quests::{
     AUTHORITY_QUESTS, QuestBoard, QuestProgress, QuestRefusal, REWARD_STEPS, RunningQuest,
     weekly_tokens,
@@ -423,6 +428,8 @@ fn admit(
         return Ok(Err(GuildRefusal::TooSoon(until)));
     }
     enroll(db, character, guild, MEMBER_RANK, now)?;
+    let name = log::name(db, character)?;
+    note(db, guild, GuildEvent::Joined, 0, [&name, ""])?;
     Ok(Ok(()))
 }
 
@@ -437,9 +444,16 @@ pub(crate) fn settle(db: &Connection, guild: i32) -> Result<(Vec<i32>, bool)> {
 }
 
 /// Takes `character` and the invitations it sent out of `guild`, starts its wait and ends a
-/// guild left with its leader.
-fn depart(db: &Connection, character: i32, guild: i32, now: i64) -> Result<Departure> {
+/// guild left with its leader. `how` it left is for the log.
+fn depart(
+    db: &Connection,
+    character: i32,
+    guild: i32,
+    now: i64,
+    how: GuildEvent,
+) -> Result<Departure> {
     let name = guild_name(db, guild)?.unwrap_or_default();
+    note(db, guild, how, 0, [&log::name(db, character)?, ""])?;
     db.execute(
         "DELETE FROM guild_members WHERE character_id = ?1 AND guild_id = ?2",
         params![character, guild],
@@ -780,6 +794,9 @@ impl Store {
         }
         enroll(&tx, founder, guild, LEADER_RANK, now)?;
         enroll(&tx, other, guild, MEMBER_RANK, now)?;
+        note(&tx, guild, GuildEvent::Founded, founder, ["", ""])?;
+        let first = log::name(&tx, other)?;
+        note(&tx, guild, GuildEvent::Joined, 0, [&first, ""])?;
         tx.commit()?;
         Ok(Ok(guild))
     }
@@ -899,7 +916,7 @@ impl Store {
         let Some(seat) = seat(&tx, character)?.filter(|seat| !seat.leader) else {
             return Ok(Err(GuildRefusal::NotAllowed));
         };
-        let departure = depart(&tx, character, seat.guild, now)?;
+        let departure = depart(&tx, character, seat.guild, now, GuildEvent::Left)?;
         tx.commit()?;
         Ok(Ok(departure))
     }
@@ -920,7 +937,7 @@ impl Store {
         if !seat(&tx, target)?.is_some_and(|seat| seat.guild == guild && !seat.leader) {
             return Ok(Err(GuildRefusal::NotAllowed));
         }
-        let departure = depart(&tx, target, guild, now)?;
+        let departure = depart(&tx, target, guild, now, GuildEvent::Banished)?;
         tx.commit()?;
         Ok(Ok(departure))
     }
@@ -980,6 +997,8 @@ impl Store {
                 [character, rank],
             )?;
         }
+        let new = log::name(&tx, target)?;
+        note(&tx, guild, GuildEvent::NewLeader, leader, [&new, ""])?;
         tx.commit()?;
         Ok(Ok((guild, target)))
     }
@@ -1009,6 +1028,7 @@ impl Store {
             "INSERT INTO guild_ranks(guild_id, id, name) VALUES (?1, ?2, ?3)",
             params![guild, id, name],
         )?;
+        note(&tx, guild, GuildEvent::RankAdded, 0, [name, ""])?;
         tx.commit()?;
         let rank = GuildRank {
             id,
@@ -1027,6 +1047,7 @@ impl Store {
         let Some(guild) = led_guild(&tx, leader)?.filter(|_| rank > MEMBER_RANK) else {
             return Ok(Err(GuildRefusal::NotAllowed));
         };
+        let name = log::rank(&tx, guild, rank)?;
         tx.execute(
             "UPDATE guild_members SET rank_id = ?3 WHERE guild_id = ?1 AND rank_id = ?2",
             [guild, rank, MEMBER_RANK],
@@ -1038,6 +1059,7 @@ impl Store {
         if removed == 0 {
             return Ok(Err(GuildRefusal::NotAllowed));
         }
+        note(&tx, guild, GuildEvent::RankRemoved, leader, [&name, ""])?;
         tx.commit()?;
         Ok(Ok(guild))
     }
@@ -1096,6 +1118,14 @@ impl Store {
         if changed == 0 {
             return Ok(Err(GuildRefusal::NotAllowed));
         }
+        let about = [log::name(&tx, target)?, log::rank(&tx, guild, rank)?];
+        note(
+            &tx,
+            guild,
+            GuildEvent::RankGiven,
+            leader,
+            [&about[0], &about[1]],
+        )?;
         tx.commit()?;
         Ok(Ok(guild))
     }
@@ -1111,6 +1141,14 @@ impl Store {
         tx.execute(
             "UPDATE guilds SET announcement = ?2 WHERE id = ?1",
             params![seat.guild, text],
+        )?;
+        let name = log::name(&tx, writer)?;
+        note(
+            &tx,
+            seat.guild,
+            GuildEvent::Announcement,
+            writer,
+            [&name, ""],
         )?;
         tx.commit()?;
         Ok(Ok(seat.guild))

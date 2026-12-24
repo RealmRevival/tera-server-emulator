@@ -153,6 +153,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/doors.tsv` | Work objects that only teleport: place, direction, the quest that opens them (0 for everyone), destination and departure script |
 | `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest, or one of several |
 | `quest/guild_quests.tsv` | Guild quests: the deed and how often, minutes, and what they pay in tokens, contribution, funds and experience |
+| `quest/guild_incentives.tsv` | The least and the most percentage of its funds a guild may share out at once, by its size. GF's values: the client shows the same ones, so other numbers here are refused without a reason the player sees |
 | `quest/guild_rewards.tsv` | The rewards for the tokens of a week, by the size of the guild |
 | `services/leaderboards.tsv` | The rankings of the leaderboard window in the order of GF. `bosses` (`zone:template`) are those whose fights make up the time of a dungeon, the last one clears it; `-` leaves the ranking empty, and `empty` says why. The season is `leaderboard_season` in `combat/constants.tsv`: a higher one begins new rankings and keeps the old ones to look at |
 | `services/login_rewards.tsv` | The present for each day an account logs in, by the count of days; after the last one they begin again. GF ships the window but no presents, so these are an emulator choice: change them freely, or delete all rows to have none. Days go from 1 on without a gap |

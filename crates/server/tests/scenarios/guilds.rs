@@ -2012,3 +2012,152 @@ async fn members_share_a_bank_and_its_log() {
     assert_eq!(guild_bank(&mut boris).await.Action, 1);
     world.end(vec![alice, boris]).await;
 }
+
+#[tokio::test]
+async fn the_log_tells_members_what_happened_and_strangers_nothing() {
+    let world = GuildWorld::host(3).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let mut clara = world.clara().await;
+    let ask = |page| C_GET_GUILD_HISTORY { Page: page };
+    assert!(all::<S_GUILD_HISTORY>(&kit::ask(&mut clara, ask(1)).await).is_empty());
+
+    world.db.lock().add_guild_rank(1, "Scout").unwrap().unwrap();
+    send_empty(&mut boris, opcode::C_LEAVE_GUILD).await;
+    boris.receive_next::<S_LEAVE_GUILD>().await;
+    // The guild ends with its last member but the leader, and its log with it.
+    assert!(all::<S_GUILD_HISTORY>(&kit::ask(&mut alice, ask(1)).await).is_empty());
+    world.end(vec![alice, boris, clara]).await;
+}
+
+#[tokio::test]
+async fn log_lines_name_texts_of_the_client_with_their_values() {
+    let world = GuildWorld::host(2).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let clock = world.db.lock().clock();
+    clock.stop(1_798_000_000);
+    let scout = world.db.lock().add_guild_rank(1, "Scout").unwrap().unwrap();
+    let given = world.db.lock().set_guild_member_rank(1, 2, scout.1.id);
+    given.unwrap().unwrap();
+    let frames = kit::ask(&mut boris, C_GET_GUILD_HISTORY { Page: 1 }).await;
+    let log: S_GUILD_HISTORY = all(&frames).pop().unwrap();
+    assert_eq!((log.Page, log.Pages), (1, 1));
+    let line = |name: &str, values: &str| {
+        let id = tera_protocol::sysmsg::id(name).unwrap();
+        format!("@guild:{id}{values}")
+    };
+    let entries: Vec<_> = log
+        .Entries
+        .iter()
+        .map(|one| (one.Name.as_str(), one.Text.clone(), one.Kind))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (
+                "Alice",
+                line(
+                    "SMT_GUILDLOG_CHANGE_GROUP",
+                    "\x0bUserName\x0bBoris\x0bGroupName\x0bScout"
+                ),
+                32
+            ),
+            (
+                "",
+                line("SMT_GUILDLOG_CREATE_GROUP", "\x0bGroupName\x0bScout"),
+                21
+            ),
+            (
+                "",
+                line("SMT_GUILDLOG_ADD_MEMBER", "\x0bUserName\x0bBoris"),
+                11
+            ),
+            ("Alice", line("SMT_GUILDLOG_CREATE_GUILD", ""), 1),
+        ]
+    );
+    assert_eq!(log.Entries[0].At, 1_798_000_000);
+    // Made-up pages show the nearest one.
+    for page in [i32::MIN, 0, 2, i32::MAX] {
+        let frames = kit::ask(&mut alice, C_GET_GUILD_HISTORY { Page: page }).await;
+        let log: S_GUILD_HISTORY = all(&frames).pop().unwrap();
+        assert_eq!((log.Page, log.Entries.len()), (1, 4));
+    }
+    world.end(vec![alice, boris]).await;
+}
+
+/// Asks for the window with which a guild shares out funds.
+fn incentive_window() -> C_REQUEST_CONTRACT {
+    C_REQUEST_CONTRACT {
+        Type: 84,
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn a_guild_master_shares_out_funds_by_mail_once_a_week() {
+    let world = GuildWorld::host(2).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let guild = world.db.lock().guild_of(1).unwrap().unwrap();
+    // Without funds there is nothing to choose.
+    let frames = kit::ask(&mut alice, incentive_window()).await;
+    assert!(says(&frames, "SMT_GUILD_STORE_FAIL_GUILD_MONEY"));
+    assert!(all::<S_REQUEST_CONTRACT>(&frames).is_empty());
+    world.sql("UPDATE guilds SET funds = 1000");
+    let frames = kit::ask(&mut boris, incentive_window()).await;
+    assert!(says(&frames, "SMT_GUILD_STORE_FAIL_AUTHORITY"));
+    assert!(all::<S_REQUEST_CONTRACT>(&frames).is_empty());
+
+    let frames = kit::ask(&mut alice, incentive_window()).await;
+    let window: S_REQUEST_CONTRACT = all(&frames).pop().unwrap();
+    assert_eq!((window.Type, window.SenderName.as_str()), (84, "Alice"));
+    let share = |guild: i32, rate: f32| C_REQUEST_GUILD_INCENTIVE {
+        GuildId: guild,
+        ContractId: window.Id,
+        Rate: rate,
+    };
+    // Two accounts make a medium guild here: 20 to 40 percent.
+    for (guild, rate, refusal) in [
+        (guild, 0.1, "SMT_GUILD_INCENTIVE_FAIL_RATE"),
+        (guild, 1.0, "SMT_GUILD_INCENTIVE_FAIL_RATE"),
+        (guild, f32::NAN, "SMT_GUILD_INCENTIVE_FAIL_RATE"),
+        (guild + 1, 0.2, "SMT_GUILD_INCENTIVE_FAIL"),
+    ] {
+        let frames = kit::ask(&mut alice, share(guild, rate)).await;
+        assert!(says(&frames, refusal), "{rate}");
+        assert_eq!(all::<S_CANCEL_CONTRACT>(&frames)[0].Id, window.Id);
+    }
+    // A member who makes up the request learns the same as at the button.
+    let frames = kit::ask(&mut boris, share(guild, 0.2)).await;
+    assert!(says(&frames, "SMT_GUILD_STORE_FAIL_AUTHORITY"));
+
+    // Two requests at once pay once.
+    alice.send(share(guild, 0.4)).await;
+    let frames = kit::ask(&mut alice, share(guild, 0.4)).await;
+    assert!(says(&frames, "SMT_GUILD_INCENTIVE_FAIL_COOLTIME"));
+    for (client, told) in [(&mut alice, Some(frames)), (&mut boris, None)] {
+        let frames = match told {
+            Some(frames) => frames,
+            None => client.frames_so_far().await,
+        };
+        assert!(says(&frames, "SMT_GUILD_INCENTIVE_SUCCESS"));
+        let funds: Vec<S_GUILD_MONEY_INFO_CHANGED> = all(&frames);
+        assert_eq!((funds.len(), funds[0].Funds), (1, 600));
+        assert_eq!(all::<S_PARCEL_READ_RECV_STATUS>(&frames)[0].Unread, 1);
+    }
+    // 400 funds are 4,000,000 copper, 3,200,000 after the fee, in six parts.
+    let part = 3_200_000 / 6;
+    let mailed = |owner| {
+        let sql = "SELECT SUM(money) FROM character_parcels WHERE character_id = ?1";
+        let sql_db = rusqlite::Connection::open(world.temp.path().join("test.db")).unwrap();
+        sql_db
+            .query_row(sql, [owner], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    assert_eq!([mailed(1), mailed(2)], [5 * part, part]);
+    let frames = kit::ask(&mut boris, C_GET_GUILD_HISTORY { Page: 1 }).await;
+    let log: S_GUILD_HISTORY = all(&frames).pop().unwrap();
+    assert_eq!(
+        (log.Entries[0].Kind, log.Entries[0].Name.as_str()),
+        (45, "Alice")
+    );
+    world.end(vec![alice, boris]).await;
+}
