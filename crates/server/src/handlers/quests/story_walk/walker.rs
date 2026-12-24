@@ -167,6 +167,34 @@ impl Walker {
         walker
     }
 
+    /// Loses its connection where it stands and logs in again.
+    pub(super) async fn relog(self) -> Self {
+        let players = self.visit.online().clone();
+        drop(self.visit);
+        let request = frame(opcode::C_SELECT_USER, &1i32.to_le_bytes()).unwrap();
+        let visit = Visit::select(
+            self.db.clone(),
+            players,
+            party::Parties::default(),
+            Arc::default(),
+            self.catalog.clone(),
+            "first".into(),
+            &request,
+        );
+        let mut visit = visit.await.unwrap().unwrap();
+        crate::dungeons::before_login(self.db.clone(), &self.npcs, &mut visit)
+            .await
+            .unwrap();
+        visit.set_damage_guard(online::DamageGuard::Invincible);
+        let mut walker = Self {
+            visit,
+            loading: true,
+            ..self
+        };
+        walker.settle().await;
+        walker
+    }
+
     /// Takes note of what the server showed.
     pub(super) fn read(&mut self, frames: Vec<Vec<u8>>) {
         for bytes in frames {

@@ -14,6 +14,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Objects in dungeons do something when they break: barrels burst, and crystals and buff stones give their effect to whoever is near. About 240 more of them stand in 18 dungeons.
 - Guards, travellers, workers and animals fill towns and roads: about 2,300 people who stood nowhere before.
 - Towns are inhabited: over 700 merchants, bankers, brokers, trainers and travel guides stand where they belong, and every large map sells potions.
+- Both Ice Thrones can be entered, won and left; their last bosses drop emblems and crates with legendary gear.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
