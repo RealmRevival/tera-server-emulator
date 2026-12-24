@@ -57,6 +57,7 @@ mod hits;
 mod hooks;
 pub(crate) mod loot;
 mod motes;
+mod place_swap;
 mod placed;
 mod revive;
 mod rivals;
@@ -102,6 +103,8 @@ pub struct CombatState {
     pending_support: Vec<support::PendingSupport>,
     pending_costs: Vec<costs::PendingCost>,
     pending_hooks: Vec<hooks::PendingHook>,
+    /// Whom Soul Reversal can switch places with.
+    swap_mark: Option<place_swap::Mark>,
     /// What the targets that the running lock-on skill picks will cost.
     lock_mp: i32,
     /// Stages the last charge with [`tera_datacenter::PlayerSkill::charge_stages`] has begun.

@@ -425,6 +425,15 @@ packet S_SPAWN_PROJECTILE {
     float EffectScale = 1.0f;
 }
 
+# One of two creatures that switch places.
+packet S_POSITION_SWAP {
+    uint64 GameId;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+}
+
 # A caster flies to whom its hook has caught.
 packet S_START_INVERSE_CAPTURE {
     uint64 Caster;

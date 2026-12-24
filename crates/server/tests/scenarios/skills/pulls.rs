@@ -437,3 +437,90 @@ async fn divine_intervention_fetches_an_ally() {
     drop((alice, boris));
     world.end().await;
 }
+
+const REVERSAL: u32 = 130_100;
+const CABLE: u32 = 10_151_032;
+const ENTRAPPED: u32 = 10_151_033;
+
+/// Soul Reversal, whose cable strikes at once here, and what its second use turns into.
+const REVERSAL_SKILLS: &str = r#"[
+    {"TemplateId":10109,"SkillId":130100,"StageDurationsMs":[300],"IsConnect":true,
+     "Connections":[{"SkillId":130140,"RequiredAbnormality":10151035},
+       {"SkillId":130130,"RequiredAbnormality":10151031}],
+     "Impacts":[{"DelayMs":100,"Power":1.0,"TargetingId":-1,"TargetingIndex":0,
+       "Areas":[{"Radius":450.0,"Angle":20.0,"Atk":1.0,"MaxTargets":1}]}],
+     "TargetAbnormalities":[{"DelayMs":100,"AbnormalityId":10151032}]},
+    {"TemplateId":10109,"SkillId":130130,"SparesEnemies":true,"StageDurationsMs":[1156]},
+    {"TemplateId":10109,"SkillId":130140,"SparesEnemies":true,"StageDurationsMs":[1156],
+     "CatchBack":true,"AttackRange":1000.0}]"#;
+const REVERSAL_BUFFS: &str = r#"[{"Id":10151031,"DurationMs":9500,"IsBuff":true,"Kind":1503},
+    {"Id":10151035,"DurationMs":9500,"IsBuff":true,"Kind":1525},
+    {"Id":10151032,"DurationMs":10000,"Kind":25000},
+    {"Id":10151033,"DurationMs":2500,"Kind":25001,
+     "TooltipValues":[{"EffectType":211,"Value":5.0}]}]"#;
+
+/// Where the packets put `who` when it switches places.
+fn switched(frames: &[Vec<u8>], who: u64) -> Option<f32> {
+    let swaps = all::<S_POSITION_SWAP>(frames);
+    assert!(swaps.is_empty() || swaps.len() == 2, "{swaps:?}");
+    let own = swaps.iter().find(|swap| swap.GameId == who);
+    own.map(|swap| swap.X - AT[0])
+}
+
+#[tokio::test]
+async fn soul_reversal_switches_places_or_catches_a_large_one_from_behind() {
+    let monsters = [(SMALL, 300.0, 0.0)];
+    let (world, mut client, found) = around(8, &monsters, REVERSAL_SKILLS, REVERSAL_BUFFS, 1).await;
+    let first = cast(&mut client, REVERSAL, 400).await;
+    assert_eq!(afflicted(&first, CABLE), found);
+    assert_eq!(switched(&first, found[0]), None);
+    let second = cast(&mut client, REVERSAL, 1_400).await;
+    let monster = switched(&second, found[0]).unwrap();
+    let own = switched(&second, player_game_id(1)).unwrap();
+    // The monster had come nearer meanwhile.
+    assert!(monster.abs() < 1.0 && own > 100.0, "{monster} {own}");
+    assert_eq!(afflicted(&second, ENTRAPPED), found);
+    assert!(
+        all::<S_ABNORMALITY_END>(&second)
+            .iter()
+            .any(|it| it.Id == CABLE)
+    );
+    assert!((all::<S_ACTION_END>(&second)[0].X - AT[0] - own).abs() < 1.0);
+    drop(client);
+    world.end().await;
+
+    let monsters = [(LARGE, 300.0, 0.0)];
+    let (world, mut client, found) = around(8, &monsters, REVERSAL_SKILLS, REVERSAL_BUFFS, 1).await;
+    cast(&mut client, REVERSAL, 400).await;
+    let second = cast(&mut client, REVERSAL, 1_400).await;
+    assert_eq!(switched(&second, found[0]), None);
+    let caught = &all::<S_INSTANT_MOVE>(&second)[0];
+    // It looks at the Reaper, so behind it is farther away.
+    assert_eq!(caught.GameId, player_game_id(1));
+    assert!(caught.X - AT[0] > 150.0, "{}", caught.X - AT[0]);
+    assert!(afflicted(&second, ENTRAPPED).is_empty());
+    drop(client);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn soul_reversal_switches_places_with_a_duelist() {
+    let world = Setup::new()
+        .level(65)
+        .sql("UPDATE characters SET class=8 WHERE id=1; UPDATE characters SET x=16460 WHERE id=2")
+        .file("player_skills.json", REVERSAL_SKILLS)
+        .file("abnormalities.json", REVERSAL_BUFFS)
+        .host(2)
+        .await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    duels::begin(&mut alice, &mut boris).await;
+    cast(&mut alice, REVERSAL, 400).await;
+    cast(&mut alice, REVERSAL, 400).await;
+    let seen = frames_within(&mut boris, Duration::from_millis(100)).await;
+    let (own, other) = (player_game_id(2), player_game_id(1));
+    assert!(switched(&seen, own).unwrap().abs() < 1.0);
+    assert!((switched(&seen, other).unwrap() - 200.0).abs() < 1.0);
+    assert_eq!(afflicted(&seen, ENTRAPPED), [own]);
+    drop((alice, boris));
+    world.end().await;
+}

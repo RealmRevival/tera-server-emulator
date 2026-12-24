@@ -104,6 +104,7 @@ impl CombatState {
         self.flying.clear();
         self.pending_costs.clear();
         self.pending_hooks.clear();
+        self.swap_mark = None;
         self.pending_self_buffs.clear();
         self.reading = None;
         self.locked_targets.clear();

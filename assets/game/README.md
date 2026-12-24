@@ -77,6 +77,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/aggro_resets.tsv` | Skills that let every monster up to `level_limit` forget their caster, `delays_ms` after their start. GF does not ship it |
 | `combat/skills/dispels.tsv` | Skills that take buffs off whom they strike, and up to which level. GF does not ship it |
 | `combat/skills/hooks.tsv` | Skills whose strike catches on a hook: when they pull, and whether the caster flies instead. GF does not ship it |
+| `combat/skills/place_swaps.tsv` | The abnormalities and skills with which a class switches places with its target. GF does not ship how they belong together |
 | `combat/skills/overcharges.tsv` | What each step of overcharging adds to the shot, as a share, for a range of skills. GF does not ship it |
 | `combat/skills/party_summons.tsv` | Skills that offer the party a teleport to their caster, and when |
 | `combat/skills/runemark_returns.tsv` | Skills that take runemarks back: with which of their abnormalities the marks come, and which one only comes with all seven |

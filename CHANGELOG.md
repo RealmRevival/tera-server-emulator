@@ -167,6 +167,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Valkyries take half the damage from falls.
 - Bosses in 21 dungeons start events they had left out, such as the eggs in 9055 and the rings of Manglemore, and switches, crystals and dice in dungeons do something.
 - Leash and Master's Leash of the Lancer pull their target, Divine Intervention of the Priest fetches an ally, and Cable Step of the Reaper takes you to yours. Chained Leash pulls players too.
+- The second use of Soul Reversal lets the Reaper switch places with the target of the cable, or appear behind a boss or a large monster.
 
 ## [0.6.0-alpha] - 2026-12-23
 

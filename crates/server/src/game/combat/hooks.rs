@@ -62,6 +62,11 @@ pub(super) fn tick(
         let Some(active) = active.filter(|it| it.action_id == pending.action_id) else {
             continue;
         };
+        if pending.hook.kind == HookKind::Swap {
+            follow(visit, pending.due_at);
+            frames.extend(place_swap::swap(catalog, npcs, visit)?);
+            continue;
+        }
         let mut caught: Vec<_> = match pending.hook.kind {
             HookKind::Fetch => visit.combat.fired_locks.targets.iter().copied().collect(),
             _ => active.hit_targets.iter().map(|&(_, id)| id).collect(),

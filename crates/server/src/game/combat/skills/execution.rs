@@ -1125,7 +1125,13 @@ pub(in crate::game::combat) async fn play_skill(
         .as_ref()
         .filter(|skill| skill.catch_back)
         .and_then(|skill| {
-            movement::plan_catch_back(&npcs, visit, skill, (xyz, heading), cast.target)
+            // Soul Reversal appears behind whom its cable holds.
+            let marked = visit.combat.swap_mark.filter(|_| {
+                tera_assets::place_swap(template_id)
+                    .is_some_and(|swap| swap.behind.contains(&player_skill_id))
+            });
+            let target = marked.map_or(cast.target, |mark| mark.target);
+            movement::plan_catch_back(&npcs, visit, skill, (xyz, heading), target)
         })
     {
         (xyz, heading, dest) = (spot, facing, spot);

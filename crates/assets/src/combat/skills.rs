@@ -443,6 +443,43 @@ pub fn capture(template_id: u32, skill_id: u32) -> Option<Capture> {
         .copied()
 }
 
+/// A skill whose caster switches places with whom its cable holds.
+#[derive(Debug)]
+pub struct PlaceSwap {
+    /// The abnormality of the cable, and its end.
+    pub cable: u32,
+    pub gone: super::Removal,
+    /// What lets the caster switch places, or appear behind one that does not give way.
+    pub ready: u32,
+    pub ready_behind: u32,
+    /// What the target gets when it has moved.
+    pub stun: u32,
+    /// The skills that appear behind the target.
+    pub behind: Vec<u32>,
+}
+
+/// The [`PlaceSwap`] of the class of `template_id` (`combat/skills/place_swaps.tsv`).
+pub fn place_swap(template_id: u32) -> Option<&'static PlaceSwap> {
+    static TABLE: OnceLock<HashMap<i32, PlaceSwap>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::SKILL_PLACE_SWAPS)
+            .map(|row| {
+                let cable = row.get(1);
+                let swap = PlaceSwap {
+                    cable,
+                    gone: super::Removal::Whole(cable),
+                    ready: row.get(2),
+                    ready_behind: row.get(3),
+                    stun: row.get(4),
+                    behind: ids(&row, 5).collect(),
+                };
+                (row.get(0), swap)
+            })
+            .collect()
+    });
+    table.get(&key_of(template_id, 0).0)
+}
+
 /// What a skill does with whom its strike has caught on a hook.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hook {
@@ -461,6 +498,8 @@ pub enum HookKind {
     Fetch,
     /// The caster flies to its target.
     Fly,
+    /// The caster switches places with whom it has marked ([`place_swap`]).
+    Swap,
 }
 
 /// The hook of `skill_id` (`combat/skills/hooks.tsv`).
@@ -477,6 +516,7 @@ pub fn skill_hook(template_id: u32, skill_id: u32) -> Option<Hook> {
                         "drag" => HookKind::Drag,
                         "fetch" => HookKind::Fetch,
                         "fly" => HookKind::Fly,
+                        "swap" => HookKind::Swap,
                         other => panic!("hooks.tsv: {other}"),
                     },
                     ahead: row.get(3),

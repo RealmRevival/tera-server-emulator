@@ -404,6 +404,23 @@ impl NpcRegistry {
             .then(|| npc.template.size != NpcSize::Large && !npc.template.obstacle)
     }
 
+    /// Whether somebody can switch places with the NPC. `None` when there is none.
+    pub fn gives_way(&self, space: WorldSpace, npc_id: u64) -> Option<bool> {
+        let boss = self.npcs.get(&npc_id)?.template.is_boss;
+        Some(self.can_be_dragged(space, npc_id)? && !boss)
+    }
+
+    /// Puts the living NPC at `place`; returns where it looks.
+    pub fn place_at(&mut self, space: WorldSpace, npc_id: u64, place: [f32; 3]) -> Option<i16> {
+        let npc = self.npcs.get_mut(&npc_id)?;
+        if npc.space != space || !npc.alive {
+            return None;
+        }
+        npc.moving_speed = None;
+        npc.xyz = place;
+        Some(npc.heading)
+    }
+
     /// Drags the NPC `to` a place, if it is stunned or in a reaction and nothing is in the way;
     /// otherwise it stays. `None` when it is gone.
     pub fn drag(&mut self, space: WorldSpace, npc_id: u64, to: [f32; 3]) -> Option<Dragged> {
