@@ -4,7 +4,7 @@ use tera_protocol::sysmsg;
 
 use super::*;
 
-const TRADE: i32 = 3;
+pub(super) const TRADE: i32 = 3;
 const HERBS: u32 = 777;
 const KEEPSAKE: u32 = 888;
 const SWORD: u32 = 10001;

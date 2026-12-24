@@ -822,3 +822,69 @@ async fn the_free_store_gives_the_vouchers_and_they_work() {
     drop(alice);
     world.end().await;
 }
+
+/// Uses the voucher again and confirms a name in the window that is open already.
+async fn refused(client: &mut TestClient, message: &str) {
+    for frames in [
+        ask(client, rename("Selene")).await,
+        ask(client, voucher(NAME)).await,
+    ] {
+        assert!(says(&frames, message), "{message}");
+        assert!(!renamed(&frames));
+    }
+}
+
+#[tokio::test]
+async fn nobody_takes_a_new_name_during_a_trade() {
+    let world = setup().host(2).await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    ask(&mut alice, voucher(NAME)).await;
+    alice.send(trades::ask("Boris")).await;
+    let id = boris.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    let kind = trades::TRADE;
+    refused(&mut alice, "SMT_CANNOT_USE_ITEM_WHILE_CONTRACT").await;
+    boris.send(C_ACCEPT_CONTRACT { Type: kind, Id: id }).await;
+    alice.receive_next::<S_TRADE_BOX>().await;
+    refused(&mut alice, "SMT_CANNOT_USE_ITEM_WHILE_CONTRACT").await;
+    ask(&mut boris, C_CANCEL_CONTRACT { Type: kind, Id: id }).await;
+    alice.receive_next::<S_CANCEL_CONTRACT>().await;
+    take_name(&mut alice, "Selene").await;
+    drop((alice, boris));
+    world.end().await;
+}
+
+/// The board of the match shows the names of both teams.
+#[tokio::test]
+async fn nobody_takes_a_new_name_in_a_battleground() {
+    let world = battlegrounds::setup()
+        .file(
+            "item_metadata.json",
+            r#"{"equipment":{},"categories":{"16":"service"},"cooldowns":{},"looks":{"vouchers":{"16":"Name"}}}"#,
+        )
+        .bag(1, &[(100, NAME, 0, 1)])
+        .host(2)
+        .await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    let opened = |frames: &[Vec<u8>]| all::<S_OPEN_CHANGE_CHARACTER_NAME_POPUP>(frames).len();
+    assert_eq!(opened(&ask(&mut alice, voucher(NAME)).await), 1);
+    // The match has opened, and Alice has not gone there yet.
+    battlegrounds::wait_together(&mut alice, &mut boris).await;
+    alice.receive_next::<S_BATTLE_FIELD_ENTRANCE_INFO>().await;
+    refused(&mut alice, "SMT_CHANGENAME_IMPOSSIBLE_2").await;
+    alice.send(C_ENTER_BATTLE_FIELD {}).await;
+    battlegrounds::travels(&mut alice).await;
+    battlegrounds::enter(&mut boris, battlegrounds::ALONE).await;
+    alice.frames_so_far().await;
+    // The way there has closed the window, and no other one opens.
+    let frames = ask(&mut alice, voucher(NAME)).await;
+    assert!(says(&frames, "SMT_CHANGENAME_IMPOSSIBLE_2"));
+    assert_eq!(opened(&frames), 0);
+    assert!(!renamed(&ask(&mut alice, rename("Selene")).await));
+    alice.send(C_LEAVE_PARTY {}).await;
+    battlegrounds::travels(&mut alice).await;
+    alice.frames_so_far().await;
+    assert_eq!(opened(&ask(&mut alice, voucher(NAME)).await), 1);
+    take_name(&mut alice, "Selene").await;
+    drop((alice, boris));
+    world.end().await;
+}
