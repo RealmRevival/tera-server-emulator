@@ -66,6 +66,7 @@ tables! {
     NPC_PROJECTILES => "combat/npc/projectiles.tsv",
     NPC_REACTION_GUARDS => "combat/npc/reaction_guards.tsv",
     NPC_REACTION_STATS => "combat/npc/reaction_stats.tsv",
+    NPC_DEATH_SKILLS => "combat/npc/death_skills.tsv",
     NPC_REPEATED_SKILLS => "combat/npc/repeated_skills.tsv",
     NPC_REPEAT_RESISTANCE => "combat/npc/repeat_resistance.tsv",
     NPC_REPEAT_RESISTANCE_STEPS => "combat/npc/repeat_resistance_steps.tsv",

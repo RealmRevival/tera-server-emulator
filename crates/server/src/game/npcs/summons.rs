@@ -2,7 +2,8 @@
 //! AI `dynamicSpawn` works and the calls of skills: party members an NPC summons around itself or
 //! its target, after each member's delay. Summons never respawn and hate whom their summoner hates. They join its
 //! party, which has room for 64, and leave when their data says so: with the death of their
-//! summoner, with the end of its fight or with that of their own.
+//! summoner, with the end of its fight or with that of their own. A skill can also bring the NPCs
+//! of an event territory, who take no places in the party.
 
 use super::*;
 use crate::online::WorkEvent;
@@ -21,6 +22,8 @@ pub(super) struct Summoner {
     pub(super) leaves_on_reset: bool,
     /// `despawnByOwnerCombatReset`: leaves as soon as its summoner does not fight.
     pub(super) leaves_on_owner_reset: bool,
+    /// It came with a territory and is no member of the party.
+    pub(super) with_territory: bool,
     /// Whether it has fought yet.
     pub(super) fought: bool,
     /// When it came.
@@ -98,21 +101,26 @@ fn called(member: &NpcAiSpawnMember) -> CalledMember {
 }
 
 impl SpawnedNpc {
+    /// Whether it is a companion that joined the party of its summoner.
+    pub(super) fn is_companion(&self) -> bool {
+        self.summoner.is_some_and(|by| !by.with_territory)
+    }
+
     /// Whether somebody called it only a moment ago.
     pub(super) fn has_just_come(&self, now: Instant) -> bool {
         let came_at = self.summoner.and_then(|by| by.came_at);
         came_at.is_some_and(|at| now < at + ARRIVAL)
     }
 
-    /// Whether it lives and stands there by the data, called by nobody.
+    /// Whether it lives and has a place of its own in the data.
     pub(super) fn is_authored(&self) -> bool {
-        self.alive && self.summoner.is_none()
+        self.alive && !self.is_companion()
     }
 
     /// The party that goes home with it. A companion that finds no way or strays too far goes
     /// alone (an emulator choice).
     pub(super) fn own_party(&self) -> Option<super::events::PartyKey> {
-        self.event_party.filter(|_| self.summoner.is_none())
+        self.event_party.filter(|_| !self.is_companion())
     }
 
     /// Joins the fight of its summoner, who hates `hated`: all of them as much, or, if it comes
@@ -172,6 +180,38 @@ impl NpcRegistry {
         {
             npc.combat_ai.summons_called();
         }
+        for &territory in &call.territories {
+            self.bring_territory(online, caller, territory, now);
+        }
+    }
+
+    /// Fills the territory `id` for `caller`. Who comes hates the target of the caller as much as
+    /// the caller does, and leaves with the end of its own fight.
+    fn bring_territory(&mut self, online: &Online, caller: u64, id: u32, now: Instant) {
+        let (Some(npc), Some(catalog)) = (self.npcs.get(&caller), self.catalog.clone()) else {
+            return;
+        };
+        let (space, target, hated) = (npc.space, npc.aggro_target, npc.threat.clone());
+        let there: HashSet<u64> = self.npcs.within(space).map(|npc| npc.game_id).collect();
+        self.spawn_territory(online, &catalog, space, id);
+        for npc in self.npcs.within_mut(space) {
+            if there.contains(&npc.game_id) {
+                continue;
+            }
+            npc.summoner = Some(Summoner {
+                id: caller,
+                // It stands in no party of its caller's.
+                first: npc.game_id,
+                leaves_on_reset: true,
+                with_territory: true,
+                came_at: Some(now),
+                ..Default::default()
+            });
+            if let Some(target) = target {
+                npc.share_hatred(&hated, Some(target), true);
+                npc.set_state(online, NpcStatus::Combat, game_id(target));
+            }
+        }
     }
 
     /// Queues `members` that `summoner` calls. Returns whether its party has room for them.
@@ -223,8 +263,11 @@ impl NpcRegistry {
             None => by == first,
         };
         let here = self.npcs.within(npc.space);
-        let companions =
-            here.filter(|it| it.alive && it.summoner.is_some_and(|by| same(it.game_id, by.first)));
+        let companions = here.filter(|it| {
+            it.alive
+                && it.is_companion()
+                && it.summoner.is_some_and(|by| same(it.game_id, by.first))
+        });
         let on_their_way = self.summons.iter().filter(|it| same(it.summoner, it.first));
         let first = self.npcs.get(&first).unwrap_or(npc);
         let authored = first.template.behavior.party.as_ref();
@@ -273,6 +316,7 @@ impl NpcRegistry {
                         leaves_with_owner: summon.member.leaves_with_caller,
                         leaves_on_reset: !summon.member.stays,
                         leaves_on_owner_reset: summon.member.leaves_with_fight,
+                        with_territory: false,
                         fought: false,
                         came_at: Some(now),
                     });
@@ -311,10 +355,16 @@ impl NpcRegistry {
             })
             .map(|npc| npc.game_id)
             .collect();
-        // Whoever leaves clears its territory like one that dies: nobody else would.
+        // Whoever leaves clears its territory like one that dies: nobody else would. Those of a
+        // territory that a living caller can bring again are not beaten by that.
+        let returns = |npc: &SpawnedNpc| {
+            let caller = npc.summoner.and_then(|by| self.npcs.get(&by.id));
+            !npc.is_companion() && caller.is_some_and(|caller| caller.alive)
+        };
         let held: HashSet<_> = orphans
             .iter()
             .filter_map(|id| self.npcs.get(id))
+            .filter(|npc| !returns(npc))
             .filter_map(|npc| Some((npc.space, npc.event_territory?)))
             .filter(|&(space, territory)| self.is_held(space, territory))
             .collect();

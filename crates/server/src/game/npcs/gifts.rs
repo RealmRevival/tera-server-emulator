@@ -208,7 +208,10 @@ impl NpcRegistry {
         now: Instant,
         catalog: &RuntimeCatalog,
     ) {
-        let Some(npc) = self.npcs.get(&caster).filter(|npc| npc.alive) else {
+        let Some(npc) = self.npcs.get(&caster) else {
+            return;
+        };
+        if !npc.alive && npc.last_act.is_none() {
             return;
         };
         let space = npc.space;

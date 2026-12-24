@@ -845,7 +845,7 @@ impl SpawnedNpc {
 
 impl ImpactDeadline {
     pub(super) fn matches(self, npc: &SpawnedNpc) -> bool {
-        npc.alive
+        (npc.alive || npc.last_act.is_some())
             && npc.active_attack.as_ref().is_some_and(|attack| {
                 attack.action_id == self.action_id && attack.next_due() == Some(self.at)
             })

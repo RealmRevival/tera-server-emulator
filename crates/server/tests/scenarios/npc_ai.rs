@@ -1529,3 +1529,83 @@ async fn monsters_of_a_pack_do_not_stand_in_each_other() {
     drop(client);
     server.await.unwrap();
 }
+
+/// A Barrel (760:1010) bursts when it breaks: it casts 1101 and is gone when that is over.
+#[tokio::test]
+async fn an_object_casts_its_last_skill_before_it_is_gone() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write(
+        "gameplay.json",
+        r#"{"Npcs":[{"Npc": {"HuntingZoneId": 760, "TemplateId": 1010}, "Name": "Barrel",
+            "Level": 5, "MaxHp": 1, "Behavior": {"AttackDamage": 0},
+            "Spawns": [{"ZoneId": 5, "X": 16330.0, "Y": 1253.0, "Z": -4410.0}]}]}"#,
+    );
+    write(
+        "npc_skills.json",
+        r#"[{"HuntingZoneId": 760, "TemplateId": 1010, "Skills": [{"SkillId": 1101,
+            "DurationMs": 700, "AttackRange": 100.0, "MotionOnly": true, "Impacts": [
+                {"DelayMs": 10, "TargetingId": -1, "Areas": [{"Radius": 100.0, "Angle": 360.0,
+                    "HpChange": {"Points": -7.0}}]}]}]}]"#,
+    );
+    write(
+        "player_skills.json",
+        r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":150,"AttackAngle":90}]"#,
+    );
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    let rules_path = temp.path().join("gameplay.json");
+    catalog.load_gameplay_rules(&rules_path).unwrap();
+    let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let barrel = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    client
+        .send(C_START_SKILL {
+            SkillId: (1u64 << 28) | 10100,
+            X: 16_260.0,
+            Y: 1_253.0,
+            Z: -4_410.0,
+            ..Default::default()
+        })
+        .await;
+    let mut seen = Vec::new();
+    loop {
+        let packet = client.read().await;
+        match field_u16(&packet, 2).unwrap() {
+            opcode::S_ACTION_STAGE => {
+                let stage = S_ACTION_STAGE::decode(&packet).unwrap();
+                if stage.GameId == barrel {
+                    seen.push("casts");
+                }
+            }
+            opcode::S_EACH_SKILL_RESULT => {
+                let hit = S_EACH_SKILL_RESULT::decode(&packet).unwrap();
+                if hit.Source == barrel {
+                    assert_eq!((hit.Target, hit.Value), (player_game_id(1), 7));
+                    seen.push("strikes");
+                }
+            }
+            opcode::S_ACTION_END => {
+                if S_ACTION_END::decode(&packet).unwrap().GameId == barrel {
+                    seen.push("ends");
+                }
+            }
+            opcode::S_NPC_STATUS => {
+                let status = S_NPC_STATUS::decode(&packet).unwrap();
+                if status.GameId == barrel {
+                    assert_eq!(status.Status, 4, "it says nothing but that it is dead");
+                    seen.push("is dead");
+                }
+            }
+            opcode::S_DESPAWN_NPC => {
+                let gone = S_DESPAWN_NPC::decode(&packet).unwrap();
+                assert_eq!((gone.GameId, gone.Type), (barrel, 5));
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(seen, ["casts", "strikes", "ends", "is dead"]);
+    drop(client);
+    server.await.unwrap();
+}

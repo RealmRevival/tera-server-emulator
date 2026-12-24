@@ -277,6 +277,10 @@ pub struct SpawnedNpc {
     suicides: Vec<u32>,
     /// The skill a device repeats while players are near, and the time between two starts.
     repeated_skill: Option<(u32, Duration)>,
+    /// The skill it casts when it dies.
+    death_skill: Option<u32>,
+    /// What it still does although it is dead.
+    last_act: Option<LastAct>,
     /// What its skills left to do for others this tick.
     aftermath: Vec<gifts::Aftermath>,
     /// Frames of abnormalities that ended in between, for the next that begins or the next tick.
@@ -609,6 +613,8 @@ pub struct DamageResult {
     /// The hit counts, though a shield or an immunity may have kept the HP whole.
     pub landed: bool,
     pub killed: bool,
+    /// It is dead, but its body stays until its last skill is over.
+    pub lingers: bool,
     pub newly_aggroed: bool,
     pub aggro_target_game_id: u64,
     pub enraged: bool,
@@ -616,6 +622,13 @@ pub struct DamageResult {
     pub cancelled_attack: Option<CancelledNpcAttack>,
     /// Who took HP from the NPC, once it is dead.
     pub hitters: HashSet<i32>,
+}
+
+/// The skill of an object that dies: it is gone when the skill is over.
+#[derive(Clone, Copy, PartialEq)]
+enum LastAct {
+    Due(u32),
+    Runs,
 }
 
 #[derive(Clone)]

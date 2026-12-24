@@ -11,6 +11,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Frost Flower gear can be enchanted up to +12. Bosses in six dungeons from level 65 on drop the materials, along with skill scrolls and accessory chests, and Golran in Highwatch sells the lotus.
 - The Hall of the Argon Queen can be entered, and its boss drops crates with legendary gear.
 - Mythical Frost Flower gear can be crafted; its pollen is what the last three steps of enchanting take.
+- Bosses bring helpers and objects to set places of their dungeon with their skills, among them Koleogg with the coloured stones and the mages before Gorgoth.
+- Objects in dungeons do something when they break: barrels burst, and crystals and buff stones give their effect to whoever is near. About 240 more of them stand in 18 dungeons.
 
 ### Fixed
 - Trainers open the window for learning skills.

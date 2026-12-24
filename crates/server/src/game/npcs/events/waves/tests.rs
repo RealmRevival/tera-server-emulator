@@ -978,6 +978,70 @@ fn a_space_opens_with_its_placed_territories_and_initialize_groups() {
     assert!(scene.flag("dead"));
 }
 
+/// A skill fills a territory: who comes joins the fight, takes no place in the party of the caller
+/// and leaves with the end of its own fight.
+#[test]
+fn a_skill_brings_a_territory() {
+    let mut scene = Scene::new(
+        &[event(r#"{"eliminate": 2}"#, &flag("beaten"))],
+        &[
+            territory(1, "", &[npc(5000, 0, "")]),
+            territory(2, "", &[npc(6000, 100, ""), npc(6000, 200, "")]),
+        ],
+    );
+    scene.spawn(1);
+    let boss = scene.living(1)[0];
+    let fighter = scene.registry.npcs.get_mut(&boss).unwrap();
+    fighter.threat.insert(1, 300.0);
+    fighter.aggro_target = Some(1);
+    fighter.state = NpcStatus::Combat;
+    let call = tera_assets::SkillCall {
+        at_ms: 0,
+        members: Vec::new(),
+        territories: vec![2],
+    };
+    let answer = |scene: &mut Scene| {
+        let online = scene.players.lock();
+        let now = scene.now;
+        scene.registry.answer_call(&online, boss, &call, 1, now);
+    };
+    answer(&mut scene);
+    let come = scene.living(2);
+    assert_eq!(come.len(), 2);
+    for id in &come {
+        let npc = &scene.registry.npcs[id];
+        assert!(npc.aggro_target == Some(1) && npc.state == NpcStatus::Combat);
+        assert!(!npc.is_companion() && npc.threat[&1] >= 300.0);
+    }
+    // It is full, so nobody comes twice.
+    answer(&mut scene);
+    assert_eq!(scene.living(2), come);
+    let end = |scene: &mut Scene| {
+        let now = scene.now;
+        let mut online = scene.players.lock();
+        scene.registry.update_summons(&mut online, now);
+    };
+    end(&mut scene);
+    scene.registry.npcs.get_mut(&come[0]).unwrap().state = NpcStatus::Peace;
+    end(&mut scene);
+    assert_eq!(scene.living(2), come[1..]);
+    // The caller can bring them again, so they are not beaten; without it they are.
+    for caller_falls in [false, true] {
+        answer(&mut scene);
+        end(&mut scene);
+        if caller_falls {
+            scene.kill(boss);
+        }
+        for id in scene.living(2) {
+            scene.registry.npcs.get_mut(&id).unwrap().state = NpcStatus::Peace;
+        }
+        end(&mut scene);
+        assert!(scene.living(2).is_empty());
+        scene.pass(10);
+        assert_eq!(scene.flag("beaten"), caller_falls);
+    }
+}
+
 /// A door or a barrel stays where it is and strikes nobody, and its end still counts.
 #[test]
 fn a_thing_takes_hits_without_moving_and_its_end_counts() {
@@ -1215,6 +1279,27 @@ fn an_event_switches_the_ai_of_a_monster_and_back() {
     }
 }
 
+/// A device repeats its skill and fights nobody, so nothing else would end its fight.
+#[test]
+fn a_called_device_leaves_once_nobody_is_near() {
+    let mut scene = Scene::new(&[], &[territory(1, "", &[npc(5000, 0, "")])]);
+    scene.spawn(1);
+    let boss = scene.living(1)[0];
+    let device = companion(&mut scene, boss, false);
+    let npc = scene.registry.npcs.get_mut(&device).unwrap();
+    npc.repeated_skill = Some((1101, std::time::Duration::from_millis(500)));
+    let usage = crate::fallbacks::Usage::default();
+    for (alive, stays) in [(true, true), (false, false)] {
+        let hero = |online: &mut crate::online::Online| {
+            let hero = online.players.get_mut(&1).unwrap();
+            hero.hp = i32::from(alive).into();
+        };
+        hero(&mut scene.players.lock());
+        scene.registry.tick(&scene.players, &usage, None);
+        assert_eq!(scene.registry.npcs.contains_key(&device), stays);
+    }
+}
+
 /// `boss` has called somebody who fights beside it, in its party.
 fn companion(scene: &mut Scene, boss: u64, leaves_with_owner: bool) -> u64 {
     let id = scene.summon(boss, leaves_with_owner);
@@ -1315,4 +1400,64 @@ fn a_companion_past_its_leash_goes_alone() {
     npc.xyz[0] = 90_000.0;
     assert_eq!(homebound(&mut scene, &ids), [false; 3]);
     assert!(!scene.registry.npcs.contains_key(&cub), "its fight is over");
+}
+
+/// An object that breaks still casts its last skill. Its wave is beaten at once, and it comes back
+/// after its time like any other.
+#[test]
+fn a_dead_object_casts_its_last_skill() {
+    let back = r#", "respawn": {"afterMs": 3000}"#;
+    let mut scene = Scene::new(
+        &[event(r#"{"eliminate": 1}"#, &flag("beaten"))],
+        &[territory(1, "", &[npc(5000, 100, back)])],
+    );
+    scene.spawn(1);
+    let barrel = scene.living(1)[0];
+    let object = scene.registry.npcs.get_mut(&barrel).unwrap();
+    let skill = object
+        .attack_skills
+        .first()
+        .expect("it has a skill")
+        .skill_id;
+    object.death_skill = Some(skill);
+    scene.kill(barrel);
+    scene.pass(10);
+    assert!(scene.flag("beaten") && scene.living(1).is_empty());
+    let usage = crate::fallbacks::Usage::default();
+    scene.registry.tick(&scene.players, &usage, None);
+    let attack = scene.registry.npcs[&barrel].active_attack.as_ref();
+    let raw = attack.expect("it casts").skill_id & 0xFFFF;
+    assert_eq!(raw, u64::from(skill));
+    let object = scene.registry.npcs.get_mut(&barrel).unwrap();
+    let attack = object.active_attack.as_mut().unwrap();
+    attack.impacts.clear();
+    attack.ends_at = tokio::time::Instant::now();
+    scene.registry.tick(&scene.players, &usage, None);
+    assert!(!scene.registry.npcs.contains_key(&barrel), "it is gone");
+    scene.pass(60_000);
+    assert_eq!(scene.living(1).len(), 1);
+}
+
+/// A territory that is filled again leaves an object its last skill, and the new one stands there
+/// beside it.
+#[test]
+fn a_dying_object_keeps_its_last_skill_when_its_territory_is_filled_again() {
+    let mut scene = Scene::new(&[], &[territory(1, "", &[npc(5000, 100, "")])]);
+    scene.spawn(1);
+    let barrel = scene.living(1)[0];
+    let object = scene.registry.npcs.get_mut(&barrel).unwrap();
+    object.death_skill = Some(object.attack_skills[0].skill_id);
+    scene.kill(barrel);
+    scene.spawn(1);
+    let there = scene.living(1);
+    assert!(there.len() == 1 && there[0] != barrel);
+    let usage = crate::fallbacks::Usage::default();
+    scene.registry.tick(&scene.players, &usage, None);
+    let object = scene.registry.npcs.get_mut(&barrel).unwrap();
+    let attack = object.active_attack.as_mut().expect("it casts");
+    attack.impacts.clear();
+    attack.ends_at = tokio::time::Instant::now();
+    scene.registry.tick(&scene.players, &usage, None);
+    assert!(!scene.registry.npcs.contains_key(&barrel));
+    assert_eq!(scene.living(1), there);
 }

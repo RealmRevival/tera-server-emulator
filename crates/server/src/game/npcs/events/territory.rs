@@ -76,6 +76,8 @@ impl NpcRegistry {
                             }
                         }
                 })
+                // One that still casts its last skill goes by itself; another takes its place.
+                .filter(|npc| npc.last_act.is_none())
                 .map(|npc| (npc.game_id, npc.alive))
                 .collect();
             let mut missing = usize::from(row.count);
@@ -138,7 +140,7 @@ impl NpcRegistry {
         // If only summons are left, the wave itself is dead.
         let called_off = removed.iter().any(|id| {
             let npc = &self.npcs[id];
-            npc.alive && npc.summoner.is_none()
+            npc.alive && !npc.is_companion()
         });
         if called_off {
             let removals = &mut self.events.removals;

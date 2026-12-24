@@ -141,10 +141,46 @@ impl NpcRegistry {
             ..
         } = self;
         let mut finished = Vec::new();
+        let mut gone = Vec::new();
         let mut resets = Vec::new();
         let mut homebound = HashSet::new();
         let mut shares = Vec::new();
         for npc in npcs.awake_mut() {
+            if let Some(act) = npc.last_act {
+                let runs = if act == LastAct::Runs {
+                    npc.advance_attack(
+                        &mut online,
+                        now,
+                        impact_deadlines.is_some(),
+                        next_hit_id,
+                        (&npc_index, npc_hits, recoils, launched),
+                        (catalog.as_deref(), timing),
+                    )
+                } else {
+                    // Its target is whoever struck it last, wherever that one is by now.
+                    let target = npc.last_player_attacker.unwrap_or_default();
+                    let player = online.players.get(&target);
+                    let xyz = player
+                        .filter(|player| npc.space.contains_player(player))
+                        .map_or(npc.xyz, |player| [player.x, player.y, player.z]);
+                    npc.start_attack(
+                        (&online, &npc_index, catalog.as_deref()),
+                        now,
+                        (target, None, xyz),
+                        (dist_sq_2d(xyz, npc.xyz).sqrt(), 0.0),
+                        (next_action_id, impact_deadlines),
+                        fallback_usage,
+                    );
+                    npc.last_act = Some(LastAct::Runs);
+                    true
+                };
+                if !runs || npc.active_attack.is_none() {
+                    npc.last_act = None;
+                    npc.leave_body(&online);
+                    gone.push(npc.game_id);
+                }
+                continue;
+            }
             if !npc.alive {
                 let _respawn = emu_telemetry::scope!("npc.tick.npcs.respawn");
                 if npc.respawn_at.is_some_and(|at| now >= at) {
@@ -260,6 +296,16 @@ impl NpcRegistry {
                     (catalog.as_deref(), timing),
                 );
                 let near = by_space.get(&npc.space).into_iter().flatten();
+                // Somebody called it into a fight, which is over once nobody alive is near.
+                let fights = |id: &i32| online.players.get(id).is_some_and(Player::targetable);
+                if !playing
+                    && npc.state == NpcStatus::Combat
+                    && !near
+                        .clone()
+                        .any(|&(id, xyz)| fights(&id) && !npc.out_of_view(xyz))
+                {
+                    npc.leave_combat(&online);
+                }
                 let nearest = near
                     .filter(|&&(_, xyz)| !npc.out_of_view(xyz))
                     .map(|&(id, xyz)| (id, xyz, dist_sq_2d(xyz, npc.xyz)))
@@ -466,6 +512,9 @@ impl NpcRegistry {
         self.settle_aftermath(&online, &npc_index, now);
         for id in finished {
             self.kill_npc(&online, id, None, now);
+        }
+        for id in gone {
+            self.forget_if_scripted(id);
         }
         for (space, group) in groups {
             self.queue_group(space, group);

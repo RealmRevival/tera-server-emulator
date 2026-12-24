@@ -857,10 +857,13 @@ pub(super) async fn resolve_skill_hits(
         .encode()?;
         visit.broadcast_npc_viewers(outcome.npc_id, &hit_pkt);
         visit.broadcast_npc_viewers(outcome.npc_id, &hp_pkt);
-        visit.broadcast_npc_viewers(outcome.npc_id, &status_pkt);
         frames.push(hit_pkt);
         frames.push(hp_pkt);
-        frames.push(status_pkt);
+        // An object that still casts its last skill is dead for the client when that is over.
+        if !outcome.lingers {
+            visit.broadcast_npc_viewers(outcome.npc_id, &status_pkt);
+            frames.push(status_pkt);
+        }
         frames.push(show_hp_pkt);
         visit.combat.target_bars.show(outcome.npc_id);
         if struck {
@@ -975,17 +978,19 @@ pub(super) async fn resolve_skill_hits(
                 visit.broadcast_npc_viewers(outcome.npc_id, &cancel_action);
                 frames.push(cancel_action);
             }
-            let despawn = S_DESPAWN_NPC {
-                GameId: outcome.npc_id,
-                X: outcome.xyz[0],
-                Y: outcome.xyz[1],
-                Z: outcome.xyz[2],
-                Type: 5,
-                ..Default::default()
+            if !outcome.lingers {
+                let despawn = S_DESPAWN_NPC {
+                    GameId: outcome.npc_id,
+                    X: outcome.xyz[0],
+                    Y: outcome.xyz[1],
+                    Z: outcome.xyz[2],
+                    Type: 5,
+                    ..Default::default()
+                }
+                .encode()?;
+                visit.broadcast_npc_viewers(outcome.npc_id, &despawn);
+                frames.push(despawn);
             }
-            .encode()?;
-            visit.broadcast_npc_viewers(outcome.npc_id, &despawn);
-            frames.push(despawn);
             kills.push(outcome);
         }
     }

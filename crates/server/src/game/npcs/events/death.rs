@@ -63,18 +63,8 @@ impl NpcRegistry {
         {
             npc.broadcast(online, &frame);
         }
-        npc.set_state(online, NpcStatus::Dead, 0);
-        if let Ok(frame) = (S_DESPAWN_NPC {
-            GameId: npc_id,
-            X: npc.xyz[0],
-            Y: npc.xyz[1],
-            Z: npc.xyz[2],
-            Type: 5,
-            ..Default::default()
-        })
-        .encode()
-        {
-            npc.broadcast(online, &frame);
+        if npc.last_act.is_none() {
+            npc.leave_body(online);
         }
         let (space, key, territory) = (npc.space, npc.template.key, npc.event_territory);
         let party = npc.event_party;
@@ -87,6 +77,7 @@ impl NpcRegistry {
     pub(in crate::game::npcs) fn forget_if_scripted(&mut self, npc_id: u64) {
         if self.npcs.get(&npc_id).is_some_and(|npc| {
             !npc.alive
+                && npc.last_act.is_none()
                 && (npc.work_origin.is_some()
                     || npc.event_territory.is_some()
                     || npc.summoner.is_some())
@@ -98,6 +89,23 @@ impl NpcRegistry {
 }
 
 impl SpawnedNpc {
+    /// Tells its viewers that it is dead and gone.
+    pub(in crate::game::npcs) fn leave_body(&mut self, online: &Online) {
+        self.set_state(online, NpcStatus::Dead, 0);
+        if let Ok(frame) = (S_DESPAWN_NPC {
+            GameId: self.game_id,
+            X: self.xyz[0],
+            Y: self.xyz[1],
+            Z: self.xyz[2],
+            Type: 5,
+            ..Default::default()
+        })
+        .encode()
+        {
+            self.broadcast(online, &frame);
+        }
+    }
+
     /// Marks the NPC dead and schedules its respawn; returns the attack its death cancels.
     pub(in crate::game::npcs) fn die(&mut self, now: Instant) -> Option<CancelledNpcAttack> {
         self.hp = 0;
@@ -137,6 +145,11 @@ impl SpawnedNpc {
             let roll = crate::damage::Roll::unit(&mut self.wander_rng);
             self.respawn_at = Some(now + Duration::from_millis(respawn.delay_ms(roll)));
         }
+        let known = |skill: &u32| self.attack_skills.iter().any(|it| it.skill_id == *skill);
+        self.last_act = self
+            .death_skill
+            .filter(known)
+            .map(crate::npcs::LastAct::Due);
         self.active_attack.take().map(|attack| CancelledNpcAttack {
             skill_id: attack.skill_id,
             action_id: attack.action_id,

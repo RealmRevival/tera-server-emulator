@@ -881,6 +881,14 @@ fn skills_call_the_members_of_their_table() {
     assert_eq!(first.facing, CallFacing::Toward(CallPlace::Target));
     assert!(first.stays && first.hates_one && !first.leaves_with_caller && !first.flies);
     assert!(npc_skill_calls(10, 9802, 1).is_empty());
+    let [mage] = npc_skill_calls(710, 6001, 1303) else {
+        panic!("one call");
+    };
+    assert!(mage.members.is_empty());
+    assert_eq!(
+        (mage.at_ms, &mage.territories[..]),
+        (3_357, &[71_000_001][..])
+    );
 }
 
 #[test]
