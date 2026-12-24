@@ -70,11 +70,12 @@ pub use combat_ai::{
 };
 pub use dungeon_events::{
     DungeonEvent, DungeonEventAction, DungeonEventTask, DungeonEventTrigger, DungeonEvents,
-    EventAbnormality, EventActionScript, EventFlag, EventGaugeChange, EventKillCount, EventMessage,
-    EventMove, EventNpc, EventNpcAi, EventNpcState, EventPatternList, EventRespawn, EventSound,
-    EventStateToggle, EventTerritory, EventTerritoryKill, EventTerritoryNpc, EventTerritoryToggle,
-    EventTimer, EventTimerAction, EventTimerPoint, EventTurnAi, FLOOR_DRIFT, GaugeAction,
-    GaugeCompare, NpcHpTrigger, QuestStep, gauge_key,
+    EventAbnormality, EventActionScript, EventFlag, EventGaugeChange, EventGoal, EventKillCount,
+    EventLook, EventMessage, EventMove, EventNpc, EventNpcAi, EventNpcBody, EventNpcPose,
+    EventNpcState, EventPatternList, EventRespawn, EventScene, EventSound, EventStateToggle,
+    EventTerritory, EventTerritoryKill, EventTerritoryNpc, EventTerritoryToggle, EventTimer,
+    EventTimerAction, EventTimerPoint, EventTurnAi, FLOOR_DRIFT, GaugeAction, GaugeCompare,
+    NpcHpTrigger, QuestStep, gauge_key,
 };
 pub use dungeon_events::{
     FieldMission, GuideChange, MissionBring, MissionGuide, MissionHealth, MissionPlace,

@@ -11,6 +11,7 @@ mod clears;
 mod death;
 mod encore;
 mod gauges;
+mod scenery;
 mod tasks;
 mod territory;
 mod timers;
@@ -122,6 +123,8 @@ pub(super) struct EventRuntime {
     formations: HashMap<PartyKey, [f32; 3]>,
     /// Player-driven triggers and kill counters.
     pub(super) triggers: super::event_triggers::TriggerState,
+    /// Goals, scenes and figures that events left standing; see [`scenery`].
+    scenery: HashMap<WorldSpace, scenery::Scenery>,
     /// Named event gauges (`eventGage`) by space and whitespace-free name.
     gauges: HashMap<(Layer, String), gauges::Gauge>,
     /// Territories whose abnormality a `turnAbnormalityTerritory` step turned on.
@@ -185,12 +188,16 @@ impl EventRuntime {
         self.removals.retain(|(layer, _), _| !gone(*layer));
         self.respawns.retain(|respawn| !gone(respawn.layer));
         self.gauges.retain(|(layer, _), _| !gone(*layer));
+        for scenery in self.scenery.values_mut() {
+            scenery.forget_figures(&gone);
+        }
         self.triggers.forget_layers(gone);
     }
 
     pub(super) fn forget_spaces(&mut self, gone: impl Fn(WorldSpace) -> bool) {
         self.forget_layers(|layer| gone(layer.space));
         self.encores.retain(|layer, _| !gone(layer.space));
+        self.scenery.retain(|space, _| !gone(*space));
         self.fallen.retain(|space, _| !gone(*space));
         self.renewed.retain(|(space, ..)| !gone(*space));
         self.spent.retain(|space, _| !gone(*space));
@@ -452,6 +459,7 @@ impl NpcRegistry {
                 break;
             }
         }
+        self.show_scenery(online);
     }
 }
 

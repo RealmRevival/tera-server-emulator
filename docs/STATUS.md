@@ -69,6 +69,16 @@ What quests give, by item level; twelve classes get the same, apart from a few l
 - Unknown or missing: the other villagers, chests, traps and barricades of ordinary territories (about 2,700 places), 1,429 of 2,724 numbered event groups that no AI of their dungeon names, `startAggro`, and the scenes of four clear bosses (3030, 9066, 9078, 9080).
 - **Hunts that need more kills than stand in a dungeon** keep their authored number. The monsters come back five seconds after the last of them has died, as often as the hunt needs them, and give nothing but its credit: 47622 asks for 20 of Killian's Hounds, and four stand there. What clears a dungeon or what a Vanguard request asks for does so only where a visit costs nothing and has no limit. So these need two runs each, and the kills are saved with the character in between: 6372, 55034, 55049, 55064, 55079, 55091, 55092, 55125, 55150 and 55151 (9031 and 9032), and 55154 (9809). None belongs to the main story.
 
+## Goals and scenes of dungeons (2026-12-24)
+
+- 1,033 steps of dungeon events that were skipped run now (`npcs/events/scenery.rs`): 577 goals with 211 ends in 100 dungeons (`S_DUNGEON_GUIDE_ON`, `S_DUNGEON_GUIDE_OFF`), 178 named scenes of the map in 3034, 9735, 9935 and 9950 (`S_DUNGEON_CONSOLE_EVENT`), poses and bodies of NPCs, backgrounds of 9069, 9739 and 9939, looks at an NPC, and 14 countdowns. 38 groups had nothing else and are new.
+- **Confirmed** in the client: the goal becomes a mark on the map with a trail, and its text is a name of `StrSheet_Creature`. GF has the text of 577 of 580 goals; the other three are left out, with what ended them.
+- **Confirmed** by the server rules: who comes later gets the goals, scenes and background that are there, and who leaves loses the goals. Switching a scene off tells nobody and only lets it play again. Emulator choice: a pose or body is told again for each NPC that comes into view, since the client gives it only to those it has.
+- Each change is one frame per player; nothing is repeated while nothing changes.
+- Everything stays in the copy of the party it belongs to. The fight of a boss who is back for a quest moves no goal, scene, background or camera, as they belong to the dungeon; poses and bodies of whom it brings are its own.
+- Open: the server keeps its own hit area when an NPC changes its body (3000 of 3034 and 9935); 330 steps that bring or take work objects, of which the client data places only a few; steps after a broken part.
+- Unit tests cover latecomers, leaving, two copies, the fight for a quest, scenes that play already and NPCs that come and go; a table test finds a goal for every end. Unverified on desktop.
+
 ## Marks of bosses (2026-12-24)
 
 - A ring lies under the player a boss hates most (`S_USER_EFFECT`, kind 2) and another one under whoever it picks for an attack in between (kind 3). GF says which monsters have them: 1,442 the first (`showAggroTarget`), 1,483 the second (`showShorttermTarget`); catalog format 167 carries both. **Confirmed** in the data, the client and the server rules: the player and its party see a ring, it begins with the first monster and goes with the last, and it keeps the look of the monster it began with. Triggers that show nobody stand in `combat/npc/hidden_picks.tsv` (68 monsters).
