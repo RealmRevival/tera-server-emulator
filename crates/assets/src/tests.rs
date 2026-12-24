@@ -1076,6 +1076,8 @@ fn nobody_is_placed_where_players_arrive() {
         (crate::tables::SCROLL_POINTS, Some(2), 3),
         (crate::tables::FALL_TELEPORTS, Some(2), 3),
         (crate::tables::CAMPS, Some(1), 2),
+        (crate::tables::BATTLEGROUNDS, Some(2), 23),
+        (crate::tables::BATTLEGROUNDS, Some(2), 28),
         (crate::tables::DOORS, Some(9), 10),
         (crate::tables::DUNGEON_PLACES, Some(0), 1),
         (crate::tables::DUNGEON_PLACES, Some(5), 6),

@@ -115,13 +115,11 @@ impl NpcRegistry {
                 continue;
             }
             for door in geo.doors(space.zone_id()) {
-                self.geo.doors.insert(
-                    (space, door.id),
-                    Door {
-                        game_id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
-                        open: door.open,
-                    },
-                );
+                let known = self.geo.doors.entry((space, door.id));
+                known.or_insert_with(|| Door {
+                    game_id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+                    open: door.open,
+                });
             }
             for shuttle in geo.shuttles(space.zone_id()) {
                 self.geo.shuttles.insert(
@@ -341,6 +339,27 @@ impl NpcRegistry {
                 .any(|shuttle| shuttle.id == id && shuttle.step_on)
         {
             self.call_shuttle(space, id, Instant::now());
+        }
+    }
+
+    /// Moves the doors of battleground matches and shows them to the players there.
+    pub(crate) fn move_doors(&mut self, online: &Online, moves: &[crate::battlegrounds::DoorMove]) {
+        for it in moves {
+            // The match may be quicker than the look for new spaces, which leaves this door alone.
+            let door = self.geo.doors.entry((it.space, it.door));
+            let door = door.or_insert_with(|| Door {
+                game_id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+                open: false,
+            });
+            door.open = it.open;
+            let shown = S_SPAWN_DOOR {
+                GameId: door.game_id,
+                Id: it.door,
+                Open: door.open,
+            };
+            if let Ok(frame) = shown.encode() {
+                broadcast_space(online, it.space, &frame);
+            }
         }
     }
 

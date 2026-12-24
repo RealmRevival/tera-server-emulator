@@ -479,6 +479,7 @@ async fn world_visit(
         replies.extend(quests::timed::sync(catalog, v, &rows)?);
         replies.extend(crate::companions::enter(db.clone(), catalog, v).await?);
         if v.arrived_by_travel || v.first_entry {
+            replies.extend(v.label_deserter()?);
             replies
                 .extend(crate::dungeons::on_arrival(db.clone(), catalog.clone(), npcs, v).await?);
         }

@@ -12,6 +12,18 @@ Read from the client's writers and handlers; no desktop run has confirmed it. La
 - `S_ASK_INTER_PARTY_MAKE` of type 0 (dungeon, question, type and a number the client does not read) asks somebody who waits, and is not matched yet, to join a dungeon in progress; type 1 is for battlegrounds. `C_REPLY_INTER_PARTY_MAKE` has 9 bytes: question and yes or no.
 - **Unknown:** the number behind the array of `S_ADD_INTER_PARTY_MATCH_POOL`, which the client skips; `S_MATCH_PROGRESS` (32 bytes per dungeon, three numbers at 20) and `S_MATCH_POOL_INFO`, which are not sent.
 
+## Battlegrounds (2026-12-24)
+
+Read from the client's writers and handlers; no desktop run has confirmed it. Layouts are in `schemas/battlegrounds.prot`.
+
+- The window opens with `C_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST` (4 bytes) and shows nothing without the answer: 36 bytes for each battleground and 12 for each rating. Status -1 is open, 2 closed at this hour, 3 no entries left, 4 a member may not. Type is the kind of battleground: 0 pyres, 3 rounds, 4 anchorstone, 5 free fight, 6 sites.
+- Requests and the queue use the packets of instance matching with type 1.
+- `S_BATTLE_FIELD_ENTRANCE_INFO` (8 bytes) asks "Enter now" at once, and leaves an icon that asks again. Both send `C_ENTER_BATTLE_FIELD` (4 bytes).
+- On arrival: `S_BATTLE_FIELD_STATE` (0 preparing, 1 fighting, 2 over), `S_INIT_ROUND_PVP_BATTLE_FIELD` (leader of the other team, rounds so far, battleground, own team, seconds of a round). Then `S_ROUND_START`, `S_ROUND_RESULT` (a team, or 3 for a draw, and the round), `S_FIN_ROUND_PVP_BATTLE_FIELD` and `S_BATTLE_FIELD_RESULT`.
+- `S_BATTLE_FIELD_SCORE` drives the clock; matches of rounds send no points in it. `S_ROUND_PVP_BATTLE_FIELD_BOARD` has 51 bytes for each player besides its names.
+- "Give up" on the scoreboard sends `C_LEAVE_PARTY`, "Leave" in the result window `C_BATTLE_FIELD_REWARD`.
+- Players of the other team have relation 8 (inferred).
+
 ## Arrows of monsters (2026-12-23)
 
 Read from the client's handler of the packet; no desktop run has confirmed it, and only the server's own encoder and decoder have been run against each other. The layout is in `schemas/combat.prot`.

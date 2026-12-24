@@ -1303,7 +1303,9 @@ impl Visit {
         .encode()?;
         self.broadcast_space_except(&life);
         frames.push(life);
-        frames.push(self.death_window().encode()?);
+        if !self.in_battleground() {
+            frames.push(self.death_window().encode()?);
+        }
         Ok(frames)
     }
 }

@@ -41,6 +41,17 @@ impl Setup {
         self
     }
 
+    /// Adds a character of `class` with an account of its own. The next one has the number 3.
+    pub fn character(self, account: &str, name: &str, class: i32) -> Self {
+        let character = C_CREATE_USER {
+            Name: name.into(),
+            Class: class,
+            ..Default::default()
+        };
+        assert!(self.db.lock().create(account, &character).unwrap());
+        self
+    }
+
     /// Puts all characters on `level`.
     pub fn level(self, level: i32) -> Self {
         self.sql(&format!("UPDATE characters SET level={level}"))

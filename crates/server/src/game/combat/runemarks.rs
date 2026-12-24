@@ -333,13 +333,14 @@ impl Visit {
         marking.on(self.combat.runemarks.on(Some(target), now))
     }
 
-    /// The living opponent of a duel and where it stands.
-    pub(super) fn duel_opponent(&self) -> Option<(u64, [f32; 3])> {
+    /// The living rivals and where they stand.
+    pub(super) fn rivals(&self) -> Vec<(u64, [f32; 3])> {
         let online = self.online().lock();
-        online
-            .duel_opponent(self.character().Id)
-            .filter(|opponent| opponent.hp > 0)
-            .map(|opponent| (opponent.game_id(), opponent.place(Instant::now())))
+        let rivals = online.rivals(self.character().Id).into_iter();
+        rivals
+            .filter(|rival| rival.hp > 0)
+            .map(|rival| (rival.game_id(), rival.place(Instant::now())))
+            .collect()
     }
 
     /// The enemy that carries the marks.
@@ -459,7 +460,7 @@ impl Visit {
             npcs.lock()
                 .npc_hp(space, target)
                 .is_some_and(|(hp, _, _)| hp > 0)
-                || self.duel_opponent().is_some_and(|(id, _)| id == target)
+                || self.rivals().iter().any(|&(id, _)| id == target)
         });
         let outcome = self.combat.runemarks.look(now, lives);
         self.show_marks(&outcome, 0)
@@ -517,10 +518,15 @@ pub(super) fn chased(
     from: [f32; 3],
 ) -> Option<([f32; 3], i16)> {
     let range = constant("rune_burst_range") as f32;
-    if let Some((_, at)) = visit.duel_opponent().filter(|&(id, at)| {
+    let mut rivals = visit.rivals();
+    rivals.retain(|&(id, at)| {
         let near = dist_sq(at, from) <= range * range;
         target.map_or(near, |target| target == id)
-    }) {
+    });
+    let nearest = |a: &(u64, [f32; 3]), b: &(u64, [f32; 3])| {
+        dist_sq(a.1, from).total_cmp(&dist_sq(b.1, from))
+    };
+    if let Some((_, at)) = rivals.into_iter().min_by(nearest) {
         return Some((at, 0));
     }
     let space = visit.world_space();

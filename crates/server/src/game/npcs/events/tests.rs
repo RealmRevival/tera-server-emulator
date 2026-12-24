@@ -151,6 +151,7 @@ pub(in crate::game::npcs) fn player(
         mission: None,
         recent_skills: Default::default(),
         duel: None,
+        side: None,
     }
 }
 

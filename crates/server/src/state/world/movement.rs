@@ -166,6 +166,11 @@ impl Visit {
         let id = self.character().Id;
         let copy = self.parties.lock().moved(id, zone)?;
         let mut online = self.online.lock();
+        let match_copy = online.battlegrounds.copy_for(id, zone);
+        if match_copy.is_none() && online.battlegrounds.fights_somewhere(id) {
+            online.leave_battleground(id, tokio::time::Instant::now())?;
+        }
+        let copy = copy.or(match_copy);
         match copy {
             Some(copy) => online.instances.insert(id, (zone, copy)),
             None => online.instances.remove(&id),

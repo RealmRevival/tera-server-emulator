@@ -117,6 +117,21 @@ pub async fn dispatch(
             };
             Ok(vec![page.encode()?])
         }
+        opcode::C_EVENT_MATCHING_BATTLEFIELD_DETAIL_INFO => {
+            let id = C_EVENT_MATCHING_BATTLEFIELD_DETAIL_INFO::decode(packet)?.Request;
+            let quest = catalog.vanguard().request(id).map(|it| it.quest_id);
+            let quest = quest.and_then(|quest| catalog.quest(quest));
+            let wanted =
+                quest.and_then(|quest| quest.tasks().iter().find_map(|it| it.battleground()));
+            let players = wanted.map_or(0, |wanted| {
+                visit.online().lock().battlegrounds.waiting(wanted)
+            });
+            let page = S_EVENT_MATCHING_BATTLEFIELD_DETAIL_INFO {
+                Request: id,
+                Players: players as i32,
+            };
+            Ok(vec![page.encode()?])
+        }
         opcode::C_NPCGUILD_LIST => {
             let name = C_NPCGUILD_LIST::decode(packet)?.Name;
             reputation::list(db, &catalog, visit, &name).await

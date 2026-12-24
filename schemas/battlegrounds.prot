@@ -1,0 +1,160 @@
+# Battlegrounds: their window, the way in, a match of rounds and its result. Layouts read in the GF 115.02 client; `Unk` fields it either skips or reads for something not known yet.
+# Teams are 1 and 2. The queue uses the packets of matching.prot with type 1.
+
+# Opens the window or refreshes it; asks for S_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST.
+packet C_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST {
+}
+
+# Status -1: open; 2: closed at this hour; 3: no entries left; 4: the named members may not enter.
+# Until: when it opens or closes. Vanguard: a request asks for it.
+struct MatchListBattleground {
+    array<MatchListMember> Barred;
+    uint16 WaitingCount = 0;
+    uint16 WaitingOffset = 0;
+    int32 Id;
+    int32 Type;
+    byte Unk1 = 0;
+    int32 Status = -1;
+    bool Open = true;
+    int64 Until = 0x7fffffff;
+    bool Vanguard = false;
+    byte Unk2 = 0;
+}
+
+struct BattlegroundRating {
+    int32 Id;
+    int32 Rating;
+}
+
+packet S_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST {
+    array<MatchListBattleground> Battlegrounds;
+    array<BattlegroundRating> Ratings;
+    bool Alone = true;
+    bool Party = false;
+}
+
+# The match is ready: the client asks at once whether to enter, and keeps an icon to be asked again.
+packet S_BATTLE_FIELD_ENTRANCE_INFO {
+    int32 Id;
+}
+
+# "Enter now".
+packet C_ENTER_BATTLE_FIELD {
+}
+
+# 0: the teams prepare; 1: they fight; 2: the match is over.
+packet S_BATTLE_FIELD_STATE {
+    int32 State;
+}
+
+struct BattlegroundLeader {
+    uint32 PlayerId;
+    uint64 GameId;
+}
+
+# Winner of a round: a team, or 3 for a draw.
+struct BattlegroundRound {
+    int32 Round;
+    int32 Winner;
+}
+
+# Begins the match for a player who has come in. EnemyLeader has one entry.
+packet S_INIT_ROUND_PVP_BATTLE_FIELD {
+    array<BattlegroundLeader> EnemyLeader;
+    array<BattlegroundRound> Rounds;
+    int32 Id;
+    int32 Team;
+    int32 RoundSeconds;
+}
+
+struct BattlegroundPlayer {
+    string Guild;
+    string Name;
+    int32 ServerId = 2800;
+    int32 Team;
+    int32 Class;
+    int32 Race;
+    int32 Gender;
+    int32 Kills;
+    int32 Assists;
+    int32 Deaths;
+    int32 Points;
+    int32 Rating = 0;
+    bool Alive;
+    bool Here;
+    bool Leader;
+}
+
+# The scoreboard. ClosesIn counts down once the match is over and is -1 before.
+packet S_ROUND_PVP_BATTLE_FIELD_BOARD {
+    array<BattlegroundPlayer> Players;
+    int32 Elapsed;
+    int32 ClosesIn = -1;
+    int32 Winner = 0;
+    bool Over = false;
+    int32 Round;
+}
+
+# The score and the clock at the top. Matches of rounds use only the clock.
+packet S_BATTLE_FIELD_SCORE {
+    int32 First = 0;
+    int32 Second = 0;
+    int32 Target = 0;
+    int32 ClosesIn = -1;
+    int32 Elapsed = 0;
+}
+
+packet S_ROUND_START {
+}
+
+packet S_ROUND_RESULT {
+    int32 Winner;
+    int32 Round;
+}
+
+packet S_FIN_ROUND_PVP_BATTLE_FIELD {
+}
+
+struct BattlegroundWinner {
+    int32 Team;
+}
+
+# One entry per reputation that pays: for what the player did, for winning or losing, and extra.
+struct BattlegroundReward {
+    int32 Contribution = 0;
+    int32 Result = 0;
+    int32 Bonus = 0;
+}
+
+# The result window. No winner is a draw.
+packet S_BATTLE_FIELD_RESULT {
+    array<BattlegroundWinner> Winners;
+    array<BattlegroundReward> Rewards;
+    int32 RatingChange = 0;
+}
+
+packet S_BATTLE_FIELD_USER_KILL_EVENT {
+    string KillerName;
+    string VictimName;
+    int32 Effect = 0;
+    uint64 Killer;
+    uint64 Victim;
+    int32 KillerTeam;
+    int32 VictimTeam;
+}
+
+# Several kills in a row: 0 two, 1 three, 2 four, 3 five.
+packet S_BATTLE_FIELD_USER_KILL_MESSAGE {
+    string Name;
+    int32 Kind;
+    int32 Team;
+}
+
+# The scoreboard opens and wants to be filled.
+packet C_BATTLE_FIELD_BOARD_REQUEST {
+    bool Open;
+}
+
+# "Leave" in the result window.
+packet C_BATTLE_FIELD_REWARD {
+}

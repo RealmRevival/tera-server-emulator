@@ -187,7 +187,7 @@ fn shelters(stance: &BlockStance, xyz: [f32; 3], heading: i16, ally: [f32; 3]) -
 }
 
 /// Allies among the `struck` players whom another one shelters. `blocks` tells whether a struck
-/// player stops this attack with its block. Every player is an ally but the opponent of a duel.
+/// player stops this attack with its block. Every player is an ally but a rival.
 pub fn sheltered(
     online: &Online,
     struck: &[i32],
@@ -206,10 +206,9 @@ pub fn sheltered(
         } else {
             Shelter::Share
         };
-        let opponent = online.duel_opponent(blocker.id).map(|player| player.id);
         for ally in struck.iter().filter_map(|id| online.players.get(id)) {
             if ally.id != blocker.id
-                && Some(ally.id) != opponent
+                && !online.are_rivals(blocker.id, ally.id)
                 && shelters(
                     &stance,
                     [blocker.x, blocker.y, blocker.z],

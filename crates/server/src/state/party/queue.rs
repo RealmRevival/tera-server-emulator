@@ -195,6 +195,11 @@ impl Directory {
         Ok(true)
     }
 
+    /// `player` goes to a battleground and waits for no dungeon any more.
+    pub(crate) fn stop_waiting(&mut self, player: i32) -> io::Result<()> {
+        self.leave_queue(player, "SMT_DUNGEONMATCHING_CANCEL")
+    }
+
     /// Takes the unit of `player` out of the pool, because of what `reason` tells its members.
     pub(super) fn leave_queue(&mut self, player: i32, reason: &str) -> io::Result<()> {
         if let Some(unit) = self.pool.remove(player) {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Hits between duelists. A player can only hurt the opponent of its running duel
-//! (`state/duel.rs`); the blow follows the rules of a hit on a monster and of a monster's
-//! hit on a player.
+//! Hits between players. A player can only hurt its rivals: the opponent of its running duel
+//! (`state/duel.rs`) or the other team of its battleground match (`state/battlegrounds.rs`). The
+//! blow follows the rules of a hit on a monster and of a monster's hit on a player.
 
 use tera_assets::effects::PassivityEffectType as Effect;
 use tera_datacenter::TargetAbnormality;
@@ -22,7 +22,7 @@ use crate::{
 /// How far an aimed target may have moved out of a skill's reach, as for monsters.
 const MOVEMENT_ALLOWANCE: f32 = 80.0;
 
-/// One targeting of a player skill, as the duel opponent meets it.
+/// One targeting of a player skill, as a rival meets it.
 pub(super) struct Blow<'a> {
     pub(super) action_id: Option<u32>,
     pub(super) cast: Option<u32>,
@@ -112,48 +112,62 @@ fn in_areas(reach: &Reach, xyz: [f32; 3], heading: i16, at: [f32; 3]) -> bool {
         .any(|area| hit_area::touches(area, facing, xyz, body))
 }
 
-/// Place and facing of the duel opponent when one of the areas touches it.
-pub(super) fn opponent_in_areas(
+/// The rivals one of the areas touches, with their places and where they look.
+pub(super) fn in_reach(
     visit: &Visit,
     reach: &Reach,
     xyz: [f32; 3],
     heading: i16,
-) -> Option<([f32; 3], i16)> {
+) -> Vec<(u64, [f32; 3], i16)> {
     let online = visit.online().lock();
-    let opponent = online.duel_opponent(visit.character().Id)?;
-    (opponent.targetable() && in_areas(reach, xyz, heading, position(opponent)))
-        .then(|| (position(opponent), opponent.heading))
+    let rivals = online.rivals(visit.character().Id).into_iter();
+    rivals
+        .filter(|rival| rival.targetable() && in_areas(reach, xyz, heading, position(rival)))
+        .map(|rival| (rival.game_id(), position(rival), rival.heading))
+        .collect()
 }
 
-/// The duel opponent and its body.
-pub(super) fn opponent_body(visit: &Visit) -> Option<(u64, Body)> {
+/// The rivals and their bodies.
+pub(super) fn bodies(visit: &Visit) -> Vec<(u64, Body)> {
     let online = visit.online().lock();
-    let opponent = online.duel_opponent(visit.character().Id)?;
-    Some((opponent.game_id(), body(position(opponent))))
+    let rivals = online.rivals(visit.character().Id).into_iter();
+    rivals
+        .map(|rival| (rival.game_id(), body(position(rival))))
+        .collect()
 }
 
-/// The duel opponent when it stands on a projectile's path, and how far the projectile flies.
-pub(super) fn opponent_in_path(
+/// The body of `target` if it is one of `bodies`.
+pub(super) fn body_of(bodies: &[(u64, Body)], target: u64) -> Option<Body> {
+    let found = bodies.iter().find(|&&(id, _)| id == target);
+    found.map(|&(_, body)| body)
+}
+
+/// The rivals on a projectile's path, and how far the projectile flies to each.
+pub(super) fn in_path(
     visit: &Visit,
     (origin, dir): ([f32; 3], [f32; 2]),
     (length, radius): (f32, f32),
-) -> Option<(u64, f32)> {
+) -> Vec<(u64, f32)> {
     let online = visit.online().lock();
-    let opponent = online.duel_opponent(visit.character().Id)?;
-    let [x, y, z] = position(opponent);
-    let (dx, dy) = (x - origin[0], y - origin[1]);
-    let along = dx * dir[0] + dy * dir[1];
-    let side = dx * dir[1] - dy * dir[0];
-    (opponent.targetable()
-        && (z - origin[2]).abs() <= crate::npcs::PROJECTILE_HEIGHT_TOLERANCE
-        && (-radius..=length + radius).contains(&along)
-        && side.abs() <= radius)
-        .then_some((opponent.game_id(), along.max(0.0)))
+    let rivals = online.rivals(visit.character().Id).into_iter();
+    rivals
+        .filter_map(|rival| {
+            let [x, y, z] = position(rival);
+            let (dx, dy) = (x - origin[0], y - origin[1]);
+            let along = dx * dir[0] + dy * dir[1];
+            let side = dx * dir[1] - dy * dir[0];
+            (rival.targetable()
+                && (z - origin[2]).abs() <= crate::npcs::PROJECTILE_HEIGHT_TOLERANCE
+                && (-radius..=length + radius).contains(&along)
+                && side.abs() <= radius)
+                .then_some((rival.game_id(), along.max(0.0)))
+        })
+        .collect()
 }
 
-/// What a strike did to the duel opponent.
+/// What a strike did to a rival.
 #[derive(Clone)]
-pub(super) struct OpponentHit {
+pub(super) struct RivalHit {
     /// Given when it lost HP, without the categories of the skill.
     pub(super) hurt: Option<LandedHit<'static>>,
     pub(super) blocked: bool,
@@ -161,13 +175,14 @@ pub(super) struct OpponentHit {
     pub(super) critical: bool,
 }
 
-/// Strikes the duel opponent when this targeting reaches it; `None` out of reach.
-pub(super) fn strike_opponent(
+/// Strikes the rival `target` when this targeting reaches it; `None` out of reach.
+pub(super) fn strike(
     (catalog, npcs): (&RuntimeCatalog, &WorldNpcs),
     visit: &mut Visit,
+    target: u64,
     blow: &Blow<'_>,
     frames: &mut Vec<Vec<u8>>,
-) -> io::Result<Option<OpponentHit>> {
+) -> io::Result<Option<RivalHit>> {
     let own_id = visit.character().Id;
     let now = Instant::now();
     let categories = blow
@@ -176,9 +191,11 @@ pub(super) fn strike_opponent(
     let Some(opponent_id) = visit
         .online()
         .lock()
-        .duel_opponent(own_id)
-        .filter(|opponent| {
-            opponent.targetable()
+        .rivals(own_id)
+        .into_iter()
+        .find(|opponent| {
+            opponent.game_id() == target
+                && opponent.targetable()
                 && blow.reaches(opponent)
                 && !opponent
                     .skill_hit_invincibility
@@ -458,9 +475,10 @@ pub(super) fn strike_opponent(
     let unharmed = damage > 0 && immunity.blocks_hit_damage();
     let damage = if unharmed { 0 } else { damage - absorbed };
     let damage = target.damage_guard.limit(damage, before);
-    // A duel never kills: the beaten player keeps one HP.
+    // A duel never kills: the beaten player keeps one HP. A battleground does.
     let beaten = damage >= before;
-    target.hp = (before - damage).max(1);
+    let killed = beaten && target.side.is_some();
+    target.hp = (before - damage).max(i64::from(!killed));
     let applied = before - target.hp;
     target.struck(categories, applied);
     // A blocked skill neither pushes nor leaves a debuff, as for monster attacks.
@@ -650,6 +668,12 @@ pub(super) fn strike_opponent(
             .encode()?,
         );
     }
+    if killed && let Some(target) = online.players.get(&opponent_id) {
+        seen_by_all.push(fallen(target)?);
+    }
+    if applied > 0 || absorbed > 0 || !landed.is_empty() {
+        online.note_rival_hit(opponent_id, own_id);
+    }
     for id in landed {
         online.note_duel_debuff(opponent_id, id);
     }
@@ -664,6 +688,9 @@ pub(super) fn strike_opponent(
     if let Some(target) = online.players.get(&opponent_id) {
         if reaction.is_some() {
             let _ = target.work_mailbox.try_send(WorkEvent::Reacted);
+        }
+        if killed {
+            let _ = target.work_mailbox.try_send(WorkEvent::Died);
         }
         if let Some(answers) = answers.filter(|_| !beaten) {
             let _ = target.work_mailbox.try_send(answers);
@@ -684,9 +711,9 @@ pub(super) fn strike_opponent(
             .encode()?,
         );
     }
-    if beaten {
+    if beaten && !killed {
         online.lose_duel(opponent_id)?;
-    } else if thrown_back > 0 {
+    } else if !beaten && thrown_back > 0 {
         frames.extend(recoil(&mut online, own_id, target_gid, thrown_back)?);
     }
     drop(online);
@@ -695,7 +722,7 @@ pub(super) fn strike_opponent(
         let mut roll = crate::damage::SplitMix(seed.rotate_left(41));
         frames.extend(visit.fire_triggers(own_triggers, categories, &mut roll)?);
     }
-    Ok(Some(OpponentHit {
+    Ok(Some(RivalHit {
         hurt: (applied > 0).then_some(LandedHit {
             attack: Attack {
                 categories: &[],
@@ -703,8 +730,7 @@ pub(super) fn strike_opponent(
                 ..attack
             },
             target_held,
-            // The beaten player keeps one HP.
-            killed: false,
+            killed,
         }),
         blocked: blocks,
         critical: critical && (applied > 0 || absorbed > 0 || unharmed),
@@ -713,25 +739,26 @@ pub(super) fn strike_opponent(
 
 /// Damage the opponent `source` throws back at the attacker `id` (passivity 203). It is no hit:
 /// no shield keeps it away and nothing reflects it again, but an immunity against damage does.
-/// It can decide the duel, which leaves one HP.
+/// It can decide the duel, which leaves one HP, or kill in a battleground.
 fn recoil(
     online: &mut crate::online::Online,
     id: i32,
     source: u64,
     damage: i64,
-) -> io::Result<Option<Vec<u8>>> {
+) -> io::Result<Vec<Vec<u8>>> {
     let Some(player) = online.players.get_mut(&id).filter(|player| player.hp > 0) else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
     if player.incoming_stats.immunity().blocks_hit_damage() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let before = player.hp;
     let damage = player.damage_guard.limit(damage, before);
     if damage <= 0 {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    player.hp = (before - damage).max(1);
+    let killed = damage >= before && player.side.is_some();
+    player.hp = (before - damage).max(i64::from(!killed));
     player.suffer(before - player.hp);
     let frame = S_CREATURE_CHANGE_HP {
         CurHp: player.hp,
@@ -750,10 +777,38 @@ fn recoil(
     {
         let _ = viewer.mailbox.try_send(frame.clone());
     }
+    if let Some(by) = crate::online::character_id(source) {
+        online.note_rival_hit(id, by);
+    }
+    if killed {
+        let Some(player) = online.players.get(&id) else {
+            return Ok(vec![frame]);
+        };
+        let life = fallen(player)?;
+        let _ = player.work_mailbox.try_send(WorkEvent::Died);
+        let viewers = online.players.values();
+        for viewer in viewers.filter(|it| it.id != id && it.displayed.contains(&id)) {
+            let _ = viewer.mailbox.try_send(life.clone());
+        }
+        return Ok(vec![frame, life]);
+    }
     if damage >= before {
         online.lose_duel(id)?;
     }
-    Ok(Some(frame))
+    Ok(vec![frame])
+}
+
+/// Shows that `player` is dead.
+fn fallen(player: &Player) -> io::Result<Vec<u8>> {
+    S_CREATURE_LIFE {
+        GameId: player.game_id(),
+        X: player.x,
+        Y: player.y,
+        Z: player.z,
+        Alive: false,
+        ..Default::default()
+    }
+    .encode()
 }
 
 /// Hands abnormality `id`, which has landed, to the session of `target`.

@@ -158,6 +158,26 @@ impl Visit {
         matches!(self.world_space(), WorldSpace::Party(..))
     }
 
+    /// Whether the character stands in a battleground match.
+    pub(crate) fn in_battleground(&self) -> bool {
+        let online = self.online.lock();
+        let player = online.players.get(&self.character().Id);
+        player.is_some_and(|player| player.side.is_some())
+    }
+
+    /// Labels the character a deserter if it has left a battleground match too early.
+    pub(crate) fn label_deserter(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let id = self.character().Id;
+        if !self.online.lock().battlegrounds.take_deserter(id) {
+            return Ok(Vec::new());
+        }
+        let label = tera_assets::constant("deserter_abnormality") as u32;
+        match self.catalog.abnormality_duration(label) {
+            Some(duration_ms) => self.apply_abnormality(label, duration_ms),
+            None => Ok(Vec::new()),
+        }
+    }
+
     /// The copy of `dungeon` that belongs to the character's matched party, and whether the
     /// character has been on the party's run before.
     pub(crate) fn copy_in(&self, dungeon: i32) -> Option<(u64, bool)> {

@@ -912,6 +912,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             mission: None,
             recent_skills: Default::default(),
             duel: None,
+            side: None,
         },
     );
     let now = Instant::now();

@@ -23,6 +23,9 @@ pub struct ServerConfig {
     /// Let parties that are not full, and lone players, enter the dungeons of the matching
     /// window at once and with any roles (`TERA_SMALL_PARTIES=1`). Off by default.
     pub small_parties: bool,
+    /// Begin battleground matches with full teams only (`TERA_FULL_BATTLEGROUNDS=1`). Off by
+    /// default: after a minute smaller teams of the same size will do, down to one against one.
+    pub full_battlegrounds: bool,
     /// Let guild masters upload an emblem (`TERA_NO_GUILD_EMBLEMS=1` turns uploads off). Emblems
     /// that are there stay until somebody takes them away.
     pub guild_emblems: bool,
@@ -56,6 +59,7 @@ impl ServerConfig {
             trace_work_travel: false,
             movement_checks: true,
             small_parties: false,
+            full_battlegrounds: false,
             guild_emblems: true,
             fallback_path: None,
             timing_path: None,
@@ -103,6 +107,8 @@ impl ServerConfig {
         let trace_work_travel = env::var("TERA_TRACE_WORK_TRAVEL").is_ok_and(|value| value == "1");
         let movement_checks = env::var("TERA_MOVEMENT_CHECKS").map_or(true, |value| value != "0");
         let small_parties = env::var("TERA_SMALL_PARTIES").is_ok_and(|value| value == "1");
+        let full_battlegrounds =
+            env::var("TERA_FULL_BATTLEGROUNDS").is_ok_and(|value| value == "1");
         let guild_emblems = env::var("TERA_NO_GUILD_EMBLEMS").map_or(true, |value| value != "1");
         let profile_path = emu_telemetry::enable_from_env("TERA_PROFILE_PATH");
         if let Some(path) = packet_trace::enable_from_env("TERA_PACKET_TRACE_PATH")? {
@@ -178,6 +184,7 @@ impl ServerConfig {
             trace_work_travel,
             movement_checks,
             small_parties,
+            full_battlegrounds,
             guild_emblems,
             profile_path,
             timing_path,

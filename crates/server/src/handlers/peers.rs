@@ -169,6 +169,9 @@ impl Online {
         let mut packet = (*source.avatar).clone();
         (packet.X, packet.Y, packet.Z) = (source.x, source.y, source.z);
         packet.Heading = source.heading;
+        if self.are_rivals(viewer, actor) {
+            packet.Relation = crate::battlegrounds::RELATION_RIVAL;
+        }
         let soaring = source.soaring.clone();
         let viewer = self.players.get_mut(&viewer).unwrap();
         if flush_despawns(viewer) && viewer.mailbox.try_send(packet.encode()?).is_ok() {
@@ -295,6 +298,7 @@ pub(crate) mod tests {
             mission: None,
             recent_skills: Default::default(),
             duel: None,
+            side: None,
         }
     }
 

@@ -10,6 +10,8 @@ aggro_target_change_gap	50
 anger_high_hp	0.6
 anger_low_hp	0.3
 attack_stat_rate	0.01
+battleground_patience_sec	60
+battleground_small_matches_a_day	3
 block_ally_damage_share	0.3
 combat_timeout_pve_ms	15000
 combat_timeout_pvp_ms	20000
@@ -37,6 +39,7 @@ critical_size_player	0.7
 critical_size_small	1
 damage_penetration_const	10000
 defence_exponent	1
+deserter_abnormality	999998
 dropout_abnormality	999994
 dungeon_run_keep_sec	300
 dungeon_run_most_sec	10800

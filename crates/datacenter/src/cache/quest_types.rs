@@ -320,6 +320,9 @@ pub(super) struct JournalObjective {
     /// Abnormality an abnormality task's monster has to give the player.
     #[serde(default, deserialize_with = "null_to_default")]
     pub(super) abnormality_id: u32,
+    /// The battleground a task wants won.
+    #[serde(default)]
+    pub(super) battleground_id: i32,
     /// Emote animation ID a social task (`소셜Task`) waits for.
     #[serde(default, deserialize_with = "null_to_default")]
     pub(super) social_id: u32,
@@ -425,6 +428,8 @@ pub enum TaskKind {
     GuardianReward = 26,
     /// Earn points in Guardian Legion missions (`수호자임무점수획득Task`).
     GuardianPoints = 27,
+    /// Condition task completed by winning a battleground (`조건Task` with `전장승리`).
+    WinBattleground = 28,
 }
 
 impl Serialize for TaskKind {
@@ -464,6 +469,7 @@ impl TaskKind {
             25 => Fish,
             26 => GuardianReward,
             27 => GuardianPoints,
+            28 => WinBattleground,
             _ => Unsupported,
         }
     }

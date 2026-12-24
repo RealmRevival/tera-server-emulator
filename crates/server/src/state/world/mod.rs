@@ -539,7 +539,13 @@ impl Visit {
         } else {
             self.parties.lock().stays_away(id);
         }
-        self.online.lock().instances.remove(&id);
+        {
+            let mut online = self.online.lock();
+            online.instances.remove(&id);
+            if let Err(error) = online.lose_battleground_player(id, tokio::time::Instant::now()) {
+                tracing::warn!("Could not take a player out of a battleground: {error}");
+            }
+        }
         // A killing hit may not have reached this session yet.
         if self.state.character.Hp <= 0
             && let Some(saved) = &mut abnormalities
@@ -674,6 +680,7 @@ impl Visit {
             };
             // A place in a party is kept, and so is the party's copy of a dungeon.
             let copy = parties.lock().returns(id, state.zone);
+            let copy = copy.or_else(|| online.lock().battlegrounds.copy_for(id, state.zone));
             // Until Visit exists there is no Drop handler to release the reservation.
             let (stat_inputs, hidden_tracked_quests, ended) =
                 prepare_character(store, &catalog, &account, &mut state, copy.is_some())
@@ -866,6 +873,7 @@ impl Visit {
             ..Default::default()
         };
         let instance = online.instances.get(&character.Id).map(|&(_, copy)| copy);
+        let side = online.battlegrounds.side(character.Id, self.state.zone);
         online.players.insert(
             character.Id,
             Player {
@@ -917,6 +925,7 @@ impl Visit {
                 mission: None,
                 recent_skills: Default::default(),
                 duel: None,
+                side,
             },
         );
         online.reconcile(character.Id, false)

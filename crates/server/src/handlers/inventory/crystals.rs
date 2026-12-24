@@ -266,7 +266,8 @@ pub(crate) async fn settle_death(
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
-    if !visit.settle_death() {
+    // Nobody loses anything in a battleground.
+    if !visit.settle_death() || visit.in_battleground() {
         return Ok(Vec::new());
     }
     let (owner, ward) = (visit.character().Id, visit.crystal_ward());

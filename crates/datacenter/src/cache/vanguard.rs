@@ -168,8 +168,8 @@ impl RuntimeCatalog {
     }
 
     /// The requests a player can finish here. Held back are, whatever their kind,
-    /// - those with a task the server does not have (battlegrounds, missions of the Guardian
-    ///   Legion that are still missing),
+    /// - those with a task the server does not have (battlegrounds it does not run, missions of
+    ///   the Guardian Legion that are still missing),
     /// - those for plants that grow nowhere a player gets to,
     /// - those of festivals, which nobody ends (`services/festival_requests.tsv`),
     /// - hunts for monsters that nobody can meet, standing there or brought by an event, or only
@@ -258,7 +258,7 @@ impl RuntimeCatalog {
                     let mut plants = task.collection_ids().peekable();
                     plants.peek().is_some() && plants.all(grows)
                 }
-                TaskKind::Fish => true,
+                TaskKind::Fish | TaskKind::WinBattleground => true,
                 TaskKind::GuardianPoints => {
                     let mut missions = self.combat.dungeon_events().missions().iter();
                     missions.any(|it| {
@@ -304,7 +304,10 @@ mod tests {
             .map(|request| request.id)
             .collect();
         println!("{} held back: {closed:?}", closed.len());
-        assert!(closed.contains(&800050), "a battleground");
+        assert!(closed.contains(&800050), "a battleground nobody runs");
+        for request in [2204, 2205, 92204, 92205] {
+            assert!(!closed.contains(&request), "{request}: Champions' Skyring");
+        }
         assert!(closed.contains(&2330), "its monsters stand nowhere");
         assert!(!closed.contains(&98351), "fish");
         assert!(!closed.contains(&98359), "shells of Exodor");

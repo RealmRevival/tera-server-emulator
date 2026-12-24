@@ -39,7 +39,9 @@ pub(crate) fn offer_resurrection(
     let Some(player) = online
         .players
         .get_mut(&target)
-        .filter(|player| player.hp <= 0 && !player.getting_up && player.resurrection.is_none())
+        // In a battleground the dead wait for the next round.
+        .filter(|player| player.hp <= 0 && player.side.is_none())
+        .filter(|player| !player.getting_up && player.resurrection.is_none())
     else {
         return Ok(false);
     };
@@ -109,7 +111,7 @@ pub(crate) async fn return_and_revive(
 ) -> io::Result<Vec<Vec<u8>>> {
     let current = visit.vitals();
     // Whoever has just been killed cannot have asked for it yet.
-    if current.hp > 0 || visit.death_pending() {
+    if current.hp > 0 || visit.death_pending() || visit.in_battleground() {
         return Ok(Vec::new());
     }
     // `Revival@recoveryRateHp`: revival restores a fraction of maximum HP.
@@ -129,6 +131,25 @@ pub(crate) async fn return_and_revive(
         visit.reviving_here = point.continent == zone;
     }
     Ok(frames)
+}
+
+/// Gives a player all its HP and MP, wherever it is, and gets it up when it is dead. Between the
+/// rounds of a battleground nothing is worn out.
+pub(crate) async fn recover(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let vitals = visit.vitals();
+    let full = (vitals.max_hp, vitals.max_mp);
+    if vitals.hp <= 0 {
+        return get_up(db, catalog, visit, full, 0).await;
+    }
+    visit.apply_vitals(Vitals {
+        hp: full.0,
+        mp: full.1,
+        ..vitals
+    })
 }
 
 /// Gets a dead player up where it lies, with `hp` and `mp`. Its equipment loses `wear` points.

@@ -340,6 +340,7 @@ impl RuntimeCatalog {
                             credit_percents: Vec::new(),
                             skill_id: 0,
                             abnormality_id: 0,
+                            battleground_id: 0,
                             social_id: 0,
                             dialog_text_id: 0,
                         });
@@ -378,6 +379,7 @@ impl RuntimeCatalog {
                             credit_percents: Vec::new(),
                             skill_id: 0,
                             abnormality_id: 0,
+                            battleground_id: 0,
                             social_id: 0,
                             dialog_text_id: 0,
                         });

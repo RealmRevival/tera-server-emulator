@@ -35,6 +35,14 @@
       "default": false
     },
     {
+      "key": "TERA_FULL_BATTLEGROUNDS",
+      "section": "server",
+      "category": "world",
+      "label": "Full teams in battlegrounds",
+      "description": "Battleground matches begin with full teams only, for example three against three in Champions' Skyring. Without it smaller teams of the same size fight when nobody else has come for a minute, down to one against one.",
+      "default": false
+    },
+    {
       "key": "TERA_NO_GUILD_EMBLEMS",
       "section": "server",
       "category": "world",

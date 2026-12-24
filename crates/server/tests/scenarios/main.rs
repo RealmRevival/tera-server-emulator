@@ -27,6 +27,7 @@ mod abnormality_lifecycle;
 mod abnormality_stats;
 mod at_once;
 mod auras;
+mod battlegrounds;
 mod binding;
 mod blocks;
 mod boosts;
