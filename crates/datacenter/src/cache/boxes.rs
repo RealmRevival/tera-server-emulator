@@ -354,6 +354,40 @@ mod tests {
         assert_eq!(gathered(&known(vec![2, 2]), goods), None);
     }
 
+    /// Run it with `--ignored` and `TERA_TEST_CATALOG` after changing the tables of presents.
+    #[test]
+    #[ignore = "requires a local GF catalog"]
+    fn presents_can_be_used_and_not_sold_and_gifts_hold_something() {
+        let dir = std::env::var_os("TERA_TEST_CATALOG").expect("TERA_TEST_CATALOG");
+        let catalog = RuntimeCatalog::from_cache(Path::new(&dir)).unwrap();
+        for present in tera_assets::login_rewards() {
+            let item = present.item;
+            assert!(
+                catalog.items.use_effect(item).is_some(),
+                "{item} has no use"
+            );
+            assert_eq!(catalog.items.sell_price(item), None, "{item} is worth gold");
+            assert!((1..=catalog.items.max_stack(item)).contains(&present.amount));
+        }
+        for level in 1..=tera_assets::max_level() {
+            let (gift, _) = tera_assets::return_gift(level).expect("a gift for every level");
+            assert_eq!(catalog.items.sell_price(gift), None);
+            for class in 0..13 {
+                let opener = Opener {
+                    class,
+                    race: 0,
+                    gender: 1,
+                };
+                let holds = matches!(
+                    catalog.box_contents(gift, opener),
+                    BoxContents::Known { .. }
+                );
+                // Classes that begin later have no box for lower levels.
+                assert!(holds || level < 60, "{gift} is empty for class {class}");
+            }
+        }
+    }
+
     /// Run it with `--ignored` and `TERA_TEST_CATALOG` after changing the tables or the client.
     #[test]
     #[ignore = "requires a local GF catalog"]

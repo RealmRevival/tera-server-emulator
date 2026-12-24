@@ -42,6 +42,17 @@ pub async fn dispatch(
         }
         opcode::C_REQUEST_RIGHT_ITEM_LIST => Ok(vec![S_RIGHT_ITEM_LIST::default().encode()?]),
         opcode::C_EVENT_GUIDE => Ok(vec![event_guide(unix_days())?]),
+        opcode::C_REQUEST_STACK_ATTENDANCE_EVENT_INFO_UPDATE
+        | opcode::C_REQUEST_STACK_ATTENDANCE_EVENT_REWARD
+        | opcode::C_RETURN_USER_GIFT => {
+            crate::handlers::rewards::dispatch(db, visit, code, packet).await
+        }
+        opcode::C_REQUEST_PVE_RANKING
+        | opcode::C_REQUEST_USER_PVE_RANKING
+        | opcode::C_REQUEST_PVP_RANKING
+        | opcode::C_REQUEST_USER_PVP_RANKING => {
+            crate::handlers::rankings::dispatch(db, visit, code, packet).await
+        }
         opcode::C_REQUEST_ACHIEVEMENT_LIST => {
             Ok(vec![crate::achievements::list(db, &catalog, visit).await?])
         }

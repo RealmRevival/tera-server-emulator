@@ -857,3 +857,184 @@ packet S_FINDNAME {
     string Name;
     int32 Kind;
 }
+
+# The accumulated login ("AttendEvent" window): one present for each day an account comes.
+struct LoginRewardDay {
+    int32 Day;
+    int32 Item;
+    int64 Amount;
+    bool Highlight;
+}
+
+# Fills the window. NextReset is in Unix seconds; the client shows its hour.
+packet S_START_STACK_ATTENDANCE_EVENT_INFO {
+    array<LoginRewardDay> Days;
+    int64 Start;
+    int64 End;
+    int64 NextReset;
+    # 1 login, 2 one Vanguard request.
+    int32 Condition = 1;
+    int32 DayCount;
+    # 0 for all, 1 for new and 2 for returning players: the title.
+    int32 Kind = 0;
+}
+
+struct LoginRewardState {
+    int32 Day;
+    # 1 to be claimed, 2 received.
+    int32 State;
+}
+
+# Opens the window. With Waiting above 0 the client at once claims Today by itself.
+packet S_UPDATE_STACK_ATTENDANCE_EVENT_INFO {
+    array<LoginRewardState> Days;
+    int32 Kind = 0;
+    int32 Today;
+    int32 Waiting;
+}
+
+# A new day began. An open window asks for its state.
+packet S_UPDATE_STACK_ATTENDANCE_EVENT_RESET_TIME {
+    int64 NextReset;
+}
+
+packet C_REQUEST_STACK_ATTENDANCE_EVENT_INFO_UPDATE {
+}
+
+packet C_REQUEST_STACK_ATTENDANCE_EVENT_REWARD {
+    int32 Day;
+}
+
+# The page for returning players: opens with its gift, and the gift is taken.
+packet S_RETURN_USER {
+}
+
+packet S_RETURN_USER_REWARD_END {
+}
+
+packet C_RETURN_USER_GIFT {
+}
+
+# The leaderboard window. Season, content and class are the filters of a ranking; a class beyond the
+# known ones stands for all.
+struct LeaderBoardReward {
+    int32 Places;
+    int32 Unk1;
+    int32 Unk2;
+}
+
+struct LeaderBoardContent {
+    array<LeaderBoardReward> Rewards;
+    int32 Id;
+    # Its place in the list.
+    int32 Place;
+}
+
+struct LeaderBoardContentId {
+    int32 Id;
+}
+
+struct LeaderBoardPastSeason {
+    array<LeaderBoardContentId> Contents;
+    int32 Season;
+}
+
+# The rankings of the running season and those of past ones. Without contents there is no tab.
+# Dates of 0 are not shown.
+packet S_PVE_LEADER_BOARD_INFO {
+    array<LeaderBoardContent> Contents;
+    array<LeaderBoardPastSeason> Past;
+    int32 Season;
+    int64 Start = 0;
+    int64 End = 0;
+}
+
+packet S_PVP_LEADER_BOARD_INFO {
+    array<LeaderBoardContent> Contents;
+    array<LeaderBoardPastSeason> Past;
+    int32 Season;
+    int64 Start = 0;
+    int64 End = 0;
+}
+
+packet C_REQUEST_PVE_RANKING {
+    int32 Season;
+    int32 Content;
+    int32 Class;
+}
+
+packet C_REQUEST_USER_PVE_RANKING {
+    int32 Season;
+    int32 Content;
+    int32 Class;
+}
+
+packet C_REQUEST_PVP_RANKING {
+    int32 Season;
+    int32 Content;
+    int32 Class;
+}
+
+packet C_REQUEST_USER_PVP_RANKING {
+    int32 Season;
+    int32 Content;
+    int32 Class;
+}
+
+# New and Change give the arrow: a new entry, or the places won or lost.
+struct PveRankingEntry {
+    string Name;
+    bool New = false;
+    bool HasBattleInfo = false;
+    int32 Change = 0;
+    int32 Rank;
+    int32 Grade = 0;
+    int64 TimeMs;
+    int32 Class;
+}
+
+packet S_PVE_RANKING_LIST {
+    array<PveRankingEntry> Places;
+    int32 Season;
+    int32 Content;
+    int32 Class;
+}
+
+# The player's own place; Rank 0 for none.
+packet S_USER_PVE_RANKING {
+    int32 Season;
+    int32 Content;
+    int32 Class;
+    bool New = false;
+    bool HasBattleInfo = false;
+    int32 Change = 0;
+    int32 Rank;
+    int32 Grade = 0;
+    int64 TimeMs;
+}
+
+struct PvpRankingEntry {
+    string Name;
+    bool New = false;
+    int32 Change = 0;
+    int32 Rank;
+    int32 Rating;
+    int32 Class;
+}
+
+packet S_PVP_RANKING_LIST {
+    array<PvpRankingEntry> Places;
+    int32 Season;
+    int32 Content;
+    int32 Class;
+}
+
+packet S_USER_PVP_RANKING {
+    int32 Season;
+    int32 Content;
+    int32 Class;
+    bool New = false;
+    int32 Change = 0;
+    int32 Rank = 0;
+    int32 Rating = 0;
+}

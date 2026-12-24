@@ -539,6 +539,28 @@ fn recovery_items_belong_to_one_task() {
 }
 
 #[test]
+fn every_ranked_dungeon_ends_with_the_boss_whose_death_clears_it() {
+    let boards = leaderboards();
+    assert_eq!(boards.len(), 17);
+    let ranked: Vec<_> = boards
+        .iter()
+        .filter(|board| !board.bosses.is_empty())
+        .collect();
+    assert_eq!(ranked.len(), 10);
+    for board in ranked {
+        assert_eq!(board.kind, "dungeon");
+        let clears = |&(zone, template): &(u16, u32)| dungeon_clear(board.content, zone, template);
+        let last = board.bosses.last().and_then(clears).expect("a clear");
+        assert_eq!(last.kill_count, 1);
+        let before = &board.bosses[..board.bosses.len() - 1];
+        assert!(
+            before.iter().all(|boss| clears(boss).is_none()),
+            "{board:?}"
+        );
+    }
+}
+
+#[test]
 fn registered_tables_have_unique_paths_headers_and_consistent_width() {
     let mut paths = std::collections::BTreeSet::new();
     for table in tables::ALL {

@@ -815,6 +815,35 @@ CREATE TABLE IF NOT EXISTS account_guardian_points (
     points INTEGER NOT NULL,
     claimed INTEGER NOT NULL
 );
+-- The best time of a character in each ranked dungeon and season, in milliseconds. Both rankings,
+-- of all and of a class, are read from an index.
+CREATE TABLE IF NOT EXISTS dungeon_records (
+    season INTEGER NOT NULL,
+    continent_id INTEGER NOT NULL,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    class INTEGER NOT NULL,
+    time_ms INTEGER NOT NULL,
+    set_at INTEGER NOT NULL,
+    PRIMARY KEY (season, continent_id, character_id)
+);
+CREATE INDEX IF NOT EXISTS idx_dungeon_records_time
+    ON dungeon_records(season, continent_id, time_ms, set_at, character_id);
+CREATE INDEX IF NOT EXISTS idx_dungeon_records_class
+    ON dungeon_records(season, continent_id, class, time_ms, set_at, character_id);
+-- When an account was last in the world, and since when it has a gift for returning players waiting,
+-- both in Unix seconds.
+CREATE TABLE IF NOT EXISTS account_visits (
+    account_name TEXT PRIMARY KEY,
+    last_seen INTEGER NOT NULL,
+    returned_at INTEGER
+);
+-- How many presents of the present round of accumulated logins an account has, and the day of the
+-- last one.
+CREATE TABLE IF NOT EXISTS account_login_rewards (
+    account_name TEXT PRIMARY KEY,
+    claimed INTEGER NOT NULL,
+    last_day INTEGER NOT NULL
+);
 
 -- Adventure coins. Without a row a character has all its level holds. `since` is the time from
 -- which on the next ones grow, `most` the maximum at that time.

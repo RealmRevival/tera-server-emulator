@@ -61,6 +61,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Tokens turn gear into another piece: amplifiers, morphers, resizers and hammers do their work on belts, rings, earrings, necklaces, circlets and brooches, and the enchantment stays.
 - Gear can have a second set of options for gold, and you switch between both sets out of a fight.
 - Blighted and other material gear gives its options to a better piece of the same kind.
+- Every day you log in brings a present by mail, once per account, and players who return after a month find a box of gear for their level.
+- The leaderboards list the fastest parties of ten dungeons, for all players and for each class.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
