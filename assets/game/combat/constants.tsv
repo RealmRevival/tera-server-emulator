@@ -141,3 +141,8 @@ leaderboard_season	1
 leaderboard_seasons_shown	3
 leaderboard_places	100
 leaderboard_own_places	1000
+guild_incentive_days	7
+guild_incentive_fee_percent	20
+guild_incentive_leader_shares	5
+guild_incentive_member_shares	1
+guild_fund_copper	10000

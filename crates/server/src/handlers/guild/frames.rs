@@ -27,6 +27,10 @@ pub(super) fn log_text(entry: &GuildEntry) -> String {
         GuildEvent::NewLeader => ("SMT_GUILDLOG_CHANGE_CHIEF", &["UserName"]),
         GuildEvent::RankGiven => ("SMT_GUILDLOG_CHANGE_GROUP", &["UserName", "GroupName"]),
         GuildEvent::Announcement => ("SMT_GUILDLOG_CHANGE_ANNOUNCE", &["UserName"]),
+        GuildEvent::Incentive => (
+            "SMT_GUILDLOG_CHANGE_GUILD_MONEY_BY_INCENTIVE",
+            &["UserName"],
+        ),
         GuildEvent::Recruiting => ("SMT_GUILDLOG_CHANGE_PROMOTION", &["UserName"]),
     };
     let about = entry.about.iter().map(String::as_str);

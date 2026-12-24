@@ -164,6 +164,7 @@ tables! {
     REUSABLE_TRAVEL_ITEMS => "services/reusable_travel_items.tsv",
     MERCHANT_ITEMS => "services/merchant_items.tsv",
     GUILD_QUESTS => "quest/guild_quests.tsv",
+    GUILD_INCENTIVES => "quest/guild_incentives.tsv",
     GUILD_REWARDS => "quest/guild_rewards.tsv",
     LEADERBOARDS => "services/leaderboards.tsv",
     LOGIN_REWARDS => "services/login_rewards.tsv",

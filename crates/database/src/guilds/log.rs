@@ -22,10 +22,11 @@ pub enum GuildEvent {
     RankGiven = 32,
     Announcement = 43,
     Recruiting = 44,
+    Incentive = 45,
 }
 
 impl GuildEvent {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 11] = [
         Self::Founded,
         Self::Joined,
         Self::Left,
@@ -36,6 +37,7 @@ impl GuildEvent {
         Self::RankGiven,
         Self::Announcement,
         Self::Recruiting,
+        Self::Incentive,
     ];
 
     fn from_id(id: i32) -> Option<Self> {

@@ -1079,6 +1079,20 @@ pub fn return_gift(level: i32) -> Option<(u32, u32)> {
     table.iter().find(fits).map(|row| (row.2, row.3))
 }
 
+/// The percentages of its funds a guild of `size` may share out at once
+/// (`quest/guild_incentives.tsv`); the largest guilds take those of the last row.
+pub fn guild_incentive_percent(size: i32) -> std::ops::RangeInclusive<i64> {
+    static TABLE: OnceLock<Vec<(i32, i64, i64)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::GUILD_INCENTIVES)
+            .map(|row| (row.get(0), row.get(1), row.get(2)))
+            .collect()
+    });
+    let row = table.iter().rfind(|row| row.0 <= size.max(0));
+    let &(_, least, most) = row.expect("a row for the smallest guilds");
+    least..=most
+}
+
 /// Whether the world NPC offers to found a guild (`services/guild_managers.tsv`).
 pub fn founds_guilds(hunting_zone_id: u16, template_id: u32) -> bool {
     static TABLE: OnceLock<Vec<(u16, u32)>> = OnceLock::new();

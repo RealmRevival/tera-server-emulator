@@ -487,6 +487,13 @@ packet C_REQUEST_GUILD_INFO {
     int32 Kind;
 }
 
+# Shares out funds. Rate is a whole percentage divided by 100.
+packet C_REQUEST_GUILD_INCENTIVE {
+    int32 GuildId;
+    int32 ContractId;
+    float Rate;
+}
+
 packet C_GET_GUILD_HISTORY {
     int32 Page;
 }
