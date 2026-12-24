@@ -141,6 +141,9 @@ pub(crate) fn end_on_death(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let boxes = visit.contracts.boxes.take().map(|open| open.id);
     let ep_reset = visit.contracts.ep_reset.take().map(|open| open.id);
     let raising = visit.contracts.raising.take().map(|open| open.id);
+    // A fusion that has happened still shows its result.
+    let cube = &mut visit.contracts.cube;
+    let cube = cube.take_if(|open| open.ready_at().is_none());
     [
         (CONTRACT, enchant),
         (super::repair::CONTRACT, repair),
@@ -151,6 +154,10 @@ pub(crate) fn end_on_death(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         (
             options.map_or(0, |open| open.kind),
             options.map(|open| open.id),
+        ),
+        (
+            cube.as_ref().map_or(0, |open| open.kind),
+            cube.as_ref().map(|open| open.id),
         ),
     ]
     .into_iter()

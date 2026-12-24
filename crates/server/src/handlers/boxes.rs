@@ -191,7 +191,13 @@ pub(crate) async fn use_item(
     Ok(Some(frames))
 }
 
-async fn holds(db: Database, owner: i32, item: u32, instance: Option<i64>) -> io::Result<bool> {
+/// Whether the bag has `item`, as the `instance` if one is named.
+pub(super) async fn holds(
+    db: Database,
+    owner: i32,
+    item: u32,
+    instance: Option<i64>,
+) -> io::Result<bool> {
     with_database(db, move |store| {
         let bag = store.items(owner, Container::Inventory);
         let bag = bag.map_err(io::Error::other)?;
@@ -383,7 +389,7 @@ async fn open_at_once(
 }
 
 /// The bag after a box was opened, and the quests its use counts for.
-async fn used_up(
+pub(super) async fn used_up(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,

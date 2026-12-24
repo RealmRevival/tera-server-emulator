@@ -476,7 +476,7 @@ fn merchants_take_points() {
             held += 1;
         }
     }
-    assert_eq!((sold, held), (74, 33));
+    assert_eq!((sold, held), (75, 32));
     let place = reputation_merchants_place();
     assert_eq!((place.min_level, place.zone_id), (65, 7031));
 }

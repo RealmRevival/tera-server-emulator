@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 30, manifest.service_tables.len())?;
+    count("service tables", 31, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("inventory_expansion", "inventory_expansion.json", "Id"),
         ("flight_paths", "flight_paths.json", "Id"),
@@ -99,6 +99,30 @@ pub(super) fn check(
                 named(token.item, "Results", item);
             }
         }
+    }
+    let cubes = service(directory, manifest, "cubes", "cubes.json")?;
+    let known: crate::Cubes = read_json(directory, cubes.name)?;
+    cubes.count(known.cubes.len())?;
+    let mut keys = Keys::new();
+    for cube in &known.cubes {
+        cubes.unique(&mut keys, id(cube.id))?;
+    }
+    let fused = known.cubes.iter().flat_map(|cube| {
+        let results = cube.results.iter().map(|result| result.0);
+        let items = results.chain(cube.materials.iter().copied());
+        items.chain([cube.id]).map(|item| (cube.id, item))
+    });
+    let refined = known.refiners.iter().flat_map(|refiner| {
+        let materials = refiner.materials.iter().map(|material| material.0);
+        let items = materials.chain([refiner.id, refiner.result]);
+        items.map(|item| (refiner.id, item))
+    });
+    for (key, item) in fused.chain(refined) {
+        reference(
+            findings,
+            (cubes.name, id(key), "Items"),
+            ("item index", id(item), &index.items),
+        );
     }
     let conversions = service(directory, manifest, "conversions", "conversions.json")?;
     let known: Vec<crate::Conversion> = read_json(directory, conversions.name)?;

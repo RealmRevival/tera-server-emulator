@@ -63,6 +63,9 @@ pub(crate) fn write(
     write_table(directory, counts, "boxes", &super::boxes::boxes(doc)?)?;
     let conversions = super::conversions::conversions(doc)?;
     write_table(directory, counts, "conversions", &conversions)?;
+    let cubes = super::cubes::cubes(doc)?;
+    write_json(&directory.join("cubes.json"), &cubes)?;
+    counts.insert("cubes", cubes.cubes.len());
     let coins = super::adventure_coins::adventure_coins(doc)?;
     write_json(&directory.join("adventure_coins.json"), &coins)?;
     counts.insert("adventure_coins", coins.levels.len());

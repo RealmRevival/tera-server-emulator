@@ -215,6 +215,7 @@ tables! {
     GEAR_CONVERSIONS => "progression/gear_conversions.tsv",
     SECOND_SET_PRICES => "progression/second_set_prices.tsv",
     MERGING_PRICES => "progression/merging_prices.tsv",
+    REFINER_YIELDS => "progression/refiner_yields.tsv",
     SKILL_POLISHING_EXP => "progression/skill_polishing_exp.tsv",
     SKILL_POLISHING_ITEMS => "progression/skill_polishing_items.tsv",
     COMBINING_STARTS => "progression/combining_starts.tsv",

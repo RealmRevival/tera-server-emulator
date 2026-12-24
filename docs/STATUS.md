@@ -1032,6 +1032,19 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - 17 recipes can fail, and 13 items start one; nobody can get these items yet.
 - A unit test covers the transaction, encrypted scenarios a success, a failure, early and repeated requests, breaking off, a mail that holds the material, a quest item, the wrong place, and what may happen while the bar runs: a trade, death, the bank, another map and a logout. The test that looks for free gold follows all recipes.
 
+## Cubes and refiners (2026-12-24)
+
+Cubes that fuse several items into another one and refiners that make noctenium elixirs, in `handlers/cubes.rs`, `cubes.rs` of the datacenter crate and `inventory/fusing.rs` of the database crate. Catalog format 161 adds `cubes.json`. Headless only.
+
+- **Cubes (contract 66).** The client ships 402 with slots, materials, results and their chances (**Confirmed**), and 365 of them work. 24 have several lists of results, or one for each kind of costume, and how often each list comes is not shipped (**Unknown**): they stay shut and cost nothing. The last 13, which nobody can get, name no material or give back only what they take. All slots have to be filled, the materials and one cube go, one result comes, and whoever fills in the same item everywhere never gets that one back (**Confirmed**).
+- **What players can use:** the Warlord cubes for rings, necklaces, earrings and circlets, which merchants sold for 3,000 gold though they did nothing: each turns five spare pieces of Warlord jewellery (one kind of piece for each cube) into a scroll that changes all options of such a piece. And Book Binding, the end of a quest about three pages. Four cubes of veterans wait for their cloth, and two of an event for tokens that nobody can get.
+- **Refiners (contract 64).** 500 noctenium infusions of one kind become an elixir, one use for each refiner, with six kinds of refiners and any of six infusions (**Confirmed**). The usual yield is one, in one of a hundred up to three (`progression/refiner_yields.tsv`, **Inferred**: not shipped; that of 209341 is taken from its twin 200932). The Uncommon Noctenium Refiner is on sale in the reputation shop that held it back.
+- **Emulator choice:** a fusion is stored as soon as the player starts it, and shown after the five seconds that the client takes. It hears at once what comes out, so otherwise whoever dislikes the result could leave before it counts. A lost connection therefore loses nothing.
+- Materials go exactly as they were read, by instance: gear with crystals, an enchantment or an etching is refused, and so is anything in a trade or another window. A fusion wants room for everything that may come, so a refusal tells nothing.
+- **Economy.** Cubes and refiners only take: a Warlord cube costs 3,000 gold and five pieces, and its scroll sells for 0.1 gold. The test that looks for gold from nothing follows all cubes and refiners.
+- **Not built:** boxes with a choice (13, none can be had, and GF does not ship what they offer) and mythical crafting of Exodor gear (220 pieces: GF ships neither materials nor amounts, and nobody can get the Black Core Essence it takes). The Frost Flower gear, which is mythical too, is crafted by design.
+- Encrypted scenarios cover a fusion with its result after the time, a player who leaves in between, repeated and forged requests, wrong and vanished materials, a full bag, a cube of unknown chances, and a refiner until its material is spent. Unverified on desktop.
+
 ## Gear: conversions, second sets, merging (2026-12-24)
 
 Three buttons that used to say "unavailable", in `handlers/gear.rs` and `inventory/rework.rs` of the database crate. Catalog format 160 adds `conversions.json` and three marks of items. Headless only.

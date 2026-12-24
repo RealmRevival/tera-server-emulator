@@ -1,0 +1,82 @@
+# Cubes that fuse several items into another one (contract 66), and refiners of noctenium (64).
+# Whoever uses a cube gets its window. The items lie in slots, as instances of the bag.
+
+packet S_PREMIUM_COMPOSE_START {
+    int32 ContractId;
+    int32 ItemId;
+}
+
+packet C_PREMIUM_COMPOSE_ADD_ITEM {
+    stamp Stamp;
+    int32 ItemId;
+    uint64 DbId;
+}
+
+packet S_PREMIUM_COMPOSE_ADD_ITEM {
+    bool Success;
+    int32 ItemId;
+    uint64 DbId;
+}
+
+packet C_PREMIUM_COMPOSE_DEL_ITEM {
+    stamp Stamp;
+    int32 ItemId;
+    uint64 DbId;
+}
+
+packet S_PREMIUM_COMPOSE_DEL_ITEM {
+    bool Success;
+    int32 ItemId;
+    uint64 DbId;
+}
+
+packet C_PREMIUM_COMPOSE_RESET {
+    stamp Stamp;
+    int32 ContractId;
+}
+
+packet S_PREMIUM_COMPOSE_RESET {
+    bool Success;
+}
+
+packet C_PREMIUM_COMPOSE_TRY {
+    stamp Stamp;
+    int32 ContractId;
+}
+
+# What comes out. The client shows it when the time of a fusion is over.
+packet S_PREMIUM_COMPOSE_UI_INFO {
+    int32 ItemId;
+}
+
+# The end of a fusion. Without success the window closes.
+packet S_PREMIUM_COMPOSE_RESULT {
+    bool Success;
+    int32 ItemId;
+}
+
+packet C_PREMIUM_COMPOSE_CANCEL {
+    int32 ContractId;
+}
+
+packet C_ITEMSYNTHESIZER_REQUEST_MATERIAL {
+    int32 ItemId;
+}
+
+packet S_ITEMSYNTHESIZER_MATERIAL {
+    int32 ItemId;
+}
+
+packet C_ITEMSYNTHESIZER_REQUEST_START {
+    stamp Stamp;
+}
+
+# Lucky plays the effect of a large yield.
+packet S_ITEMSYNTHESIZER_RESULT {
+    int32 ItemId;
+    int32 Amount;
+    bool Lucky;
+}
+
+packet C_ITEMSYNTHESIZER_REQUEST_CANCEL {
+}
