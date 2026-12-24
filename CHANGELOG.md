@@ -2,6 +2,15 @@
 
 All notable changes to the TERA emulator. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/). Releases stay alpha (`0.x.y-alpha`) until the roadmap's playable milestone; alpha releases are published as full GitHub releases, not pre-releases.
 
+## [Unreleased]
+
+### Added
+- Towns are inhabited: over 700 merchants, bankers, brokers, trainers and travel guides stand where they belong, and every large map sells potions.
+- 67 side quests from level 10 to 65 have their givers, who stood nowhere before.
+
+### Fixed
+- Trainers open the window for learning skills.
+
 ## [0.6.0-alpha] - 2026-12-23
 
 The main story can be played past level 9, where 0.5.0-alpha and 0.5.1-alpha stopped. New are crafting, fishing, gathering, enhancement points, glyphs, boxes, dungeon matching and more, below. Databases of all earlier releases open as they are; the server keeps a copy when it has to change one. The launcher rebuilds the game data (catalog format 141) on the first start and then builds terrain and walls in the background, which takes longer. Everything here has automated tests, but little of it has been seen in the desktop client yet: please report what looks wrong.

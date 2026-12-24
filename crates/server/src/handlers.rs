@@ -47,6 +47,7 @@ pub(crate) mod services;
 pub(crate) mod social;
 pub(crate) mod teleports;
 pub(crate) mod trade;
+pub(crate) mod training;
 pub(crate) mod travel;
 pub(crate) mod vanguard;
 pub(crate) mod work_objects;
@@ -385,6 +386,8 @@ impl Registry {
             C_JUMP_QUEST => C_JUMP_QUEST => Journal,
             C_REQUEST_QUEST_BACKUP_ITEM => C_REQUEST_QUEST_BACKUP_ITEM => Journal,
             C_TOGGLE_TASK_INFO_WINDOW => C_TOGGLE_TASK_INFO_WINDOW => Journal,
+            C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Journal,
+            C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Journal,
             C_SKILL_LEARN_REQUEST => C_SKILL_LEARN_REQUEST => Journal,
             C_REQUEST_SHARE_QUEST => C_REQUEST_SHARE_QUEST => Journal,
             C_ANS_QUEST_SHARE => C_ANS_QUEST_SHARE => Journal,

@@ -17,7 +17,7 @@ The walk below goes from place to place at once. With `TERA_STORY_GEOMETRY` it a
 
 - After these dungeons no exit was found and only "Unstuck" or a relog leads on: 3008, 3009, 9011, 9013, 9503 and 9818.
 - Places a little under the floor (15 to 36 units, 9 NPCs and objects) are GF's coordinates. 191:1221, object 81807 and two plants stand inside a solid.
-- Players fly out of every town a Pegasus leads to; 17 flight masters are curated (`placements.tsv`).
+- Players fly out of every town a Pegasus leads to; 17 flight masters are curated (`placements.tsv`). They stand inside the fences of GF's `TerritoryData` and face as it says (Confirmed); the exact spot is Inferred, 115 to 429 units from the nearest landing.
 
 ## Gear and potions of the main story (2026-12-23)
 
@@ -164,7 +164,7 @@ RealmRevival now hosts the project and shared libraries. Keep the old GitHub nam
         Better crates of higher grades sell for up to 600 gold (204255), but take more filets: an hour of winning brings 248 to 290 gold with the others of Vexatus and 716 to 827 with those of Exodor. Better rods bring more filets; then production points are the limit.
       - 9464 and 9465 bring 10 gold for materials that sell for 1 or 2, but one of the materials has no source.
     - Mahtnan's Twin Swords (4717) take 50 of 4808, and dismantled at +5 they would give 51 back. Nobody can enchant them so far: the steps of their row (1129) are not known. Whoever adds them has to look at this again; the test then names it.
-  - "Santia's Workshop" (6383) and "Let's Cook Some Fish" (61902) run with crafting. A task that asks for a recipe or a skill counts it when it is learned, and at once when it is known before. 61902 hands out 10 of the 40 Fish Filets for its dish; the others come from fish, and merchants sell the rest. **Nobody hands out 6383 yet:** Jefaln (63:1136) stands nowhere in the world tables, so only a party member can share it.
+  - "Santia's Workshop" (6383) and "Let's Cook Some Fish" (61902) run with crafting. A task that asks for a recipe or a skill counts it when it is learned, and at once when it is known before. 61902 hands out 10 of the 40 Fish Filets for its dish; the others come from fish, and merchants sell the rest. Jefaln (`63:1136`), who hands out 6383, stands in Velika.
   - The client counts materials in the bag and in the extra pocket, and so does the server, the bag first.
 - Boxes open (catalog format 123, `services/box_chances.tsv`, `services/box_goods.tsv`): in the client's box window (contract 53), one after another, or at once for those without a window. A box gives all fixed goods for the class, race and gender of the character and one draw, in one transaction. What finds no room goes by mail, until 100 mails of the system wait with something inside (emulator choice): they never expire, so then the series stops. A box without a window, and any box once that many mails wait, opens only if everything it may give has room, whatever is drawn, so a refusal tells nothing about the draw. A box without a window waits for its item cooldown and does not open during a skill, a reaction, gathering or on a mount. No box opens while a trade has one of its kind or its key on offer. The catalog holds 12,600 boxes with their goods; GF ships no chances, so the curated tables have them for 940 boxes with a window and the goods of 673 others. Boxes without known chances or goods, the 13 that offer a choice of goods GF does not ship, and two locked ones whose key GF does not name, refuse and stay in the bag. On the real catalog every class finds something in every quest box that opens, but Reapers in six Jumpstart boxes that no NPC leads to; the level 65 gear boxes hold gear each class can wear. The free TERA store leaves out the four boxes with Fashion Coupons (182470, 182471, 183696, 183697), as it does tokens. Encrypted scenarios cover a series, a draw, other classes, a full bag, a full mailbox, a cooldown, a box on offer in a trade, a box that is gone and old contracts. The window is unverified on desktop.
 - Trade broker (contract 28, catalog format 113): characters offer items for a price, see their own offers and take them back, and search the offers by name, category, level, enchant, price and options, in pages of 9 with sorting. Registering costs 5%, buying 15%, ten offers may run. Sold goods and their money wait at the broker until each side collects them. Offers end after 7 days and go back by mail. Sales of 30 days can be searched, and the price window shows the lowest and the average price. Bargaining with a seller is missing. Headless only, with layouts read from the client.
@@ -616,6 +616,46 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 - Left out: 32 costumes that the list does not display, 105 for points that are not in it (92078 and others for a week), and everything for the money of the web shop.
 - An encrypted scenario covers the bytes of the list, purchases until the points run out, a full bag, a grade that is too low, costumes that are not on offer, and requests before the opening and after the end. An ignored test checks the 341 in a local GF catalog. Unverified on desktop.
+
+## Villagers with a service (2026-12-23)
+
+- 907 villagers whom the client data names merchant, banker, broker, trainer, guild manager or guide stand in 1,029 places on 131 maps, who stood nowhere before (`npc/placements.tsv`). 720 of them offer a service. 187 have only the title, such as a merchant without goods; 173 of those talk, 14 have no text in the client data. The client's text links, from which most villagers had their place, name only a part of them. 362 merchants sell their goods instead of 46, and 358 journeys (17 flight masters included) and 93 trainers answer.
+- **Confirmed by GF's `TerritoryData`:** who lives on which map, inside which fence, and the direction. **Inferred:** the exact spot, which lies inside GF's fence for every one of them. Eight were moved there by 10 to 27 units, so that no two people stand inside each other, and the platform `172:1031` out of the sight of a monster beside it.
+- Everybody stands on the floor of the built terrain; Banker `72:1166` was lifted by 30 units for that. All can be reached on foot from their surroundings, except 36 in closed rooms of dungeons, arenas, battlegrounds and guild halls.
+- Whoever has skills to teach offers them (`services/skill_trainers.tsv`, 113 trainers). Before, the title decided, which 39 trainers do not have, and which `231:1026` "Skilled Explorer" and `490:1003` had without any skill to teach.
+- Merchants with potions, before and after:
+
+  | Map | Before | After | Map | Before | After | Map | Before | After |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | 2 | 1 | 4 | 7004 | 0 | 12 | 7015 | 0 | 3 |
+  | 3 | 1 | 6 | 7005 | 1 | 4 | 7021 | 0 | 9 |
+  | 13 | 0 | 5 | 7011 | 0 | 8 | 7022 | 0 | 6 |
+  | 7001 | 2 | 11 | 7012 | 0 | 8 | 7023 | 0 | 7 |
+  | 7002 | 0 | 10 | 7013 | 1 | 6 | 7031 | 5 | 15 |
+  | 7003 | 1 | 11 | 7014 | 0 | 7 | 8001 | 0 | 6 |
+
+- Their portals open five more maps (9017, 9018, 9065, 9092, 9781), and 9036 to whoever is on the quests 21306 or 21307, whose scenes are all it has. They also hand out nine more quests, among them 4721.
+- Entrances that lead nowhere are not offered: 9126 (Pit of Petrax), 9713 and 9714 ask for level 99, which is how the client data closes a dungeon, so the Vanguard requests 98321 and 98322 stay held back; 9028 waits for monsters that GF lacks.
+- 61907 and 61914 begin by themselves as before, although their givers stand in the world now (`quest/begin_beside_giver.tsv`). GF marks 61 quests with a giver in the open world so (`즉시수주`); the other 59 wait for their giver (**Inferred**).
+- Load (`every_map_open`, an ignored benchmark: 198 maps open, somebody among the most villagers of each, who sees what a character without quests sees; measured together with the givers of side quests, 49,770 NPCs before and 50,855 now): the tick costs the same within the noise of the machine, 66 ms at best against 70 before. Who logs in at such a place gets 10 to 17 people more on most maps: 70 instead of 56 in Highwatch (12 instead of 10 KB), 51 instead of 41 in Velika, 38 instead of 21 on 7015. A run of 8,000 units through it brings at most 7 at once, and about 40 on 9017, as before. The visibility ranges stay as they were.
+- Left out:
+  - 716 kinds that GF lets live nowhere, among them closed towns, and 3 whose known spot lies outside GF's fence. For 41 no exact spot is known.
+  - 344 that events or stages of quests bring, most of them portals of dungeons, and 97 in territories of events.
+  - 84 Mystery Merchants, who take turns between places. The three of Velika (`63:1271` to `63:1273`) stood there before, on one spot, as GF has them.
+  - 13 people of festivals and events, who are there only on certain days: `63:7000`, `72:7000`, `84:7000`, `183:7000`, `219:1501` to `219:1505`, `230:4501`, `230:7003`, `467:1505`, `767:1505`.
+  - `63:1300`, who would have no floor; and `213:1150` and `63:1170`, whose rules belong to quests that GF lacks.
+- "Tactics & Skills" at a trainer opens the client's window for learning skills (`handlers/training.rs`). Before, it only sent the list of known skills again, and nothing opened. **Confirmed** in the client: contract type 27 opens the window, which then asks for the skills itself. Walking away closes it. Learning goes on as before, also from the window that players open themselves. Unverified on desktop.
+- **Unknown:** the hours or conditions under which somebody leaves, as GF does not ship them. The other villagers (about 2,200 kinds without a service) still stand nowhere.
+- Ignored tests on a local GF catalog go through every map: nobody with a service stands there twice, no villager stands inside another, every merchant sells its goods, and every journey leads somewhere. An encrypted scenario opens the window of a trainer without a title and closes it by walking away; somebody who only has the title offers none. Unverified on desktop.
+
+## People of side quests (2026-12-23)
+
+- 56 givers who stood nowhere have a place now, and with them 67 side quests from level 10 to 65 can be taken (`npc/placements.tsv`). Among them are Lexxia, Kenan, Lennert, Bayyan, Hailas, Ladya, Jefaln, and objects such as the Supply Crate `217:1005`. **Confirmed** by GF's `TerritoryData`: who, which fence and which direction. **Inferred:** the exact spot inside it. All stand on the floor and can be reached on foot.
+- `quests_of_placed_givers_can_be_played` (ignored, local GF catalog) plays 74 quests of givers whom only this server places, each with a new character: taken and handed in where the people stand. 63 of the 67 are among them. Not played: 6383, which needs crafting, and 3010, 42521 and 42523, whose givers stand in a dungeon that asks for gear (9025). The test does not check fights, as in the walk through the story.
+- `whoever_a_quest_needs_stands_somewhere` asks the same of all 2,139 quests that players can take. Twelve people are still missing:
+  - `2:256`, `183:200030` and `1023:40009613` to `1023:40009618` have no place in GF's data; `445:122` and `801:1502` are not in it at all.
+  - Mystel `2500:210` and Tamur `2500:20102` are left out, because nobody could finish their quests: nothing leads to map 2501 for 250011, and 250031 has a task of an unknown kind.
+- **GF withdraws a quest by asking for 9999 or 99999** ("Unavailable Quest", for level 99): 208 quests do. Whoever is needed only for those is not missing, among them Haines `63:1149` ("Pony Up", 6357), Farron's 1921 and Lymei, Serra, Keta and Balter in zone 202.
 
 ## Shops of token merchants (2026-12-23)
 

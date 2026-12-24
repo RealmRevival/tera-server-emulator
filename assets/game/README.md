@@ -124,10 +124,11 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/dungeons_paid_on_entry.tsv` | Dungeons whose runs are paid on entry instead of when the first fight begins |
 | `services/merchant_items.tsv` | Goods of each world merchant in shop order, with `buyPrice` x `priceRevision`. What merchants pay comes from the client data |
 | `services/doors.tsv` | Work objects that only teleport: place, direction, the quest that opens them (0 for everyone), destination and departure script |
-| `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest |
+| `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest, or one of several |
 | `services/guild_joining.tsv` | The most accounts and characters in a guild, and the hours a character waits after leaving one |
 | `services/guild_managers.tsv` | World NPCs whose menu founds a guild |
-| `services/travel_menus.tsv` | NPCs that offer a teleport list, a camp list or Pegasus flights, and which one. NPCs whose list is unknown are left out |
+| `services/skill_trainers.tsv` | World NPCs who teach skills, with a title in the client data or without |
+| `services/travel_menus.tsv` | NPCs that offer a teleport list, a camp list or Pegasus flights, and which one. NPCs whose list is unknown are left out, and so is `72:1450`: the events of its dungeon (9028) wait for monsters that the client data lacks |
 | `services/dungeon_places.tsv` | Where a dungeon begins (position, direction in degrees) and where it lets players out. GF ships only some directions of the exits. Three directions (9021, 9506, 9750) were authored in the 65,536 units of the client and are converted (inferred). `-`: unknown; the matching window leaves out dungeons without a known beginning. `private`: made for one player, so that everybody has a copy of its own |
 | `services/teleport_lists.tsv` | Destinations of the NPC teleport lists with position and direction in degrees (`-`: unknown, refused with a message). Names and conditions come from the client |
 | `services/pegasus_routes.tsv` | Pegasus routes per menu: flight path, fee, least level, region names of both ends, and whether the flight starts without the map. The Village Atlas lists their destinations |
@@ -156,6 +157,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/starting_kit.tsv` | What new characters of each class wear (slot) and have in the bag (slot 0). All of it is bound |
 | `area/class_confinement.tsv` | The quest task after which scrolls, saved places, offers and the matching window lead a class away from the map its story begins on |
 | `quest/starting_items.tsv` | Items a quest hands out when it begins. GF does not ship them. Those no task needs and players could pass on come once per character |
+| `quest/begin_beside_giver.tsv` | Quests that begin by themselves although their giver stands in the open world, where others wait for it |
 | `quest/presents.tsv` | Items that a task hands out only once per character, because they have other sources and can be sold. An emulator choice |
 | `quest/dungeon_quests.tsv` | The quests that go back when their player leaves a dungeon (`RestoreTargetQuest` of the client) |
 | `quest/return_tasks.tsv` | The task each task of these quests goes back to, the same one if it only starts over. Three rows that would skip a task are left out |

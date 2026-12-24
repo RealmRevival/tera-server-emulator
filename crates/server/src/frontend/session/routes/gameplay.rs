@@ -349,6 +349,13 @@ pub(super) async fn journal(
     let Some(active) = entered(&mut session.visit) else {
         return Ok(Handled);
     };
+    if matches!(code, opcode::C_REQUEST_CONTRACT | opcode::C_CANCEL_CONTRACT) {
+        let Some(frames) = crate::handlers::training::contract(active, code, packet)? else {
+            return Ok(Pass);
+        };
+        session.out.send_all(frames).await?;
+        return Ok(Handled);
+    }
     if code == opcode::C_JUMP_QUEST {
         let Some(account) = session.account.clone() else {
             return Ok(Handled);

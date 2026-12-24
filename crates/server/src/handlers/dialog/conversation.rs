@@ -4,7 +4,7 @@
 
 use tera_assets::TravelMenu;
 
-use crate::handlers::{broker, currency_shop};
+use crate::handlers::{broker, currency_shop, training};
 
 use super::*;
 
@@ -285,9 +285,7 @@ pub async fn dispatch(
                     );
                 }
                 Choice::Broker => frames.extend(broker::open(visit)?),
-                Choice::SkillTrainer => {
-                    frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
-                }
+                Choice::SkillTrainer => frames.extend(training::open(visit)?),
                 Choice::FoundGuild => {
                     frames.push(
                         S_NPC_MENU_SELECT {

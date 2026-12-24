@@ -34,9 +34,8 @@ pub use cache::{
     RuntimeCatalog, ShopCatalogItem, SkillCosts, SkillEffect, SkillPolishing, SkillReach,
     StaminaOnEnd, StatEffect, StatLink, SummonBonus, TaskKind, TeleportCondition,
     TeleportDestination, TickResource, TokenGroup, TokenKind, VILLAGER_SERVICE_BANKER,
-    VILLAGER_SERVICE_BROKER, VILLAGER_SERVICE_SKILL_TRAINER, VanguardRequest, VanguardRules,
-    VillageArrival, WeeklyBonus, WorkNpcSpawn, WorkOutcome, WornItem, current_ranks,
-    skill_rank_key,
+    VILLAGER_SERVICE_BROKER, VanguardRequest, VanguardRules, VillageArrival, WeeklyBonus,
+    WorkNpcSpawn, WorkOutcome, WornItem, current_ranks, skill_rank_key,
 };
 pub use cache::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recipients};
 pub use cache::{Material, Recipe};

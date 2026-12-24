@@ -286,6 +286,8 @@ mod tests {
         assert!(closed.contains(&800050), "a battleground");
         assert!(closed.contains(&2330), "its monsters stand nowhere");
         assert!(!closed.contains(&98351), "fish");
+        // Pit of Petrax has an entrance, but asks for level 99.
+        assert!(closed.contains(&98321) && closed.contains(&98322));
         // Hunts of the kind `Field` in the dungeon Echoes of Aranea, and a training camp.
         let continents = catalog.reachable_continents();
         for (request, continent) in [(98311, 9069), (98312, 9069), (7005, 3048)] {

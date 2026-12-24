@@ -369,6 +369,39 @@ fn quests_open_and_begin_by_their_conditions() {
     assert!(!begins(&format!(r#"{itself}"Festival":true,"#), 1));
 }
 
+/// A quest that begins by itself waits for a giver in the open world, but for the two listed.
+#[test]
+fn two_quests_begin_by_themselves_beside_their_giver() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = |name: &str| directory.path().join(name);
+    let quests = [61906, 61907, 61914].map(|id| {
+        format!(
+            r#"{{"QuestId":{id},"IsMission":true,"StartsItself":true,"RequiredQuestId":5,
+                "StartNpc":{{"HuntingZoneId":62,"TemplateId":9903}},
+                "Tasks":[{{"Id":1,"Kind":1}}]}}"#
+        )
+    });
+    std::fs::write(file("quests.json"), format!("[{}]", quests.join(","))).unwrap();
+    let rules = r#"{"Npcs":[{"Npc":{"HuntingZoneId":62,"TemplateId":9903},"MaxHp":1,
+        "Spawns":[{"ZoneId":7004,"X":0,"Y":0,"Z":0}]}]}"#;
+    std::fs::write(file("rules.json"), rules).unwrap();
+    let begun = |catalog: &RuntimeCatalog| {
+        let who = Applicant {
+            level: 68,
+            class: 0,
+            race: 0,
+            item_level: 0.0,
+        };
+        let state = |id| (id == 5).then_some(true);
+        let begun = catalog.beginning_quests(who, 7004, state);
+        begun.iter().map(|it| it.quest_id).collect::<Vec<_>>()
+    };
+    let mut catalog = RuntimeCatalog::from_cache(directory.path()).unwrap();
+    assert_eq!(begun(&catalog), [61906, 61907, 61914], "no giver anywhere");
+    catalog.load_gameplay_rules(&file("rules.json")).unwrap();
+    assert_eq!(begun(&catalog), [61907, 61914]);
+}
+
 pub(super) fn gf_catalog() -> std::path::PathBuf {
     let named = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
     let own = || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/game_data");

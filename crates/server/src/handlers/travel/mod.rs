@@ -225,6 +225,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         merchant: _,
         currency_shop: _,
         broker: _,
+        training: _,
         broker_asked,
         pending_recipe: _,
         crafting: _,

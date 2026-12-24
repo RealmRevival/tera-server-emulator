@@ -264,6 +264,14 @@ fn world_merchants_sell_their_configured_lists() {
 }
 
 #[test]
+fn whoever_has_skills_to_teach_is_a_trainer() {
+    // Two trainers of Velika: only the first has a title in the client data.
+    assert!(teaches_skills(63, 1016) && teaches_skills(63, 1093));
+    // Titles that only sound like a trainer.
+    assert!(!teaches_skills(231, 1026) && !teaches_skills(490, 1003));
+}
+
+#[test]
 fn tokens_open_the_shop_that_takes_them() {
     let (mut shops, mut rows) = (0, 0);
     for shop in (0..1_000_000).filter_map(token_shop) {

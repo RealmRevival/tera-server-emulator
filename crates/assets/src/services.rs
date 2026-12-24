@@ -14,6 +14,13 @@ pub struct DungeonRule {
     pub min_item_level: i32,
 }
 
+impl DungeonRule {
+    /// Whether it asks for a level nobody reaches, which is how the client data closes a dungeon.
+    pub fn is_closed(&self) -> bool {
+        self.min_level > crate::max_level()
+    }
+}
+
 /// Every dungeon with entry rules, by continent.
 pub fn dungeon_rules() -> &'static [DungeonRule] {
     static TABLE: OnceLock<Vec<DungeonRule>> = OnceLock::new();
@@ -266,18 +273,21 @@ pub fn travel_menu(hunting_zone_id: u16, template_id: u32) -> Option<TravelMenu>
         .copied()
 }
 
-/// The quest a player must be on for the NPC to offer its journey
-/// (`services/quest_journeys.tsv`).
-pub fn journey_quest(hunting_zone_id: u16, template_id: u32) -> Option<i32> {
-    static TABLE: OnceLock<HashMap<(u16, u32), i32>> = OnceLock::new();
-    TABLE
-        .get_or_init(|| {
-            rows(crate::tables::QUEST_JOURNEYS)
-                .map(|row| ((row.get(0), row.get(1)), row.get(2)))
-                .collect()
-        })
+/// The quests of which a player must be on one for the NPC to offer its journey; none when it
+/// always does (`services/quest_journeys.tsv`).
+pub fn journey_quests(hunting_zone_id: u16, template_id: u32) -> &'static [i32] {
+    static TABLE: OnceLock<HashMap<(u16, u32), Vec<i32>>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table = HashMap::<_, Vec<_>>::new();
+        for row in rows(crate::tables::QUEST_JOURNEYS) {
+            let quests = table.entry((row.get(0), row.get(1))).or_default();
+            quests.push(row.get(2));
+        }
+        table
+    });
+    table
         .get(&(hunting_zone_id, template_id))
-        .copied()
+        .map_or(&[], Vec::as_slice)
 }
 
 /// A work object that is a door: using it teleports the player and serves no task
@@ -582,6 +592,17 @@ pub fn founds_guilds(hunting_zone_id: u16, template_id: u32) -> bool {
             rows(crate::tables::GUILD_MANAGERS)
                 .map(|row| (row.get(0), row.get(1)))
                 .collect()
+        })
+        .contains(&(hunting_zone_id, template_id))
+}
+
+/// Whether the world NPC has skills to teach (`services/skill_trainers.tsv`).
+pub fn teaches_skills(hunting_zone_id: u16, template_id: u32) -> bool {
+    static TABLE: OnceLock<std::collections::HashSet<(u16, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let rows = rows(crate::tables::SKILL_TRAINERS);
+            rows.map(|row| (row.get(0), row.get(1))).collect()
         })
         .contains(&(hunting_zone_id, template_id))
 }

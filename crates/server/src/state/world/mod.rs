@@ -246,6 +246,7 @@ pub struct Contracts {
     pub merchant: Option<Merchant>,
     pub(crate) currency_shop: Option<crate::handlers::currency_shop::OpenShop>,
     pub(crate) broker: Option<crate::handlers::broker::Window>,
+    pub(crate) training: Option<crate::handlers::training::Window>,
     /// When the player last looked through offers. It outlives the window.
     pub(crate) broker_asked: Option<tokio::time::Instant>,
     pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,

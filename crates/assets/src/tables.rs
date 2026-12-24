@@ -148,6 +148,7 @@ tables! {
     MERCHANT_ITEMS => "services/merchant_items.tsv",
     GUILD_JOINING => "services/guild_joining.tsv",
     GUILD_MANAGERS => "services/guild_managers.tsv",
+    SKILL_TRAINERS => "services/skill_trainers.tsv",
     TOKEN_SHOPS => "services/token_shops.tsv",
     TOKEN_MERCHANTS => "services/token_merchants.tsv",
     MERCHANT_TOKEN_SHOPS => "services/merchant_token_shops.tsv",
@@ -209,4 +210,5 @@ tables! {
     TASK_ITEMS => "quest/task_items.tsv",
     STARTING_ITEMS => "quest/starting_items.tsv",
     QUEST_PRESENTS => "quest/presents.tsv",
+    BEGIN_BESIDE_GIVER => "quest/begin_beside_giver.tsv",
 }
