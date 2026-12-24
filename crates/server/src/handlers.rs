@@ -681,6 +681,7 @@ impl Registry {
             C_STR_EVALUATE_LIST => C_STR_EVALUATE_LIST => Lobby,
             C_CREATE_USER => C_CREATE_USER => Lobby,
             C_DELETE_USER => DeleteUserPacket => Lobby,
+            C_CANCEL_DELETE_USER => C_CANCEL_DELETE_USER => Lobby,
             C_CHANGE_USER_LOBBY_SLOT_ID => C_CHANGE_USER_LOBBY_SLOT_ID => Lobby,
             C_CHECK_VERSION => CheckVersionPacket => Handshake,
             C_LOGIN_ARBITER => LoginArbiterPacket => Handshake,

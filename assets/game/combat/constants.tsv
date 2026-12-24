@@ -40,6 +40,8 @@ critical_size_player	0.7
 critical_size_small	1
 damage_penetration_const	10000
 defence_exponent	1
+deletion_hours	24
+deletion_level	40
 deserter_abnormality	999998
 dropout_abnormality	999994
 edge_max	10

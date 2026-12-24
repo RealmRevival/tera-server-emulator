@@ -342,6 +342,19 @@ pub(super) async fn lobby(
         return Ok(Handled);
     }
     if let Some(owner) = session.account.clone()
+        && matches!(code, opcode::C_DELETE_USER | opcode::C_CANCEL_DELETE_USER)
+        && let Some(id) = packet.get(4..8)
+    {
+        let id = i32::from_le_bytes([id[0], id[1], id[2], id[3]]);
+        let refusal = persistence::with_database(ctx.db.clone(), move |db| {
+            lobby::refusal(db, &owner, code, id)
+        });
+        if let Some(refusal) = refusal.await? {
+            let told = social::system_message(refusal, &[])?;
+            session.out.send_all(told).await?;
+        }
+    }
+    if let Some(owner) = session.account.clone()
         && let Some(reply) = lobby::dispatch(
             ctx.db.clone(),
             (ctx.players.clone(), ctx.parties.clone()),

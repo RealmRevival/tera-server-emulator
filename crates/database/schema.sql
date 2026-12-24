@@ -13,6 +13,12 @@ CREATE TABLE IF NOT EXISTS inventory_pockets (
     owner INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     filter INTEGER NOT NULL DEFAULT 0
 );
+-- Characters whose owner has deleted them, and when they go for good.
+CREATE TABLE IF NOT EXISTS character_deletions (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    asked_at INTEGER NOT NULL,
+    ends_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS pocket_names (
     owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     pocket INTEGER NOT NULL,

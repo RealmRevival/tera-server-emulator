@@ -67,6 +67,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Gear sets are put on with one click.
 - The trade log in the menu shows your trades with other players and what changed hands.
 - The extra pocket can be given a name.
+- A deleted character from level 40 on can be taken back for 24 hours.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
@@ -87,6 +88,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The plants and ores of a dungeon stand in every copy. One you have gathered takes 12 hours to come back, also in a new copy.
 - Places in dungeons and battlegrounds can no longer be saved, and those saved before lead nowhere.
 - Hunts in dungeons that ask for more monsters than stand there can be finished in one visit: the monsters come back until the hunt is done, without loot or experience.
+- A character with goods or money at the trade broker cannot be deleted.
 
 ### Fixed
 - Trainers open the window for learning skills.

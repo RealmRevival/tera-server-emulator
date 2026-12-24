@@ -275,7 +275,9 @@ async fn take_character(ctx: &ServerContext, owner: String, packet: &[u8]) -> io
     let account = owner.clone();
     let owned = persistence::with_database(ctx.db.clone(), move |store| {
         let characters = store.list(&account).map_err(io::Error::other)?;
-        Ok(characters.iter().any(|character| character.Id == id))
+        // One that waits for its deletion does not play.
+        let deleted = store.deletion(id).map_err(io::Error::other)?.is_some();
+        Ok(!deleted && characters.iter().any(|character| character.Id == id))
     })
     .await?;
     if !owned {

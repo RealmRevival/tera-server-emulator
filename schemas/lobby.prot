@@ -52,7 +52,10 @@ struct LobbyEntry {
     int32 SectionId;
     pad<4> DungeonDifficulty;
     int64 LastLogout;
-    pad<13> Deletion;
+    # The character is deleted at the end of the time that is left, in seconds.
+    bool Deleting;
+    int64 DeletionTime;
+    int32 DeletionLeft;
     fixedbytes<48> Equipment;
     fixedbytes<8> Appearance;
     pad<22> AccountFlags;
@@ -82,6 +85,16 @@ struct LobbyEntry {
     uint32 AdventureCoins = 1400;
     uint32 MaxAdventureCoins = 1400;
 }
+packet C_CANCEL_DELETE_USER {
+    int32 CharacterId;
+}
+
+packet S_CANCEL_DELETE_USER {
+    bool Success;
+}
+
+# Characters below DeletionLevel are gone ExpireHour1 hours after their deletion, the others
+# ExpireHour2.
 packet S_GET_USER_LIST {
     array<LobbyEntry> Characters;
     bool Veteran;

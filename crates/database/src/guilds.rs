@@ -944,7 +944,8 @@ impl Store {
         Ok(Ok(departure))
     }
 
-    /// The leader hands the guild to the member called `name` and becomes an ordinary member.
+    /// The leader hands the guild to the member called `name` and becomes an ordinary member. A
+    /// member that waits for its deletion cannot lead.
     /// Returns the guild and its new leader.
     pub fn change_guild_leader(
         &mut self,
@@ -960,7 +961,8 @@ impl Store {
         let target: Option<i32> = tx
             .query_row(
                 "SELECT c.id FROM characters c JOIN guild_members m ON m.character_id = c.id
-                 WHERE c.name = ?1 AND m.guild_id = ?2 AND c.id != ?3",
+                 WHERE c.name = ?1 AND m.guild_id = ?2 AND c.id != ?3
+                   AND c.id NOT IN (SELECT character_id FROM character_deletions)",
                 params![name, guild, leader],
                 |row| row.get(0),
             )
@@ -1541,6 +1543,12 @@ pub(crate) mod tests {
             db.change_guild_leader(2, "Hero3").unwrap(),
             Err(GuildRefusal::NotAllowed)
         );
+        assert!(db.delete_later("c", 3, 60).unwrap());
+        assert_eq!(
+            db.change_guild_leader(1, "Hero3").unwrap(),
+            Err(GuildRefusal::NotAllowed)
+        );
+        assert_eq!(db.keep_character("c", 3).unwrap(), Some(true));
         assert_eq!(db.change_guild_leader(1, "hero3").unwrap(), Ok((guild, 3)));
         assert_eq!(
             members(&db, guild),

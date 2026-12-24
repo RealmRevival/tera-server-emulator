@@ -49,6 +49,7 @@ mod companions;
 mod costume_emotes;
 mod crafting;
 mod crystals;
+mod deletions;
 mod dismantling;
 mod dressing_room;
 mod duels;
