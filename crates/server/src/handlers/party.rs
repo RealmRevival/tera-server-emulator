@@ -218,6 +218,16 @@ pub async fn dispatch(
         return Ok(Vec::new());
     }
 
+    if code == opcode::C_PARTY_LOOTING_METHOD {
+        let parties = parties.lock();
+        let online = players.lock();
+        let mut members = parties.members(player).iter();
+        let fights = |id| online.players.get(&id).is_some_and(|one| one.in_combat);
+        if parties.leader_of(player) == player && members.any(|member| fights(member.id)) {
+            return system_message("SMT_CANT_PARTY_ROUTINGRULES", &[]);
+        }
+    }
+
     if matches!(
         code,
         opcode::C_ACCEPT_CONTRACT | opcode::C_REJECT_CONTRACT | opcode::C_CANCEL_CONTRACT

@@ -74,6 +74,25 @@ packet C_PARTY_LOOTING_METHOD {
     bool NoCombat;
 }
 
+# Whether the party takes this rule; the leader sees that it waits for the others.
+packet S_PARTY_LOOTING_METHOD_VOTE {
+    int32 MethodLoot;
+    int32 RareGrade;
+    int32 MethodRare;
+    bool RareEquipment;
+    bool RareClass;
+    int32 MethodBound;
+    bool NoCombat;
+    bool Leader;
+}
+
+packet C_PARTY_LOOTING_METHOD_VOTE {
+    bool Agrees;
+}
+
+packet S_CANCEL_PARTY_LOOTING_METHOD_VOTE {
+}
+
 packet S_PARTY_LOOTING_METHOD {
     int32 MethodLoot;
     int32 RareGrade;
@@ -661,6 +680,14 @@ packet S_ASK_BIDDING_RARE_ITEM {
     int32 Duration;
     byte CanBid = 1;
     int32 Remaining = 0;
+}
+
+# What a member has received. The client puts the name into the message, a system message with
+# `{PartyPlayerName}` in its place.
+packet S_PARTY_MEMBER_LOOT_ITEM {
+    string Name;
+    string Message;
+    uint32 ServerId = 2800;
 }
 
 # How many drops still wait for a roll, while the party rolls for another one.

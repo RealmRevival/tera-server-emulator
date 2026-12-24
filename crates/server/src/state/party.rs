@@ -702,6 +702,10 @@ impl Directory {
             let agrees = C_VOTE_DISMISS_PARTY::decode(packet)?.Agrees;
             return self.answer_ballot(player, votes::Motion::Dismiss, agrees);
         }
+        if code == opcode::C_PARTY_LOOTING_METHOD_VOTE {
+            let agrees = C_PARTY_LOOTING_METHOD_VOTE::decode(packet)?.Agrees;
+            return self.answer_ballot(player, votes::Motion::Rule, agrees);
+        }
         if code == opcode::C_MERGE_PARTY_TO_RAID {
             let answer = C_MERGE_PARTY_TO_RAID::decode(packet)?;
             return self.answer_merger(player, answer.Id, answer.Accept);
@@ -762,26 +766,31 @@ impl Directory {
             }
             opcode::C_PARTY_LOOTING_METHOD => {
                 let settings = C_PARTY_LOOTING_METHOD::decode(packet)?;
-                if !loot::is_valid(&settings) {
-                    return Ok(());
+                if loot::is_valid(&settings) {
+                    self.ask_rule(id, settings)?;
                 }
-                let frame = S_PARTY_LOOTING_METHOD {
-                    MethodLoot: settings.MethodLoot,
-                    RareGrade: settings.RareGrade,
-                    MethodRare: settings.MethodRare,
-                    RareEquipment: settings.RareEquipment,
-                    RareClass: settings.RareClass,
-                    MethodBound: settings.MethodBound,
-                    NoCombat: settings.NoCombat,
-                }
-                .encode()?;
-                for member in members.iter() {
-                    send(member, frame.clone());
-                }
-                self.looting.insert(id, settings);
             }
             _ => {}
         }
+        Ok(())
+    }
+
+    /// Party `id` shares its drops by `rule` from now on.
+    fn set_rule(&mut self, id: u64, rule: C_PARTY_LOOTING_METHOD) -> io::Result<()> {
+        let frame = S_PARTY_LOOTING_METHOD {
+            MethodLoot: rule.MethodLoot,
+            RareGrade: rule.RareGrade,
+            MethodRare: rule.MethodRare,
+            RareEquipment: rule.RareEquipment,
+            RareClass: rule.RareClass,
+            MethodBound: rule.MethodBound,
+            NoCombat: rule.NoCombat,
+        }
+        .encode()?;
+        for member in &self.groups[&id] {
+            send(member, frame.clone());
+        }
+        self.looting.insert(id, rule);
         Ok(())
     }
 

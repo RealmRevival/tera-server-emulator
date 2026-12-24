@@ -100,6 +100,15 @@ impl Visit {
         self.parties.lock().tell_others(self.character().Id, frame);
     }
 
+    /// Tells the other members of the character's party who are in the same world space.
+    pub(crate) fn tell_party_here(&self, frame: &[u8]) {
+        let mates = self.party_teammates_in_space();
+        let online = self.online.lock();
+        for mate in mates.iter().filter_map(|mate| online.players.get(&mate.id)) {
+            let _ = mate.mailbox.try_send(frame.to_vec());
+        }
+    }
+
     /// The death window with the time that is left until the player revives on its own.
     pub(crate) fn death_window(&mut self) -> S_SHOW_DEAD_UI {
         let left = self

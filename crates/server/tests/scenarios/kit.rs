@@ -204,6 +204,15 @@ pub async fn told(client: &mut TestClient, name: &str) {
     assert_eq!(heard(client).await, text(name));
 }
 
+/// Agrees to the looting rule that the leader wants.
+pub async fn agree_on_rule(client: &mut TestClient) {
+    let asked = client.receive_next::<S_PARTY_LOOTING_METHOD_VOTE>().await;
+    assert!(!asked.Leader);
+    client
+        .send(C_PARTY_LOOTING_METHOD_VOTE { Agrees: true })
+        .await;
+}
+
 /// Moves an item of Alice from the bag to what she wears.
 pub fn wear(from: u32, to: u32) -> C_MOVE_ITEM {
     C_MOVE_ITEM {

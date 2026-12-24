@@ -269,6 +269,11 @@ mod tests {
         parties
             .manage(C_PARTY_LOOTING_METHOD::OPCODE, 1, &set)
             .unwrap();
+        let agree = C_PARTY_LOOTING_METHOD_VOTE { Agrees: true };
+        let agree = agree.encode().unwrap();
+        parties
+            .manage(C_PARTY_LOOTING_METHOD_VOTE::OPCODE, 2, &agree)
+            .unwrap();
         while to_boris.try_recv().is_ok() {}
 
         parties.disconnect(1);

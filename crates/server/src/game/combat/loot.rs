@@ -43,6 +43,19 @@ pub(crate) fn item_popup(
     .encode()
 }
 
+/// What the party of `name` reads when it has received an item.
+fn member_loot(name: &str, (item_id, amount): (u32, i32)) -> io::Result<Vec<u8>> {
+    let message = tera_protocol::sysmsg::id("SMT_PARTY_LOOT_ITEM_PARTYPLAYER").unwrap_or(0);
+    S_PARTY_MEMBER_LOOT_ITEM {
+        Name: name.to_owned(),
+        Message: format!(
+            "@{message}\x0bPartyPlayerName\x0b{{PartyPlayerName}}\x0bItemName\x0b@item:{item_id}\x0bItemAmount\x0b{amount}"
+        ),
+        ..Default::default()
+    }
+    .encode()
+}
+
 pub(super) async fn handle_loot(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -210,6 +223,10 @@ pub(crate) async fn take_drop(
             0,
             grade,
         )?);
+        if !catalog.items.is_quest_item(item_id) {
+            let name = &visit.character().Name;
+            visit.tell_party_here(&member_loot(name, (item_id, drop.amount))?);
+        }
     }
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
     frames.extend(inventory::changed_slot_frame(changed)?);

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Votes of a party: whether to kick a member (`C_BAN_PARTY_MEMBER`) and whether to end the party
-//! (`C_DISMISS_PARTY`). Any member may ask for a kick, only the leader for the end. Everybody who
-//! is there has to agree, except the member it is about, who hears nothing of it. One no is
+//! Votes of a party: whether to kick a member (`C_BAN_PARTY_MEMBER`), whether to end the party
+//! (`C_DISMISS_PARTY`) and whether to share drops by another rule (`C_PARTY_LOOTING_METHOD`). Any
+//! member may ask for a kick, only the leader for the others. Everybody who is there has to agree, except the member it is about, who hears nothing of it. One no is
 //! enough to end the vote, and so is silence for [`VOTE_TIME`].
 //!
 //! The client has one window for all votes, so a party holds one at a time. Whoever is offline
-//! or goes away meanwhile does not count. A vote ends with the member who asked, and the vote to
-//! end the party with a new leader. A party of two does not vote: its leader decides.
+//! or goes away meanwhile does not count. A vote ends with the member who asked, and what only the
+//! leader may ask with a new leader. A party of two votes about its rule alone.
 
 use std::{collections::HashSet, io, time::Duration};
 use tokio::time::Instant;
@@ -17,9 +17,9 @@ use super::{Directory, refuse_division, rolls::notice, send};
 
 /// How long the members have to answer. Their window counts 30 seconds down.
 const VOTE_TIME: Duration = Duration::from_millis(31_500);
-/// How long the leader waits before asking again whether the party shall end (an emulator
-/// choice, against floods of windows).
-const DISMISS_PAUSE: Duration = Duration::from_secs(10);
+/// How long the leader waits before asking the party the same again (an emulator choice, against
+/// floods of windows).
+const LEADER_PAUSE: Duration = Duration::from_secs(10);
 
 /// How long a player waits before asking for another kick.
 fn kick_pause() -> Duration {
@@ -36,11 +36,15 @@ fn fight_pause() -> Duration {
 pub(super) enum Motion {
     Kick(i32),
     Dismiss,
+    /// The rule that shares drops.
+    Rule,
 }
 
 /// The open vote of a party.
 pub(super) struct Ballot {
     motion: Motion,
+    /// What [`Motion::Rule`] is about.
+    rule: Option<C_PARTY_LOOTING_METHOD>,
     asker: i32,
     /// Who was asked and has not answered.
     waiting: HashSet<i32>,
@@ -107,7 +111,8 @@ impl Directory {
         if members.len() == 2 {
             return self.kick_after_roll(id, asker, target);
         }
-        self.start_ballot(id, asker, Motion::Kick(target), kick_pause(), now)
+        let motion = Motion::Kick(target);
+        self.start_ballot(id, asker, (motion, None), kick_pause(), now)
     }
 
     /// The leader wants to end party `id`.
@@ -120,14 +125,28 @@ impl Directory {
             return self.dissolve(id);
         }
         let leader = members[0].id;
-        self.start_ballot(id, leader, Motion::Dismiss, DISMISS_PAUSE, Instant::now())
+        let motion = (Motion::Dismiss, None);
+        self.start_ballot(id, leader, motion, LEADER_PAUSE, Instant::now())
+    }
+
+    /// The leader wants party `id` to share its drops by `rule`.
+    pub(super) fn ask_rule(&mut self, id: u64, rule: C_PARTY_LOOTING_METHOD) -> io::Result<()> {
+        let leader = &self.groups[&id][0];
+        if self.is_voting(id) {
+            return notice(leader, "SMT_CANT_PARTY_BALLOT", &[]);
+        }
+        if self.rolls.running(id) {
+            return notice(leader, "SMT_CANT_CHANGE_DIVIDE_OPTION", &[]);
+        }
+        let motion = (Motion::Rule, Some(rule));
+        self.start_ballot(id, leader.id, motion, LEADER_PAUSE, Instant::now())
     }
 
     fn start_ballot(
         &mut self,
         id: u64,
         asker: i32,
-        motion: Motion,
+        (motion, rule): (Motion, Option<C_PARTY_LOOTING_METHOD>),
         pause: Duration,
         now: Instant,
     ) -> io::Result<()> {
@@ -137,7 +156,7 @@ impl Directory {
             .iter()
             .filter(|one| concerned(one.id) && !self.is_absent(one.id))
             .collect();
-        // Votes about the end and about kicks have pauses of their own.
+        // Each kind of vote has a pause of its own.
         let kind = std::mem::discriminant(&motion);
         self.last_votes.retain(|_, until| *until > now);
         if self.last_votes.contains_key(&(asker, kind)) {
@@ -149,10 +168,12 @@ impl Directory {
         let waiting: HashSet<i32> = there.iter().map(|member| member.id).collect();
         let needed = members.iter().filter(|one| concerned(one.id)).count();
         for member in &there {
-            send(member, question(motion, member.id == asker, needed as i32)?);
+            let window = question(motion, rule.as_ref(), member.id == asker, needed as i32);
+            send(member, window?);
         }
         let mut ballot = Ballot {
             motion,
+            rule,
             asker,
             waiting,
             ends: now + VOTE_TIME,
@@ -216,7 +237,7 @@ impl Directory {
             // Everybody else has gone: now the leader decides.
             return self.fail_ballot(id, asker, &Failure::Void);
         }
-        self.ballots.remove(&id);
+        let rule = self.ballots.remove(&id).and_then(|ballot| ballot.rule);
         for member in members.iter().filter(|one| motion != Motion::Kick(one.id)) {
             send(member, S_COMPLETE_VOTE {}.encode()?);
         }
@@ -225,6 +246,7 @@ impl Directory {
             // Somebody may have picked up a drop meanwhile.
             Motion::Dismiss if self.rolls.running(id) => refuse_division(&self.groups[&id][0]),
             Motion::Dismiss => self.dissolve(id),
+            Motion::Rule => rule.map_or(Ok(()), |rule| self.set_rule(id, rule)),
         }
     }
 
@@ -259,6 +281,16 @@ impl Directory {
                 S_CANCEL_VOTE_DISMISS_PARTY {}.encode()?,
                 "SMT_REJECT_VOTE_PARTY_DISMISS",
             ),
+            Motion::Rule => (
+                S_CANCEL_PARTY_LOOTING_METHOD_VOTE {}.encode()?,
+                "SMT_PARTY_BALLOT_ROUTINGRULES_DISSENT",
+            ),
+        };
+        // This text spells the name of its parameter differently.
+        let parameter = if ballot.motion == Motion::Rule {
+            "USERNAME"
+        } else {
+            "UserName"
         };
         for member in self.groups.get(&id).into_iter().flatten() {
             if ballot.motion == Motion::Kick(member.id) {
@@ -269,7 +301,7 @@ impl Directory {
                 continue;
             }
             match why {
-                Failure::Refused(name) => notice(member, refused, &[("UserName", name)])?,
+                Failure::Refused(name) => notice(member, refused, &[(parameter, name)])?,
                 Failure::Withdrawn => notice(member, "SMT_CANCEL_VOTE_PARTYMASTER", &[])?,
                 Failure::Void => {}
             }
@@ -293,10 +325,10 @@ impl Directory {
         self.count_ballot(id)
     }
 
-    /// Party `id` has a new leader, and the former one no longer decides about its end.
+    /// Party `id` has a new leader: what the former one wanted is no longer asked.
     pub(super) fn lead_ballot(&mut self, id: u64) -> io::Result<()> {
         match self.ballots.get(&id) {
-            Some(ballot) if ballot.motion == Motion::Dismiss => {
+            Some(ballot) if !matches!(ballot.motion, Motion::Kick(_)) => {
                 let asker = ballot.asker;
                 self.fail_ballot(id, asker, &Failure::Withdrawn)
             }
@@ -329,7 +361,12 @@ fn remaining(until: Instant, now: Instant) -> Option<Duration> {
 }
 
 /// The window of a vote: the member who asked sees that it runs, the others are asked.
-fn question(motion: Motion, asker: bool, needed: i32) -> io::Result<Vec<u8>> {
+fn question(
+    motion: Motion,
+    rule: Option<&C_PARTY_LOOTING_METHOD>,
+    asker: bool,
+    needed: i32,
+) -> io::Result<Vec<u8>> {
     match motion {
         Motion::Kick(target) => S_ASK_BANNING_PARTY_MEMBER {
             PlayerId: target as u32,
@@ -340,6 +377,20 @@ fn question(motion: Motion, asker: bool, needed: i32) -> io::Result<Vec<u8>> {
         }
         .encode(),
         Motion::Dismiss => S_VOTE_DISMISS_PARTY { Leader: asker }.encode(),
+        Motion::Rule => {
+            let rule = rule.cloned().unwrap_or_default();
+            S_PARTY_LOOTING_METHOD_VOTE {
+                MethodLoot: rule.MethodLoot,
+                RareGrade: rule.RareGrade,
+                MethodRare: rule.MethodRare,
+                RareEquipment: rule.RareEquipment,
+                RareClass: rule.RareClass,
+                MethodBound: rule.MethodBound,
+                NoCombat: rule.NoCombat,
+                Leader: asker,
+            }
+            .encode()
+        }
     }
 }
 
@@ -528,6 +579,39 @@ mod tests {
         tokio::time::advance(fight_pause()).await;
         parties.ask_kick(id, 1, 3).unwrap();
         assert!(parties.is_voting(id));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_new_looting_rule_needs_everybody_and_the_leader_who_asked() {
+        let rule = |method| C_PARTY_LOOTING_METHOD {
+            MethodLoot: method,
+            ..Default::default()
+        };
+        // Two vote about it as well.
+        let (mut parties, id, _inboxes) = party(2);
+        let before = parties.rule(id).MethodLoot;
+        let other = 1 - before;
+        parties.ask_rule(id, rule(other)).unwrap();
+        assert_eq!(parties.rule(id).MethodLoot, before);
+        parties.answer_ballot(2, Motion::Rule, true).unwrap();
+        assert_eq!(parties.rule(id).MethodLoot, other);
+
+        // A no and a new leader leave the rule as it is.
+        tokio::time::advance(LEADER_PAUSE).await;
+        parties.ask_rule(id, rule(before)).unwrap();
+        parties.answer_ballot(2, Motion::Rule, false).unwrap();
+        tokio::time::advance(LEADER_PAUSE).await;
+        parties.ask_rule(id, rule(before)).unwrap();
+        parties.set_leader(id, 1).unwrap();
+        parties.answer_ballot(2, Motion::Rule, true).unwrap();
+        parties.answer_ballot(1, Motion::Rule, true).unwrap();
+        assert_eq!(parties.rule(id).MethodLoot, other);
+
+        // Nobody has to agree who is not there.
+        parties.disconnect(1);
+        parties.ask_rule(id, rule(before)).unwrap();
+        assert_eq!(parties.rule(id).MethodLoot, before);
+        assert!(!parties.is_voting(id));
     }
 
     #[tokio::test(start_paused = true)]
