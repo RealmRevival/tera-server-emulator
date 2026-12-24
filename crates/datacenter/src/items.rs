@@ -396,6 +396,9 @@ pub struct ItemCatalog {
     /// Items players cannot pass on (`ItemData@tradable="false"`).
     #[serde(default)]
     pub(crate) untradable: BTreeSet<u32>,
+    /// Items a guild bank takes (`ItemData@guildWarehouseStorable`).
+    #[serde(default)]
+    pub(crate) guild_storable: BTreeSet<u32>,
     /// Items players cannot destroy or dismantle (`ItemData@destroyable="false"`).
     #[serde(default)]
     pub(crate) indestructible: BTreeSet<u32>,
@@ -628,6 +631,7 @@ impl ItemCatalog {
             sockets: HashMap::new(),
             battlefields: BTreeSet::new(),
             untradable: BTreeSet::new(),
+            guild_storable: BTreeSet::new(),
             indestructible: BTreeSet::new(),
             lifetimes: HashMap::new(),
             event_items: BTreeSet::new(),
@@ -756,6 +760,11 @@ impl ItemCatalog {
     /// `ItemData@rareGrade` of `template`: 0 for common items, higher for rarer ones.
     pub fn rare_grade(&self, template: u32) -> u8 {
         self.rare_grades.get(&template).copied().unwrap_or_default()
+    }
+
+    /// Whether a guild bank takes `template`.
+    pub fn is_guild_storable(&self, template: u32) -> bool {
+        self.guild_storable.contains(&template)
     }
 
     /// Whether players may pass `template` on to each other (`ItemData@tradable`).

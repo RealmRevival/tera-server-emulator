@@ -252,19 +252,19 @@ pub struct Departure {
 }
 
 /// A character's guild, whether it leads it, and the authority of its rank.
-struct Seat {
-    guild: i32,
+pub(crate) struct Seat {
+    pub(crate) guild: i32,
     leader: bool,
     authority: i32,
 }
 
 impl Seat {
-    fn may(&self, authority: i32) -> bool {
+    pub(crate) fn may(&self, authority: i32) -> bool {
         self.leader || self.authority & authority != 0
     }
 }
 
-fn seat(db: &Connection, character: i32) -> Result<Option<Seat>> {
+pub(crate) fn seat(db: &Connection, character: i32) -> Result<Option<Seat>> {
     db.prepare_cached(
         "SELECT m.guild_id, g.leader_id = m.character_id, r.authority
          FROM guild_members m
@@ -1116,22 +1116,22 @@ impl Store {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use std::path::Path;
 
     use tera_protocol::packets::C_CREATE_USER;
 
     use super::*;
 
-    pub(super) const LIMITS: GuildLimits = GuildLimits {
+    pub(crate) const LIMITS: GuildLimits = GuildLimits {
         accounts: 3,
         characters: 4,
         rejoin_seconds: 100,
     };
-    pub(super) const NOW: i64 = 1_000;
+    pub(crate) const NOW: i64 = 1_000;
 
     /// Characters 1 to 6 on accounts a, b, c, d, a, a: old and rich enough for a guild.
-    pub(super) fn store() -> Store {
+    pub(crate) fn store() -> Store {
         let db = Store::open(Path::new(":memory:")).unwrap();
         for (index, account) in ["a", "b", "c", "d", "a", "a"].into_iter().enumerate() {
             let request = C_CREATE_USER {
@@ -1146,7 +1146,7 @@ pub(super) mod tests {
         db
     }
 
-    pub(super) fn new(name: &str) -> NewGuild<'_> {
+    pub(crate) fn new(name: &str) -> NewGuild<'_> {
         NewGuild {
             name,
             leader_rank: "Master",
@@ -1157,11 +1157,11 @@ pub(super) mod tests {
         }
     }
 
-    pub(super) fn founded(db: &mut Store) -> i32 {
+    pub(crate) fn founded(db: &mut Store) -> i32 {
         db.found_guild(1, 2, &new("Wolves"), NOW).unwrap().unwrap()
     }
 
-    pub(super) fn members(db: &Store, guild: i32) -> Vec<(i32, i32)> {
+    pub(crate) fn members(db: &Store, guild: i32) -> Vec<(i32, i32)> {
         db.guild(guild)
             .unwrap()
             .unwrap()

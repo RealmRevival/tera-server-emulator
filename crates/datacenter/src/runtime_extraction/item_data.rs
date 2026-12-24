@@ -258,6 +258,9 @@ fn read_items(
         if row.value("tradable").is_some() && !row.flag("tradable") {
             items.untradable.insert(id);
         }
+        if row.flag("guildWarehouseStorable") {
+            items.guild_storable.insert(id);
+        }
         // Prices reach 25 billion, and two have a fraction.
         let price = row.decimal("buyPrice").unwrap_or_default() as i64;
         if price > 0 && !items.untradable.contains(&id) {

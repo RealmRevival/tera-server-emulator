@@ -5,6 +5,9 @@ const FOUNDING: i32 = 10;
 const PRICE: i64 = 1_000_000;
 const PURSE: i64 = 1_500_000;
 const GUILD_CHAT: u32 = 2;
+/// Something the guild bank takes, and something it does not.
+const ORE: u32 = 900;
+const RING: u32 = 901;
 
 /// A hosted world with Alice, Boris and Clara (1, 2 and 3), old and rich enough to found a
 /// guild.
@@ -52,14 +55,24 @@ impl GuildWorld {
                 {"Id":502,"Active":false,"Level":1,"Points":1,"Previous":501},
                 {"Id":503,"Active":false,"Level":9,"Points":1,"Previous":null},
                 {"Id":504,"Active":true,"Level":1,"Points":9,"Previous":null},
-                {"Id":505,"Active":false,"Level":1,"Points":1,"Previous":null}]"#,
+                {"Id":505,"Active":false,"Level":1,"Points":1,"Previous":null},
+                {"Id":506,"Active":false,"Level":1,"Points":1,"Previous":null}]"#,
         );
         put(
             &temp,
             "passivities.json",
             r#"[{"Id":501,"Type":1,"Method":2,"Value":300.0,"Condition":0},
                 {"Id":502,"Type":1,"Method":2,"Value":700.0,"Condition":0},
-                {"Id":505,"Type":503,"Method":0,"Value":5.0,"Condition":0}]"#,
+                {"Id":505,"Type":503,"Method":0,"Value":5.0,"Condition":0},
+                {"Id":506,"Type":502,"Method":0,"Value":1.0,"Condition":0}]"#,
+        );
+        put(
+            &temp,
+            "item_metadata.json",
+            format!(
+                r#"{{"equipment":{{}},"categories":{{}},"cooldowns":{{}},
+                    "max_stacks":{{"{ORE}":50,"{RING}":1}},"guild_storable":[{ORE}]}}"#
+            ),
         );
         let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
         let world = Self::with(db, catalog, connections, temp, emblems).await;
@@ -1853,4 +1866,149 @@ async fn a_guild_quest_fails_when_its_time_is_over() {
 
 fn alice_guild(world: &GuildWorld) -> i32 {
     world.db.lock().guild_of(1).unwrap().unwrap()
+}
+
+fn into_bank(slot: i32, id: u64, item: u32, amount: i32) -> C_PUT_WARE_ITEM {
+    C_PUT_WARE_ITEM {
+        GameId: 0,
+        Container: 3,
+        FromSlot: slot,
+        DbId: id,
+        ItemId: item,
+        Amount: amount,
+        ToSlot: 0,
+        ..Default::default()
+    }
+}
+
+fn out_of_bank(slot: i32, id: u64, amount: i32) -> C_GET_WARE_ITEM {
+    C_GET_WARE_ITEM {
+        GameId: 0,
+        Container: 3,
+        FromSlot: slot,
+        DbId: id,
+        ItemId: ORE,
+        Amount: amount,
+        ToPocket: -1,
+        ToSlot: -1,
+        ..Default::default()
+    }
+}
+
+/// The guild bank as the client gets it next.
+async fn guild_bank(client: &mut TestClient) -> S_VIEW_WARE_EX {
+    loop {
+        let bank = client.receive_next::<S_VIEW_WARE_EX>().await;
+        if bank.Container == 3 {
+            return bank;
+        }
+    }
+}
+
+#[tokio::test]
+async fn members_share_a_bank_and_its_log() {
+    let world = GuildWorld::host(2).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    world.sql(&format!(
+        "INSERT INTO inventory_items(db_id, character_id, item_id, amount, container, slot)
+         VALUES (700, 2, {ORE}, 30, 0, 50), (701, 2, {RING}, 1, 0, 51)"
+    ));
+    let look = || C_VIEW_WARE {
+        Type: 3,
+        ..Default::default()
+    };
+    // Without an open window nothing happens, and without the skill there is no slot.
+    boris.send(look()).await;
+    for client in [&mut alice, &mut boris] {
+        client
+            .send(C_REQUEST_CONTRACT {
+                Type: 26,
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(client.receive_next::<S_VIEW_WARE_EX>().await.Container, 1);
+        client.send(look()).await;
+        let empty = guild_bank(client).await;
+        assert_eq!((empty.Slots, empty.Items.len()), (0, 0));
+    }
+    boris.send(into_bank(50, 700, ORE, 30)).await;
+    read_message(&mut boris, "SMT_WAREHOUSE_FULL", &[]).await;
+    alice.send(learning(&[506])).await;
+    assert!(
+        alice
+            .receive_next::<S_RESULT_LEARN_GUILD_PERK>()
+            .await
+            .Learned
+    );
+
+    boris.send(into_bank(51, 701, RING, 1)).await;
+    read_message(&mut boris, "SMT_CANNOT_STORE_GUILDWAREHOUSE", &[]).await;
+    guild_bank(&mut boris).await;
+    boris.send(into_bank(50, 700, ORE, 20)).await;
+    let bank = guild_bank(&mut boris).await;
+    assert_eq!((bank.Slots, bank.NumUsedSlots), (72, 1));
+    let stored = &bank.Items[0];
+    assert_eq!((stored.Id, stored.Amount, stored.Slot), (ORE as i32, 20, 0));
+    let id = stored.DbId;
+
+    // Boris may not take out what he stored; Alice takes a part, and both ask for the rest.
+    boris.send(out_of_bank(0, id, 5)).await;
+    read_message(&mut boris, "SMT_CANNOT_COLLECT_GUILDWAREHOUSE", &[]).await;
+    guild_bank(&mut boris).await;
+    alice.send(out_of_bank(0, id, 5)).await;
+    assert_eq!(guild_bank(&mut alice).await.Items[0].Amount, 15);
+    alice.send(out_of_bank(0, id, 15)).await;
+    alice.send(out_of_bank(0, id, 15)).await;
+    assert!(guild_bank(&mut alice).await.Items.is_empty());
+    assert!(guild_bank(&mut alice).await.Items.is_empty());
+    let held = |who| {
+        let items = world
+            .db
+            .lock()
+            .items(who, tera_database::Container::Inventory);
+        let ore = items
+            .unwrap()
+            .into_iter()
+            .filter(|item| item.template == ORE);
+        ore.map(|item| item.amount).sum::<u32>()
+    };
+    assert_eq!((held(1), held(2)), (20, 10));
+
+    // Money too.
+    let purse = world.db.lock().money(2).unwrap();
+    boris
+        .send(C_PUT_WARE_ITEM {
+            Container: 3,
+            Money: 1_000,
+            FromPocket: -1,
+            FromSlot: -1,
+            ItemId: u32::MAX,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(guild_bank(&mut boris).await.Money, 1_000);
+    assert_eq!(world.db.lock().money(2).unwrap(), purse - 1_000);
+    alice.send(C_GET_GUILD_WARE_HISTORY { Page: 1 }).await;
+    let log = alice.receive_next::<S_GUILD_WARE_HISTORY>().await;
+    let told: Vec<_> = log
+        .Entries
+        .iter()
+        .map(|entry| (entry.Name.as_str(), entry.Action, entry.Amount, entry.Money))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("Boris", 4, 0, 1_000),
+            ("Alice", 1, 15, 0),
+            ("Alice", 1, 5, 0),
+            ("Boris", 3, 20, 0)
+        ]
+    );
+
+    // Whoever leaves has the window closed at the next request.
+    send_empty(&mut boris, opcode::C_LEAVE_GUILD).await;
+    boris.receive_next::<S_LEAVE_GUILD>().await;
+    boris.send(look()).await;
+    assert_eq!(guild_bank(&mut boris).await.Action, 1);
+    world.end(vec![alice, boris]).await;
 }

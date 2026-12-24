@@ -1049,7 +1049,7 @@ async fn warehouse_contract_transfers_sort_and_reject_stale_requests() {
     alice.send(deposit(100001)).await;
     alice
         .send(C_PUT_WARE_ITEM {
-            Container: 3,
+            Container: 9,
             ..deposit(100)
         })
         .await;

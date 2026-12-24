@@ -683,6 +683,24 @@ CREATE TABLE IF NOT EXISTS guild_rewards (
     week INTEGER NOT NULL,
     PRIMARY KEY (character_id, step)
 );
+-- The money in the bank of a guild. Its items are in inventory_items, under the negative number of
+-- the guild. Both stay when the guild ends, where nobody finds them any more.
+CREATE TABLE IF NOT EXISTS guild_banks (
+    guild_id INTEGER PRIMARY KEY,
+    money INTEGER NOT NULL CHECK(money >= 0)
+);
+-- What members stored in the bank (3 items, 4 money) and took out of it (1 and 2).
+CREATE TABLE IF NOT EXISTS guild_bank_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL,
+    action INTEGER NOT NULL,
+    who TEXT NOT NULL,
+    item_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    money INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_guild_bank_log ON guild_bank_log(guild_id, id);
 -- The skills a guild learned, and the points each of them took.
 CREATE TABLE IF NOT EXISTS guild_perks (
     guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,

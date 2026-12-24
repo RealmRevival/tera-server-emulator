@@ -5,9 +5,10 @@
 mod binding;
 pub(crate) mod crystals;
 pub(crate) mod details;
+mod guild_bank;
 pub(crate) mod lifetimes;
 pub(crate) mod warehouse;
-pub use warehouse::open_warehouse_dialog;
+pub use warehouse::{open_guild_bank, open_warehouse_dialog};
 
 use std::{io, sync::Arc};
 use tera_database::{Container, Item, ItemSlot, MoveItem, Store};

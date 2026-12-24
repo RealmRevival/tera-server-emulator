@@ -44,6 +44,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Raids of up to 30 players can be formed and sorted into groups, whole parties can join, and leaders can let members invite.
 - A party agrees on a new looting rule before it counts, and sees what its members receive.
 - Guilds accept quests for hunting, bosses, gathering and fishing. All members work on them together; they bring the guild funds and experience, and every member a box for the tokens of the week.
+- Guilds have a bank. Bankers open it for members once the guild has learned a bank skill; everybody stores items and gold, the rank decides who takes them out, and the log tells who did what.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
