@@ -196,6 +196,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The look of companions: use a Companion Appearance Change Voucher, choose two companions, and look at the result in the list, beside the player and from a second client.
 - [ ] Growth of companions: feed items to a pet in the growth window, evolve one at level 10, combine two, promote a partner, move an ability and remove it, and change a gifted skill; see whether each window shows its result and can be used again after a refusal.
 - [ ] Adventures: send a partner to an area, look at the time that is left after a new login, use a ticket, take the reward, and call one back.
+- [ ] Emotes of costumes: wear a costume that has one, open the page for special emotes, play it, see it from a second client, and take the costume off.
 - [ ] Companions beyond that: special storage, potions, eating by themselves, gathering and big fish, names, deleting, sorting and more storage; then bond skills and the effects of gifted skills.
 - [ ] Changing the bank page (`C_VIEW_WARE` has no send counter, unlike `C_PUT_WARE_ITEM` and `C_GET_WARE_ITEM`).
 - [ ] Put an ephemeral and a lasting etching on worn and on other gear: does the client ask first, and what do the tooltip and its time say?

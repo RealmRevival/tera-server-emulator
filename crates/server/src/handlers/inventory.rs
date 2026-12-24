@@ -38,6 +38,9 @@ impl Update {
     pub(crate) async fn apply(mut self, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         let stats = self.stats || self.appearance.is_some();
         if let Some(appearance) = self.appearance {
+            let emotes =
+                crate::handlers::emotes::sync(visit, [appearance.StyleBody, appearance.StyleBack])?;
+            self.frames.extend(emotes);
             self.frames.push(visit.publish_equipment(appearance)?);
         }
         if stats {

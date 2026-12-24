@@ -12,6 +12,15 @@ packet S_SOCIAL {
     byte Unk2 = 0;
 }
 
+struct SocialId {
+    int32 Id;
+}
+
+# The emotes on the page for special ones: those of the costume.
+packet S_AVAILABLE_SOCIAL_LIST {
+    array<SocialId> Emotes;
+}
+
 packet S_SOCIAL_CANCEL {
     uint64 Target;
 }

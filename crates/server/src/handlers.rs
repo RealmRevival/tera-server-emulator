@@ -16,6 +16,7 @@ pub(crate) mod dismantling;
 pub(crate) mod dressing_room;
 pub(crate) mod duel;
 pub(crate) mod dungeons;
+pub(crate) mod emotes;
 pub(crate) mod enchanting;
 pub(crate) mod ep;
 

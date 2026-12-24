@@ -124,6 +124,8 @@ pub struct Visit {
     pub follower_tick: Option<tokio::time::Instant>,
     /// What the companion that is out does.
     pub(crate) outing: crate::companions::Outing,
+    /// The emotes that the costume gives.
+    pub(crate) costume_emotes: Vec<u32>,
     /// Items and skills that end.
     pub(crate) lifetimes: crate::inventory::lifetimes::Lifetimes,
     pub(crate) requests: crate::handlers::vanguard::Requests,
@@ -743,6 +745,7 @@ impl Visit {
                 regeneration: Default::default(),
                 follower_tick: None,
                 outing: Default::default(),
+                costume_emotes: Vec::new(),
                 lifetimes: crate::inventory::lifetimes::Lifetimes::new(ended),
                 requests: Default::default(),
                 purse: crate::handlers::coins::Purse::new(coins),
@@ -1276,6 +1279,12 @@ impl Visit {
             }
             opcode::C_SOCIAL if self.entered() => {
                 let request = C_SOCIAL::decode(packet)?;
+                // The emotes of a costume need it.
+                if self.catalog.items.is_costume_emote(request.Emote)
+                    && !self.costume_emotes.contains(&request.Emote)
+                {
+                    return Ok(Vec::new());
+                }
                 let frame = S_SOCIAL {
                     Target: self.game_id(),
                     Animation: request.Emote,
