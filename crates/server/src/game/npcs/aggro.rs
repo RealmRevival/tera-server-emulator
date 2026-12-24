@@ -358,6 +358,18 @@ impl SpawnedNpc {
         true
     }
 
+    /// Begins a rage, or the time of the one under way anew, without the skill that a rage
+    /// otherwise begins with.
+    pub(super) fn rage_at_once(&mut self, now: Instant) {
+        if self.is_enraged(now) {
+            self.renew_anger(now);
+        } else {
+            let waiting = self.combat_ai.anger_skill;
+            self.start_anger(now);
+            self.combat_ai.anger_skill = waiting;
+        }
+    }
+
     /// Lets one that rages already do so for its whole time again, without beginning anew.
     fn renew_anger(&mut self, now: Instant) {
         let time = u64::from(self.anger_profile().time_ms);

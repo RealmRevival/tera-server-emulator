@@ -432,9 +432,13 @@ impl SpawnedNpc {
         }
         self.state = status;
         self.in_fight |= status == NpcStatus::Combat;
-        let now = Instant::now();
-        let (enraged, remaining_ms) = self.enrage_status(now);
-        if let Ok(frame) = status.encode_with_enrage(
+        self.show_state(online, target);
+    }
+
+    /// Tells the viewers its state and whether it rages.
+    fn show_state(&self, online: &Online, target: u64) {
+        let (enraged, remaining_ms) = self.enrage_status(Instant::now());
+        if let Ok(frame) = self.state.encode_with_enrage(
             self.game_id,
             i32::from(self.hp_level()),
             target,

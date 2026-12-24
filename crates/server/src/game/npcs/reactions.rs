@@ -226,6 +226,24 @@ impl SpawnedNpc {
         }
     }
 
+    /// Starts the work it has against players who only run (`CounterFlee`), in place of its walk.
+    pub(super) fn heed_a_runner(&mut self, online: &Online, target: i32, now: Instant) {
+        let Some(player) = online.players.get(&target) else {
+            return;
+        };
+        let used_skill_at = player.recent_skills.back().map(|used| used.started);
+        let Some(rule) = self.answer_to_a_runner(target, used_skill_at, now) else {
+            return;
+        };
+        self.stop_acting(online, now);
+        if rule.to_anger {
+            self.rage_at_once(now);
+            self.show_state(online, crate::online::game_id(target));
+        }
+        self.combat_ai.start_at_once(rule.work);
+        self.next_attack_at = None;
+    }
+
     /// Breaks off attack, chain and scripted move by its own choice.
     fn stop_acting(&mut self, online: &Online, now: Instant) {
         if let Some(end) = self.interrupt(now, CUT_BY_CHOICE) {
@@ -234,6 +252,7 @@ impl SpawnedNpc {
         }
         self.combat_ai.moving = None;
         self.combat_ai.following = None;
+        self.combat_ai.patience.walking_since = None;
     }
 
     /// Breaks off the running attack where the NPC stands, with the rest of its chain, and tells

@@ -137,8 +137,11 @@ fn a_straight_projectile_strikes_whoever_is_in_its_way_and_ends() {
     assert!(spawn.Moving && (spawn.DestX - 800.0).abs() < 1.0);
     lair.until(350);
     assert_eq!(lair.hp(1), 100, "it is still on its way");
+    assert!(!lair.registry.npcs[&lair.drake].combat_ai.has_hit());
     lair.until(1_000);
     assert_eq!(lair.hp(1), 90);
+    // It counts as a hit of the drake.
+    assert!(lair.registry.npcs[&lair.drake].combat_ai.has_hit());
     assert!(lair.places().is_empty());
     let end = packets::<S_DESPAWN_PROJECTILE>(&mut inbox, S_DESPAWN_PROJECTILE::OPCODE);
     assert_eq!(end.len(), 1);

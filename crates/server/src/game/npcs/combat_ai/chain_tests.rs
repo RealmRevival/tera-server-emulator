@@ -993,3 +993,169 @@ fn walks_that_depend_on_the_target_end_where_they_should() {
     assert_eq!(fight.begun(1), [2]);
     assert!(fight.npc().xyz[0] > 40.0);
 }
+
+/// A wolf that answers with work 2 to a walk of 12 s, 15 s without a hit and a target that did
+/// nothing for 20 s.
+fn impatient(answer: NpcAiAttack) -> Fight {
+    let mut plain = work(1, &[]);
+    plain.probability = 1.0;
+    let mut fight = Fight::new(vec![plain, answer], Vec::new());
+    let npc = fight.npc();
+    npc.template.anger_gauge = 1_000;
+    let ai = npc.template.behavior.combat_ai.as_mut().unwrap();
+    ai.counter_flee = Some(tera_datacenter::NpcAiCounterFlee {
+        work: 2,
+        to_anger: true,
+        speed_rate: 1.8,
+        longest_walk_ms: 12_000,
+        without_hit_ms: 15_000,
+        target_idle_ms: 20_000,
+    });
+    npc.add_aggro(1, 100.0);
+    fight
+}
+
+/// A strike that the wolf walks for.
+fn pounce() -> NpcAiAttack {
+    let mut pounce = work(2, &[]);
+    (pounce.walks_into_reach, pounce.distance_rate) = (true, 0.1);
+    pounce
+}
+
+#[test]
+fn a_monster_loses_its_patience_with_who_only_runs() {
+    let mut fight = impatient(pounce());
+    let begin = Instant::now();
+    let at = |s: f32| begin + Duration::from_secs_f32(s);
+    fight.npc().combat_ai.started = Some(begin);
+    // The player keeps 600 units ahead, out of the reach of 500, and uses skills all the time.
+    let mut answered = None;
+    for tick in 1..400 {
+        let now = at(tick as f32 * 0.05);
+        let x = fight.npc().xyz[0] + 600.0;
+        if let Some(player) = fight.players.lock().players.get_mut(&1) {
+            player.x = x;
+            player.recent_skills = [crate::online::SkillUse {
+                categories: Vec::new(),
+                started: now,
+                ends: now,
+            }]
+            .into();
+        }
+        fight
+            .registry
+            .tick_at(&fight.players, &Default::default(), None, now);
+        if fight.npc().is_enraged(now) {
+            answered = Some(tick as f32 * 0.05);
+            break;
+        }
+    }
+    let answered = answered.expect("it never lost its patience");
+    assert!((12.0..12.5).contains(&answered), "{answered}");
+    let npc = fight.npc();
+    // It rages without the skill that otherwise begins a rage, and runs after the player.
+    assert!(npc.combat_ai.anger_skill.is_none());
+    assert_eq!(npc.combat_ai.approach.unwrap().reach, 50.0);
+    let enraged = npc.own_run_speed(at(answered));
+    assert_eq!(npc.run_speed(), (f32::from(enraged) * 1.8).round() as i16);
+    // Once it is there, it strikes, and has its own pace again.
+    let to = npc.xyz;
+    fight.players.lock().players.get_mut(&1).unwrap().x = to[0] + 40.0;
+    fight.players.lock().players.get_mut(&1).unwrap().y = to[1];
+    assert_eq!(fight.begun(1), [2]);
+    assert_eq!(fight.npc().haste(), 1.0);
+}
+
+#[test]
+fn a_monster_is_patient_with_who_fights_and_answers_until_it_hits() {
+    let mut fight = impatient(pounce());
+    let begin = Instant::now();
+    let at = |s: u64| begin + Duration::from_secs(s);
+    let npc = fight.npc();
+    npc.combat_ai.started = Some(begin);
+    // Somebody who stands there and fights for a minute is hit now and then.
+    for s in 1..60 {
+        if s % 10 == 0 {
+            npc.combat_ai.note_hit(true, at(s));
+        }
+        assert!(npc.answer_to_a_runner(1, Some(at(s)), at(s)).is_none());
+    }
+    // A strike that misses does not count.
+    npc.combat_ai.note_hit(false, at(60));
+    assert!(npc.answer_to_a_runner(1, Some(at(65)), at(65)).is_none());
+    assert!(npc.answer_to_a_runner(1, Some(at(66)), at(66)).is_some());
+    // While the answer is under way nothing else begins, and without a hit it comes again.
+    npc.combat_ai.start_at_once(2);
+    assert!(npc.answer_to_a_runner(1, Some(at(67)), at(67)).is_none());
+    npc.combat_ai.queued = None;
+    assert!(npc.answer_to_a_runner(1, Some(at(68)), at(68)).is_some());
+    npc.combat_ai.note_hit(true, at(69));
+    assert!(npc.answer_to_a_runner(1, Some(at(70)), at(70)).is_none());
+}
+
+#[test]
+fn a_new_target_begins_no_patience_anew_and_brings_no_deeds_along() {
+    let mut fight = impatient(pounce());
+    let begin = Instant::now();
+    let at = |s: u64| begin + Duration::from_secs(s);
+    let npc = fight.npc();
+    npc.combat_ai.started = Some(begin);
+    // A healer who does nothing to be seen, although the wolf hits.
+    let mut ask = |target, acted: Option<u64>, now| {
+        npc.combat_ai.note_hit(true, at(now));
+        npc.answer_to_a_runner(target, acted.map(at), at(now))
+            .is_some()
+    };
+    assert!(!ask(1, None, 1));
+    assert!(!ask(1, Some(10), 10));
+    // The other one used a skill at 14 s, before the wolf turned.
+    assert!(!ask(2, Some(14), 15));
+    assert!(!ask(2, Some(14), 30));
+    assert!(ask(2, Some(14), 31));
+    // A walk that a new target cuts begins anew.
+    let mut fight = impatient(pounce());
+    let now = Instant::now();
+    fight.npc().combat_ai.patience.walking_since = Some(now);
+    fight.npc().add_aggro(2, 1_000.0);
+    assert_eq!(fight.ended(), None);
+    let since = fight.npc().combat_ai.patience.walking_since;
+    assert!(since.is_none_or(|since| since > now));
+}
+
+#[test]
+fn a_stun_ends_a_walk_after_the_target() {
+    let mut fight = impatient(pounce());
+    let now = Instant::now();
+    let players = fight.players.clone();
+    let npc = fight.npc();
+    npc.combat_ai.following = Some(60.0);
+    npc.combat_ai.patience.walking_since = Some(now);
+    npc.drop_everything(&players.lock(), now);
+    assert!(npc.combat_ai.following.is_none());
+    assert!(npc.combat_ai.patience.walking_since.is_none());
+}
+
+#[test]
+fn an_answer_that_hits_nobody_does_not_hold_a_monster_forever() {
+    let mut gesture = work(2, &[]);
+    gesture.action = NpcAiAction::Social(6);
+    let mut fight = impatient(gesture);
+    let begin = Instant::now();
+    let at = |s: u64| begin + Duration::from_secs(s);
+    let npc = fight.npc();
+    npc.combat_ai.started = Some(begin);
+    let mut answers = Vec::new();
+    for s in 1..50 {
+        if npc.answer_to_a_runner(1, None, at(s)).is_some() {
+            answers.push(s);
+        }
+    }
+    assert_eq!(answers, [16, 32, 48]);
+    // Neither does one of a monster that cannot walk to its target.
+    let mut fight = impatient(pounce());
+    let npc = fight.npc();
+    npc.template.run_speed = 0;
+    npc.combat_ai.started = Some(begin);
+    assert!(npc.answer_to_a_runner(1, None, at(16)).is_some());
+    assert!(npc.answer_to_a_runner(1, None, at(17)).is_none());
+}

@@ -558,6 +558,9 @@ impl NpcRegistry {
             None,
         );
         self.recoils.extend(hits.recoils);
+        if let Some(npc) = self.npcs.get_mut(&projectile.owner) {
+            npc.combat_ai.note_hit(hits.landed, at);
+        }
         let mut struck = hits.struck;
         struck.extend(on_npcs.iter().map(|hit| hit.target));
         self.npc_hits.extend(on_npcs);

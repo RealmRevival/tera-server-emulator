@@ -434,25 +434,45 @@ impl SpawnedNpc {
         }
     }
 
-    /// One combat step against a player (`target.0`) or an NPC (`target.1`): a scripted move,
-    /// the flee rule, an attack or the approach.
+    /// One combat step against a player (`target.0`) or an NPC (`target.1`): the rule against
+    /// runners, a scripted move, the flee rule, an attack or the approach.
     pub(super) fn engage(
         &mut self,
         online: &Online,
-        (npc_index, catalog): (&NpcIndex, Option<&tera_datacenter::RuntimeCatalog>),
+        world: (&NpcIndex, Option<&tera_datacenter::RuntimeCatalog>),
         now: Instant,
         target: (i32, Option<u64>, [f32; 3]),
-        scheduler: (
-            &mut u32,
-            &mut Option<std::collections::BinaryHeap<std::cmp::Reverse<super::ImpactDeadline>>>,
-        ),
+        scheduler: Scheduler<'_>,
         fallback_usage: &crate::fallbacks::Usage,
     ) -> bool {
         if self.is_thing() {
             return false;
         }
-        let (target_id, target_npc, target_xyz) = target;
         self.combat_ai.started.get_or_insert(now);
+        if target.1.is_none() {
+            self.heed_a_runner(online, target.0, now);
+        }
+        let from = self.xyz;
+        let gave_up = self.fight_on(online, world, now, target, scheduler, fallback_usage);
+        let walks = self.xyz != from || self.combat_ai.is_walking();
+        let since = &mut self.combat_ai.patience.walking_since;
+        if walks && self.active_attack.is_none() {
+            since.get_or_insert(now);
+        } else {
+            *since = None;
+        }
+        gave_up
+    }
+
+    fn fight_on(
+        &mut self,
+        online: &Online,
+        (npc_index, catalog): (&NpcIndex, Option<&tera_datacenter::RuntimeCatalog>),
+        now: Instant,
+        (target_id, target_npc, target_xyz): (i32, Option<u64>, [f32; 3]),
+        scheduler: Scheduler<'_>,
+        fallback_usage: &crate::fallbacks::Usage,
+    ) -> bool {
         if let Some(dest) = self.combat_ai.moving {
             if self.step_to(online, dest) {
                 self.combat_ai.moving = None;
@@ -521,6 +541,12 @@ impl SpawnedNpc {
         !held_position && dist > approach && self.chase(online, target_xyz, approach)
     }
 }
+
+/// The number of the next action, and the queue of the hits to come.
+type Scheduler<'a> = (
+    &'a mut u32,
+    &'a mut Option<std::collections::BinaryHeap<std::cmp::Reverse<super::ImpactDeadline>>>,
+);
 
 /// A monster that chases its target goes this share of its reach near, so that a player who runs
 /// is still in reach when the attack begins. An emulator choice.

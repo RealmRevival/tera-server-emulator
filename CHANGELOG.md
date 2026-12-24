@@ -97,6 +97,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Bombardment of the Gunner falls on the place you aim at and hurts who stands there. Divine Wrath of the Brawler carries you to the place you aim at, and takes its Rage once instead of twice.
 - The list of blocked players shows the right level and class.
 - Private chat channels no longer end when you teleport, and /chat no longer makes a channel by a typing error.
+- Many monsters lose their patience with players who only run: after a while they rage and come after you much faster for an attack.
 
 ## [0.6.0-alpha] - 2026-12-23
 
