@@ -14,6 +14,7 @@ use crate::{
         Crystal, CrystalPart, EquipmentCombatStats, EquipmentStats, ItemMix, ItemMixTiming, Mount,
         Recall, RecallTarget, Wearers, Wings, category_slot, part_slot,
     },
+    looks::LookVoucher,
 };
 
 use super::{
@@ -263,6 +264,9 @@ fn read_items(
             // Here the link is the number of points.
             let level = row.integer("requiredLevel", 1);
             items.crest_points.insert(id, (link, level));
+        }
+        if let Some(voucher) = LookVoucher::parse(kind) {
+            items.looks.vouchers.insert(id, voucher);
         }
         let bound = row.text("boundType");
         if bound.eq_ignore_ascii_case("Equip") {

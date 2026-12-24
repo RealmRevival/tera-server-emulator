@@ -317,6 +317,8 @@ pub struct Contracts {
     pub(crate) broker_asked: Option<tokio::time::Instant>,
     pub(crate) pending_recipe: Option<crate::consumables::PendingRecipe>,
     pub(crate) crafting: Option<crate::handlers::crafting::Crafting>,
+    /// The voucher for which the player chooses a new name.
+    pub(crate) new_name: Option<crate::handlers::looks::Offer>,
 }
 
 /// A stack as contracts name it: one instance, or copies of an item from any of its stacks

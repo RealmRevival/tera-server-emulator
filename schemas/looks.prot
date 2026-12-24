@@ -1,0 +1,28 @@
+# Vouchers that change a character, dyes, and names on clothes (GF 115.02).
+
+# Opens the window for a new name.
+packet S_OPEN_CHANGE_CHARACTER_NAME_POPUP {
+}
+
+packet C_REQUEST_USABLE_CHARACTER_NAME {
+    string Name;
+}
+
+# 0 asks the player to confirm the name, 1 says that somebody has it, 2 that nobody may have it.
+packet S_RESULT_USABLE_CHARACTER_NAME {
+    int32 Result;
+}
+
+packet C_REQUEST_CHANGE_CHARACTER_NAME {
+    string Name;
+}
+
+# The client writes the name it asked for over its own character.
+packet S_RESULT_CHANGE_CHARACTER_NAME {
+    bool Success;
+}
+
+packet S_USER_CHANGE_NAME {
+    string Name;
+    uint64 GameId;
+}

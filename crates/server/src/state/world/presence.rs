@@ -457,6 +457,17 @@ impl Visit {
         }
     }
 
+    /// The character is called `name` from now on, for whoever meets it too.
+    pub(crate) fn rename(&mut self, name: String) {
+        let me = self.character().Id;
+        if let Some(player) = self.online.lock().players.get_mut(&me) {
+            player.name.clone_from(&name);
+            Arc::make_mut(&mut player.avatar).Name.clone_from(&name);
+        }
+        self.parties.lock().rename(me, &name);
+        self.state.character.Name = name;
+    }
+
     /// Sends `frame` to everybody who sees this player.
     pub(crate) fn tell_viewers(&self, frame: &[u8]) {
         let me = self.character().Id;

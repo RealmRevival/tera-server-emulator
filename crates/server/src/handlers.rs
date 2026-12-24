@@ -42,6 +42,7 @@ pub(crate) mod interactions;
 pub(crate) mod inventory;
 pub(crate) mod item_sections;
 pub(crate) mod lobby;
+pub(crate) mod looks;
 pub(crate) mod mail;
 pub(crate) mod matching;
 pub(crate) mod merchant;
@@ -175,6 +176,8 @@ pub enum Handler {
     Cards,
     Trade,
     Companions,
+    /// Vouchers that change a character.
+    Looks,
     /// The state of skill polishing; what changes it belongs to [`Self::Enchanting`].
     Polishing,
     /// The state of enhancement points, as [`Self::Polishing`].
@@ -231,6 +234,7 @@ impl Handler {
             Self::Vanguard => "session.route.vanguard",
             Self::Guardian => "session.route.guardian",
             Self::Companions => "session.route.companions",
+            Self::Looks => "session.route.looks",
             Self::Party => "session.route.party",
             Self::Matching => "session.route.matching",
             Self::Guild => "session.route.guild",
@@ -616,6 +620,8 @@ impl Registry {
             C_PET_LEVEL_UP_ITEM_ADD_TO_LIST => C_PET_LEVEL_UP_ITEM_ADD_TO_LIST => Companions,
             C_PET_LEVEL_UP_ITEM_REMOVE_FROM_LIST => C_PET_LEVEL_UP_ITEM_REMOVE_FROM_LIST => Companions,
             C_REQUEST_PET_CONSUME_EXP_ITEM => C_REQUEST_PET_CONSUME_EXP_ITEM => Companions,
+            C_REQUEST_USABLE_CHARACTER_NAME => C_REQUEST_USABLE_CHARACTER_NAME => Looks,
+            C_REQUEST_CHANGE_CHARACTER_NAME => C_REQUEST_CHANGE_CHARACTER_NAME => Looks,
             C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => Matching,
             C_DUNGEON_UI_OPENED => C_DUNGEON_UI_OPENED => Ignore,
             C_MATCH_ADD => C_MATCH_ADD => Matching,

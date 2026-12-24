@@ -236,8 +236,11 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         pending_recipe: _,
         crafting: _,
         board: _,
+        new_name,
     } = std::mem::take(&mut visit.contracts);
     visit.contracts.broker_asked = broker_asked;
+    // Its window stays open on the way.
+    visit.contracts.new_name = new_name;
     for (kind, open) in [
         (warehouse::WAREHOUSE_CONTRACT, warehouse),
         (enchanting::CONTRACT, enchant.map(|open| open.id)),

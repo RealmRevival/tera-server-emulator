@@ -1189,6 +1189,14 @@ The collection book, presets, sets, rewards and fusion, in `handlers/cards.rs`, 
 - **Food that raises healing** (164: Fish Soup and the fish buffets) multiplies all healing by the healer's skills, over time too. **Confirmed.**
 - Encrypted scenarios cover HP at once on a player and a monster, and both options with a skill that strikes twice; unit tests cover the amounts, the strengths and the food. Unverified on desktop.
 
+## Looks of characters (2026-12-24)
+
+- **Names.** A Name Change Voucher opens the window for a new name. The client asks whether the name is free, the player confirms, and name and voucher change in one transaction. **Confirmed by the client:** the packets, the three verdicts (free, taken, not allowed), and that nobody does it in a party, a battleground or a duel. **Emulator choice:** nor during a trade or a talk about a price, which show both names until they end. **Emulator choice:** a name has two to 16 letters and digits of one script. The same rule holds for new characters now, whose names a forged request could fill with spaces and markup.
+- The new name replaces the old one in friends and open requests, blocked players, sent and received mail, broker offers and past sales, past trades, notice boards and the log of the guild bank. A test fills every table and fails when the old name stays anywhere. Guilds, rankings, invitations and applications know their players by number. Players nearby, friends, those who blocked the player and the guild read it at once; whoever waits for a dungeon keeps waiting under it. Party invitations that are still open lapse.
+- The old name is free at once. Whoever takes it is a stranger to the friends of the one who had it.
+- **No merchant, token shop, box, quest or store of this server gives a Name Change Voucher**, nor one for race or gender: GF sold them for money. They come from a GM only (`/@makeitem 168010`).
+
+
 ## Boosts (2026-12-24)
 
 - **What works now:** scrolls, food and other items that add to experience for kills (effect 23), gold of monsters (40), gold of quests (41), reputation points (42), skill polishing experience (47), the chance of loot (255) and experience for enhancement points (289), and oils and potions that speed up crafting (26). 196 abnormalities of items have one of them; before, they ran down without doing anything.

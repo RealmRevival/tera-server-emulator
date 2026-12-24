@@ -21,6 +21,7 @@ mod guardian;
 mod guilds;
 mod inventory;
 mod journal;
+mod looks;
 mod parcels;
 mod polishing;
 mod production;
@@ -71,6 +72,7 @@ pub use inventory::{
     TradeItem, TradeOffer, TradeOutcome, Yield,
 };
 pub use journal::{GivenUp, SavedQuest};
+pub use looks::{NameOutcome, Voucher};
 pub use parcels::{
     Attach, Attachment, Letter, MailLimits, MailPage, Mailbox, NewParcel, PARCEL_SLOTS, Parcel,
     ParcelItem, ParcelKind, ParcelStatus, SendParcel, TakeParcel, TakenParcel, TakenParcels,

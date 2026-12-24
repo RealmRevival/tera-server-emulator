@@ -300,6 +300,19 @@ pub async fn login(ctx: &ServerContext, player: i32) -> io::Result<Frames> {
     .await
 }
 
+/// The character `player` has a new name, which its guild reads at once.
+pub(crate) async fn renamed(ctx: &ServerContext, player: i32) -> io::Result<()> {
+    in_hall(ctx, move |hall| {
+        if let Some(guild) = hall.own_guild(player)?
+            && let Some(member) = guild.member(player)
+        {
+            hall.tell_guild(guild.id, &[member_update(member, ONLINE)?], None);
+        }
+        Ok(())
+    })
+    .await
+}
+
 /// A deleted character is out of `guild`, the guild it was in until then, and waits for none of
 /// `applied` any more.
 pub(crate) fn after_deletion(

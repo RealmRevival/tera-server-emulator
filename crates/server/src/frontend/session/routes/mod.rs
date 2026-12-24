@@ -127,6 +127,14 @@ pub(super) async fn run(
             session.out.send_all(frames).await?;
             Ok(Handled)
         }
+        Handler::Looks => {
+            let Some(active) = entered(&mut session.visit) else {
+                return Ok(Handled);
+            };
+            let frames = crate::handlers::looks::dispatch(ctx, active, code, packet).await?;
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
         Handler::Polishing => {
             // The client asks for both lists only once, while it still loads its first map.
             let Some(active) = &mut session.visit else {

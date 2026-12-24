@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::{
-    handlers::guild,
+    handlers::{guild, text},
     online::Players,
     party::Parties,
     persistence::{Database, with_database},
@@ -62,6 +62,11 @@ pub(crate) fn refusal(
     })
 }
 
+/// Whether a character may have `name`: two to 16 letters and digits that can be told apart.
+pub(crate) fn is_name(name: &str) -> bool {
+    (2..=16).contains(&name.encode_utf16().count()) && text::is_plain_name(name)
+}
+
 pub async fn dispatch(
     db: Database,
     (players, parties): (Players, Parties),
@@ -71,8 +76,6 @@ pub async fn dispatch(
     packet: Vec<u8>,
 ) -> io::Result<Option<Vec<u8>>> {
     with_database(db, move |db| {
-        let valid =
-            |name: &str| !name.trim().is_empty() && (2..=16).contains(&name.encode_utf16().count());
         let reply = match code {
             opcode::C_GET_USER_LIST => {
                 let over = db.characters_to_delete(&account);
@@ -141,14 +144,14 @@ pub async fn dispatch(
             )?,
             opcode::C_CHECK_USERNAME => {
                 let name = C_CHECK_USERNAME::decode(&packet)?.Name;
-                let available = !name.trim().is_empty()
-                    && db.name_available(&name).map_err(io::Error::other)?;
+                let available =
+                    is_name(&name) && db.name_available(&name).map_err(io::Error::other)?;
                 frame(opcode::S_CHECK_USERNAME, &[available as u8])?
             }
             opcode::C_STR_EVALUATE_LIST => {
                 let req = C_STR_EVALUATE_LIST::decode(&packet)?;
                 S_STR_EVALUATE_LIST {
-                    Result: (!valid(&req.Name)) as u32,
+                    Result: (!is_name(&req.Name)) as u32,
                     Type: req.Type,
                     Name: req.Name,
                 }
@@ -161,7 +164,7 @@ pub async fn dispatch(
                 let exists = (0..13).contains(&req.Class)
                     && (0..6).contains(&req.Race)
                     && (0..2).contains(&req.Gender);
-                let created = if valid(&req.Name) && exists {
+                let created = if is_name(&req.Name) && exists {
                     if let Some(id) = db
                         .create_with_id(&account, &req)
                         .map_err(io::Error::other)?

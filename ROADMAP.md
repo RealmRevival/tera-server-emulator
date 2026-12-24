@@ -211,6 +211,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The companion window: adopting a store pet, the list, summoning, swapping and dismissing, its return after a map change and login, and the view from a second client. Then the switch for Auto-Loot, the energy that falls, and food by a right click.
 - [ ] Clothes of partners: put a piece on a partner that is out by a right click and by dragging it into the window, agree to the question, look at it from a second client, and take it off again.
 - [ ] The look of companions: use a Companion Appearance Change Voucher, choose two companions, and look at the result in the list, beside the player and from a second client.
+- [ ] A new name: use a Name Change Voucher (`/@makeitem 168010`), try a name that somebody has, take a free one, and look at the name over the head from a second client, in its friends and block list, in the guild window, in the mail and at the broker.
 - [ ] Growth of companions: feed items to a pet in the growth window, evolve one at level 10, combine two, promote a partner, move an ability and remove it, and change a gifted skill; see whether each window shows its result and can be used again after a refusal.
 - [ ] Adventures: send a partner to an area, look at the time that is left after a new login, use a ticket, take the reward, and call one back.
 - [ ] Emotes of costumes: wear a costume that has one, open the page for special emotes, play it, see it from a second client, and take the costume off.
