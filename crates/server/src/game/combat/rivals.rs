@@ -174,6 +174,8 @@ pub(super) struct RivalHit {
     pub(super) blocked: bool,
     /// A critical hit that did damage, though a shield may have taken it.
     pub(super) critical: bool,
+    /// The abnormalities that landed.
+    pub(super) debuffs: Vec<u32>,
 }
 
 /// Strikes the rival `target` when this targeting reaches it; `None` out of reach.
@@ -688,7 +690,7 @@ pub(super) fn strike(
     if applied > 0 || absorbed > 0 || !landed.is_empty() {
         online.note_rival_hit(opponent_id, own_id);
     }
-    for id in landed {
+    for &id in &landed {
         online.note_duel_debuff(opponent_id, id);
         online.note_group_duel_debuff(opponent_id, id);
     }
@@ -749,6 +751,7 @@ pub(super) fn strike(
         }),
         blocked: blocks,
         critical: critical && (applied > 0 || absorbed > 0 || unharmed),
+        debuffs: landed,
     }))
 }
 
@@ -824,6 +827,26 @@ fn fallen(player: &Player) -> io::Result<Vec<u8>> {
         ..Default::default()
     }
     .encode()
+}
+
+/// Takes `gone` off the rival `target` and gives it abnormality `id` without a roll.
+pub(super) fn take_and_give(
+    catalog: &RuntimeCatalog,
+    visit: &Visit,
+    target: u64,
+    (gone, id): (&'static tera_assets::Removal, u32),
+) {
+    let mut online = visit.online().lock();
+    let rivals = online.rivals(visit.character().Id);
+    let Some(rival) = rivals.into_iter().find(|rival| rival.game_id() == target) else {
+        return;
+    };
+    let _ = rival.work_mailbox.try_send(WorkEvent::TakeOff(gone));
+    if let Some(duration) = catalog.abnormality_duration(id) {
+        receive(rival, position(rival), id, duration, 1.0, Vec::new());
+        let rival = rival.id;
+        online.note_duel_debuff(rival, id);
+    }
 }
 
 /// Hands abnormality `id`, which has landed, to the session of `target`.

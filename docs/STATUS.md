@@ -496,6 +496,15 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - **Open:** frightened players. The server tells their client nothing, so only the abnormality shows.
 - Encrypted scenarios cover three kinds of lost control, a debuff that takes none, and a flight from its first run to its end. Unverified on desktop.
 
+## Hooks (2026-12-24)
+
+- **Leash and Master's Leash** (**Confirmed**): 900 ms after the start the hook drags whom the strike has caught to a place 40 units ahead of the Lancer. The rules are those of Chained Leash: only who is stunned or in a reaction follows, nothing large, and only if the way is free. `S_INSTANT_PULL` alone shows it.
+- **Cable Step** (**Confirmed**): with its strike the Reaper flies to the place that its client names, if that is within 500 units of the target and the way is free. That GF's client names the place like this is Inferred; the layout of `S_START_INVERSE_CAPTURE` was read in it.
+- **Divine Intervention** (**Confirmed**): 450 ms after the shot the locked ally, whom the skill holds for that moment, comes to a place 40 units ahead of the Priest.
+- **Soul Reversal** (**Confirmed**): when its cable (10151032) lands, the Reaper may use the skill again, which waited for that before and was refused. The two switch places, each looking where it did, if the target carries the cable, is at most 1,000 units away and the ground between them is free both ways. Then the cable is gone and the target is stunned (without a roll: an emulator choice). Behind a boss or a large monster the Reaper appears instead, as the text says, and does not stun it here (emulator choice).
+- **Players** follow a hook or a chain like monsters: rivals and that ally, but nobody on a mount or in the air (the mount by the text of Divine Intervention). `S_INSTANT_PULL` names a skill for its own player; the server sends the value for any (Inferred: the client reads it like that and uses the same value for others).
+- Scenarios: a small, a large and an unstunned target, two that switch places, a boss from behind, a duelist, an ally, and a flight that lands and one that is too far off. Unverified on desktop.
+
 ## Charges (2026-12-24)
 
 - **Stages** (**Confirmed** by the client data): a charge reaches its stages at their own times instead of every 600 ms, and lets go of the shot that its stage names. Each stage costs its part of the MP when it begins; without the MP the charge gets no further. What the start has cost counts towards the stages (**Inferred**: it equals the first one nearly everywhere).

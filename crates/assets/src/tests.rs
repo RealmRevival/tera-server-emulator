@@ -162,6 +162,7 @@ fn a_skill_that_a_button_turns_into_has_the_rows_of_the_button() {
         SKILL_CAPTURES,
         SKILL_DISPELS,
         SKILL_AGGRO_RESETS,
+        SKILL_HOOKS,
         SKILL_PARTY_SUMMONS,
         SKILL_RUNEMARK_RETURNS,
         SKILL_AIMING,

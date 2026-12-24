@@ -231,3 +231,296 @@ async fn chained_leash_pulls_the_stunned_to_the_lancer() {
     drop(client);
     world.end().await;
 }
+
+const LEASH: u32 = 90_100;
+const LEASHED: u32 = 200_100;
+
+/// Leash with a strike of one target ahead, and the stun that comes with it unless `stuns` is
+/// not set.
+fn leash(stuns: bool) -> String {
+    let stun = if stuns {
+        format!(r#","TargetAbnormalities":[{{"DelayMs":500,"AbnormalityId":{LEASHED}}}]"#)
+    } else {
+        String::new()
+    };
+    format!(
+        r#"[{{"TemplateId":10102,"SkillId":{LEASH},"StageDurationsMs":[1500],"Impacts":[
+             {{"DelayMs":500,"Power":1.0,"TargetingId":1,"TargetingIndex":0,
+               "Areas":[{{"Radius":450.0,"Angle":20.0,"Atk":1.0,"MaxTargets":1}}]}}]{stun}}}]"#
+    )
+}
+
+#[tokio::test]
+async fn leash_drags_whom_it_stuns_unless_it_is_large() {
+    for (size, stuns, moved) in [
+        (SMALL, true, true),
+        (LARGE, true, false),
+        (SMALL, false, false),
+    ] {
+        let stun = format!(
+            r#"[{{"Id":{LEASHED},"DurationMs":3000,"TooltipValues":[{{"EffectType":211,"Value":5.0}}]}}]"#
+        );
+        let (world, mut client, found) =
+            around(LANCER, &[(size, 400.0, 0.0)], &leash(stuns), &stun, 1).await;
+        let early = cast(&mut client, LEASH, 850).await;
+        assert!(all::<S_INSTANT_PULL>(&early).is_empty());
+        let frames = frames_within(&mut client, Duration::from_millis(200)).await;
+        let pulls = all::<S_INSTANT_PULL>(&frames);
+        assert_eq!(pulls.len(), 1);
+        let pull = &pulls[0];
+        assert_eq!(
+            (pull.Projectile, pull.Target),
+            (player_game_id(1), found[0])
+        );
+        assert_eq!(
+            (pull.Moved, pull.Captures),
+            (moved, false),
+            "{size} {stuns}"
+        );
+        // Whoever is not stunned comes by itself, but not that far yet.
+        let ahead = pull.X - AT[0];
+        assert!(
+            if moved {
+                (ahead - 40.0).abs() < 1.0
+            } else {
+                ahead > 200.0
+            },
+            "{ahead}"
+        );
+        drop(client);
+        world.end().await;
+    }
+}
+
+#[tokio::test]
+async fn cable_step_takes_the_reaper_to_its_target() {
+    const REAPER: i32 = 8;
+    const STEP: u32 = 200_100;
+    let skills = format!(
+        r#"[{{"TemplateId":10109,"SkillId":{STEP},"StageDurationsMs":[1500],"Impacts":[
+             {{"DelayMs":636,"Power":1.0,"TargetingId":1,"TargetingIndex":0,
+               "Areas":[{{"Radius":450.0,"Angle":20.0,"Atk":1.0,"MaxTargets":1}}]}}]}}]"#
+    );
+    // The client wants to land just before the target, or far beyond it.
+    for (dest, lands) in [(360.0, true), (1_000.0, false)] {
+        let (world, mut client, found) =
+            around(REAPER, &[(SMALL, 400.0, 0.0)], &skills, "[]", 1).await;
+        let request = C_START_SKILL {
+            SkillId: action(STEP),
+            X: AT[0],
+            Y: AT[1],
+            Z: AT[2],
+            DestX: AT[0] + dest,
+            DestY: AT[1],
+            DestZ: AT[2],
+            ..Default::default()
+        };
+        client.send(request).await;
+        let frames = frames_within(&mut client, Duration::from_millis(2_000)).await;
+        let flights = all::<S_START_INVERSE_CAPTURE>(&frames);
+        let end = &all::<S_ACTION_END>(&frames)[0];
+        if lands {
+            assert_eq!(flights.len(), 1);
+            let flight = &flights[0];
+            assert_eq!(
+                (flight.Caster, flight.Target),
+                (player_game_id(1), found[0])
+            );
+            assert!(flight.Success && (flight.X - AT[0] - dest).abs() < 1.0);
+            assert!(
+                (end.X - AT[0] - dest).abs() < 1.0,
+                "it ends where it has landed"
+            );
+        } else {
+            assert!(flights.is_empty());
+            assert!((end.X - AT[0]).abs() < 1.0);
+        }
+        drop(client);
+        world.end().await;
+    }
+}
+
+#[tokio::test]
+async fn leash_drags_a_duelist_and_its_server_knows_where_to() {
+    let stun = format!(
+        r#"[{{"Id":{LEASHED},"DurationMs":3000,"TooltipValues":[{{"EffectType":211,"Value":5.0}}]}}]"#
+    );
+    let world = Setup::new()
+        .level(65)
+        .sql("UPDATE characters SET class=1 WHERE id=1; UPDATE characters SET x=16460 WHERE id=2")
+        .file("player_skills.json", leash(true))
+        .file("abnormalities.json", stun)
+        .host(2)
+        .await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    duels::begin(&mut alice, &mut boris).await;
+    cast(&mut alice, LEASH, 1_100).await;
+    let seen = frames_within(&mut boris, Duration::from_millis(100)).await;
+    let pulls = all::<S_INSTANT_PULL>(&seen);
+    assert_eq!(pulls.len(), 1);
+    assert_eq!((pulls[0].Target, pulls[0].Moved), (player_game_id(2), true));
+    assert_eq!(pulls[0].Skill, u64::MAX);
+    assert!((pulls[0].X - AT[0] - 40.0).abs() < 1.0);
+    // Boris logs out where they have been drawn to.
+    drop((alice, boris));
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    let place = "SELECT x FROM characters WHERE id=2";
+    let x: f32 = world.sql.query_row(place, [], |row| row.get(0)).unwrap();
+    assert!((x - AT[0] - 40.0).abs() < 1.0, "{}", x - AT[0]);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn divine_intervention_fetches_an_ally() {
+    const PRIEST: i32 = 6;
+    const LOCK: u32 = 410_100;
+    const FETCH: u32 = 410_110;
+    let gift = |delay: u32, id: u32| {
+        format!(
+            r#"{{"TargetingId":1,"DelayMs":{delay},"Side":"Allies","OthersOnly":true,"Locked":true,
+                "Area":{{"Radius":600.0,"MaxTargets":1}},"Abnormalities":[{id}]}}"#
+        )
+    };
+    let skills = format!(
+        r#"[{{"TemplateId":10107,"SkillId":{LOCK},"SparesEnemies":true,"LocksOn":true,
+             "NextSkillId":{FETCH},"AttackRange":600.0,"StageDurationsMs":[5000]}},
+            {{"TemplateId":10107,"SkillId":{FETCH},"SparesEnemies":true,"AttackRange":600.0,
+             "StageDurationsMs":[1066],"Friendly":[{},{}]}}]"#,
+        gift(250, 802_000),
+        gift(460, 802_001)
+    );
+    let held = r#"[{"Id":802000,"DurationMs":1300,"IsBuff":true,"Kind":22402,"Level":1,
+          "TooltipValues":[{"EffectType":211,"Value":8.0}]},
+        {"Id":802001,"DurationMs":2500,"IsBuff":true,"Kind":22402,"Level":2}]"#;
+    let world = Setup::new()
+        .level(65)
+        .sql(&format!(
+            "UPDATE characters SET class={PRIEST} WHERE id=1; UPDATE characters SET x=16660 WHERE id=2"
+        ))
+        .file("player_skills.json", skills)
+        .file("abnormalities.json", held)
+        .host(2)
+        .await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    cast(&mut alice, LOCK, 100).await;
+    let boris_id = player_game_id(2);
+    alice
+        .send(C_CAN_LOCKON_TARGET {
+            Target: boris_id,
+            SkillId: action(LOCK),
+            ..Default::default()
+        })
+        .await;
+    assert!(alice.receive_next::<S_CAN_LOCKON_TARGET>().await.Success);
+    alice
+        .send(C_START_TARGETED_SKILL {
+            SkillId: action(FETCH),
+            X: AT[0],
+            Y: AT[1],
+            Z: AT[2],
+            Targets: vec![TargetedSkillTarget {
+                GameId: boris_id,
+                ..Default::default()
+            }],
+            ..Default::default()
+        })
+        .await;
+    let seen = frames_within(&mut boris, Duration::from_millis(700)).await;
+    let pulls = all::<S_INSTANT_PULL>(&seen);
+    assert_eq!(pulls.len(), 1, "{}", seen.len());
+    assert_eq!(
+        (pulls[0].Projectile, pulls[0].Moved),
+        (player_game_id(1), true)
+    );
+    assert!((pulls[0].X - AT[0] - 40.0).abs() < 1.0);
+    assert_eq!(afflicted(&seen, 802_001), [boris_id]);
+    drop((alice, boris));
+    world.end().await;
+}
+
+const REVERSAL: u32 = 130_100;
+const CABLE: u32 = 10_151_032;
+const ENTRAPPED: u32 = 10_151_033;
+
+/// Soul Reversal, whose cable strikes at once here, and what its second use turns into.
+const REVERSAL_SKILLS: &str = r#"[
+    {"TemplateId":10109,"SkillId":130100,"StageDurationsMs":[300],"IsConnect":true,
+     "Connections":[{"SkillId":130140,"RequiredAbnormality":10151035},
+       {"SkillId":130130,"RequiredAbnormality":10151031}],
+     "Impacts":[{"DelayMs":100,"Power":1.0,"TargetingId":-1,"TargetingIndex":0,
+       "Areas":[{"Radius":450.0,"Angle":20.0,"Atk":1.0,"MaxTargets":1}]}],
+     "TargetAbnormalities":[{"DelayMs":100,"AbnormalityId":10151032}]},
+    {"TemplateId":10109,"SkillId":130130,"SparesEnemies":true,"StageDurationsMs":[1156]},
+    {"TemplateId":10109,"SkillId":130140,"SparesEnemies":true,"StageDurationsMs":[1156],
+     "CatchBack":true,"AttackRange":1000.0}]"#;
+const REVERSAL_BUFFS: &str = r#"[{"Id":10151031,"DurationMs":9500,"IsBuff":true,"Kind":1503},
+    {"Id":10151035,"DurationMs":9500,"IsBuff":true,"Kind":1525},
+    {"Id":10151032,"DurationMs":10000,"Kind":25000},
+    {"Id":10151033,"DurationMs":2500,"Kind":25001,
+     "TooltipValues":[{"EffectType":211,"Value":5.0}]}]"#;
+
+/// Where the packets put `who` when it switches places.
+fn switched(frames: &[Vec<u8>], who: u64) -> Option<f32> {
+    let swaps = all::<S_POSITION_SWAP>(frames);
+    assert!(swaps.is_empty() || swaps.len() == 2, "{swaps:?}");
+    let own = swaps.iter().find(|swap| swap.GameId == who);
+    own.map(|swap| swap.X - AT[0])
+}
+
+#[tokio::test]
+async fn soul_reversal_switches_places_or_catches_a_large_one_from_behind() {
+    let monsters = [(SMALL, 300.0, 0.0)];
+    let (world, mut client, found) = around(8, &monsters, REVERSAL_SKILLS, REVERSAL_BUFFS, 1).await;
+    let first = cast(&mut client, REVERSAL, 400).await;
+    assert_eq!(afflicted(&first, CABLE), found);
+    assert_eq!(switched(&first, found[0]), None);
+    let second = cast(&mut client, REVERSAL, 1_400).await;
+    let monster = switched(&second, found[0]).unwrap();
+    let own = switched(&second, player_game_id(1)).unwrap();
+    // The monster had come nearer meanwhile.
+    assert!(monster.abs() < 1.0 && own > 100.0, "{monster} {own}");
+    assert_eq!(afflicted(&second, ENTRAPPED), found);
+    assert!(
+        all::<S_ABNORMALITY_END>(&second)
+            .iter()
+            .any(|it| it.Id == CABLE)
+    );
+    assert!((all::<S_ACTION_END>(&second)[0].X - AT[0] - own).abs() < 1.0);
+    drop(client);
+    world.end().await;
+
+    let monsters = [(LARGE, 300.0, 0.0)];
+    let (world, mut client, found) = around(8, &monsters, REVERSAL_SKILLS, REVERSAL_BUFFS, 1).await;
+    cast(&mut client, REVERSAL, 400).await;
+    let second = cast(&mut client, REVERSAL, 1_400).await;
+    assert_eq!(switched(&second, found[0]), None);
+    let caught = &all::<S_INSTANT_MOVE>(&second)[0];
+    // It looks at the Reaper, so behind it is farther away.
+    assert_eq!(caught.GameId, player_game_id(1));
+    assert!(caught.X - AT[0] > 150.0, "{}", caught.X - AT[0]);
+    assert!(afflicted(&second, ENTRAPPED).is_empty());
+    drop(client);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn soul_reversal_switches_places_with_a_duelist() {
+    let world = Setup::new()
+        .level(65)
+        .sql("UPDATE characters SET class=8 WHERE id=1; UPDATE characters SET x=16460 WHERE id=2")
+        .file("player_skills.json", REVERSAL_SKILLS)
+        .file("abnormalities.json", REVERSAL_BUFFS)
+        .host(2)
+        .await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    duels::begin(&mut alice, &mut boris).await;
+    cast(&mut alice, REVERSAL, 400).await;
+    cast(&mut alice, REVERSAL, 400).await;
+    let seen = frames_within(&mut boris, Duration::from_millis(100)).await;
+    let (own, other) = (player_game_id(2), player_game_id(1));
+    assert!(switched(&seen, own).unwrap().abs() < 1.0);
+    assert!((switched(&seen, other).unwrap() - 200.0).abs() < 1.0);
+    assert_eq!(afflicted(&seen, ENTRAPPED), [own]);
+    drop((alice, boris));
+    world.end().await;
+}

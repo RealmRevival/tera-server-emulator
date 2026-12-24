@@ -587,6 +587,7 @@ pub(super) async fn resolve_skill_hits(
             }
             let begun = std::mem::take(&mut notices.begun);
             notices.send(visit, target_id, &mut frames);
+            frames.extend(place_swap::mark(&npcs, visit, target_id, &begun)?);
             let place = npcs.lock().npc_position(space, target_id);
             if let Some(at) = place {
                 let target = (target_id, at);
@@ -989,6 +990,7 @@ pub(super) async fn resolve_skill_hits(
         if struck {
             let begun = std::mem::take(&mut notices.begun);
             notices.send(visit, outcome.npc_id, &mut frames);
+            frames.extend(place_swap::mark(&npcs, visit, outcome.npc_id, &begun)?);
             if let Some(&(at, ..)) = stood.as_ref() {
                 let target = (outcome.npc_id, at);
                 frames.extend(visit.receive_from_debuffs(&catalog, &begun, target, &mut roll)?);
@@ -1175,6 +1177,7 @@ pub(super) async fn resolve_skill_hits(
                 blocked: hit.blocked,
                 ..runemarks::Met::plain(rival, at, marked)
             });
+            frames.extend(place_swap::mark(&npcs, visit, rival, &hit.debuffs)?);
             if !hit.blocked {
                 followed.push(rival);
             }

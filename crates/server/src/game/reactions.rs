@@ -289,6 +289,13 @@ fn toward(at: [f32; 3], to: [f32; 3]) -> Option<i16> {
 }
 
 impl Reaction {
+    /// The creature is at `place` now, and the reaction carries it no further.
+    pub(crate) fn stay_at(&mut self, place: [f32; 3]) {
+        (self.start, self.last) = (place, place);
+        (self.distance, self.progress) = (0.0, 0.0);
+        self.slides_to = None;
+    }
+
     /// Time a client's last position reports may take after the reaction.
     const REPORT_DELAY: Duration = Duration::from_millis(500);
     /// How far the client may begin from where the server saw the creature: about what it runs
