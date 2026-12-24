@@ -688,6 +688,18 @@ pub fn is_reusable_travel_item(item: u32) -> bool {
         .contains(&item)
 }
 
+/// The notice board that a world NPC is, and its name (`services/boards.tsv`).
+pub fn board(hunting_zone_id: u16, template_id: u32) -> Option<(i32, &'static str)> {
+    type Boards = HashMap<(u16, u32), (i32, &'static str)>;
+    static TABLE: OnceLock<Boards> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::BOARDS);
+        rows.map(|row| ((row.get(0), row.get(1)), (row.get(2), row.text(3))))
+            .collect()
+    });
+    table.get(&(hunting_zone_id, template_id)).copied()
+}
+
 /// The seconds between two lines with the megaphone `item` (`services/megaphones.tsv`); `None` for
 /// any other item.
 pub fn megaphone(item: u32) -> Option<u64> {

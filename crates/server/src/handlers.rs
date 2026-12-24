@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 pub(crate) mod binding;
+pub(crate) mod boards;
 pub(crate) mod boxes;
 pub(crate) mod broker;
 pub(crate) mod cards;
@@ -399,7 +400,12 @@ impl Registry {
             C_POINT_STORE_COMMIT => C_POINT_STORE_COMMIT => Merchant,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Broker,
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Broker,
+            C_REPLY_THROUGH_ARBITER_CONTRACT => C_REPLY_THROUGH_ARBITER_CONTRACT => Broker,
             C_TRADE_BROKER_CLOSE => C_TRADE_BROKER_CLOSE => Broker,
+            C_TRADE_BROKER_SUGGEST_DEAL => C_TRADE_BROKER_SUGGEST_DEAL => Broker,
+            C_TRADE_BROKER_REJECT_SUGGEST => C_TRADE_BROKER_REJECT_SUGGEST => Broker,
+            C_TRADE_BROKER_DEAL_PRICE_UPDATE => C_TRADE_BROKER_DEAL_PRICE_UPDATE => Broker,
+            C_TRADE_BROKER_DEAL_CONFIRM => C_TRADE_BROKER_DEAL_CONFIRM => Broker,
             C_TRADE_BROKER_HIGHEST_ITEM_LEVEL => C_TRADE_BROKER_HIGHEST_ITEM_LEVEL => Broker,
             C_TRADE_BROKER_INPUT_PRICE => C_TRADE_BROKER_INPUT_PRICE => Broker,
             C_TRADE_BROKER_REGISTER_ITEM => C_TRADE_BROKER_REGISTER_ITEM => Broker,
@@ -424,6 +430,8 @@ impl Registry {
             C_UNEQUIP_ITEM => C_UNEQUIP_ITEM => Inventory,
             C_MOVE_ITEM => C_MOVE_ITEM => Inventory,
             C_DEL_ITEM => C_DEL_ITEM => Inventory,
+            C_CHANGE_EQUIP_PRESET => C_CHANGE_EQUIP_PRESET => Inventory,
+            C_CHANGE_POCKET_NAME => C_CHANGE_POCKET_NAME => Inventory,
             C_APPLY_INVEN_POCKET_SORT => C_APPLY_INVEN_POCKET_SORT => Inventory,
             C_REQUEST_CONTRACT => C_REQUEST_CONTRACT => Warehouse,
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Warehouse,
@@ -522,6 +530,9 @@ impl Registry {
             C_EDIT_BLOCKED_USER_MEMO => C_EDIT_BLOCKED_USER_MEMO => Social,
             C_CHANGE_MY_STATE => C_CHANGE_MY_STATE => Social,
             C_REQUEST_MEGAPHONE => C_REQUEST_MEGAPHONE => Social,
+            C_BOARD_ITEM_LIST => C_BOARD_ITEM_LIST => Social,
+            C_REQUEST_WRITE_BOARD => C_REQUEST_WRITE_BOARD => Social,
+            C_WRITE_BOARD => C_WRITE_BOARD => Social,
             C_BLOCK_USER => C_BLOCK_USER => Social,
             C_REMOVE_BLOCKED_USER => C_REMOVE_BLOCKED_USER => Social,
             C_WHISPER => C_WHISPER => Social,
@@ -547,6 +558,8 @@ impl Registry {
             C_ADD_TRADE_BAG => C_ADD_TRADE_BAG => Trade,
             C_TRADE_BAG_DONE => C_TRADE_BAG_DONE => Trade,
             C_TRADE_BAG_CLOSE => C_TRADE_BAG_CLOSE => Trade,
+            C_SHOW_TRADE_LOG => C_SHOW_TRADE_LOG => Trade,
+            C_SHOW_TRADE_ITEM => C_SHOW_TRADE_ITEM => Trade,
             C_REQUEST_SERVANT_INFO_LIST => C_REQUEST_SERVANT_INFO_LIST => Companions,
             C_REQUEST_SPAWN_SERVANT => C_REQUEST_SPAWN_SERVANT => Companions,
             C_REQUEST_DESPAWN_SERVANT => C_REQUEST_DESPAWN_SERVANT => Companions,
@@ -672,6 +685,7 @@ impl Registry {
             C_STR_EVALUATE_LIST => C_STR_EVALUATE_LIST => Lobby,
             C_CREATE_USER => C_CREATE_USER => Lobby,
             C_DELETE_USER => DeleteUserPacket => Lobby,
+            C_CANCEL_DELETE_USER => C_CANCEL_DELETE_USER => Lobby,
             C_CHANGE_USER_LOBBY_SLOT_ID => C_CHANGE_USER_LOBBY_SLOT_ID => Lobby,
             C_CHECK_VERSION => CheckVersionPacket => Handshake,
             C_LOGIN_ARBITER => LoginArbiterPacket => Handshake,

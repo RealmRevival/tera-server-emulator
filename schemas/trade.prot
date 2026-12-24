@@ -29,6 +29,56 @@ packet C_TRADE_BAG_CLOSE {
     int32 Contract;
 }
 
+# Trades of the past. Pages count from 1.
+packet C_SHOW_TRADE_LOG {
+    int32 Page;
+}
+
+struct TradeLogEntry {
+    string Requester;
+    string Recipient;
+    int32 Id;
+    int64 Time;
+}
+
+packet S_SHOW_TRADE_LOG {
+    array<TradeLogEntry> Trades;
+    int32 Pages;
+    int32 Page;
+}
+
+packet C_SHOW_TRADE_ITEM {
+    int32 Id;
+}
+
+struct TradeLogItem {
+    uint32 Item;
+    int64 DbId;
+    int32 Amount;
+    bool Masterwork = false;
+    int32 Crystal1 = 0;
+    int32 Crystal2 = 0;
+    int32 Crystal3 = 0;
+    int32 Crystal4 = 0;
+    int32 Enchant = 0;
+    bool Awakened = false;
+    int32 Unidentified = 0;
+}
+
+struct TradeLogDetail {
+    int32 Unk;
+}
+
+packet S_SHOW_TRADE_ITEM {
+    array<TradeLogItem> RequesterItems;
+    array<TradeLogItem> RecipientItems;
+    # Tooltips of the items as they were; without them the client shows those of the kind.
+    array<TradeLogDetail> Details;
+    int32 Id;
+    int64 RequesterMoney;
+    int64 RecipientMoney;
+}
+
 # One 30-byte record of the item blocks in S_TRADE_BOX.
 struct TradeBoxItem {
     int32 Index;

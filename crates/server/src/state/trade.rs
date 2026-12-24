@@ -701,6 +701,14 @@ impl Online {
     }
 
     /// Sends now, or keeps it for the next tick. What already waits for the player goes first.
+    /// Shows `player` its bag and purse again, which something outside its session changed.
+    pub(crate) fn show_bag_again(&mut self, player: i32) {
+        let mailbox = self.players.get(&player);
+        if let Some(mailbox) = mailbox.map(|player| player.work_mailbox.clone()) {
+            self.deliver(player, Unsent::Event(mailbox, WorkEvent::InventoryChanged));
+        }
+    }
+
     fn deliver(&mut self, player: i32, unsent: Unsent) {
         let waiting = self.trades.unsent.iter().any(|&(other, _)| other == player);
         let left = if waiting { Some(unsent) } else { unsent.send() };

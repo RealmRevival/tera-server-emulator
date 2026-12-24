@@ -1029,6 +1029,7 @@ pub struct Online {
     pub duels: crate::duel::Requests,
     pub battlegrounds: crate::battlegrounds::Battlegrounds,
     pub trades: crate::trade::Trades,
+    pub(crate) haggling: super::haggling::Haggling,
     /// Items that somebody has linked in the chat.
     pub(crate) links: ItemLinks,
     pub guilds: crate::guild::Guilds,
@@ -1061,9 +1062,11 @@ impl Online {
         first.zone == second.zone && first.instance == second.instance
     }
 
-    /// The character logs out: it leaves its chat channels, and friends forget its state.
+    /// The character logs out: it leaves its chat channels, the prices it named and got at the
+    /// broker are void, and friends forget its state.
     pub(crate) fn chat_logout(&mut self, id: i32) {
         crate::channels::leave_all(self, id);
+        self.forget_prices(id);
         self.presence.remove(&id);
     }
 

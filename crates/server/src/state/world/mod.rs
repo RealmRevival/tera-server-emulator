@@ -152,6 +152,10 @@ pub struct Visit {
     /// How often friends may still be told of a new introduction, and of a new state.
     pub(crate) introductions: Allowance,
     pub(crate) states: Allowance,
+    /// The lists of a notice board it may still ask for. One can fill a packet.
+    pub(crate) board_lists: Allowance,
+    /// The prices it may still name to sellers at the broker.
+    pub(crate) prices_named: Allowance,
     /// The changes to chat channels it may still make, each of which their members hear of.
     pub(crate) channel_changes: Allowance,
     /// When the player was last told that a service is unavailable.
@@ -290,6 +294,8 @@ pub struct Contracts {
     pub merchant: Option<Merchant>,
     pub(crate) currency_shop: Option<crate::handlers::currency_shop::OpenShop>,
     pub(crate) broker: Option<crate::handlers::broker::Window>,
+    /// The notice board the player looks at, and where it stood when it opened it.
+    pub(crate) board: Option<(i32, (i32, [f32; 3]))>,
     pub(crate) training: Option<crate::handlers::training::Window>,
     /// When the player last looked through offers. It outlives the window.
     pub(crate) broker_asked: Option<tokio::time::Instant>,
@@ -795,6 +801,8 @@ impl Visit {
                 raid_changes: Allowance::new(10.0, 2.0),
                 introductions: Allowance::new(3.0, 0.1),
                 states: Allowance::new(5.0, 0.2),
+                board_lists: Allowance::new(5.0, 0.5),
+                prices_named: Allowance::new(5.0, 0.1),
                 channel_changes: Allowance::new(10.0, 0.5),
                 notices: Default::default(),
                 since: tokio::time::Instant::now(),

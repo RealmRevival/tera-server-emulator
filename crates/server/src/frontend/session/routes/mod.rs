@@ -275,7 +275,9 @@ async fn take_character(ctx: &ServerContext, owner: String, packet: &[u8]) -> io
     let account = owner.clone();
     let owned = persistence::with_database(ctx.db.clone(), move |store| {
         let characters = store.list(&account).map_err(io::Error::other)?;
-        Ok(characters.iter().any(|character| character.Id == id))
+        // One that waits for its deletion does not play.
+        let deleted = store.deletion(id).map_err(io::Error::other)?.is_some();
+        Ok(!deleted && characters.iter().any(|character| character.Id == id))
     })
     .await?;
     if !owned {
@@ -470,6 +472,7 @@ async fn world_visit(
         if v.first_entry {
             replies.push(gathering::on_login(db.clone(), v).await?);
             replies.extend(crate::handlers::crafting::lists(db.clone(), catalog, v).await?);
+            replies.extend(inventory::known_pocket_names(db.clone(), v.character().Id).await?);
         }
         // Author attribution that NOTICE.md (AGPL-3.0 section 7(b)) requires every version to keep
         // displaying, once per connection.

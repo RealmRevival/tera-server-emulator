@@ -121,6 +121,15 @@ pub(super) async fn social(
             session.out.send_all(frames).await?;
             return Ok(Handled);
         }
+        if matches!(
+            code,
+            opcode::C_BOARD_ITEM_LIST | opcode::C_REQUEST_WRITE_BOARD | opcode::C_WRITE_BOARD
+        ) {
+            let db = ctx.db.clone();
+            let frames = crate::handlers::boards::dispatch(db, active, code, packet).await?;
+            session.out.send_all(frames).await?;
+            return Ok(Handled);
+        }
         let tells_friends = match code {
             opcode::C_CHANGE_MY_PROFILE => active.introductions.allows(now),
             opcode::C_CHANGE_MY_STATE => active.states.allows(now),
@@ -340,6 +349,19 @@ pub(super) async fn lobby(
 ) -> io::Result<Outcome> {
     if session.visit.is_some() {
         return Ok(Handled);
+    }
+    if let Some(owner) = session.account.clone()
+        && matches!(code, opcode::C_DELETE_USER | opcode::C_CANCEL_DELETE_USER)
+        && let Some(id) = packet.get(4..8)
+    {
+        let id = i32::from_le_bytes([id[0], id[1], id[2], id[3]]);
+        let refusal = persistence::with_database(ctx.db.clone(), move |db| {
+            lobby::refusal(db, &owner, code, id)
+        });
+        if let Some(refusal) = refusal.await? {
+            let told = social::system_message(refusal, &[])?;
+            session.out.send_all(told).await?;
+        }
     }
     if let Some(owner) = session.account.clone()
         && let Some(reply) = lobby::dispatch(

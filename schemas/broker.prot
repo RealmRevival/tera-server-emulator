@@ -161,6 +161,62 @@ packet S_TRADE_BROKER_WAITING_ITEM_LIST {
     int32 Pages;
 }
 
+# Haggling. A buyer names a price for the whole offer; the seller finds it in the chat.
+packet C_TRADE_BROKER_SUGGEST_DEAL {
+    int32 TradeId;
+    int64 Price;
+}
+
+packet S_TRADE_BROKER_SUGGEST_DEAL {
+    bool Success;
+}
+
+packet S_TRADE_BROKER_DEAL_SUGGESTED {
+    string Buyer;
+    int32 BuyerId;
+    int32 TradeId;
+    uint32 ItemId;
+    int32 Amount;
+    int32 Enchant;
+    int64 Price;
+    int64 Suggested;
+}
+
+packet C_TRADE_BROKER_REJECT_SUGGEST {
+    int32 BuyerId;
+    int32 TradeId;
+}
+
+# The buyer reads it, and its list shows how long it has to wait.
+packet S_TRADE_BROKER_DEAL_REJECTED {
+    int32 TradeId;
+    # In milliseconds.
+    int64 Wait;
+}
+
+# What came of the seller's wish to talk (contract 35). With a yes it sees the window that waits.
+packet S_TRADE_BROKER_REQUEST_DEAL_RESULT {
+    bool Success;
+}
+
+packet C_TRADE_BROKER_DEAL_PRICE_UPDATE {
+    int32 TradeId;
+    int64 Price;
+}
+
+# 0 takes back, 1 is the seller's before it is asked whether it is sure, 2 agrees.
+packet C_TRADE_BROKER_DEAL_CONFIRM {
+    int32 TradeId;
+    int32 State;
+}
+
+packet S_TRADE_BROKER_DEAL_INFO_UPDATE {
+    int64 Price;
+    int32 Fee;
+    int32 SellerAgreed;
+    int32 BuyerAgreed;
+}
+
 packet C_TRADE_BROKER_BUY_IT_NOW {
     stamp Stamp;
     int32 TradeId;

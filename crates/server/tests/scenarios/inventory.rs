@@ -1499,3 +1499,144 @@ async fn an_item_linked_in_the_chat_can_be_looked_at() {
     drop((alice, boris, clara));
     server.await.unwrap();
 }
+
+const GEAR: &str = r#"{"equipment":{"1":50,"2":50,"3":50,"4":50,"5":50,"6":50},"cooldowns":{},
+    "categories":{"1":"belt","2":"belt","3":"brooch","4":"brooch","5":"accessoryHair","6":"accessoryFace"},
+    "bind_on_equip":[6]}"#;
+
+fn set(pieces: &[(i32, i64)]) -> C_CHANGE_EQUIP_PRESET {
+    let pieces = pieces.iter();
+    C_CHANGE_EQUIP_PRESET {
+        Items: pieces
+            .map(|&(slot, id)| GearSetItem {
+                Slot: slot,
+                DbId: id,
+                Options: 0,
+            })
+            .collect(),
+        GameId: player_game_id(1),
+        ..Default::default()
+    }
+}
+
+/// Everything Alice has, worn (14) or in the bag (0), by instance.
+fn places(world: &World) -> Vec<(i64, u32, u32)> {
+    let sql =
+        "SELECT db_id,container,slot FROM inventory_items WHERE character_id=1 ORDER BY db_id";
+    let mut rows = world.sql.prepare(sql).unwrap();
+    let rows = rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
+    rows.unwrap().collect::<Result<_, _>>().unwrap()
+}
+
+#[tokio::test]
+async fn a_gear_set_goes_on_at_once_even_with_a_full_bag() {
+    let bag: Vec<_> = (3..40)
+        .map(|slot| (200 + i64::from(slot), 1, 777, 0, slot, 1))
+        .collect();
+    let world = Setup::new()
+        .file("item_metadata.json", GEAR)
+        .items(&[
+            (101, 1, 1, 14, 19, 1),
+            (102, 1, 3, 14, 20, 1),
+            (103, 1, 2, 0, 0, 1),
+            (104, 1, 4, 0, 1, 1),
+            (105, 1, 5, 0, 2, 1),
+            (900, 2, 5, 0, 0, 1),
+        ])
+        .items(&bag)
+        .host(1)
+        .await;
+    let mut alice = world.alice().await;
+    let frames = ask(&mut alice, set(&[(19, 103), (20, 104), (12, 105)])).await;
+    // The gear is shown once, not once for every piece.
+    assert_eq!(all::<S_USER_EXTERNAL_CHANGE>(&frames).len(), 1);
+    assert_eq!(all::<S_INVEN_USERDATA>(&frames).len(), 1);
+    let own = |places: Vec<(i64, u32, u32)>| Vec::from(&places[..5]);
+    let changed = [
+        (101, 0, 0),
+        (102, 0, 1),
+        (103, 14, 19),
+        (104, 14, 20),
+        (105, 14, 12),
+    ];
+    assert_eq!(own(places(&world)), changed);
+
+    // Forged ones: gear of Boris, a wrong slot, an item twice, slots that do not exist.
+    for pieces in [
+        &[(12, 900)][..],
+        &[(1, 101), (20, 101)],
+        &[(19, 103), (20, 103)],
+        &[(-1, 101), (99, 101), (i32::MAX, 101)],
+        &[(19, i64::MIN), (20, -1)],
+    ] {
+        ask(&mut alice, set(pieces)).await;
+        assert_eq!(own(places(&world)), changed, "{pieces:?}");
+    }
+    // One place is free now, so of two pieces only one comes off, and the other stays on.
+    let frames = ask(&mut alice, set(&[(12, 0), (19, 0)])).await;
+    assert!(says(&frames, "SMT_INVEN_FULL"));
+    assert_eq!(
+        own(places(&world)),
+        [
+            (101, 0, 0),
+            (102, 0, 1),
+            (103, 14, 19),
+            (104, 14, 20),
+            (105, 0, 2)
+        ]
+    );
+    assert_eq!(
+        places(&world).len(),
+        5 + bag.len(),
+        "nothing is lost or doubled"
+    );
+    drop(alice);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn a_pocket_gets_a_name_for_money() {
+    const PRICE: i64 = 300_000_000;
+    let world = Setup::new()
+        .sql(&format!("UPDATE characters SET money={}", PRICE + 5))
+        .host(3)
+        .await;
+    let name = |name: &str, pocket| C_CHANGE_POCKET_NAME {
+        Name: name.into(),
+        Pocket: pocket,
+    };
+    let mut alice = world.alice().await;
+    // There is no pocket yet.
+    let frames = ask(&mut alice, name("Herbs", 1)).await;
+    assert!(all::<S_CHANGE_POCKET_NAME>(&frames).is_empty());
+    let pocket = "INSERT INTO inventory_pockets(owner) VALUES (1),(2)";
+    world.sql.execute_batch(pocket).unwrap();
+    for (bad, pocket) in [
+        ("", 1),
+        ("<>", 1),
+        ("thirteen-long", 1),
+        ("Herbs", 0),
+        ("Herbs", 2),
+    ] {
+        let frames = ask(&mut alice, name(bad, pocket)).await;
+        assert!(all::<S_CHANGE_POCKET_NAME>(&frames).is_empty(), "{bad}");
+    }
+    assert_eq!(world.db.lock().money(1).unwrap(), PRICE + 5);
+    let frames = ask(&mut alice, name("<b>Herbs", 1)).await;
+    let names = &all::<S_CHANGE_POCKET_NAME>(&frames)[0].Names;
+    assert_eq!((names[0].Name.as_str(), names[0].Pocket), ("bHerbs", 1));
+    assert_eq!(world.db.lock().money(1).unwrap(), 5);
+    let frames = ask(&mut alice, name("Ore", 1)).await;
+    assert!(says(&frames, "SMT_INVEN_NOT_ENOUGH_MONEY"));
+    drop(alice);
+
+    // It is still there at the next login, and Boris has none.
+    let mut alice = world.alice().await;
+    let names = alice.pocket_names.clone();
+    assert_eq!(names.len(), 1);
+    ping_through(&mut alice).await;
+    let boris = world.boris().await;
+    assert!(boris.pocket_names.is_empty());
+    drop((alice, boris));
+    world.end().await;
+}

@@ -200,6 +200,7 @@ impl Online {
     pub fn remove(&mut self, actor: i32) {
         let _ = self.leave_duel(actor);
         let _ = self.leave_trade(actor);
+        let _ = self.leave_talk(actor);
         self.set_engaged(actor, false);
         self.players.remove(&actor);
         let viewers: Vec<_> = self.players.values().map(|viewer| viewer.id).collect();

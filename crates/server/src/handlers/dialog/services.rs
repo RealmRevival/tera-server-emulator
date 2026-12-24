@@ -69,6 +69,12 @@ pub(super) fn push_source_entries(
             choices.push(Choice::Broker);
             buttons.push(button("Trade Broker", choices.len() as u32, OPTION_BUTTON));
         }
+        if let Some((board, name)) = tera_assets::board(zone, template)
+            && choices.len() < 5
+        {
+            choices.push(Choice::Board(board));
+            buttons.push(button(name, choices.len() as u32, OPTION_BUTTON));
+        }
         if tera_assets::teaches_skills(zone, template) && choices.len() < 5 {
             choices.push(Choice::SkillTrainer);
             buttons.push(button(

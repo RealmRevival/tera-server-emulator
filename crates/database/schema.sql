@@ -13,6 +13,55 @@ CREATE TABLE IF NOT EXISTS inventory_pockets (
     owner INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     filter INTEGER NOT NULL DEFAULT 0
 );
+-- Characters whose owner has deleted them, and when they go for good.
+CREATE TABLE IF NOT EXISTS character_deletions (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    asked_at INTEGER NOT NULL,
+    ends_at INTEGER NOT NULL
+);
+-- What characters wrote on the notice boards. The name stays when the character is deleted.
+CREATE TABLE IF NOT EXISTS board_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    board INTEGER NOT NULL,
+    author INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    written_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_board_messages ON board_messages(board, id);
+CREATE INDEX IF NOT EXISTS idx_board_authors ON board_messages(author, board);
+CREATE TABLE IF NOT EXISTS pocket_names (
+    owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    pocket INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY(owner,pocket)
+);
+-- Finished trades between two players. A side is 0 once its character is deleted.
+CREATE TABLE IF NOT EXISTS trades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    requester INTEGER NOT NULL,
+    requester_name TEXT NOT NULL,
+    recipient INTEGER NOT NULL,
+    recipient_name TEXT NOT NULL,
+    requester_money INTEGER NOT NULL,
+    recipient_money INTEGER NOT NULL,
+    traded_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_trades_requester ON trades(requester, id);
+CREATE INDEX IF NOT EXISTS idx_trades_recipient ON trades(recipient, id);
+CREATE INDEX IF NOT EXISTS idx_trades_age ON trades(traded_at);
+CREATE TABLE IF NOT EXISTS trade_items (
+    trade INTEGER NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+    place INTEGER NOT NULL,
+    from_requester INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    instance INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    enchant INTEGER NOT NULL,
+    masterwork INTEGER NOT NULL,
+    unidentified INTEGER NOT NULL,
+    PRIMARY KEY(trade,place)
+);
 CREATE TABLE IF NOT EXISTS inventory_sizes (
     owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     container INTEGER NOT NULL,

@@ -634,3 +634,106 @@ async fn a_box_on_offer_cannot_be_opened() {
     assert!(owned.contains(&(CRATE, 1, 0)) && owned.iter().all(|item| item.0 != ORE));
     market.close().await;
 }
+
+#[tokio::test]
+async fn both_look_at_a_trade_of_the_past_and_nobody_else_does() {
+    let mut market = Market::open("").await;
+    let id = market.begin().await;
+    market.alice.send(add(id, 3, 1)).await;
+    market.boxes().await;
+    market.boris.send(add(id, 0, 5)).await;
+    market.boxes().await;
+    market.boris.send(pay(id, 250)).await;
+    market.boxes().await;
+    market.alice.send(done(id, 1)).await;
+    market.boxes().await;
+    market.boris.send(done(id, 2)).await;
+    market.boris.receive_next::<S_TRADE_ACCEPT>().await;
+
+    let page = |page| C_SHOW_TRADE_LOG { Page: page };
+    let mut number = 0;
+    for client in [&mut market.alice, &mut market.boris] {
+        client.send(page(1)).await;
+        let log = client.receive_next::<S_SHOW_TRADE_LOG>().await;
+        assert_eq!((log.Trades.len(), log.Pages, log.Page), (1, 1, 1));
+        let entry = &log.Trades[0];
+        let names = (entry.Requester.as_str(), entry.Recipient.as_str());
+        assert_eq!(names, ("Alice", "Boris"));
+        assert!((entry.Time - market.db.lock().clock().now()).abs() < 60);
+        number = entry.Id;
+        client.send(C_SHOW_TRADE_ITEM { Id: number }).await;
+        let trade = client.receive_next::<S_SHOW_TRADE_ITEM>().await;
+        assert_eq!((trade.RequesterMoney, trade.RecipientMoney), (0, 250));
+        let kinds = |items: &[TradeLogItem]| -> Vec<_> {
+            let items = items.iter();
+            items.map(|it| (it.Item, it.Amount, it.Enchant)).collect()
+        };
+        assert_eq!(kinds(&trade.RequesterItems), [(SWORD, 1, 3)]);
+        assert_eq!(kinds(&trade.RecipientItems), [(ORE, 5, 0)]);
+    }
+    // One entry is as long as the client reads.
+    let bytes = TradeLogItem::default();
+    let lists = [0, 1].map(|count| {
+        let shown = S_SHOW_TRADE_ITEM {
+            RequesterItems: vec![bytes.clone(); count],
+            ..Default::default()
+        };
+        shown.encode().unwrap().len()
+    });
+    assert_eq!(lists, [0x24, 0x24 + 0x2e]);
+
+    // Forty more trades of Boris with somebody else: three pages, the newest first.
+    let sql = rusqlite::Connection::open(market.temp.path().join("test.db")).unwrap();
+    for other in 100..140 {
+        sql.execute(
+            "INSERT INTO trades(requester,requester_name,recipient,recipient_name,
+                                requester_money,recipient_money,traded_at)
+             VALUES (?1,'Clara',2,'Boris',0,0,?1)",
+            [other],
+        )
+        .unwrap();
+    }
+    for (asked, shown, rows) in [
+        (1, 1, 17),
+        (3, 3, 7),
+        (0, 1, 17),
+        (99, 3, 7),
+        (i32::MIN, 1, 17),
+    ] {
+        market.boris.send(page(asked)).await;
+        let log = market.boris.receive_next::<S_SHOW_TRADE_LOG>().await;
+        assert_eq!((log.Page, log.Pages, log.Trades.len()), (shown, 3, rows));
+        assert!(log.Trades.is_sorted_by(|one, next| one.Id > next.Id));
+    }
+    // Alice took part in none of them.
+    let foreign = C_SHOW_TRADE_ITEM { Id: number + 1 };
+    market.alice.send(foreign).await;
+    ping_through(&mut market.alice).await;
+    market.alice.send(page(1)).await;
+    let log = market.alice.receive_next::<S_SHOW_TRADE_LOG>().await;
+    assert_eq!((log.Trades.len(), log.Pages), (1, 1));
+    let Market {
+        alice,
+        boris,
+        db,
+        server,
+        temp,
+    } = market;
+    drop((alice, boris));
+    server.await.unwrap();
+
+    // Who comes after a deleted character does not see its trades; the other side still does.
+    assert!(db.lock().delete("first", 1).unwrap());
+    let store = db.lock();
+    assert!(store.trade_log(1, 1, 17).unwrap().0.is_empty());
+    assert!(
+        store
+            .trade_log(0, 1, 17)
+            .unwrap()
+            .0
+            .iter()
+            .all(|it| it.names[0] == "Alice")
+    );
+    assert!(store.past_trade(2, number).unwrap().is_some());
+    drop((store, temp));
+}

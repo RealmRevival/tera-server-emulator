@@ -4,6 +4,7 @@ pub use rusqlite::{Error as StoreError, Result as StoreResult};
 mod abnormalities;
 mod achievements;
 mod battlegrounds;
+mod boards;
 mod broker;
 mod cards;
 mod clock;
@@ -35,6 +36,7 @@ mod skill_ends;
 mod upgrade;
 pub use abnormalities::SavedAbnormality;
 pub use battlegrounds::BattlegroundReport;
+pub use boards::BoardMessage;
 pub use broker::{
     Collected, Listing, NewOffer, Offer, OfferLimits, OfferOutcome, PricedKind, Purchase, Sale,
     Withdrawal,
@@ -64,8 +66,8 @@ pub use inventory::{
     Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput, EndedItems, EtchOutcome,
     Etching, ExpandOutcome, ExpansionCost, Item, ItemCondition, ItemRework, ItemSlot, ItemState,
     ItemTraits, KeptItem, Landed, MoveItem, MoveOutcome, NewOptions, OpenedBox, OptionChange,
-    OptionOutcome, ReworkOutcome, SOCKETS, Tackle, TimedItem, TradeItem, TradeOffer, TradeOutcome,
-    Yield,
+    OptionOutcome, PastItem, PastTrade, ReworkOutcome, SOCKETS, Tackle, TimedItem, TradeItem,
+    TradeOffer, TradeOutcome, Yield,
 };
 pub use journal::{GivenUp, SavedQuest};
 pub use parcels::{
@@ -234,9 +236,12 @@ impl Store {
         self.journal_version.clone()
     }
 
+    /// Whether the account has room for one more character. Those that wait for their deletion
+    /// take none.
     pub fn can_create(&self, account: &str) -> Result<bool> {
         self.connection.query_row(
-            "SELECT count(*) < ?2 FROM characters WHERE account_name=?1",
+            "SELECT count(*) < ?2 FROM characters WHERE account_name=?1
+             AND id NOT IN (SELECT character_id FROM character_deletions)",
             params![account, CHARACTER_LIMIT],
             |r| r.get(0),
         )
@@ -320,7 +325,8 @@ impl Store {
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
                     COALESCE(MAX(lobby_slot), 0) + 1, unixepoch(), unixepoch()
              FROM characters WHERE account_name = ?1
-             HAVING COUNT(*) < ?12
+             HAVING COUNT(*) - (SELECT COUNT(*) FROM character_deletions
+                                JOIN characters ON id=character_id WHERE account_name=?1) < ?12
              ON CONFLICT(name) DO NOTHING",
             params![
                 account,
@@ -360,6 +366,81 @@ impl Store {
         Ok(Some(id))
     }
 
+    /// Marks a character for deletion in `seconds`. `false`, with nothing changed, for one that
+    /// [`Store::delete`] would refuse. One that waits already goes on waiting.
+    pub fn delete_later(&mut self, account: &str, id: i32, seconds: i64) -> Result<bool> {
+        if self.selected_ids.contains(&id) {
+            return Ok(false);
+        }
+        self.connection.execute(
+            "INSERT INTO character_deletions
+             SELECT id,server_time(),server_time()+?3 FROM characters
+             WHERE account_name=?1 AND id=?2
+               AND NOT EXISTS (SELECT 1 FROM guilds WHERE leader_id=?2)
+             ON CONFLICT(character_id) DO NOTHING",
+            params![account, id, seconds],
+        )?;
+        Ok(self.deletion(id)?.is_some() && self.owns(account, id)?)
+    }
+
+    /// Takes a deletion back. `None` when the character does not wait for one, `false` when the
+    /// account has no room for it any more.
+    pub fn keep_character(&mut self, account: &str, id: i32) -> Result<Option<bool>> {
+        let Some((_, ends)) = self.deletion(id)? else {
+            return Ok(None);
+        };
+        if !self.owns(account, id)? || ends <= self.clock().now() {
+            return Ok(None);
+        }
+        if !self.can_create(account)? {
+            return Ok(Some(false));
+        }
+        self.connection.execute(
+            "DELETE FROM character_deletions WHERE character_id=?1",
+            [id],
+        )?;
+        Ok(Some(true))
+    }
+
+    fn owns(&self, account: &str, id: i32) -> Result<bool> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM characters WHERE account_name=?1 AND id=?2)",
+            params![account, id],
+            |row| row.get(0),
+        )
+    }
+
+    /// When the deletion of a character was asked for and when it takes place, in Unix seconds.
+    pub fn deletion(&self, id: i32) -> Result<Option<(i64, i64)>> {
+        self.connection
+            .prepare_cached(
+                "SELECT asked_at,ends_at FROM character_deletions WHERE character_id=?1",
+            )?
+            .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()
+    }
+
+    /// The characters of an account whose time is up.
+    pub fn characters_to_delete(&self, account: &str) -> Result<Vec<i32>> {
+        self.connection
+            .prepare_cached(
+                "SELECT id FROM characters JOIN character_deletions ON character_id=id
+                 WHERE account_name=?1 AND ends_at<=server_time()",
+            )?
+            .query_map([account], |row| row.get(0))?
+            .collect()
+    }
+
+    /// Whether offers of a character run at the trade broker, or money or items wait for it there.
+    pub fn is_busy_at_broker(&self, id: i32) -> Result<bool> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM broker_offers WHERE seller=?1 AND NOT seller_settled)
+                 OR EXISTS(SELECT 1 FROM broker_offers WHERE buyer=?1 AND NOT buyer_settled)",
+            [id],
+            |row| row.get(0),
+        )
+    }
+
     /// Deletes a character that is not in the world and does not lead a guild, with its items and
     /// all that is on them. A guild left with nobody but its leader ends.
     pub fn delete(&mut self, account: &str, id: i32) -> Result<bool> {
@@ -397,6 +478,7 @@ impl Store {
             )?;
             parcels::forget_character(&tx, id)?;
             broker::forget_character(&tx, id)?;
+            inventory::trade::forget_character(&tx, id)?;
             if let Some(guild) = guild {
                 guilds::settle(&tx, guild)?;
             }

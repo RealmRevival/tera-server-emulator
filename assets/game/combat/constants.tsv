@@ -40,6 +40,8 @@ critical_size_player	0.7
 critical_size_small	1
 damage_penetration_const	10000
 defence_exponent	1
+deletion_hours	24
+deletion_level	40
 deserter_abnormality	999998
 dropout_abnormality	999994
 edge_max	10
@@ -97,6 +99,7 @@ party_loot_rare_grade	1
 party_loot_rare_method	0
 crafting_ms	10000
 perfect_block_strike_range	200
+pocket_name_price	300000000
 production_points_first	1500
 production_points_growth	15
 production_points_growth_offline_sec	1200

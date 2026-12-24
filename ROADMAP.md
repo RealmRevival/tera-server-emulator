@@ -360,6 +360,12 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Desktop check of NPC teleport lists and the camp window, including closing it without a choice (request unknown). Not modelled: menu entries that depend on a quest, festival destinations, "teleport and dungeon reset" and the near-town question.
 - [ ] Desktop check of the saved position list and `/@summonParty`.
 - [ ] Several channels per zone (one runs now).
+- [ ] The filter of the pocket (`C_SET_INVEN_POCKET_GET_FILTER`: fishing and cooking, gathering and crafting, cards). First quests, crafting and shops have to take items from the pocket as well.
+- [ ] On desktop: a gear set in the window of the character, with a full bag too; the name of the pocket; the trade log of the menu and the enchantment of an item in it.
+- [ ] On desktop: delete a character of level 40 or more, see the time that is left, take it back, and delete one below level 40.
+- [ ] NPCs that heal for money (`S_VILLAGER_BUFF_INFO`, `C_BUY_VILLAGER_BUFF`): over 20 stand in the world, at dungeons above all; their prices are missing.
+- [ ] On desktop: the notice board of Highwatch (183:1049), reading, writing and a second message on the same day.
+- [ ] Haggling with two clients: the button in the list of offers, the lines "Negotiate" and "Refuse" in the seller's chat, the question to the buyer, a new price, both yes, and the item and the money at the broker.
 - [ ] With two clients: `/make`, `/chat`, `/password` and `/chatkick`, a private channel through a teleport, busy and offline in the friends window, blocking and unblocking, a megaphone (item 200861), and an application to a listed party that waits longer than 20 seconds.
 - [ ] World objects: jumpgears and statues (no layouts known; doors, shuttles and signs run), special movement (climbing walls from `ClimbingTerritory`, flight limits, fear moves, sticking, position swap, shield push, autopilot), NPC presentation (rotation, scale, mesh, part breaks, effects, sounds, territory steps, gauges), NPC interactions and the topology load progress (no layouts known for the last two).
 

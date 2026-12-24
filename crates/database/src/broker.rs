@@ -347,6 +347,32 @@ impl Store {
         fee: impl Fn(i64) -> i64,
         most_waiting: u32,
     ) -> Result<Purchase> {
+        self.sell_offer(buyer, id, None, fee, most_waiting)
+    }
+
+    /// The same for the price that seller and buyer have agreed on.
+    pub fn buy_offer_for(
+        &mut self,
+        buyer: i32,
+        id: i32,
+        price: i64,
+        fee: impl Fn(i64) -> i64,
+        most_waiting: u32,
+    ) -> Result<Purchase> {
+        if price <= 0 {
+            return Ok(Purchase::Gone);
+        }
+        self.sell_offer(buyer, id, Some(price), fee, most_waiting)
+    }
+
+    fn sell_offer(
+        &mut self,
+        buyer: i32,
+        id: i32,
+        agreed: Option<i64>,
+        fee: impl Fn(i64) -> i64,
+        most_waiting: u32,
+    ) -> Result<Purchase> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -357,9 +383,10 @@ impl Store {
                 read_offer,
             )
             .optional()?;
-        let Some(offer) = offer else {
+        let Some(mut offer) = offer else {
             return Ok(Purchase::Gone);
         };
+        offer.price = agreed.unwrap_or(offer.price);
         if offer.seller == buyer {
             return Ok(Purchase::Own);
         }
@@ -379,8 +406,8 @@ impl Store {
             return Ok(Purchase::NoMoney);
         }
         tx.execute(
-            "UPDATE broker_offers SET buyer=?2,paid=?3,sold_at=server_time() WHERE id=?1",
-            params![id, buyer, paid],
+            "UPDATE broker_offers SET buyer=?2,paid=?3,price=?4,sold_at=server_time() WHERE id=?1",
+            params![id, buyer, paid, offer.price],
         )?;
         tx.execute(
             concat!(
