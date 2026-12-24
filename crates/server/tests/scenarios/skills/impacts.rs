@@ -447,14 +447,10 @@ async fn hits_of(impacts: &str) -> usize {
 }
 
 #[tokio::test]
-async fn slices_sharing_a_targeting_id_strike_a_target_once() {
-    assert_eq!(punch_hits([1, 1]).await, 1);
-}
-
-#[tokio::test]
-async fn independent_targetings_each_strike() {
+async fn each_targeting_strikes_once_however_many_slices_it_has() {
     assert_eq!(punch_hits([-1, -1]).await, 2);
     assert_eq!(punch_hits([1, 2]).await, 2);
+    assert_eq!(punch_hits([1, 1]).await, 1);
 }
 
 #[tokio::test]
