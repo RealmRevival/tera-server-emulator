@@ -30,6 +30,17 @@ fn send_despawn(viewer: &mut Player, frame: Vec<u8>) {
     }
 }
 
+/// Whether the viewer's client has the actor and just those followers that it has.
+fn shows(viewer: &Player, actor: &Player) -> bool {
+    let follower = |kind| actor.followers.iter().find(|one| one.kind() == kind);
+    viewer.displayed.contains(&actor.id)
+        && ((actor.followers.is_empty() && viewer.displayed_followers.is_empty())
+            || FollowerKind::ALL.into_iter().all(|kind| {
+                viewer.displayed_followers.get(&(actor.id, kind)).copied()
+                    == follower(kind).map(Follower::id)
+            }))
+}
+
 impl Online {
     pub fn equipment(&mut self, actor: i32, change: S_USER_EXTERNAL_CHANGE) -> io::Result<Vec<u8>> {
         if let Some(player) = self.players.get_mut(&actor) {
@@ -72,10 +83,13 @@ impl Online {
         let Some(viewer) = self.players.get(&player) else {
             return Ok(());
         };
+        // Most reports change nothing about who sees whom.
+        let changes =
+            |peer: &Player| rebuild_receiver || !(shows(viewer, peer) && shows(peer, viewer));
         let peers: Vec<_> = self
             .players
             .values()
-            .filter(|peer| peer.id != player && self.same_space(viewer, peer))
+            .filter(|peer| peer.id != player && self.same_space(viewer, peer) && changes(peer))
             .map(|peer| peer.id)
             .collect();
         for peer in peers {
@@ -155,9 +169,14 @@ impl Online {
         let mut packet = (*source.avatar).clone();
         (packet.X, packet.Y, packet.Z) = (source.x, source.y, source.z);
         packet.Heading = source.heading;
+        let soaring = source.soaring.clone();
         let viewer = self.players.get_mut(&viewer).unwrap();
         if flush_despawns(viewer) && viewer.mailbox.try_send(packet.encode()?).is_ok() {
             viewer.displayed.insert(actor);
+            // The spawn has no word for flying: whoever is in the air says so right after it.
+            if let Some(soaring) = soaring {
+                let _ = viewer.mailbox.try_send(soaring);
+            }
         }
         Ok(())
     }
@@ -260,6 +279,8 @@ pub(crate) mod tests {
             abnormality_damage: Default::default(),
             damage_guard: Default::default(),
             flying: false,
+            soaring: None,
+            unseated: false,
             reaction: None,
             reaction_gauge: Default::default(),
             instance: None,

@@ -224,7 +224,7 @@ impl Online {
         if own.duel.is_some() || other.duel.is_some() {
             return Some("SMT_TRADE_CANT_TRADE_PK_OR_DUEL");
         }
-        (own.hp <= 0 || other.hp <= 0 || own.flying || other.flying)
+        (own.hp <= 0 || other.hp <= 0 || own.off_ground() || other.off_ground())
             .then_some("SMT_CANNOT_CONTINUE_CONTRACT")
     }
 

@@ -2,6 +2,8 @@
 //! White-box visit lifecycle checks: they drive a `Visit` directly, without a client, to
 //! observe interaction and reservation state that never reaches the wire.
 
+mod riding;
+
 use super::Visit;
 use crate::{gathering, online, party, persistence::Database};
 use parking_lot::Mutex;

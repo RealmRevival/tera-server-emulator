@@ -90,6 +90,14 @@ fn sees(npc: &SpawnedNpc, rule: &NpcAggroRule, xyz: [f32; 3]) -> bool {
 }
 
 impl SpawnedNpc {
+    /// Whether the NPC can do something to the player: not on a Pegasus, and on a mount in the
+    /// air no farther above or below than it strikes. An emulator choice.
+    pub(super) fn can_reach(&self, player: &Player) -> bool {
+        player.targetable()
+            && (player.soaring.is_none()
+                || (player.z - self.xyz[2]).abs() <= self.combat_attack_range())
+    }
+
     /// Whether no wall or hill stands between this NPC's eyes and a player at `xyz`.
     pub(super) fn has_line_of_sight(&self, xyz: [f32; 3]) -> bool {
         let tallest = self
@@ -149,7 +157,7 @@ impl SpawnedNpc {
             .into_iter()
             .filter_map(|(id, _)| {
                 let player = online.players.get(&id)?;
-                (self.space.contains_player(player) && player.targetable()).then(|| {
+                (self.space.contains_player(player) && self.can_reach(player)).then(|| {
                     let xyz = [player.x, player.y, player.z];
                     combat_ai::TargetView::new(
                         self.xyz,

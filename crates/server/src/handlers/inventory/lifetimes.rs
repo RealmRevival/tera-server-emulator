@@ -129,8 +129,8 @@ pub(crate) async fn tick(
     if !forgotten.is_empty() {
         for skill in &forgotten {
             let skill = u32::try_from(*skill).unwrap_or_default();
-            let vehicle = catalog.items.vehicle_for_skill(skill);
-            if visit.mount_id != 0 && vehicle == Some(visit.mount_id) {
+            // Another book may have taught the same mount for good.
+            if visit.rides(skill) {
                 frames.extend(visit.set_mount(0, skill)?);
             }
         }

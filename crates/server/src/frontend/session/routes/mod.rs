@@ -324,6 +324,7 @@ async fn world_visit(
     if code == opcode::C_LOAD_TOPO_FIN && !v.entered() {
         quests::returns::on_load(db.clone(), catalog, npcs, v).await?;
     }
+    let place = v.location();
     let mut replies = v.handle(code, packet)?;
     if code == opcode::C_SOCIAL && v.entered() {
         let emote = C_SOCIAL::decode(packet)?.Emote;
@@ -337,17 +338,27 @@ async fn world_visit(
             replies.extend(quests::sync_world(db.clone(), catalog, npcs, v, false).await?);
         }
     }
-    if code == opcode::C_PLAYER_LOCATION {
+    // Where the player goes now, on foot or through the air; a report that did not count leads
+    // nowhere.
+    let destination = match code {
+        opcode::C_PLAYER_LOCATION => {
+            let report = C_PLAYER_LOCATION::decode(packet)?;
+            Some([report.DestX, report.DestY, report.DestZ])
+        }
+        opcode::C_PLAYER_FLYING_LOCATION if v.location() != place => {
+            let report = C_PLAYER_FLYING_LOCATION::decode(packet)?;
+            Some([report.DestX, report.DestY, report.DestZ])
+        }
+        _ => None,
+    };
+    if let Some(destination) = destination {
+        replies.extend(v.mind_riding()?);
         replies.extend(merchant::close_if_outside(v)?);
         replies.extend(crate::handlers::travel::close_if_away(v)?);
         replies.extend(gathering::on_movement(v)?);
         replies.extend(crate::handlers::crafting::on_movement(v)?);
         let (user, location) = (v.game_id(), v.location());
-        let report = C_PLAYER_LOCATION::decode(packet)?;
-        replies.extend(work_objects::on_movement(
-            v,
-            [report.DestX, report.DestY, report.DestZ],
-        )?);
+        replies.extend(work_objects::on_movement(v, destination)?);
         v.dialogs.refresh_world_locations(npcs, v.world_space());
         if v.entered() {
             npcs.lock().player_moved(

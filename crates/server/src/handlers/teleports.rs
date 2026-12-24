@@ -89,7 +89,7 @@ pub async fn dispatch(
             else {
                 return Ok(Vec::new());
             };
-            if visit.vitals().hp <= 0 || visit.flying() {
+            if visit.vitals().hp <= 0 || visit.airborne() {
                 return Ok(Vec::new());
             }
             if target.zone != visit.location().0 && confined(db.clone(), visit).await? {
@@ -102,7 +102,10 @@ pub async fn dispatch(
             let Some(offer) = visit.teleport_offer.take() else {
                 return Ok(Vec::new());
             };
-            if !accept || Instant::now() > offer.expires || visit.vitals().hp <= 0 || visit.flying()
+            if !accept
+                || Instant::now() > offer.expires
+                || visit.vitals().hp <= 0
+                || visit.airborne()
             {
                 return Ok(Vec::new());
             }

@@ -17,7 +17,7 @@ pub async fn dispatch(
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
     let user = visit.game_id();
-    if visit.vitals().hp <= 0 || visit.flying() {
+    if visit.vitals().hp <= 0 || visit.airborne() {
         return visit.dialogs.close(user);
     }
     let (zone, xyz) = visit.location();

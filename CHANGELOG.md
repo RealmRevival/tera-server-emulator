@@ -46,6 +46,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Guilds accept quests for hunting, bosses, gathering and fishing. All members work on them together; they bring the guild funds and experience, and every member a box for the tokens of the week.
 - Guilds have a bank. Bankers open it for members once the guild has learned a bank skill; everybody stores items and gold, the rank decides who takes them out, and the log tells who did what.
 - Costumes with an emote of their own bring it: it stands on the page for special emotes while you wear them.
+- Flying mounts take off: they fly until their energy is spent, glide down and recover on the ground.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
@@ -55,6 +56,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Frightened monsters run away and this way and that, for example from Fearsome Shout. Before, fear did nothing.
 - Monsters far below your level give less experience and drop less: from seven levels below on no experience and no gold. In a party the highest level nearby counts, the experience goes to the members near the monster, and a full party of five gets twice as much in all.
 - You talk to people from up to 180 units away instead of 350, and the windows of shops, camps and flight masters close once you are 200 units from where you opened them.
+- Nobody rides where it is forbidden, as in many dungeons and battlegrounds.
+- A hit throws you off your mount, and slows hold the mount as well.
 
 ### Fixed
 - Trainers open the window for learning skills.
@@ -77,6 +80,10 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Monsters move on as soon as a quick attack or step is over instead of standing still for up to 0.7 seconds.
 - Over 1,100 guards, monsters and bosses walk their patrols in the open world instead of standing or strolling about, among them those of the Kelba, the Devans and the Lokians.
 - Whoever joins a party, changes the map or logs in again sees the targets that the leader has marked.
+- Every mount runs at its own speed instead of all at the same.
+- Skill manuals ask for their level, and a second one of a known skill stays in the bag.
+- Others see the mount of a rider they come near, and whoever flies sees the world below.
+- Lag, teleports and boosts on a flying mount no longer end the connection as a speed hack, and a flying mount without energy has to come down.
 
 ## [0.6.0-alpha] - 2026-12-23
 

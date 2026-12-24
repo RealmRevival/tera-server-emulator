@@ -75,7 +75,7 @@ pub use interactions::{
 };
 pub use items::{
     CompanionItem, CostumeEmote, Crystal, CrystalPart, EquipmentCombatStats, ItemCatalog, ItemMix,
-    ItemUseEffect, Recall, RecallTarget, Wearers,
+    ItemUseEffect, Mount, Recall, RecallTarget, Wearers, Wings,
 };
 use std::{
     io::{self, Read, Write},

@@ -58,6 +58,10 @@ struct ItemUse {
     #[serde(default)]
     vehicle_id: u32,
     #[serde(default)]
+    mount: Option<Mount>,
+    #[serde(default)]
+    required_level: i32,
+    #[serde(default)]
     companion_id: i32,
     #[serde(default)]
     companion_days: i32,
@@ -78,6 +82,45 @@ pub struct CostumeEmote {
     pub gender: i32,
     /// Any of these costumes gives it.
     pub items: BTreeSet<u32>,
+}
+
+/// What riding a mount is like (`VehicleData`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Mount {
+    /// The run speed of its rider, whoever that is.
+    pub speed: i32,
+    /// What its rider has as long as it rides (`Skill@mountAbnormality`), or 0.
+    #[serde(default, skip_serializing_if = "is_no_effect")]
+    pub effect: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wings: Option<Wings>,
+}
+
+/// How a mount flies (`FlyingData`): the energy a rider can have, what a second on the ground
+/// gives back, and what a second in the air costs.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Wings {
+    pub energy: f32,
+    pub recovery: f32,
+    pub cost: f32,
+    /// On top of `cost`.
+    pub boost_cost: f32,
+    /// Instead of `cost`, on the way down.
+    pub descent_cost: f32,
+    /// In level flight without a boost.
+    pub level_speed: f32,
+    /// The highest speed.
+    pub speed: f32,
+    /// How steep it goes down at least, as height by way.
+    pub slope: f32,
+    /// The height it loses at least in a second on the way down.
+    pub sinks: f32,
+}
+
+fn is_no_effect(effect: &u32) -> bool {
+    *effect == 0
 }
 
 /// The companion an item gives (`combatItemType="GET_SERVANT"`).
@@ -493,6 +536,12 @@ pub struct ItemCatalog {
     /// Riding skill ID -> `VehicleId` from `item_use.json`.
     #[serde(skip)]
     vehicle_skills: HashMap<u32, u32>,
+    /// Riding skill ID -> what the mount is like.
+    #[serde(skip)]
+    mounts: HashMap<u32, Mount>,
+    /// Skillbook -> the level it asks for.
+    #[serde(skip)]
+    book_levels: HashMap<u32, i32>,
     #[serde(skip)]
     companions: HashMap<u32, CompanionItem>,
     #[serde(skip)]
@@ -562,6 +611,15 @@ impl ItemCatalog {
             .filter(|row| row.link_skill_id > 0 && row.vehicle_id > 0)
             .map(|row| (row.link_skill_id as u32, row.vehicle_id))
             .collect();
+        let mounts: HashMap<u32, Mount> = uses
+            .iter()
+            .filter_map(|row| Some((u32::try_from(row.link_skill_id).ok()?, row.mount?)))
+            .collect();
+        let book_levels: HashMap<u32, i32> = uses
+            .iter()
+            .filter(|row| row.required_level > 1)
+            .map(|row| (row.template_id, row.required_level))
+            .collect();
         let companions: HashMap<u32, CompanionItem> = uses
             .iter()
             .filter(|row| row.companion_id > 0)
@@ -592,6 +650,8 @@ impl ItemCatalog {
             items.link_skills = link_skills;
             items.skillbooks = skillbooks;
             items.vehicle_skills = vehicle_skills;
+            items.mounts = mounts;
+            items.book_levels = book_levels;
             items.companions = companions;
             items.companion_styles = companion_styles;
             items.companion_places = companion_places;
@@ -608,6 +668,8 @@ impl ItemCatalog {
             link_skills,
             skillbooks,
             vehicle_skills,
+            mounts,
+            book_levels,
             companions,
             companion_styles,
             companion_places,
@@ -982,6 +1044,16 @@ impl ItemCatalog {
     /// Vehicle ID mounted by casting `skill_id` (riding skill).
     pub fn vehicle_for_skill(&self, skill_id: u32) -> Option<u32> {
         self.vehicle_skills.get(&skill_id).copied()
+    }
+
+    /// What the mount of riding skill `skill_id` is like.
+    pub fn mount(&self, skill_id: u32) -> Option<&Mount> {
+        self.mounts.get(&skill_id)
+    }
+
+    /// The level at which a skillbook can be read.
+    pub fn book_level(&self, template: u32) -> i32 {
+        self.book_levels.get(&template).copied().unwrap_or(1)
     }
 }
 

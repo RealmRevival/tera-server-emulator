@@ -29,7 +29,7 @@ type FlatPlayer<'a> = (i32, i32, [f32; 3], &'a HashSet<u64>);
 /// Player id, position and visible NPCs, grouped by zone.
 type ZonePlayers<'a> = HashMap<i32, Vec<(i32, [f32; 3], &'a HashSet<u64>)>>;
 
-pub(super) fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
+pub(crate) fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
     let (mailbox, _) = mpsc::channel(1);
     let (work_mailbox, _) = mpsc::channel(1);
     Player {
@@ -65,6 +65,8 @@ pub(super) fn player(id: i32, zone: i32, visible: HashSet<u64>) -> Player {
         abnormality_damage: Default::default(),
         damage_guard: Default::default(),
         flying: false,
+        soaring: None,
+        unseated: false,
         reaction: None,
         reaction_gauge: Default::default(),
         instance: None,

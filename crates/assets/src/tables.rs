@@ -20,6 +20,7 @@ macro_rules! tables {
 
 tables! {
     ITEM_SECTIONS => "area/item_sections.tsv",
+    RIDING => "area/riding.tsv",
     REVIVE_POINTS => "area/revive_points.tsv",
     FALL_TELEPORTS => "area/fall_teleport.tsv",
     FISHING_AREAS => "fishing/areas.tsv",

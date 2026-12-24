@@ -125,6 +125,8 @@ fn watcher(registry: &NpcRegistry) -> (Players, mpsc::Receiver<Vec<u8>>) {
             abnormality_damage: Default::default(),
             damage_guard: Default::default(),
             flying: false,
+            soaring: None,
+            unseated: false,
             reaction: None,
             reaction_gauge: Default::default(),
             instance: None,
@@ -216,6 +218,37 @@ fn a_guard_attacks_a_nearby_monster_which_fights_back_without_killing_it() {
     registry.apply_npc_hits(&online, Instant::now());
     assert!(registry.npcs[&guard].alive);
     assert_eq!(registry.npcs[&guard].hp, 1);
+}
+
+/// The raider chases a player who flies low, and lets go of one it cannot strike.
+#[test]
+fn a_monster_lets_go_of_a_flier_only_beyond_its_reach() {
+    let catalog = Arc::new(guard_catalog());
+    let space = WorldSpace::Shared(ZONE);
+    for (up, held) in [(20.0, true), (3_000.0, false)] {
+        let mut registry = NpcRegistry::default();
+        registry.attach_catalog(catalog.clone());
+        registry.ensure_space(space, &catalog);
+        let raider = find(&registry, RAIDER);
+        let (players, _inbox) = watcher(&registry);
+        registry.apply_damage(space, raider, 1, 1).unwrap();
+        {
+            let mut online = players.lock();
+            let player = online.players.get_mut(&1).unwrap();
+            let [x, y, z] = registry.npcs[&raider].xyz;
+            (player.x, player.y, player.z) = (x, y, z + up);
+            player.soaring = Some(Vec::new());
+            assert!(player.targetable() && player.off_ground());
+            assert_eq!(registry.npcs[&raider].can_reach(player), held);
+        }
+        let usage = crate::fallbacks::Usage::default();
+        for _ in 0..20 {
+            registry.tick(&players, &usage, None);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let target = registry.npcs[&raider].aggro_target;
+        assert_eq!(target.is_some(), held, "{up} above");
+    }
 }
 
 /// The client crashes on an attack its data does not have.
@@ -388,6 +421,13 @@ fn emun_damages_a_player_engaged_enemy_in_shadetree() {
     }
     let origin = [18453.52, 8866.715, -3399.898];
     let mut visible = std::collections::HashSet::new();
+    // The events of the map bring the party with task 3.
+    registry.quest_progress(space, 1, &[(quest.id, quest.step)]);
+    registry.ensure_space(space, &catalog);
+    for _ in 0..80 {
+        let players = Players::default();
+        registry.run_events(&mut players.lock(), Instant::now());
+    }
     registry.spawn_near(
         space,
         &catalog,
@@ -604,6 +644,8 @@ fn a_conversation_holds_the_npc_and_its_end_cancels_the_talking_pose() {
             abnormality_damage: Default::default(),
             damage_guard: Default::default(),
             flying: false,
+            soaring: None,
+            unseated: false,
             reaction: None,
             reaction_gauge: Default::default(),
             instance: None,

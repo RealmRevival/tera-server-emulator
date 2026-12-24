@@ -343,14 +343,21 @@ impl NpcRegistry {
         }
     }
 
-    /// The body of a target that can still be struck.
-    fn target_body(&self, online: &Online, space: WorldSpace, target: Target) -> Option<Body> {
+    /// The body of a target that can still be struck. What `owner` sends off follows nobody
+    /// through the air whom the owner cannot reach itself.
+    fn target_body(
+        &self,
+        online: &Online,
+        (space, owner): (WorldSpace, Option<&SpawnedNpc>),
+        target: Target,
+    ) -> Option<Body> {
         if let Some(id) = target.1 {
             let npc = self.npcs.get(&id)?;
             return (npc.alive && npc.space == space).then(|| npc.body());
         }
         let player = online.players.get(&target.0)?;
-        (player.targetable() && space.contains_player(player))
+        let reached = owner.map_or(player.targetable(), |npc| npc.can_reach(player));
+        (reached && space.contains_player(player))
             .then(|| player_body([player.x, player.y, player.z]))
     }
 
@@ -372,7 +379,7 @@ impl NpcRegistry {
             .within(npc.space)
             .filter(|player| {
                 let at = [player.x, player.y, player.z];
-                player.targetable()
+                npc.can_reach(player)
                     && player.visible_npcs.contains(&npc.game_id)
                     && dist_sq_3d(launched.xyz, at) <= within * within
                     && condition.is_none_or(|condition| {
@@ -410,7 +417,7 @@ impl NpcRegistry {
         for (aim, target) in self.launch_targets(online, (npc, launched), catalog) {
             let body = target
                 .filter(|_| launch.homing)
-                .map(|target| self.target_body(online, npc.space, target));
+                .map(|target| self.target_body(online, (npc.space, Some(npc)), target));
             // Nobody is there to follow any more.
             if matches!(body, Some(None)) {
                 continue;
@@ -561,7 +568,8 @@ impl NpcRegistry {
         }
         projectile.strike.put_back(impact);
         if let Some(target) = projectile.follows.filter(|_| !projectile.lies())
-            && let Some(body) = self.target_body(online, projectile.space, target)
+            && let owner = self.npcs.get(&projectile.owner)
+            && let Some(body) = self.target_body(online, (projectile.space, owner), target)
         {
             let (from, dest) = (projectile.strike.start_xyz, middle(body));
             if let Some(way) = direction(from, dest) {

@@ -430,7 +430,7 @@ impl NpcRegistry {
                 .get(&target_id)
                 .filter(|p| {
                     npc.space.contains_player(p)
-                        && p.targetable()
+                        && npc.can_reach(p)
                         && p.visible_npcs.contains(&npc.game_id)
                 })
                 .map(|p| [p.x, p.y, p.z]);

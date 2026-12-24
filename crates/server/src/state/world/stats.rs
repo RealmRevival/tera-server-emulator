@@ -663,7 +663,8 @@ impl Visit {
     }
 
     /// Run speed above the class base: the run-speed
-    /// stat plus the combat bonus in combat or the peace bonus out of it, and the mount.
+    /// stat plus the combat bonus in combat or the peace bonus out of it. In the saddle only the
+    /// speed of the mount counts.
     pub(crate) fn run_speed_bonus(&self) -> i32 {
         let base = self.class_stat_sheet().get(Stat::RunSpeed);
         let sheet = self.stat_sheet();
@@ -673,18 +674,15 @@ impl Visit {
             Stat::PeaceSpeed
         };
         let mut speed = sheet.get(Stat::RunSpeed) + sheet.get(status) - base;
+        if let Some(mount) = self.mount_speed() {
+            // What slows or holds the rider holds its mount, too.
+            let share = (sheet.get(Stat::RunSpeed) / base.max(1.0)).clamp(0.0, 1.0);
+            speed = f64::from(mount) * share - base;
+        }
         if let Some(multiplier) = self.combat.gm_run_speed {
             speed = (base + speed) * f64::from(multiplier) - base;
         }
-        let mount = match self.mount_id {
-            0 => 0,
-            _ => {
-                130 + self
-                    .catalog
-                    .passive_mount_speed(&self.stat_inputs.guild_passives)
-            }
-        };
-        (speed.round() as i32).saturating_add(mount)
+        speed.round() as i32
     }
 
     /// What the player does, as `S_USER_STATUS` and every stat update tell its client.

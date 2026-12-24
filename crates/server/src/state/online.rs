@@ -63,6 +63,10 @@ pub struct Player {
     pub damage_guard: DamageGuard,
     /// On a Pegasus: nobody can attack this player.
     pub flying: bool,
+    /// Where and how it flies on its own mount, as its viewers were told last.
+    pub soaring: Option<Vec<u8>>,
+    /// It lost HP in the saddle, and its session had no room to hear of it.
+    pub unseated: bool,
     /// The stagger or knockdown it is in, or was in last.
     pub reaction: Option<Reaction>,
     pub reaction_gauge: ReactionGauge,
@@ -100,6 +104,11 @@ pub struct SkillUse {
 }
 
 impl Player {
+    /// Whether it is in the air, on a Pegasus or its own mount.
+    pub fn off_ground(&self) -> bool {
+        self.flying || self.soaring.is_some()
+    }
+
     /// Whether monsters and duelists can attack this player.
     pub fn targetable(&self) -> bool {
         self.hp > 0 && !self.flying
@@ -355,6 +364,8 @@ pub enum WorkEvent {
     Died,
     /// An NPC hit this player while no PvE damage was on record: re-check the combat stance.
     PveDamaged,
+    /// It lost HP in the saddle: whatever that was threw it off.
+    Unseated,
     /// A hit staggered the player or threw it down: what it was doing ends.
     Reacted,
     /// The player's duel is over: its runemarks go.
@@ -603,7 +614,13 @@ impl Player {
     /// Counts `damage` to its HP for the abnormalities that end after a certain loss; the
     /// player's session ends them.
     pub fn suffer(&mut self, damage: i64) {
-        if damage <= 0 || self.abnormality_damage.is_empty() {
+        if damage <= 0 {
+            return;
+        }
+        if self.avatar.Mount != 0 {
+            self.unseated |= self.work_mailbox.try_send(WorkEvent::Unseated).is_err();
+        }
+        if self.abnormality_damage.is_empty() {
             return;
         }
         for count in self.abnormality_damage.values_mut() {

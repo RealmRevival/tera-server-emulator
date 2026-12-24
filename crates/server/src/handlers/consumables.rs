@@ -376,6 +376,9 @@ async fn use_configured_item(
         if visit.vitals().hp <= 0 {
             return Ok(Some(Vec::new()));
         }
+        if visit.character().Level < catalog.items.book_level(item) {
+            return system_message("SMT_SKILLBOOK_REQUIRED_LEVEL_MISMATCH", &[]).map(Some);
+        }
         let time = catalog.items.skill_time(item);
         let lesson = with_database(db.clone(), move |store| {
             store
@@ -385,6 +388,9 @@ async fn use_configured_item(
         .await?;
         let mut frames = match lesson {
             SkillLesson::Refused => return Ok(Some(Vec::new())),
+            SkillLesson::Known => {
+                return system_message("SMT_SKILLBOOK_ALREADY_LEARNED", &[]).map(Some);
+            }
             SkillLesson::Learned => vec![
                 S_SKILL_LEARN_RESULT {
                     Success: true,

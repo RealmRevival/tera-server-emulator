@@ -1286,7 +1286,11 @@ impl Visit {
     /// revive panel.
     pub(crate) fn show_death(&mut self) -> io::Result<Vec<Vec<u8>>> {
         let _ = self.last_reaction(true);
-        let mut frames = self.end_abnormalities_on_death()?;
+        // The dead lie on the ground, whatever carried them.
+        self.set_action_position(self.ground_place(), self.state.heading);
+        let mut frames = self.set_mount(0, 0)?;
+        self.stand();
+        frames.extend(self.end_abnormalities_on_death()?);
         let (_, [x, y, z]) = self.location();
         let life = S_CREATURE_LIFE {
             GameId: self.game_id(),

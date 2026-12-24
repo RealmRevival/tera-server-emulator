@@ -287,6 +287,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     let abnormality_deadline = active.abnormality_deadline();
                     let revival_deadline = active.revival_deadline();
                     let flight_deadline = active.flight_deadline();
+                    let energy_deadline = active.energy_deadline();
                     let quest_deadline = crate::quests::escort::next_check(active)
                         .into_iter()
                         .chain(crate::quests::timed::next_check(active))
@@ -317,6 +318,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                 | online::WorkEvent::BarrierBroken
                                 | online::WorkEvent::WoreOff
                                 | online::WorkEvent::Struck(_)
+                                | online::WorkEvent::Unseated
                                 | online::WorkEvent::Reacted) => {
                                     // The hit frames were queued before this event: send them
                                     // first so what the hit causes follows it.
@@ -331,6 +333,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                                 &categories,
                                             )?,
                                         online::WorkEvent::Reacted => combat::reacted(active)?,
+                                        online::WorkEvent::Unseated => active.set_mount(0, 0)?,
                                         online::WorkEvent::BlockedHit => {
                                             combat::settle_block(&ctx.catalog, active)?
                                         }
@@ -584,6 +587,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             if progress.landed {
                                 after_world_change(&ctx, &mut session.out, active, Change::Npcs).await?;
                             }
+                        }
+                        _ = wait_until(energy_deadline), if active.entered() => {
+                            session.out.send_all(active.beat_wings()?).await?;
                         }
                         _ = wait_until(active.follower_tick) => {
                             session.out.send_all(active.move_followers()?).await?;

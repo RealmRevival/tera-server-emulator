@@ -42,7 +42,7 @@ impl Visit {
         self.publish_flying(true);
     }
 
-    fn publish_flying(&self, flying: bool) {
+    pub(super) fn publish_flying(&self, flying: bool) {
         if let Some(player) = self.online.lock().players.get_mut(&self.character().Id) {
             player.flying = flying;
         }
@@ -61,7 +61,7 @@ impl Visit {
         self.fall_recall_at = None;
         self.fall_last = None;
         // The way of the flight is no run.
-        let _ = self.speed_check.flush(|| 0.0);
+        self.way.arrived(None);
         self.landed = true;
     }
 

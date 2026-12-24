@@ -80,7 +80,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] The [Fishing] quests from 61902 on: they want dishes, so they wait for crafting. Besides, 61903 has a step without a known way on.
 - [x] Quests that begin at once, whether or not they have a giver.
 - [ ] The tasks that keep 6370, 50540, 61903, 210601 and 320501 from beginning by themselves; 61903 comes first, since eleven fishing quests wait behind it.
-- [ ] Mounts beyond summoning, the rest of companions, and the rest of guilds.
+- [ ] The rest of companions, and the rest of guilds.
 
 ### 6. Effects that still do nothing
 
@@ -130,6 +130,8 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] Quest NPCs come and go exactly when their task is done (1,075 rows of `npc/phases.tsv`): an NPC who moves on with a task is not gone while it lasts, and nobody stands in two places. On Stepstone Isle look at Anya and Emun in the woods of the arrival, Walgrey in the village and at the camp, and the camp after the World Tree.
 - [ ] The battle of Shadetree (59906): one Argon Predator and one of each ally, also after a new login in the middle of it, and everything once more after giving the quest up inside and taking it again.
 - [ ] "Cultists' Conspiracy" (706, level 21): mix five of the goods and hand them over; the tool is gone afterwards.
+- [ ] The Bay Gelding and the Tulpar of 59911: their speed, and with the Tulpar take off, boost, run out of energy, glide, land, and get off in the air; also a long flight with boosts, a slope, and a fall that ends on a roof.
+- [ ] Measure the reports of shuttles and the places that come with a cast like all other ways, and check the height of players on foot.
 - [ ] Hand in 59906 with a full bag: Walgrey stays, also after a new login, and pays once there is room.
 - [ ] Packs of monsters beyond Velika stand around their spot, none in a wall or in the air.
 

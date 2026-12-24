@@ -885,6 +885,8 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             abnormality_damage: Default::default(),
             damage_guard: Default::default(),
             flying: false,
+            soaring: None,
+            unseated: false,
             reaction: None,
             reaction_gauge: Default::default(),
             instance: None,
@@ -3279,6 +3281,13 @@ fn the_battle_of_shadetree_can_be_fought_again() {
                 npc.alive && wave.contains(&key) && viewer.sees(npc)
             });
             assert_eq!(seen.count(), monsters, "round {round}, task {step}");
+            // Emun fights beside the player in task 3 and stays for the talk.
+            let emun = registry
+                .npcs
+                .values()
+                .filter(|npc| npc.alive && key_of(&npc.template) == (828, 102) && viewer.sees(npc));
+            let there = usize::from(step >= 3);
+            assert_eq!(emun.count(), there, "round {round}, task {step}");
         }
         assert!(!registry.begins_again(space, 1, &[]));
         registry.quest_progress(space, 1, &[]);

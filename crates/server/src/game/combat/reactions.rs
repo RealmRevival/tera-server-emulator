@@ -124,8 +124,8 @@ pub fn reacted(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     // moved it since.
     let place = visit.published_place();
     visit.set_action_position(place, reaction.heading);
-    // The run ends here; what carries the player from now on is none.
-    visit.restart_speed_check()?;
+    // What carries the player from now on is no run.
+    visit.moved_by_server();
     if visit.mount_id != 0 {
         frames.extend(visit.set_mount(0, 0)?);
     }
@@ -165,7 +165,7 @@ fn end_reaction(visit: &mut Visit, end_type: u32) -> io::Result<Vec<Vec<u8>>> {
     {
         visit.set_action_position(end, visit.heading());
     }
-    visit.restart_speed_check()?;
+    visit.moved_by_server();
     let frame = action_end(visit, (reaction.skill_id, reaction.id), end_type)?;
     Ok(vec![frame])
 }

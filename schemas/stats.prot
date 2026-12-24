@@ -101,6 +101,10 @@ packet S_PLAYER_STAT_UPDATE {
     uint32 AffectedByCampfire = 0;
 }
 
+packet S_PLAYER_CHANGE_FLIGHT_ENERGY {
+    float Energy;
+}
+
 packet S_PLAYER_CHANGE_STAMINA {
     int32 Current = 1000;
     int32 Max = 1000;

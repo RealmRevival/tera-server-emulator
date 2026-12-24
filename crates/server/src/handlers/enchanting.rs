@@ -124,7 +124,7 @@ pub(crate) fn may_open(visit: &Visit) -> bool {
         && visit.reacting().is_none()
         && !visit.gathering.in_progress()
         && visit.mount_id == 0
-        && !visit.flying()
+        && !visit.airborne()
 }
 
 /// Whether the player can work on an item in an open window: alive and not using a skill.

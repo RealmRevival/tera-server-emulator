@@ -7,14 +7,16 @@ use crate::{
 };
 use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 
-/// What using a skill item did. Everything but [`SkillLesson::Refused`] used the item up.
+/// What using a skill item did. The item is used up by a lesson only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SkillLesson {
     Learned,
     /// The character has the skill for longer now.
     Extended,
-    /// The item is gone, or the character has the skill already: for good, or for some days
-    /// while the item teaches it for good.
+    /// The character has the skill already: for good, or for some days while the item teaches it
+    /// for good. The item stays.
+    Known,
+    /// The item is gone.
     Refused,
 }
 
@@ -46,9 +48,10 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()?;
-        if (known && (end.is_none() || seconds.is_none()))
-            || !consume_inventory_item(&tx, owner, item, db_id)?
-        {
+        if known && (end.is_none() || seconds.is_none()) {
+            return Ok(SkillLesson::Known);
+        }
+        if !consume_inventory_item(&tx, owner, item, db_id)? {
             return Ok(SkillLesson::Refused);
         }
         tx.execute(
@@ -186,7 +189,7 @@ mod tests {
         assert_eq!(week(&mut db), SkillLesson::Extended);
         assert_eq!(db.skill_ends(1).unwrap(), [(RIDING, 1_000 + 2 * WEEK)]);
         let for_good = |db: &mut Store| db.learn_from_item(1, BOOK, None, RIDING, None).unwrap();
-        assert_eq!(for_good(&mut db), SkillLesson::Refused);
+        assert_eq!(for_good(&mut db), SkillLesson::Known);
         assert_eq!(db.amount_in_bag(1, BOOK).unwrap(), 2);
 
         db.clock().stop(999 + 2 * WEEK);
@@ -212,7 +215,7 @@ mod tests {
 
         // Learned for good, it has no end, and a week adds none.
         assert_eq!(for_good(&mut db), SkillLesson::Learned);
-        assert_eq!(week(&mut db), SkillLesson::Refused);
+        assert_eq!(week(&mut db), SkillLesson::Known);
         assert_eq!(db.amount_in_bag(1, WEEK_BOOK).unwrap(), 1);
         db.clock().stop(i64::MAX / 2);
         assert!(db.end_skills(1).unwrap().is_empty());

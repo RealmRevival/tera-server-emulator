@@ -41,15 +41,16 @@ mod auras;
 mod boosts;
 mod flight;
 mod movement;
+pub(crate) mod wings;
 pub(crate) use movement::FALL_SPEED;
 mod passivities;
 mod presence;
 pub(crate) use presence::{KillScene, Teammate};
 mod progression;
 mod settings;
-mod speed_check;
 mod stats;
 mod switches;
+mod way;
 pub(crate) use stats::{USER_AT_PEACE, USER_FLYING};
 #[cfg(test)]
 mod tests;
@@ -82,8 +83,8 @@ pub struct Visit {
     has_moved: bool,
     /// When the client last reported to be moving, unless it reported a stop since.
     moving_at: Option<Instant>,
-    /// Movement speed check.
-    speed_check: speed_check::SpeedCheck,
+    /// How far it can have come.
+    way: way::Way,
     /// When a player falling below a floating island is recalled if no report comes first.
     pub fall_recall_at: Option<tokio::time::Instant>,
     /// When a dead player revives on its own.
@@ -119,6 +120,9 @@ pub struct Visit {
     pub visible_npcs: HashSet<u64>,
     pub(crate) encounter_deadline: Option<tokio::time::Instant>,
     pub mount_id: u32,
+    /// The riding skill the mount came with.
+    pub(crate) mount_skill: u32,
+    pub(crate) flying: wings::Flying,
     abnormalities: Abnormalities,
     regeneration: passivities::Regeneration,
     pub follower_tick: Option<tokio::time::Instant>,
@@ -522,7 +526,9 @@ impl Visit {
         if self.phase != VisitPhase::Selected {
             self.inbox.close();
             if self.entered() {
+                let max_hp = self.vitals().max_hp;
                 self.unpublish();
+                self.state.character.Hp = self.hp_after_fall(self.state.character.Hp, max_hp);
             }
             self.parties.lock().disconnect(id);
         } else {
@@ -535,9 +541,9 @@ impl Visit {
         {
             saved.retain(|saved| self.catalog.abnormality_stats(saved.id).kept_on_death);
         }
-        // Who leaves in flight is saved at its landing.
+        // Who leaves in flight is saved at its landing, and who soars on a mount below it.
         let (zone, xyz, heading) = self.flight.map_or(
-            (self.state.zone, self.state.xyz, self.state.heading),
+            (self.state.zone, self.ground_place(), self.state.heading),
             |flight| flight.landing,
         );
         if let Err(error) = self.online.lock().guild_logout(&self.state.character) {
@@ -715,7 +721,7 @@ impl Visit {
                 phase: VisitPhase::Selected,
                 has_moved: false,
                 moving_at: None,
-                speed_check: Default::default(),
+                way: Default::default(),
                 reaction_report: Default::default(),
                 fall_recall_at: None,
                 revives_at: None,
@@ -741,6 +747,8 @@ impl Visit {
                 visible_npcs: HashSet::new(),
                 encounter_deadline: None,
                 mount_id: 0,
+                mount_skill: 0,
+                flying: Default::default(),
                 abnormalities: Abnormalities::default(),
                 regeneration: Default::default(),
                 follower_tick: None,
@@ -884,6 +892,8 @@ impl Visit {
                 abnormality_damage: Default::default(),
                 damage_guard: self.damage_guard,
                 flying: self.flight.is_some(),
+                soaring: None,
+                unseated: false,
                 reaction: None,
                 reaction_gauge: Default::default(),
                 action: None,
@@ -1088,6 +1098,7 @@ impl Visit {
                 self.arrived_by_travel = self.phase == VisitPhase::Transferring
                     && !std::mem::take(&mut self.reviving_here);
                 self.phase = VisitPhase::Present;
+                self.way.begin(Instant::now());
                 self.publish()?;
                 let [x, y, z] = self.state.xyz;
                 let mut frames = vec![
@@ -1125,17 +1136,24 @@ impl Visit {
                     .chain(destination)
                     .all(|value| value.is_finite() && value.abs() <= 1_000_000.0)
                 {
-                    let in_shuttle = request.InShuttle != 0;
+                    // Nothing carries whom the server has in the air.
+                    let in_shuttle = request.InShuttle != 0 && !self.airborne();
                     let reaction = self
                         .reaction_report
                         .swap(false, std::sync::atomic::Ordering::Relaxed);
-                    let xyz = self.check_movement(
+                    let carried = in_shuttle || reaction;
+                    let (xyz, leg, on_a_floor) = self.check_movement(
                         xyz,
                         destination,
                         request.MoveType,
                         in_shuttle,
-                        reaction,
+                        carried,
                     )?;
+                    let mut frames = self.missed_fall_off()?;
+                    let falls = self.falls();
+                    if !reaction {
+                        frames.extend(self.go_by_ground(xyz, leg, on_a_floor, request.MoveType)?);
+                    }
                     self.moving_at =
                         (request.MoveType != movement::MOVE_STOP && !reaction).then(Instant::now);
                     self.state.xyz = xyz;
@@ -1160,16 +1178,20 @@ impl Visit {
                     self.has_moved = true;
                     let recalled = self.fall_recall(xyz)?;
                     if !recalled.is_empty() {
-                        return Ok(recalled);
+                        frames.extend(recalled);
+                        return Ok(frames);
                     }
-                    let carried = in_shuttle || reaction;
-                    return self.fall_damage(xyz[2], request.MoveType, carried);
+                    // Who fell off its mount has paid for that.
+                    if !falls {
+                        frames.extend(self.fall_damage(xyz[2], request.MoveType, carried)?);
+                    }
+                    return Ok(frames);
                 }
                 Ok(vec![])
             }
             // Climbing: the client finds the climbable wall; the server confirms the start and
             // the end and relays the climber's position to the space.
-            opcode::C_START_CLIMBING if self.entered() => {
+            opcode::C_START_CLIMBING if self.entered() && !self.airborne() => {
                 let (_, [x, y, z]) = self.location();
                 let frame = S_START_CLIMBING {
                     GameId: self.game_id() as i64,
@@ -1186,7 +1208,7 @@ impl Visit {
                 self.broadcast_space_except(&frame);
                 Ok(vec![frame])
             }
-            opcode::C_BROADCAST_CLIMBING if self.entered() => {
+            opcode::C_BROADCAST_CLIMBING if self.entered() && !self.airborne() => {
                 let request = C_BROADCAST_CLIMBING::decode(packet)?;
                 let xyz = [request.X, request.Y, request.Z];
                 if xyz
@@ -1196,6 +1218,7 @@ impl Visit {
                     return Ok(Vec::new());
                 }
                 let heading = self.heading();
+                self.go(xyz, true)?;
                 self.set_action_position(xyz, heading);
                 self.broadcast_space_except(
                     &S_BROADCAST_CLIMBING {
@@ -1208,7 +1231,7 @@ impl Visit {
                 );
                 Ok(Vec::new())
             }
-            opcode::C_END_CLIMBING if self.entered() => {
+            opcode::C_END_CLIMBING if self.entered() && !self.airborne() => {
                 let request = C_END_CLIMBING::decode(packet)?;
                 let xyz = [request.X, request.Y, request.Z];
                 if xyz
@@ -1217,6 +1240,7 @@ impl Visit {
                 {
                     return Ok(Vec::new());
                 }
+                self.go(xyz, true)?;
                 self.set_action_position(xyz, request.Heading);
                 let frame = S_START_CLIMBING {
                     GameId: self.game_id() as i64,
@@ -1236,15 +1260,27 @@ impl Visit {
             opcode::C_PLAYER_FLYING_LOCATION if self.entered() => {
                 let request = C_PLAYER_FLYING_LOCATION::decode(packet)?;
                 let xyz = [request.X, request.Y, request.Z];
-                if xyz
-                    .iter()
-                    .any(|value| !value.is_finite() || value.abs() > 1_000_000.0)
-                {
+                let others = [
+                    [request.DestX, request.DestY, request.DestZ],
+                    [request.ControlX, request.ControlY, request.ControlZ],
+                    [request.DirX, request.DirY, request.DirZ],
+                ];
+                let mut values = xyz.iter().chain(others.iter().flatten());
+                if values.any(|value| !value.is_finite() || value.abs() > 1_000_000.0) {
                     return Ok(Vec::new());
                 }
                 let heading =
                     (request.DirY.atan2(request.DirX) * (32_768.0 / std::f32::consts::PI)) as i16;
+                let mut frames = self.missed_fall_off()?;
+                let (counts, told) = self.soar(xyz, request.Type)?;
+                frames.extend(told);
+                if !counts {
+                    return Ok(frames);
+                }
                 self.set_action_position(xyz, heading);
+                // The way through the air is no fall.
+                self.fall_recall_at = None;
+                self.fall_last = None;
                 let flight = S_USER_FLYING_LOCATION {
                     GameId: self.game_id(),
                     Type: request.Type,
@@ -1263,8 +1299,8 @@ impl Visit {
                     ..Default::default()
                 }
                 .encode()?;
-                self.broadcast_space_except(&flight);
-                Ok(Vec::new())
+                self.show_soaring(flight)?;
+                Ok(frames)
             }
             opcode::C_RETURN_TO_LOBBY => Ok(vec![
                 S_PREPARE_RETURN_TO_LOBBY { Time: 0 }.encode()?,
