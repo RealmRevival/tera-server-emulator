@@ -257,6 +257,22 @@ async fn extend(
     Ok(frames)
 }
 
+/// Uses one `item` of the player as if they had clicked on it.
+pub(crate) async fn use_one(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    item: u32,
+) -> io::Result<Vec<Vec<u8>>> {
+    let click = C_USE_ITEM {
+        OwnerId: visit.game_id(),
+        ItemId: item,
+        ..Default::default()
+    };
+    let used = use_configured_item(db, catalog, visit, &click.encode()?).await?;
+    Ok(used.unwrap_or_default())
+}
+
 async fn use_configured_item(
     db: Database,
     catalog: Arc<RuntimeCatalog>,

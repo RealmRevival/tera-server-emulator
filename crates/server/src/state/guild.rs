@@ -156,15 +156,10 @@ impl Guilds {
 
     /// Sends `frames` to the members of `guild` who are online, except `except`.
     pub(crate) fn tell_guild(&mut self, guild: i32, frames: &[Vec<u8>], except: Option<i32>) {
-        let members: Vec<i32> = self
-            .sessions
-            .iter()
-            .filter(|(_, session)| session.tag.as_ref().is_some_and(|tag| tag.guild == guild))
-            .map(|(&id, _)| id)
-            .filter(|&id| Some(id) != except)
-            .collect();
-        for member in members {
-            self.tell(member, frames);
+        for member in self.online_members(guild) {
+            if Some(member) != except {
+                self.tell(member, frames);
+            }
         }
     }
 }
@@ -199,6 +194,7 @@ impl Online {
     /// The character logs out: its guild hears of it, and a founding it asked for ends.
     pub(crate) fn guild_logout(&mut self, character: &LobbyEntry) -> io::Result<()> {
         let id = character.Id;
+        self.links.forget_reader(id);
         self.cancel_founding(id)?;
         let Some(Session {
             tag: Some(tag),

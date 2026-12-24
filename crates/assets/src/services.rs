@@ -616,6 +616,29 @@ pub fn guild_joining() -> GuildJoining {
     })
 }
 
+/// The request behind a button for a system that is missing (`services/unavailable.tsv`).
+#[derive(Debug)]
+pub struct Unavailable {
+    /// The name of the packet.
+    pub request: String,
+    /// The contract it asks for, if the packet is `C_REQUEST_CONTRACT`.
+    pub contract: Option<i32>,
+    pub reason: String,
+}
+
+pub fn unavailable() -> &'static [Unavailable] {
+    static TABLE: OnceLock<Vec<Unavailable>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::UNAVAILABLE)
+            .map(|row| Unavailable {
+                request: row.get(0),
+                contract: (row.text(1) != "-").then(|| row.get(1)),
+                reason: row.get(2),
+            })
+            .collect()
+    })
+}
+
 /// Whether the world NPC offers to found a guild (`services/guild_managers.tsv`).
 pub fn founds_guilds(hunting_zone_id: u16, template_id: u32) -> bool {
     static TABLE: OnceLock<Vec<(u16, u32)>> = OnceLock::new();

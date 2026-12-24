@@ -293,7 +293,8 @@ async fn encrypted_clients_replicate_peers_and_exchange_social_packets() {
     boris.expect(opcode::S_DELETE_FRIEND).await;
     boris.expect(opcode::S_FRIEND_GROUP_LIST).await;
     let list = boris.receive::<S_FRIEND_LIST>().await;
-    assert!(list.Friends.is_empty() && list.PersonalNote == "Hello");
+    // The description of a character is not the introduction that friends read.
+    assert!(list.Friends.is_empty() && list.PersonalNote.is_empty());
     boris.expect(opcode::S_UPDATE_FRIEND_INFO).await;
     // The withdrawn request leaves Alice's list too.
     assert_eq!(alice.receive::<S_DELETE_FRIEND>().await.Id, request.Id);

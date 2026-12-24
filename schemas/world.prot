@@ -190,6 +190,12 @@ packet C_ASK_INTERACTIVE {
     uint32 ServerId;
 }
 
+packet C_ASK_INTERACTIVE_BY_DBID {
+    int32 Type;
+    uint32 PlayerId;
+    uint32 ServerId;
+}
+
 packet S_ANSWER_INTERACTIVE {
     string Name;
     int32 Type;

@@ -19,6 +19,13 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Players find guilds in the guild window: by words, level, size, play style and way to join.
 - Players apply to a guild with a message, and the guild accepts or refuses them, even while they are offline.
 - Guild masters write a text for the guild finder and choose who can join. Players without a guild can register a message, and guilds invite them from the list.
+- The menu over a name opens for party members and names in the chat, also of players far away or offline.
+- Buttons for things this server does not have yet say that the service is unavailable instead of doing nothing.
+- The mail window finds names, friends read your introduction, notes on blocked players are kept, saved places can be renamed, and /playtime works.
+- Party listings can be announced in the chat, pings reach the party, and /partyapply works.
+- The page of a Vanguard request for a dungeon shows how often you have cleared it.
+- Pets and partners can be given a name and let go.
+- Pets and partners use potions for you and eat by themselves, as you set it in their windows.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
@@ -36,6 +43,9 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Skills that strike while they guard block attacks from the front, above all those of the Brawler: Counter, Ground Pounder, Counterpunch, Rampage and Growing Fury. A block right after the start is perfect, gives Rage and strikes back.
 - A blow that a block can no longer pay for hurts and empties the resource, but the block and the skill that blocks go on.
 - Guild invitations end after 14 days, or when whoever sent them may not invite any more.
+- Tooltips show up for items you do not own: loot under a roll, goods of the trade broker, links and rewards.
+- The places of windows, the tabs and colours of the chat and the display of buffs are kept until the next login.
+- A forged packet with lists can no longer fill the memory of the server.
 
 ## [0.6.0-alpha] - 2026-12-23
 

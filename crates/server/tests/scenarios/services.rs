@@ -615,3 +615,193 @@ async fn a_trainer_without_a_title_teaches_and_a_title_alone_does_not() {
     drop(client);
     server.await.unwrap();
 }
+
+/// What the client keeps on the server comes back at the next login, and garbage in the database
+/// keeps nobody out.
+#[tokio::test]
+async fn windows_chat_tabs_and_buff_settings_outlast_a_logout() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let catalog = Arc::new(RuntimeCatalog::default());
+    let (address, server) = host_test_world(db, catalog, None, 3).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    // A new account hears that there is nothing, and has its usual tabs.
+    alice.send(C_REQUEST_CLIENT_UI_SETTING::default()).await;
+    let windows = alice.receive_next::<S_REPLY_CLIENT_UI_SETTING>().await;
+    assert!(windows.Windows.is_empty());
+    alice
+        .send(C_REQUEST_CLIENT_CHAT_OPTION_SETTING::default())
+        .await;
+    let chat = alice
+        .receive_next::<S_REPLY_CLIENT_CHAT_OPTION_SETTING>()
+        .await;
+    assert!(chat.Success && chat.Tabs.is_empty());
+
+    alice
+        .send(C_SAVE_CLIENT_UI_SETTING {
+            Windows: vec![SavedWindowEntry {
+                Name: "Chat2".into(),
+                Moved: true,
+                X: 0.5,
+                Y: 0.25,
+            }],
+            AccountId: 0,
+        })
+        .await;
+    assert!(
+        alice
+            .receive_next::<S_SAVE_CLIENT_UI_SETTING>()
+            .await
+            .Success
+    );
+    let tab = ChatTabEntry {
+        Channels: vec![ChatTabChannelEntry { Channel: 1 }],
+        Name: "Party".into(),
+        Id: 4,
+        ..Default::default()
+    };
+    alice
+        .send(C_SAVE_CLIENT_CHAT_OPTION_SETTING {
+            Tabs: vec![tab.clone()],
+            ..Default::default()
+        })
+        .await;
+    assert!(
+        alice
+            .receive_next::<S_SAVE_CLIENT_CHAT_OPTION_SETTING>()
+            .await
+            .Success
+    );
+    alice
+        .send(C_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION {
+            Data: vec![1, 2, 3],
+            Part: 1,
+            ..Default::default()
+        })
+        .await;
+    alice
+        .send(C_REQUEST_CUSTOM_ABNORMALITY_INDICATOR_OPTION { Part: 1 })
+        .await;
+    alice
+        .receive_next::<S_RESPONSE_CUSTOM_ABNORMALITY_INDICATOR_OPTION>()
+        .await;
+    drop(alice);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    alice.send(C_REQUEST_CLIENT_UI_SETTING::default()).await;
+    let windows = alice
+        .receive_next::<S_REPLY_CLIENT_UI_SETTING>()
+        .await
+        .Windows;
+    assert_eq!(
+        (windows[0].Name.as_str(), windows[0].X, windows[0].Y),
+        ("Chat2", 0.5, 0.25)
+    );
+    alice
+        .send(C_REQUEST_CLIENT_CHAT_OPTION_SETTING::default())
+        .await;
+    let chat = alice
+        .receive_next::<S_REPLY_CLIENT_CHAT_OPTION_SETTING>()
+        .await;
+    assert_eq!(chat.Tabs, [tab]);
+    alice
+        .send(C_REQUEST_CUSTOM_ABNORMALITY_INDICATOR_OPTION { Part: 1 })
+        .await;
+    let buffs = alice
+        .receive_next::<S_RESPONSE_CUSTOM_ABNORMALITY_INDICATOR_OPTION>()
+        .await;
+    assert_eq!(buffs.Data, [1, 2, 3]);
+    drop(alice);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "UPDATE account_client_options SET data=x'FFFFFFFFFFFFFFFFFFFF';
+             UPDATE character_client_options SET data=x'00';",
+        )
+        .unwrap();
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    alice.send(C_REQUEST_CLIENT_UI_SETTING::default()).await;
+    alice
+        .send(C_REQUEST_CLIENT_CHAT_OPTION_SETTING::default())
+        .await;
+    alice
+        .send(C_REQUEST_CUSTOM_ABNORMALITY_INDICATOR_OPTION { Part: 1 })
+        .await;
+    let windows = alice.receive_next::<S_REPLY_CLIENT_UI_SETTING>().await;
+    let chat = alice
+        .receive_next::<S_REPLY_CLIENT_CHAT_OPTION_SETTING>()
+        .await;
+    let buffs = alice
+        .receive_next::<S_RESPONSE_CUSTOM_ABNORMALITY_INDICATOR_OPTION>()
+        .await;
+    assert!(windows.Windows.is_empty() && buffs.Data.is_empty());
+    assert!(chat.Success && chat.Tabs.is_empty());
+    drop(alice);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn buttons_of_missing_systems_say_so() {
+    let (address, server) = start_test_world(None).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let unavailable = tera_protocol::sysmsg::format("SMT_CANNOT_USE_SERVICE", &[]);
+    let told = |frames: Vec<Vec<u8>>| {
+        let messages = frames
+            .iter()
+            .filter(|frame| field_u16(frame, 2).unwrap() == S_SYSTEM_MESSAGE::OPCODE)
+            .map(|frame| S_SYSTEM_MESSAGE::decode(frame).unwrap().Message);
+        messages.filter(|message| *message == unavailable).count()
+    };
+    // What the client sends by itself gets no message, and one click gets one.
+    alice.write(frame(opcode::C_CHECK_RTT, &[]).unwrap()).await;
+    assert_eq!(told(alice.frames_so_far().await), 0);
+    for request in [
+        opcode::C_REQUEST_PVE_RANKING,
+        opcode::C_REQUEST_USER_PVE_RANKING,
+        opcode::C_REQUEST_PVP_RANKING,
+    ] {
+        alice.write(frame(request, &[]).unwrap()).await;
+    }
+    assert_eq!(told(alice.frames_so_far().await), 1);
+    assert_eq!(told(boris.frames_so_far().await), 0);
+
+    // Contracts of missing systems: the client may ask for the next one, the player is told, and
+    // nothing else happens. Whoever answers one deletes its row in `services/unavailable.tsv`.
+    let missing = tera_assets::unavailable();
+    let missing = Vec::from_iter(missing.iter().filter_map(|row| row.contract));
+    for &kind in &missing {
+        boris
+            .send(C_REQUEST_CONTRACT {
+                Name: "Alice".into(),
+                Type: kind,
+                ..Default::default()
+            })
+            .await;
+        let answer = boris.receive_next::<S_REPLY_REQUEST_CONTRACT>().await;
+        assert_eq!(answer.Type, kind);
+        for frame in boris.frames_so_far().await {
+            let code = field_u16(&frame, 2).unwrap();
+            assert_ne!(code, S_REQUEST_CONTRACT::OPCODE, "{kind}");
+            assert_ne!(code, S_BEGIN_THROUGH_ARBITER_CONTRACT::OPCODE, "{kind}");
+            if code == S_SYSTEM_MESSAGE::OPCODE {
+                let message = S_SYSTEM_MESSAGE::decode(&frame).unwrap().Message;
+                assert_eq!(message, unavailable, "{kind}");
+            }
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    boris
+        .send(C_REQUEST_CONTRACT {
+            Type: missing[0],
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(told(boris.frames_so_far().await), 1);
+    drop((alice, boris));
+    server.await.unwrap();
+}

@@ -7,7 +7,7 @@
 //! is possible is unknown, so the server never offers it.
 
 use tera_datacenter::{OptionToken, TokenGroup, TokenKind};
-use tera_protocol::wire::Record;
+use tera_protocol::wire::{Cursor, Record};
 
 use super::*;
 
@@ -50,7 +50,7 @@ pub(super) async fn open(
     if data.len() != DATA {
         return Ok(Vec::new());
     }
-    let asked = OptionTokenContract::read(&data, &mut 0)?;
+    let asked = OptionTokenContract::read(&data, &mut Cursor::at(&data, 0))?;
     let item = match usable(db.clone(), visit, asked.DbId).await? {
         Ok(item) => item,
         Err(refusal) => return system_message(refusal, &[]),

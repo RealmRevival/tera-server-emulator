@@ -16,6 +16,9 @@ use crate::{
 /// `C_REPLY_THROUGH_ARBITER_CONTRACT@Answer` of a yes; 2 is a no.
 pub(crate) const ARBITER_YES: i32 = 1;
 
+/// The contract of the command that applies to a listed party by the name of a member.
+const APPLY_TYPE: i32 = 5;
+
 /// Party board (LFG) requests; `None` for other packets.
 fn board(
     players: &Players,
@@ -33,6 +36,17 @@ fn board(
         }
         opcode::C_UNREGISTER_PARTY_INFO => parties.lock().remove_listing(player)?,
         opcode::C_REQUEST_MY_PARTY_MATCH_INFO => parties.lock().my_listing(player)?,
+        opcode::C_REQUEST_PARTY_MATCH_LINK => {
+            let now = tokio::time::Instant::now();
+            parties
+                .lock()
+                .announce_listing(&players.lock(), player, now)?
+        }
+        opcode::C_SHARE_USER_PING => {
+            let ping = C_SHARE_USER_PING::decode(packet)?;
+            parties.lock().share_ping(&players.lock(), player, ping)?;
+            Vec::new()
+        }
         opcode::C_REQUEST_PARTY_MATCH_INFO => {
             let request = C_REQUEST_PARTY_MATCH_INFO::decode(packet)?;
             parties.lock().search_listings(
@@ -56,12 +70,6 @@ fn board(
         opcode::C_REQUEST_PARTY_INFO => {
             let target = C_REQUEST_PARTY_INFO::decode(packet)?.PlayerId as i32;
             parties.lock().listing_members(&players.lock(), target)?
-        }
-        opcode::C_APPLY_PARTY => {
-            let poster = C_APPLY_PARTY::decode(packet)?.PlayerId as i32;
-            parties
-                .lock()
-                .apply_to_listing(&players.lock(), player, poster)?
         }
         opcode::C_PARTY_APPLICATION_DENIED => {
             let applicant = C_PARTY_APPLICATION_DENIED::decode(packet)?.PlayerId as i32;
@@ -111,6 +119,33 @@ fn rolls(
     Ok(true)
 }
 
+/// `applicant` asks to join the listed party of `member`, unless its leader blocks them.
+async fn apply(
+    db: Database,
+    (players, parties): (&Players, &Parties),
+    applicant: i32,
+    member: i32,
+) -> io::Result<Vec<Vec<u8>>> {
+    let leader = parties.lock().leader_of(member);
+    let name = players
+        .lock()
+        .players
+        .get(&applicant)
+        .map(|player| player.name.clone());
+    let Some(name) = name else {
+        return Ok(Vec::new());
+    };
+    let blocked = with_database(db, move |db| {
+        db.blocks(leader, &name).map_err(io::Error::other)
+    });
+    if blocked.await? {
+        return system_message("SMT_FRIEND_BLOCKED_USER", &[]);
+    }
+    let now = tokio::time::Instant::now();
+    let mut parties = parties.lock();
+    parties.apply_to_listing(&players.lock(), applicant, member, now)
+}
+
 pub async fn dispatch(
     db: Database,
     (players, parties, npcs): (&Players, &Parties, &crate::npcs::WorldNpcs),
@@ -124,11 +159,21 @@ pub async fn dispatch(
     if rolls((players, parties, npcs), player, code, packet)? {
         return Ok(Vec::new());
     }
+    if code == opcode::C_APPLY_PARTY {
+        let member = C_APPLY_PARTY::decode(packet)?.PlayerId as i32;
+        return apply(db, (players, parties), player, member).await;
+    }
     if code == opcode::C_REQUEST_CONTRACT {
         if packet.len() < 34 {
             return Ok(Vec::new());
         }
         let request = C_REQUEST_CONTRACT::decode(packet)?;
+        if request.Type == APPLY_TYPE {
+            let Some(target) = find_player(players, request.Name.trim()) else {
+                return system_message("SMT_GENERAL_NOT_IN_THE_WORLD", &[]);
+            };
+            return apply(db, (players, parties), player, target.id).await;
+        }
         if request.Type != INVITE_TYPE {
             return Ok(Vec::new());
         }

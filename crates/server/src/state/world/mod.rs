@@ -12,6 +12,7 @@ use crate::{
     party::Parties,
     persistence::{Database, with_database},
     stat_sheet::{Stat, StatSheet},
+    state::allowance::Allowance,
     stats::{CombatStats, IncomingStats, Inputs},
     vitals::Vitals,
     work_objects::WorkObjects,
@@ -28,7 +29,7 @@ use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{
     frame, opcode,
     packets::*,
-    wire::{Packet, Record},
+    wire::{Cursor, Packet, Record},
 };
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -127,6 +128,21 @@ pub struct Visit {
     pub(crate) requests: crate::handlers::vanguard::Requests,
     /// Adventure coins.
     pub(crate) purse: crate::handlers::coins::Purse,
+    /// The tooltips the client may still ask for: a pointer that runs over a full shop window
+    /// asks for many at once.
+    pub(crate) tooltips: Allowance,
+    /// The questions about a character the client may still ask. A click asks one.
+    pub(crate) name_questions: Allowance,
+    /// What it may still say in the chat and to single players, and the places it may show to its
+    /// party. The others have only so much room for what they are sent.
+    pub(crate) lines: Allowance,
+    pub(crate) pings: Allowance,
+    /// How often friends may still be told of a new introduction.
+    pub(crate) introductions: Allowance,
+    /// When the player was last told that a service is unavailable.
+    pub(crate) notices: crate::handlers::unavailable::Notices,
+    /// Since when the character plays.
+    since: tokio::time::Instant,
     /// What ends go by, and the only time to send to a client.
     pub(crate) clock: tera_database::Clock,
     /// The skills the character may start, once its skill list went out.
@@ -385,6 +401,7 @@ struct Farewell {
     resting: Vec<(i32, i64)>,
     /// Skills that cool down, the same way.
     cooldowns: Vec<(u32, i64)>,
+    seconds_played: i64,
 }
 
 impl Farewell {
@@ -413,6 +430,9 @@ impl Farewell {
     fn save(&self, db: &mut tera_database::Store) {
         if self.phase != VisitPhase::Selected {
             crate::gathering::on_logout(db, self.id);
+            if let Err(error) = db.add_play_time(self.id, self.seconds_played) {
+                tracing::error!("Failed to save the time played: {error}");
+            }
         }
         if self.gold > 0 {
             let gold = crate::npcs::GOLD_ITEM_ID;
@@ -537,7 +557,20 @@ impl Visit {
             drops,
             resting: self.combat.resting_passivities(),
             cooldowns: self.combat.running_cooldowns(),
+            seconds_played: self.seconds_played(),
         }
+    }
+
+    /// How long this visit has lasted.
+    pub(crate) fn seconds_played(&self) -> i64 {
+        i64::try_from(self.since.elapsed().as_secs()).unwrap_or(i64::MAX)
+    }
+}
+
+impl Visit {
+    /// Whether the party rolls for a drop of the kind `item`.
+    pub(crate) fn party_rolls_for(&self, item: u32) -> bool {
+        self.parties.lock().rolls_for(self.state.character.Id, item)
     }
 }
 
@@ -606,7 +639,7 @@ impl Visit {
         account: String,
         packet: &[u8],
     ) -> io::Result<Option<Self>> {
-        let id = i32::read(packet, &mut 4)?;
+        let id = i32::read(packet, &mut Cursor::at(packet, 4))?;
         let place = parties.clone();
         with_database(db.clone(), move |store| {
             let Some(mut state) = store.select(&account, id).map_err(io::Error::other)? else {
@@ -696,6 +729,13 @@ impl Visit {
                 lifetimes: crate::inventory::lifetimes::Lifetimes::new(ended),
                 requests: Default::default(),
                 purse: crate::handlers::coins::Purse::new(coins),
+                tooltips: Allowance::new(60.0, 20.0),
+                name_questions: Allowance::new(10.0, 1.0),
+                lines: Allowance::new(20.0, 2.0),
+                pings: Allowance::new(5.0, 1.0),
+                introductions: Allowance::new(3.0, 0.1),
+                notices: Default::default(),
+                since: tokio::time::Instant::now(),
                 clock: store.clock(),
                 startable: None,
                 quest: QuestSession {
@@ -1203,7 +1243,7 @@ impl Visit {
                 frame(opcode::S_RETURN_TO_LOBBY, &[])?,
             ]),
             opcode::C_SET_VISIBLE_RANGE if self.entered() && packet.len() >= 8 => {
-                if let Ok(range) = i32::read(packet, &mut 4) {
+                if let Ok(range) = i32::read(packet, &mut Cursor::at(packet, 4)) {
                     tracing::debug!(target: "world", "C_SET_VISIBLE_RANGE range={range}");
                 }
                 self.online.lock().reconcile(self.character().Id, true)?;

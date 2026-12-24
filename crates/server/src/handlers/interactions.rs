@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Player-to-world interactions outside combat: placed signs (build objects), shuttles,
-//! another player's name card and aiming.
+//! and aiming.
 
 use std::io;
 
@@ -74,30 +74,6 @@ pub fn dispatch(
             .encode()?;
             active.broadcast_space_except(&frame);
             Ok(vec![frame])
-        }
-        // A player's name card: class, level and whether a party or guild invite fits.
-        opcode::C_ASK_INTERACTIVE => {
-            let request = C_ASK_INTERACTIVE::decode(packet)?;
-            let Some(player) = crate::online::find_player(&ctx.players, &request.Name) else {
-                return Ok(Vec::new());
-            };
-            let has_party = !ctx.parties.lock().members(player.id).is_empty();
-            let has_guild = ctx.players.lock().guilds.tag(player.id).is_some();
-            let template =
-                crate::world::player_template_id(player.race, player.gender, player.class);
-            Ok(vec![
-                S_ANSWER_INTERACTIVE {
-                    Name: player.name.clone(),
-                    Type: request.Type,
-                    PlayerId: player.id as u32,
-                    TemplateId: template as i32,
-                    Level: player.level,
-                    HasParty: has_party,
-                    HasGuild: has_guild,
-                    ServerId: request.ServerId,
-                }
-                .encode()?,
-            ])
         }
         // Aiming (gunners, archers): the others see the aim.
         opcode::C_REQUEST_USER_PAPERDOLL_INFO

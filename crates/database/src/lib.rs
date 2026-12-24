@@ -34,7 +34,9 @@ pub use broker::{
     Withdrawal,
 };
 pub use clock::{Clock, ClockStart, computer_time};
-pub use companions::{AdoptOutcome, Companion, Meal, MealOutcome, NewCompanion};
+pub use companions::{
+    AdoptOutcome, Companion, CompanionCare, Meal, MealOutcome, NewCompanion, RenameOutcome,
+};
 pub use contacts::Contact;
 pub use crafting::{KnownRecipe, Lesson, Work, Worked};
 pub use crests::Crests;
@@ -91,6 +93,15 @@ pub struct Store {
     saved_copy: Option<std::path::PathBuf>,
     /// See `Store::recent_accounts`: when they were counted, for how many members, and how many.
     guild_sizes: std::cell::RefCell<HashMap<i32, (std::time::Instant, i64, i32)>>,
+}
+
+pub struct CharacterCard {
+    pub id: i32,
+    pub name: String,
+    pub gender: i32,
+    pub race: i32,
+    pub class: i32,
+    pub level: i32,
 }
 
 pub struct Selected {
@@ -243,6 +254,41 @@ impl Store {
             .optional()
     }
 
+    /// Whether `other` is a friend of `owner`, in its guild or blocked by it.
+    pub fn knows(&self, owner: i32, other: i32) -> Result<bool> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM characters c JOIN character_friends f
+                           ON f.friend_name = c.name AND f.character_id = ?1 WHERE c.id = ?2)
+                 OR EXISTS(SELECT 1 FROM characters c JOIN character_blocked_users b
+                           ON b.blocked_name = c.name AND b.character_id = ?1 WHERE c.id = ?2)
+                 OR EXISTS(SELECT 1 FROM guild_members mine JOIN guild_members theirs
+                           ON theirs.guild_id = mine.guild_id
+                           WHERE mine.character_id = ?1 AND theirs.character_id = ?2)",
+            [owner, other],
+            |row| row.get(0),
+        )
+    }
+
+    /// Who a character is, whether it is online or not.
+    pub fn character_card(&self, id: i32) -> Result<Option<CharacterCard>> {
+        self.connection
+            .query_row(
+                "SELECT id, name, gender, race, class, level FROM characters WHERE id=?1",
+                [id],
+                |row| {
+                    Ok(CharacterCard {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        gender: row.get(2)?,
+                        race: row.get(3)?,
+                        class: row.get(4)?,
+                        level: row.get(5)?,
+                    })
+                },
+            )
+            .optional()
+    }
+
     pub fn create(&self, account: &str, c: &C_CREATE_USER) -> Result<bool> {
         Ok(self.create_with_id(account, c)?.is_some())
     }
@@ -308,12 +354,19 @@ impl Store {
         }
         let guild = self.guild_of(id)?;
         let tx = self.connection.transaction()?;
-        // Friend lists hold names: a later character of the same name must not inherit them.
-        tx.execute(
-            "DELETE FROM character_friends WHERE character_id=?2 OR friend_name=
-                 (SELECT name FROM characters WHERE account_name=?1 AND id=?2)",
-            params![account, id],
-        )?;
+        // These lists hold names: a later character of the same name must not inherit them.
+        for (table, column) in [
+            ("character_friends", "friend_name"),
+            ("character_blocked_users", "blocked_name"),
+        ] {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE character_id=?2 OR {column}=
+                         (SELECT name FROM characters WHERE account_name=?1 AND id=?2)"
+                ),
+                params![account, id],
+            )?;
+        }
         let deleted = tx.execute(
             "DELETE FROM characters WHERE account_name=?1 AND id=?2
                AND NOT EXISTS (SELECT 1 FROM guilds WHERE leader_id=?2)",

@@ -54,6 +54,19 @@ pub async fn dispatch(
             }
             Ok(vec![position_list(db, owner).await?])
         }
+        opcode::C_RENAME_TELEPORT_TO_POS_LIST => {
+            let request = C_RENAME_TELEPORT_TO_POS_LIST::decode(packet)?;
+            let name = request.Name.trim().chars().take(32).collect::<String>();
+            if !name.is_empty() {
+                with_database(db.clone(), move |store| {
+                    store
+                        .rename_teleport_position(owner, request.Index, &name)
+                        .map_err(io::Error::other)
+                })
+                .await?;
+            }
+            Ok(vec![position_list(db, owner).await?])
+        }
         opcode::C_DELETE_TELEPORT_TO_POS_LIST => {
             let index = C_DELETE_TELEPORT_TO_POS_LIST::decode(packet)?.Index;
             with_database(db.clone(), move |store| {

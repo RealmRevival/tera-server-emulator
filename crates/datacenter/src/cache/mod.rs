@@ -38,6 +38,7 @@ use quest_types::JournalObjective;
 pub use quest_types::*;
 mod adventure_coins;
 mod boxes;
+mod companions;
 mod crests;
 mod quests;
 mod reach;
@@ -56,6 +57,7 @@ pub use abnormalities::{
 };
 pub use adventure_coins::{AdventureCoins, CoinLevel};
 pub use boxes::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recipients};
+pub use companions::CareSlot;
 pub use crests::{Crest, CrestOwner};
 pub use dungeon_matching::{
     ClassRole, Composition, DungeonMatching, MatchRole, MatchedDungeon, RoleCounts,
@@ -119,6 +121,12 @@ pub struct Companions {
     /// The experience a pet needs for the next level, from level 1 on (`PetLevel`).
     #[serde(default)]
     pub levels: Vec<i32>,
+    /// The windows for what companions use by themselves: food and presents, and potions for HP
+    /// and for MP.
+    #[serde(default)]
+    pub auto_meals: Vec<CareSlot>,
+    #[serde(default)]
+    pub auto_potions: Vec<CareSlot>,
 }
 
 /// Something a companion can do for its owner (`ServantSkill/AbilityInfo`).
@@ -132,6 +140,16 @@ pub struct CompanionAbility {
     pub switch: bool,
     /// Only one of a kind can be on (`Category@kind`); 0 for none.
     pub kind: i32,
+    /// The potions it uses by itself, the first one that is there (`Ability@value1`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub potions: Vec<u32>,
+    /// It uses one below this part of the owner's HP or MP (`Ability@value2`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub below: f64,
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 /// What gives a companion energy back: food for pets, presents for partners.

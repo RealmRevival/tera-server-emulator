@@ -8,17 +8,25 @@
 //! emulator's; the sort columns of the search request are not read yet.
 //! Joining another party or leaving the world takes a player's listing down.
 
-use std::{collections::HashMap, io};
+use std::{collections::HashMap, io, time::Duration};
+use tokio::time::Instant;
 
 use tera_protocol::{packets::*, wire::Packet};
 
 use super::{Directory, LIMIT, send};
-use crate::{online::Online, social::system_message};
+use crate::{handlers::text::plain_line, online::Online, social::system_message};
 
 /// Listings on one page of `S_SHOW_PARTY_MATCH_INFO`.
 pub(crate) const PAGE_SIZE: usize = 16;
 /// The longest goal a listing keeps, in characters.
 pub(crate) const MESSAGE_LIMIT: usize = 60;
+
+/// How long a player waits before announcing a listing again (emulator choice).
+const ANNOUNCE_PAUSE: Duration = Duration::from_secs(10);
+/// How long a player waits before asking the same leader again (emulator choice).
+const APPLY_PAUSE: Duration = Duration::from_secs(30);
+/// The longest place of a ping that is passed on.
+const PLACE_LIMIT: usize = 256;
 
 struct Listing {
     message: String,
@@ -35,6 +43,13 @@ struct Search {
     purpose: String,
 }
 
+/// Who shares one pause: a party keeps its number when its leader changes.
+#[derive(PartialEq, Eq, Hash)]
+enum Announcer {
+    Party(u64),
+    Alone(i32),
+}
+
 #[derive(Default)]
 pub(crate) struct Board {
     /// Listings by the player who posted them.
@@ -43,6 +58,10 @@ pub(crate) struct Board {
     searches: HashMap<i32, Search>,
     /// Open applications: applicant to the listing's poster.
     applications: HashMap<i32, i32>,
+    /// When a party, or a player without one, announced a listing last.
+    announced: HashMap<Announcer, Instant>,
+    /// When an applicant asked a leader last.
+    asked: HashMap<(i32, i32), Instant>,
 }
 
 impl Board {
@@ -62,6 +81,21 @@ impl Board {
 }
 
 impl Directory {
+    /// Who posted the listing of `player` or of its party. After a change of leader that is not
+    /// the leader any more.
+    fn poster(&self, player: i32) -> Option<i32> {
+        let mut party = self.members(player).iter().map(|member| member.id);
+        party
+            .find(|id| self.board.listings.contains_key(id))
+            .or_else(|| self.board.listings.contains_key(&player).then_some(player))
+    }
+
+    /// Who decides about `player`'s party.
+    pub(crate) fn leader_of(&self, player: i32) -> i32 {
+        let leader = self.members(player).first();
+        leader.map_or(player, |leader| leader.id)
+    }
+
     /// `C_REGISTER_PARTY_INFO`: posts or updates `player`'s listing. Party members other than
     /// the leader cannot post.
     pub fn post_listing(
@@ -76,21 +110,26 @@ impl Directory {
         {
             return system_message("SMT_PARTYBOARD_CANT_ORDER_YOUR_SOLO", &[]);
         }
-        let message = message.trim();
+        // Everybody on the server may read it.
+        let message = plain_line(message);
         if message.is_empty() {
             return system_message("SMT_PARTYBOARD_FAIL_CHANGE_TITLE", &[]);
         }
         if message.chars().count() > MESSAGE_LIMIT {
             return system_message("SMT_PARTYBOARD_FAIL_CHANGE_TITLE_IS_TEXT_LIMIT", &[]);
         }
+        // A party has one listing, also one that a former leader posted.
+        let former = self.poster(player).filter(|&poster| poster != player);
+        let former = former.and_then(|poster| self.board.listings.remove(&poster));
         let board = &mut self.board;
         board.posted += 1;
         let listing = Listing {
-            message: message.to_owned(),
+            message,
             raid,
             posted: board.posted,
         };
-        let notice = match board.listings.insert(player, listing) {
+        let former = former.or(board.listings.insert(player, listing));
+        let notice = match former {
             None => "SMT_PARTYBOARD_RECORDED_YOUR_LIST",
             Some(_) => "SMT_PARTYBOARD_CHANGE_TITLE",
         };
@@ -99,9 +138,82 @@ impl Directory {
         Ok(frames)
     }
 
+    /// `C_REQUEST_PARTY_MATCH_LINK`: writes the listing of `player`'s party into everybody's
+    /// chat.
+    pub fn announce_listing(
+        &mut self,
+        online: &Online,
+        player: i32,
+        now: Instant,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        let leader = self.leader_of(player);
+        let listing = self.poster(player);
+        let listing = listing.and_then(|poster| self.board.listings.get(&poster));
+        let (Some(listing), Some(shown)) = (listing, online.players.get(&leader)) else {
+            return system_message("SMT_PARTY_MATCHING_CANT_PR_NO_INFORMATION", &[]);
+        };
+        let link = S_PARTY_MATCH_LINK {
+            Name: shown.name.clone(),
+            Message: listing.message.clone(),
+            PlayerId: leader as u32,
+            Raid: listing.raid,
+            Level: shown.level,
+            ..Default::default()
+        }
+        .encode()?;
+        let announcer = match self.group(player) {
+            Some(party) => Announcer::Party(party),
+            None => Announcer::Alone(player),
+        };
+        let announced = &mut self.board.announced;
+        announced.retain(|_, last| now.saturating_duration_since(*last) < ANNOUNCE_PAUSE);
+        if announced.contains_key(&announcer) {
+            return Ok(Vec::new());
+        }
+        announced.insert(announcer, now);
+        for reader in online.players.values() {
+            send(reader, link.clone());
+        }
+        Ok(Vec::new())
+    }
+
+    /// `C_SHARE_USER_PING`: shows the party of `player` a place.
+    pub fn share_ping(
+        &self,
+        online: &Online,
+        player: i32,
+        ping: C_SHARE_USER_PING,
+    ) -> io::Result<()> {
+        if ping.Place.chars().count() > PLACE_LIMIT {
+            return Ok(());
+        }
+        let shared = S_SHARE_USER_PING {
+            Place: ping.Place,
+            PlayerId: player as u32,
+            Unk: ping.Unk,
+            Kind: ping.Kind,
+            ..Default::default()
+        }
+        .encode()?;
+        for member in self.members(player) {
+            if let Some(member) = online.players.get(&member.id) {
+                send(member, shared.clone());
+            }
+        }
+        Ok(())
+    }
+
     /// `C_UNREGISTER_PARTY_INFO`: takes `player`'s listing down.
     pub fn remove_listing(&mut self, player: i32) -> io::Result<Vec<Vec<u8>>> {
-        if self.board.listings.remove(&player).is_none() {
+        let poster = if self.leader_of(player) == player {
+            self.poster(player)
+        } else {
+            Some(player)
+        };
+        if poster
+            .and_then(|poster| self.board.listings.remove(&poster))
+            .is_none()
+        {
             return Ok(Vec::new());
         }
         self.board.applications.retain(|_, owner| *owner != player);
@@ -112,14 +224,8 @@ impl Directory {
 
     /// `S_MY_PARTY_MATCH_INFO`: the listing `player` posted, or their party leader's.
     pub fn my_listing(&self, player: i32) -> io::Result<Vec<Vec<u8>>> {
-        let poster = self
-            .group(player)
-            .map_or(player, |id| self.groups[&id][0].id);
-        let listing = self
-            .board
-            .listings
-            .get(&player)
-            .or_else(|| self.board.listings.get(&poster));
+        let listing = self.poster(player);
+        let listing = listing.and_then(|poster| self.board.listings.get(&poster));
         Ok(vec![
             S_MY_PARTY_MATCH_INFO {
                 Message: listing.map(|l| l.message.clone()).unwrap_or_default(),
@@ -259,30 +365,40 @@ impl Directory {
         ])
     }
 
-    /// `C_APPLY_PARTY`: `applicant` asks to join the party behind `poster`'s listing. Its
-    /// leader sees `S_OTHER_USER_APPLY_PARTY` and answers with an invitation or a denial.
+    /// `C_APPLY_PARTY`: `applicant` asks to join the listed party of `member`. Its leader sees
+    /// `S_OTHER_USER_APPLY_PARTY` and answers with an invitation or a denial.
     pub fn apply_to_listing(
         &mut self,
         online: &Online,
         applicant: i32,
-        poster: i32,
+        member: i32,
+        now: Instant,
     ) -> io::Result<Vec<Vec<u8>>> {
-        let Some(raid) = self.board.listings.get(&poster).map(|listing| listing.raid) else {
+        let listing = self.poster(member);
+        let listing = listing.and_then(|poster| self.board.listings.get(&poster));
+        let Some(raid) = listing.map(|listing| listing.raid) else {
             return system_message("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_DELETE_LIST", &[]);
         };
-        if applicant == poster {
+        if applicant == member {
             return Ok(Vec::new());
         }
         if self.group(applicant).is_some() {
             return system_message("SMT_PARTY_MATCHING_ALREADY_PARTY", &[]);
         }
-        if self.members(poster).len() >= LIMIT {
+        if self.members(member).len() >= LIMIT {
             return system_message("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_STOP", &[]);
         }
-        let leader = self
-            .members(poster)
-            .first()
-            .map_or(poster, |member| member.id);
+        let leader = self.leader_of(member);
+        let asked = &mut self.board.asked;
+        asked.retain(|_, last| now.saturating_duration_since(*last) < APPLY_PAUSE);
+        if asked.contains_key(&(applicant, leader)) {
+            let name = online
+                .players
+                .get(&leader)
+                .map(|leader| leader.name.as_str());
+            let name = [("UserName", name.unwrap_or_default())];
+            return system_message("SMT_PARTY_WAITING_UI_MESSAGE", &name);
+        }
         let (Some(leader), Some(player)) =
             (online.players.get(&leader), online.players.get(&applicant))
         else {
@@ -302,6 +418,7 @@ impl Directory {
         if !send(leader, request) {
             return system_message("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_OFFLINE", &[]);
         }
+        self.board.asked.insert((applicant, leader.id), now);
         self.board.applications.insert(applicant, leader.id);
         system_message("SMT_PARTYBOARD_APPLY", &[("UserName", &leader.name)])
     }

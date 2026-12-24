@@ -226,6 +226,22 @@ Read statically from the GF `115.02` client's writers and handlers; no desktop r
 
 The client asks the player and sends an ordinary `C_USE_ITEM`: `ItemId` and `DbId` name the etching, `Target` the instance of the gear. `S_ENCHANT_SCROLL_RESULT` answers with a flag, the instance and the kind of the gear; the client reads only successes, so refusals come as system messages. `S_ITEMLIST` marks such gear with `HasEtching`. `S_SHOW_ITEM_TOOLTIP` has eight places for passivities and as many for the seconds left. The client reads the seconds only for a passivity with a `passivityChangeTime`: at 0 or less it shows the one of `passivityChangeId` instead. It never prints them, and for all others the value does not matter. The client treats the first four and the last four as two groups, of which the server fills the first. The `IMPRINT` packets do not belong here: their texts speak of gear resonance.
 
+## Tooltips of kinds
+
+`C_REQUEST_NONDB_ITEM_INFO` names an item and the contract of an open shop, 0 without one; the number between them was 0 in every place that sends it. `S_REPLY_NONDB_ITEM_INFO` has three lists that compare the item with worn gear, then the kind, masterwork, the enchant level, the grade of an unidentified item, the gear a crystal is bound to and the seconds left (only read for items with a time). The fields were named by the places of the same model that `S_SHOW_ITEM_TOOLTIP` fills. Four fields keep `Unk` names; the client does not use the first two.
+
+## How much one packet may hold
+
+Texts, bytes and lists stand behind the fields that name their places, so a packet could name one text in thousands of rows. All that is read of a packet may be at most four times its size; more counts as malformed. The client was seen to write every text once.
+
+## The menu over a name
+
+`C_ASK_INTERACTIVE_BY_DBID` carries where the menu opens (1 chat, 2 party window), the number of the character and its server; `C_ASK_INTERACTIVE` names the player instead. Both are answered by `S_ANSWER_INTERACTIVE`, and the client opens no menu before. It shows the invitation into a party when `HasParty` is false and the one into a guild when `HasGuild` is false; everything else follows from its own lists.
+
+## Settings kept on the server
+
+`C_REQUEST_CLIENT_UI_SETTING` and `C_REQUEST_CLIENT_CHAT_OPTION_SETTING` carry the account of `S_LOGIN_ACCOUNT_INFO`. A save holds every window that is not at its usual place, so it replaces the last one. The entries of the save and of the answer differ for windows (a byte against 32 bits) and agree for the chat. The names of `Padding` and of the three colour bytes are Inferred. The settings for buffs are one block of data in three parts that only the client reads; `S_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION` has no reader in the client and is not sent.
+
 ## Merchant basket
 
 GF 115.02 sends an eight-byte prefix and a linked list descriptor before the player and contract in `C_STORE_SELL_ADD_BASKET`. Each selection names a template, amount, pocket and slot. The 40-byte `C_STORE_SELL_DEL_BASKET` also names a pocket and slot. The server validates the batch against one inventory snapshot and rejects over-allocation across repeated slots. A partial removal reduces both the quoted amount and the quantity passed to settlement. The fixed section of `S_STORE_BASKET` is 48 bytes including the header. Buy rows start with template and quantity right after the links; sale rows also carry the inventory position. Pocket 0 is the bag and 1 the extra pocket.
@@ -600,7 +616,16 @@ Each packet uses the standard 4-byte framing header (`uint16 length`, `uint16 op
 | `C_SERVANT_ABILITY` | 16 bytes, no send counter: the actor of the companion that is out at byte 4, the ability at byte 12. `S_SERVANT_ABILITY` answers with all abilities and whether they are on; it names the actor, too, and the client drops it for any other. |
 | `C_USE_SERVANT_FEED_ITEM` | 32 bytes with send counter: the companion's own ID at byte 12, the item as a 64-bit number at byte 20, how many at byte 28. A right click on food in the bag asks `C_REQUEST_ACTIVE_SERVANT_ENERGY` (4 bytes) first and takes the energy and the most from `S_RESPONSE_ACTIVE_SERVANT_ENERGY`. |
 | `S_CHANGE_SERVANT_ENERGY` | 28 bytes. The client reads the companion's own ID at byte 12 and the energy at byte 24; the meaning of byte 20 is unknown. |
+| `C_CHANGE_SERVANT_NAME` | At least 22 bytes with send counter: the place of the name at byte 12, the companion's own ID at byte 14. |
+| `C_DELETE_SERVANT` | 20 bytes with send counter: the companion's own ID at byte 12, sent after the player has confirmed. `S_DELETE_SERVANT` repeats the ID; the client ignores it when the flag at byte 12 is 0. |
+| `C_CONFIRM_SERVANT_AUTO_FEED_INFO` and `C_CONFIRM_SERVANT_AUTO_POTION_INFO` | 28 bytes with send counter: two items, each followed by its percentage, from byte 12 on. The answers to `C_REQUEST_SERVANT_AUTO_FEED_INFO` and `C_REQUEST_SERVANT_AUTO_POTION_INFO` carry the same four numbers from byte 4 on. The confirmation has no content; the client closes the window at it. |
 | `C_REQUEST_DESPAWN_SERVANT` and `C_SHOW_PETMANAGER` | `C_REQUEST_DESPAWN_SERVANT` is 12 bytes, only the send counter and checksum; `C_SHOW_PETMANAGER` queries pet-manager state without payload fields. |
+
+What the names of the companion requests rest on:
+
+- **Confirmed**, by the button or dialog of the client that sends them: `C_REQUEST_SPAWN_SERVANT`, `C_REQUEST_DESPAWN_SERVANT`, `C_DELETE_SERVANT`, `C_CHANGE_SERVANT_NAME` (50342), `C_DELETE_SERVANT_ABILITY` (48768, the dialog that removes a skill), `C_CHANGE_SERVANT_CONDITIONAL_SKILL` (51638, the dialog that changes a gifted skill), `C_SERVANT_ABILITY`, `C_REQUEST_SERVANT_AUTO_FEED_INFO`, `C_REQUEST_SERVANT_AUTO_POTION_INFO`, `C_UNEQUIP_SERVANT_ITEM`, `C_REQUEST_CHANGE_LOOKS_SERVANT` and `C_CHANGE_LOOKS_SERVANT`. The three with a number had each other's names before.
+- **Inferred**, from what the client checks or sends with them: `C_CONFIRM_SERVANT_AUTO_FEED_INFO` and `C_CONFIRM_SERVANT_AUTO_POTION_INFO` (one button sends both), `C_EQUIP_SERVANT_ITEM`, `C_USE_SERVANT_FEED_ITEM` and `C_REQUEST_ACTIVE_SERVANT_ENERGY`.
+- **Unknown**, only named by the opcode table: `C_REQUEST_SERVANT_INFO_LIST` and `C_START_SERVANT_ACTIVE_SKILL`, level up, evolution, combining and the six requests of adventures.
 
 The client reads `S_REQUEST_SERVANT_INFO_LIST`, `S_REQUEST_SPAWN_SERVANT`, `S_REQUEST_DESPAWN_SERVANT` and `S_REGISTER_SERVANT_RESULT` at the offsets of `schemas/companions.prot`. In the spawn packet it ignores the gift list, and the server fills bytes 52 and 56 with the NPC template and hunting zone (1023 for every companion). A despawn with reason 1 removes the actor at once. The last field of `S_REGISTER_SERVANT_RESULT` is 1 after a fusion and 2 after an evolution; the client ignores other values, and items send 0. Companions walk with `S_NPC_LOCATION`. Using a companion item answers with `S_REGISTER_SERVANT_RESULT`, the inventory and the list with mode 0; a full storage answers `SMT_CANNOT_GET_SERVANT_FULL_STORAGE` and keeps the item.
 

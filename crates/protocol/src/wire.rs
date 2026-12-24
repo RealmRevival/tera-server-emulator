@@ -4,7 +4,33 @@ use std::io;
 
 pub trait Record: Sized {
     fn write(&self, out: &mut Vec<u8>) -> io::Result<()>;
-    fn read(bytes: &[u8], pos: &mut usize) -> io::Result<Self>;
+    fn read(bytes: &[u8], pos: &mut Cursor) -> io::Result<Self>;
+}
+
+/// A packet may name the same text, bytes or rows in many places. All that is read may be at most
+/// this many times the packet, so that a small packet cannot fill the memory. The client writes
+/// everything once.
+const MOST_READ: usize = 4;
+
+/// Where a packet is read, and how much of it may still be read.
+pub struct Cursor {
+    at: usize,
+    left: usize,
+}
+
+impl Cursor {
+    /// Reads `bytes` from the place `at` on.
+    pub fn at(bytes: &[u8], at: usize) -> Self {
+        Self {
+            at,
+            left: bytes.len().saturating_mul(MOST_READ),
+        }
+    }
+
+    fn spend(&mut self, bytes: usize) -> io::Result<()> {
+        self.left = self.left.checked_sub(bytes).ok_or_else(invalid)?;
+        Ok(())
+    }
 }
 
 pub trait Packet: Record {
@@ -31,7 +57,7 @@ pub trait Packet: Record {
         {
             return Err(invalid());
         }
-        Self::read(bytes, &mut 4)
+        Self::read(bytes, &mut Cursor::at(bytes, 4))
     }
 }
 
@@ -41,10 +67,11 @@ pub(crate) fn patch(out: &mut [u8], pos: usize) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn take<'a>(bytes: &'a [u8], pos: &mut usize, len: usize) -> io::Result<&'a [u8]> {
-    let end = pos.checked_add(len).ok_or_else(invalid)?;
-    let value = bytes.get(*pos..end).ok_or_else(invalid)?;
-    *pos = end;
+pub(crate) fn take<'a>(bytes: &'a [u8], pos: &mut Cursor, len: usize) -> io::Result<&'a [u8]> {
+    let end = pos.at.checked_add(len).ok_or_else(invalid)?;
+    let value = bytes.get(pos.at..end).ok_or_else(invalid)?;
+    pos.spend(len)?;
+    pos.at = end;
     Ok(value)
 }
 
@@ -57,7 +84,7 @@ macro_rules! numbers {
                     Ok(())
                 }
 
-                fn read(bytes: &[u8], pos: &mut usize) -> io::Result<Self> {
+                fn read(bytes: &[u8], pos: &mut Cursor) -> io::Result<Self> {
                     let value = take(bytes, pos, size_of::<Self>())?;
                     Ok(Self::from_le_bytes(value.try_into().unwrap()))
                 }
@@ -73,12 +100,13 @@ impl Record for bool {
         u8::from(*self).write(out)
     }
 
-    fn read(bytes: &[u8], pos: &mut usize) -> io::Result<Self> {
+    fn read(bytes: &[u8], pos: &mut Cursor) -> io::Result<Self> {
         Ok(u8::read(bytes, pos)? != 0)
     }
 }
 
-pub(crate) fn text(bytes: &[u8], offset: u16) -> io::Result<String> {
+pub(crate) fn text(bytes: &[u8], pos: &mut Cursor) -> io::Result<String> {
+    let offset = u16::read(bytes, pos)?;
     if offset == 0 {
         return Ok(String::new());
     }
@@ -104,6 +132,8 @@ pub(crate) fn text(bytes: &[u8], offset: u16) -> io::Result<String> {
     if !terminated {
         return Err(invalid());
     }
+    // UTF-8 is never shorter than half of UTF-16.
+    pos.spend(result.len())?;
     Ok(result)
 }
 
@@ -133,10 +163,13 @@ pub(crate) fn write_text(out: &mut Vec<u8>, offset: usize, value: &str) -> io::R
     Ok(())
 }
 
-pub(crate) fn read_blob(bytes: &[u8], pos: &mut usize) -> io::Result<Vec<u8>> {
-    let mut offset = usize::from(u16::read(bytes, pos)?);
+pub(crate) fn read_blob(bytes: &[u8], pos: &mut Cursor) -> io::Result<Vec<u8>> {
+    let offset = usize::from(u16::read(bytes, pos)?);
     let count = usize::from(u16::read(bytes, pos)?);
-    Ok(take(bytes, &mut offset, count)?.to_vec())
+    let after = std::mem::replace(&mut pos.at, offset);
+    let value = take(bytes, pos, count)?.to_vec();
+    pos.at = after;
+    Ok(value)
 }
 
 pub(crate) fn write_blob(
@@ -168,35 +201,39 @@ pub(crate) fn write_list<T: Record>(
     Ok(())
 }
 
-pub(crate) fn read_list<T: Record>(bytes: &[u8], pos: &mut usize) -> io::Result<Vec<T>> {
-    let count = u16::read(bytes, pos)?;
+pub(crate) fn read_list<T: Record>(bytes: &[u8], pos: &mut Cursor) -> io::Result<Vec<T>> {
+    let count = usize::from(u16::read(bytes, pos)?);
     let mut next = usize::from(u16::read(bytes, pos)?);
-    if usize::from(count) > bytes.len() / 4 {
+    // Each row has at least its two places.
+    if count > bytes.len() / 4 || count > pos.left / 4 {
         return Err(invalid());
     }
-    let mut rows = Vec::with_capacity(usize::from(count));
+    let after = pos.at;
+    let mut rows = Vec::with_capacity(count);
     for _ in 0..count {
         let start = next;
-        if start < 4 || usize::from(u16::read(bytes, &mut next)?) != start {
+        pos.at = start;
+        if start < 4 || usize::from(u16::read(bytes, pos)?) != start {
             return Err(invalid());
         }
-        let link = usize::from(u16::read(bytes, &mut next)?);
+        let link = usize::from(u16::read(bytes, pos)?);
         if link != 0 && link <= start {
             return Err(invalid());
         }
-        rows.push(T::read(bytes, &mut next)?);
+        rows.push(T::read(bytes, pos)?);
         next = link;
     }
     if next != 0 {
         return Err(invalid());
     }
+    pos.at = after;
     Ok(rows)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::packets::C_WHISPER;
+    use crate::packets::{C_SAVE_CLIENT_UI_SETTING, C_WHISPER};
 
     #[test]
     fn reusable_encoding_preserves_unicode_and_truncates_previous_frame() {
@@ -214,8 +251,46 @@ mod tests {
 
     #[test]
     fn malformed_utf16_is_rejected() {
-        assert!(text(&[0, 0, 0x00, 0xd8, 0, 0], 2).is_err());
-        assert!(text(&[0, 0, 65, 0], 2).is_err());
-        assert!(text(&[0, 0, 65], 2).is_err());
+        let read = |bytes: &[u8]| {
+            let mut pos = Cursor {
+                at: 0,
+                left: usize::MAX,
+            };
+            text(bytes, &mut pos)
+        };
+        assert_eq!(read(&[2, 0, 65, 0, 0, 0]).unwrap(), "A");
+        assert!(read(&[2, 0, 0x00, 0xd8, 0, 0]).is_err());
+        assert!(read(&[2, 0, 65, 0]).is_err());
+        assert!(read(&[2, 0, 65]).is_err());
+    }
+
+    /// A list whose rows all name the same text.
+    #[test]
+    fn a_packet_cannot_name_one_text_without_end() {
+        let packet = |rows: usize, letters: usize| {
+            let size = 16 + rows * 15 + letters * 2 + 2;
+            let mut bytes = vec![0; size];
+            let mut put = |at: usize, value: usize| {
+                bytes[at..at + 2].copy_from_slice(&(value as u16).to_le_bytes());
+            };
+            put(0, size);
+            put(2, C_SAVE_CLIENT_UI_SETTING::OPCODE.into());
+            put(4, rows);
+            put(6, 16);
+            for row in 0..rows {
+                let start = 16 + row * 15;
+                put(start, start);
+                put(start + 2, if row + 1 < rows { start + 15 } else { 0 });
+                put(start + 4, 16 + rows * 15);
+            }
+            for letter in 0..letters {
+                put(16 + rows * 15 + letter * 2, usize::from(b'a'));
+            }
+            bytes
+        };
+        let few = C_SAVE_CLIENT_UI_SETTING::decode(&packet(3, 10)).unwrap();
+        assert!(few.Windows.iter().all(|window| window.Name == "aaaaaaaaaa"));
+        assert!(C_SAVE_CLIENT_UI_SETTING::decode(&packet(2_194, 16_300)).is_err());
+        assert!(C_SAVE_CLIENT_UI_SETTING::decode(&packet(100, 16_300)).is_err());
     }
 }

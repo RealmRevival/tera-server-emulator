@@ -4,6 +4,7 @@ pub(crate) mod binding;
 pub(crate) mod boxes;
 pub(crate) mod broker;
 pub(crate) mod channels;
+pub(crate) mod client_options;
 pub(crate) mod coins;
 mod combining;
 pub(crate) mod companions;
@@ -34,6 +35,7 @@ pub(crate) mod lobby;
 pub(crate) mod mail;
 pub(crate) mod matching;
 pub(crate) mod merchant;
+pub(crate) mod name_cards;
 pub(crate) mod options;
 pub(crate) mod paperdoll;
 pub(crate) mod party;
@@ -46,9 +48,11 @@ pub(crate) mod resurrection;
 pub(crate) mod services;
 pub(crate) mod social;
 pub(crate) mod teleports;
+pub(crate) mod text;
 pub(crate) mod trade;
 pub(crate) mod training;
 pub(crate) mod travel;
+pub(crate) mod unavailable;
 pub(crate) mod vanguard;
 pub(crate) mod work_objects;
 
@@ -57,7 +61,7 @@ use std::io;
 use tera_protocol::{
     invalid, opcode,
     packets::*,
-    wire::{Packet, Record},
+    wire::{Cursor, Packet, Record},
 };
 
 struct RawPacket<const OPCODE: u16>;
@@ -67,7 +71,7 @@ impl<const OPCODE: u16> Record for RawPacket<OPCODE> {
         Ok(())
     }
 
-    fn read(_: &[u8], _: &mut usize) -> io::Result<Self> {
+    fn read(_: &[u8], _: &mut Cursor) -> io::Result<Self> {
         Err(invalid())
     }
 }
@@ -140,11 +144,13 @@ pub enum Handler {
     Travel,
     AccountSettings,
     UserSettings,
+    ClientOptions,
     SectionVisit,
     Social,
     Chat,
     Channels,
     Interactions,
+    NameCards,
     Trade,
     Companions,
     /// The state of skill polishing; what changes it belongs to [`Self::Enchanting`].
@@ -187,11 +193,13 @@ impl Handler {
             Self::Travel => "session.route.travel",
             Self::AccountSettings => "session.route.account_settings",
             Self::UserSettings => "session.route.user_settings",
+            Self::ClientOptions => "session.route.client_options",
             Self::SectionVisit => "session.route.section_visit",
             Self::Social => "session.route.social",
             Self::Chat => "session.route.chat",
             Self::Channels => "session.route.channels",
             Self::Interactions => "session.route.interactions",
+            Self::NameCards => "session.route.name_cards",
             Self::Trade => "session.route.trade",
             Self::Polishing => "session.route.polishing",
             Self::EpInfo => "session.route.ep_info",
@@ -371,6 +379,7 @@ impl Registry {
             C_TRADE_BROKER_REGISTERED_ITEM_LIST => C_TRADE_BROKER_REGISTERED_ITEM_LIST => Broker,
             C_SHOW_ITEMLIST => C_SHOW_ITEMLIST => Inventory,
             C_SHOW_ITEM_TOOLTIP_EX => C_SHOW_ITEM_TOOLTIP_EX => Inventory,
+            C_REQUEST_NONDB_ITEM_INFO => C_REQUEST_NONDB_ITEM_INFO => Inventory,
             C_REQUEST_USER_ITEMLEVEL_INFO => C_REQUEST_USER_ITEMLEVEL_INFO => Inventory,
             C_USE_ITEM => C_USE_ITEM => Inventory,
             C_UNEQUIP_ITEM => C_UNEQUIP_ITEM => Inventory,
@@ -397,6 +406,7 @@ impl Registry {
             C_CREST_APPLY_LIST => C_CREST_APPLY_LIST => Services,
             C_CREST_DISAPPLY_ALL => C_CREST_DISAPPLY_ALL => Services,
             C_LIST_PARCEL => C_LIST_PARCEL => Mail,
+            C_FINDNAME => C_FINDNAME => Mail,
             C_SHOW_PARCEL_MESSAGE => C_SHOW_PARCEL_MESSAGE => Mail,
             C_RECV_PARCEL => C_RECV_PARCEL => Mail,
             C_DELETE_PARCEL => C_DELETE_PARCEL => Mail,
@@ -409,6 +419,8 @@ impl Registry {
             C_RIDE_PEGASUS => C_RIDE_PEGASUS => Travel,
             C_MAIN_MENU_COMMAND_EXEC => C_MAIN_MENU_COMMAND_EXEC => Travel,
             C_ADD_TELEPORT_TO_POS_LIST => C_ADD_TELEPORT_TO_POS_LIST => Services,
+            C_RENAME_TELEPORT_TO_POS_LIST => C_RENAME_TELEPORT_TO_POS_LIST => Services,
+            C_PLAY_TIME => C_PLAY_TIME => Services,
             C_DELETE_TELEPORT_TO_POS_LIST => C_DELETE_TELEPORT_TO_POS_LIST => Services,
             C_TELEPORT_TO_POS => C_TELEPORT_TO_POS => Services,
             C_REPLY_TELEPORT => C_REPLY_TELEPORT => Services,
@@ -429,6 +441,7 @@ impl Registry {
             C_SELECT_EVENT_MATCHING => C_SELECT_EVENT_MATCHING => Vanguard,
             C_CHECK_EVENT_MATCHING_LIST_CHECKBOX => C_CHECK_EVENT_MATCHING_LIST_CHECKBOX => Vanguard,
             C_REQUEST_EVENT_MATCHING_TELEPORT => C_REQUEST_EVENT_MATCHING_TELEPORT => Vanguard,
+            C_EVENT_MATCHING_DUNGEON_DETAIL_INFO => C_EVENT_MATCHING_DUNGEON_DETAIL_INFO => Vanguard,
             C_NPCGUILD_LIST => C_NPCGUILD_LIST => Vanguard,
             C_REQUEST_REPUTATION_STORE_TELEPORT => C_REQUEST_REPUTATION_STORE_TELEPORT => Vanguard,
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,
@@ -437,6 +450,12 @@ impl Registry {
             C_CLASS_ENHANCE_SKILL_LIST => ClassEnhanceListPacket => Services, // coverage: empty
             C_SAVE_CLIENT_ACCOUNT_SETTING => C_SAVE_CLIENT_ACCOUNT_SETTING => AccountSettings,
             C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,
+            C_REQUEST_CLIENT_UI_SETTING => C_REQUEST_CLIENT_UI_SETTING => ClientOptions,
+            C_SAVE_CLIENT_UI_SETTING => C_SAVE_CLIENT_UI_SETTING => ClientOptions,
+            C_REQUEST_CLIENT_CHAT_OPTION_SETTING => C_REQUEST_CLIENT_CHAT_OPTION_SETTING => ClientOptions,
+            C_SAVE_CLIENT_CHAT_OPTION_SETTING => C_SAVE_CLIENT_CHAT_OPTION_SETTING => ClientOptions,
+            C_REQUEST_CUSTOM_ABNORMALITY_INDICATOR_OPTION => C_REQUEST_CUSTOM_ABNORMALITY_INDICATOR_OPTION => ClientOptions,
+            C_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION => C_SAVE_CUSTOM_ABNORMALITY_INDICATOR_OPTION => ClientOptions,
             C_VISIT_NEW_SECTION => C_VISIT_NEW_SECTION => SectionVisit,
             C_ADD_FRIEND => C_ADD_FRIEND => Social,
             C_ACCEPT_FRIEND => C_ACCEPT_FRIEND => Social,
@@ -447,12 +466,15 @@ impl Registry {
             C_EDIT_FRIEND_GROUP => C_EDIT_FRIEND_GROUP => Social,
             C_DELETE_FRIEND_GROUP => C_DELETE_FRIEND_GROUP => Social,
             C_UPDATE_MY_DESCRIPTION => C_UPDATE_MY_DESCRIPTION => Social,
+            C_CHANGE_MY_PROFILE => C_CHANGE_MY_PROFILE => Social,
+            C_EDIT_BLOCKED_USER_MEMO => C_EDIT_BLOCKED_USER_MEMO => Social,
             C_BLOCK_USER => C_BLOCK_USER => Social,
             C_REMOVE_BLOCKED_USER => C_REMOVE_BLOCKED_USER => Social,
             C_WHISPER => C_WHISPER => Social,
             C_CHAT => C_CHAT => Chat,
             C_LIST_CHANNEL => C_LIST_CHANNEL => Channels,
-            C_ASK_INTERACTIVE => C_ASK_INTERACTIVE => Interactions,
+            C_ASK_INTERACTIVE => C_ASK_INTERACTIVE => NameCards,
+            C_ASK_INTERACTIVE_BY_DBID => C_ASK_INTERACTIVE_BY_DBID => NameCards,
             C_USER_AIM => C_USER_AIM => Interactions,
             C_SELECT_CHANNEL => C_SELECT_CHANNEL => Channels,
             C_CANCEL_SELECT_CHANNEL => C_CANCEL_SELECT_CHANNEL => Channels,
@@ -474,6 +496,12 @@ impl Registry {
             C_SERVANT_ABILITY => C_SERVANT_ABILITY => Companions,
             C_REQUEST_ACTIVE_SERVANT_ENERGY => C_REQUEST_ACTIVE_SERVANT_ENERGY => Companions,
             C_USE_SERVANT_FEED_ITEM => C_USE_SERVANT_FEED_ITEM => Companions,
+            C_CHANGE_SERVANT_NAME => C_CHANGE_SERVANT_NAME => Companions,
+            C_REQUEST_SERVANT_AUTO_FEED_INFO => C_REQUEST_SERVANT_AUTO_FEED_INFO => Companions,
+            C_CONFIRM_SERVANT_AUTO_FEED_INFO => C_CONFIRM_SERVANT_AUTO_FEED_INFO => Companions,
+            C_REQUEST_SERVANT_AUTO_POTION_INFO => C_REQUEST_SERVANT_AUTO_POTION_INFO => Companions,
+            C_CONFIRM_SERVANT_AUTO_POTION_INFO => C_CONFIRM_SERVANT_AUTO_POTION_INFO => Companions,
+            C_DELETE_SERVANT => C_DELETE_SERVANT => Companions,
             C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => C_VIEW_INTER_PARTY_MATCH_DUNGEON_LIST => Matching,
             C_DUNGEON_UI_OPENED => C_DUNGEON_UI_OPENED => Ignore,
             C_MATCH_ADD => C_MATCH_ADD => Matching,
@@ -497,6 +525,8 @@ impl Registry {
             C_REGISTER_PARTY_INFO => C_REGISTER_PARTY_INFO => Party,
             C_UNREGISTER_PARTY_INFO => C_UNREGISTER_PARTY_INFO => Party,
             C_REQUEST_MY_PARTY_MATCH_INFO => C_REQUEST_MY_PARTY_MATCH_INFO => Party,
+            C_REQUEST_PARTY_MATCH_LINK => C_REQUEST_PARTY_MATCH_LINK => Party,
+            C_SHARE_USER_PING => C_SHARE_USER_PING => Party,
             C_REQUEST_PARTY_MATCH_INFO => C_REQUEST_PARTY_MATCH_INFO => Party,
             C_REQUEST_PARTY_MATCH_INFO_PAGE => C_REQUEST_PARTY_MATCH_INFO_PAGE => Party,
             C_PARTY_MATCH_WINDOW_CLOSED => C_PARTY_MATCH_WINDOW_CLOSED => Party,

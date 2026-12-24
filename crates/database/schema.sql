@@ -103,6 +103,17 @@ CREATE TABLE IF NOT EXISTS owned_companions (
     active INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_companions_char ON owned_companions(character_id);
+-- What the companions of a character use by themselves, for a kind (0 food, 1 potions): two items
+-- and the percentage below which each is used.
+CREATE TABLE IF NOT EXISTS character_companion_care (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    kind INTEGER NOT NULL,
+    first_item INTEGER NOT NULL,
+    first_percent INTEGER NOT NULL,
+    second_item INTEGER NOT NULL,
+    second_percent INTEGER NOT NULL,
+    PRIMARY KEY (character_id, kind)
+);
 -- Abilities of companions that their owner has turned on.
 CREATE TABLE IF NOT EXISTS companion_switches (
     companion_id INTEGER NOT NULL REFERENCES owned_companions(id) ON DELETE CASCADE,
@@ -257,6 +268,20 @@ CREATE TABLE IF NOT EXISTS account_client_settings (
     account_name TEXT PRIMARY KEY,
     settings_blob BLOB NOT NULL
 );
+-- Settings that the client keeps on the server one by one: 1 windows, 2 chat, 10 to 12 how buffs
+-- are shown. Each is stored as the answer to the client, which may be of an older layout.
+CREATE TABLE IF NOT EXISTS account_client_options (
+    account_name TEXT NOT NULL,
+    kind INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (account_name, kind)
+);
+CREATE TABLE IF NOT EXISTS character_client_options (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    kind INTEGER NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (character_id, kind)
+);
 CREATE TABLE IF NOT EXISTS character_active_crests (
     character_id INTEGER NOT NULL,
     crest_id INTEGER NOT NULL,
@@ -383,6 +408,16 @@ CREATE TABLE IF NOT EXISTS character_descriptions (
     character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     text TEXT NOT NULL
 );
+-- What friends read about a character in the friends window.
+CREATE TABLE IF NOT EXISTS character_introductions (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    text TEXT NOT NULL
+);
+-- Seconds in the world, counted at each logout.
+CREATE TABLE IF NOT EXISTS character_play_time (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    seconds INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS character_blocked_users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     character_id INTEGER NOT NULL,
@@ -390,6 +425,10 @@ CREATE TABLE IF NOT EXISTS character_blocked_users (
     UNIQUE(character_id, blocked_name)
 );
 CREATE INDEX IF NOT EXISTS idx_blocked_char ON character_blocked_users(character_id);
+CREATE TABLE IF NOT EXISTS character_blocked_user_memos (
+    block_id INTEGER PRIMARY KEY REFERENCES character_blocked_users(id) ON DELETE CASCADE,
+    memo TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS character_quests (
     character_id INTEGER NOT NULL,

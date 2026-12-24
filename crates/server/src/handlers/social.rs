@@ -6,6 +6,7 @@ use tera_database::{AskFriend, EndedFriend, FriendKind, FriendLimits, Peer, Stor
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
+    handlers::text::{fitted, shortened},
     online::{Players, find_player},
     party::Parties,
     persistence::{Database, with_database},
@@ -13,10 +14,15 @@ use crate::{
 };
 
 /// Friend groups a character may have, and the longest group name and description kept
-/// (emulator limits).
+/// (emulator limits), in UTF-16 units.
 const FRIEND_GROUPS: u32 = 20;
 const GROUP_NAME: usize = 32;
 const DESCRIPTION: usize = 256;
+/// The longest introduction and note about a blocked player, and how many players somebody can
+/// block (emulator limits). Lists with as many entries as there can be fit into a packet.
+const INTRODUCTION: usize = 200;
+const BLOCK_NOTE: usize = 200;
+const BLOCKS: usize = 100;
 /// Entries of a friend list, requests included, and requests to the same player per day (GF
 /// `SMT_FRIEND_OVER_TRIED`).
 const FRIENDS: FriendLimits = FriendLimits {
@@ -25,10 +31,6 @@ const FRIENDS: FriendLimits = FriendLimits {
 };
 /// Longest message of a friend request and note about a friend, in UTF-16 units.
 const FRIEND_MEMO: usize = 20;
-
-fn shortened(text: &str, most: usize) -> String {
-    text.trim().chars().take(most).collect()
-}
 
 fn is_memo(text: &str) -> bool {
     text.encode_utf16().count() <= FRIEND_MEMO
@@ -50,6 +52,12 @@ fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>
         .map_err(io::Error::other)?
         .into_iter()
         .collect();
+    let own = db.introduction(owner).map_err(io::Error::other)?;
+    let own = shortened(&own, INTRODUCTION);
+    let cut_notes = |friend: &mut FriendEntry| {
+        friend.MyNote = shortened(&friend.MyNote, FRIEND_MEMO);
+        friend.TheirNote = shortened(&friend.TheirNote, FRIEND_MEMO);
+    };
     let (mut friends, mut states) = (Vec::new(), Vec::new());
     for row in rows {
         let mut entry = FriendEntry {
@@ -65,6 +73,9 @@ fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>
             Id: row.id,
             ..Default::default()
         };
+        if row.shown {
+            entry.TheirNote = row.introduction;
+        }
         if row.shown
             && let Some(player) = find_player(players, &entry.Name)
         {
@@ -87,11 +98,13 @@ fn friend_list(db: &Store, players: &Players, owner: i32) -> io::Result<[Vec<u8>
                 .collect(),
         }
         .encode()?,
-        S_FRIEND_LIST {
-            Friends: friends,
-            PersonalNote: db.description(owner).map_err(io::Error::other)?,
-        }
-        .encode()?,
+        fitted(friends, cut_notes, |friends| {
+            S_FRIEND_LIST {
+                Friends: friends,
+                PersonalNote: own.clone(),
+            }
+            .encode()
+        })?,
         S_UPDATE_FRIEND_INFO { Friends: states }.encode()?,
     ])
 }
@@ -107,6 +120,20 @@ fn tell_friend(
         frames.extend(friend_list(db, players, peer.character)?);
         for frame in frames {
             let _ = online.mailbox.try_send(frame);
+        }
+    }
+    Ok(())
+}
+
+/// Tells the friends who are online what `owner` writes about themselves now.
+fn tell_introduction(db: &Store, players: &Players, owner: i32, text: &str) -> io::Result<()> {
+    for (friend, id) in db.shown_to(owner).map_err(io::Error::other)? {
+        if let Some(online) = find_player(players, &friend) {
+            let news = S_CHANGE_FRIEND_PROFILE {
+                Text: text.into(),
+                Id: id,
+            };
+            let _ = online.mailbox.try_send(news.encode()?);
         }
     }
     Ok(())
@@ -191,6 +218,7 @@ fn block_list(db: &Store, players: &Players, owner: i32) -> io::Result<Vec<u8>> 
             let mut entry = BlockedUserEntry {
                 Id: row.id,
                 Name: row.name,
+                MyNote: row.memo,
                 ..Default::default()
             };
             if let Some(player) = player {
@@ -200,22 +228,27 @@ fn block_list(db: &Store, players: &Players, owner: i32) -> io::Result<Vec<u8>> 
             entry
         })
         .collect();
-    S_USER_BLOCK_LIST {
-        BlockList: block_list,
-    }
-    .encode()
+    let cut = |entry: &mut BlockedUserEntry| {
+        entry.Name = shortened(&entry.Name, FRIEND_MEMO);
+        entry.MyNote = shortened(&entry.MyNote, FRIEND_MEMO);
+    };
+    fitted(block_list, cut, |list| {
+        S_USER_BLOCK_LIST { BlockList: list }.encode()
+    })
 }
 
 pub async fn initial_block_list(db: Database, players: Players, owner: i32) -> io::Result<Vec<u8>> {
     with_database(db, move |db| block_list(db, &players, owner)).await
 }
 
+/// Without `tells_friends` those who are online see a new introduction only when they ask again.
 pub async fn dispatch(
     db: Database,
     players: Players,
     visit: &Visit,
     code: u16,
     packet: Vec<u8>,
+    tells_friends: bool,
 ) -> io::Result<Vec<Vec<u8>>> {
     let character = visit.character();
     if code == opcode::C_WHISPER {
@@ -300,10 +333,35 @@ pub async fn dispatch(
                 db.set_description(owner, &text).map_err(io::Error::other)?;
                 replies.push(S_MY_DESCRIPTION { Text: text }.encode()?);
             }
+            opcode::C_CHANGE_MY_PROFILE => {
+                let request = C_CHANGE_MY_PROFILE::decode(&packet)?;
+                let text = shortened(&request.Text, INTRODUCTION);
+                db.set_introduction(owner, &text)
+                    .map_err(io::Error::other)?;
+                if tells_friends {
+                    tell_introduction(db, &players, owner, &text)?;
+                }
+                replies.push(S_RESULT_CHANGE_MY_PROFILE { Text: text }.encode()?);
+            }
+            opcode::C_EDIT_BLOCKED_USER_MEMO => {
+                let request = C_EDIT_BLOCKED_USER_MEMO::decode(&packet)?;
+                let memo = shortened(&request.Memo, BLOCK_NOTE);
+                db.set_block_memo(owner, request.Id, &memo)
+                    .map_err(io::Error::other)?;
+            }
             opcode::C_BLOCK_USER => {
                 let request = C_BLOCK_USER::decode(&packet)?;
                 let name = request.Name.trim();
                 if !name.is_empty() && !name.eq_ignore_ascii_case(&owner_name) {
+                    let known = db.character_named(name).map_err(io::Error::other)?;
+                    if known.is_none() {
+                        return system_message("SMT_FRIEND_NOT_EXIST_USER", &[]);
+                    }
+                    let blocked = db.blocked_users(owner).map_err(io::Error::other)?;
+                    let again = |row: &tera_database::Contact| row.name.eq_ignore_ascii_case(name);
+                    if blocked.len() >= BLOCKS && !blocked.iter().any(again) {
+                        return system_chat("You cannot block more players.");
+                    }
                     if let Some(ended) = db.block_user(owner, name).map_err(io::Error::other)? {
                         replies.extend(friend_ended(db, &players, owner, &ended)?);
                     }
@@ -347,6 +405,11 @@ async fn whisper(
         }
     }
 
+    if !self_message {
+        let author = (character.Id, character.Name.as_str());
+        let mut online = players.lock();
+        online.keep_links(author, &request.Message, &[recipient.id]);
+    }
     let wire = S_WHISPER {
         Name: character.Name.clone(),
         Recipient: recipient.name,
@@ -416,37 +479,40 @@ pub fn chat(
         return Ok(Vec::new());
     }
     let owner = visit.character();
-    let wire = S_CHAT {
+    let author = (owner.Id, owner.Name.as_str());
+    let said = S_CHAT {
         AuthorName: owner.Name.clone(),
         Message: request.Message,
         Channel: request.Channel,
         GameId: visit.game_id(),
         ..Default::default()
-    }
-    .encode()?;
+    };
+    let wire = said.encode()?;
 
     match request.Channel {
         channel @ crate::channels::FIRST_CHAT..=crate::channels::LAST_CHAT => {
-            let registry = players.lock();
+            let mut registry = players.lock();
             let members = registry
                 .private_channels
                 .members_at(owner.Id, (channel - crate::channels::FIRST_CHAT) as usize);
-            for online in members
-                .iter()
-                .filter(|id| **id != owner.Id)
-                .filter_map(|id| registry.players.get(id))
-            {
-                let _ = online.mailbox.try_send(wire.clone());
-            }
+            let others = members.into_iter().filter(|&id| id != owner.Id);
+            let readers = Vec::from_iter(others);
+            registry.say(author, &said.Message, &readers, &wire);
         }
         1 | 32 => {
-            let parties = parties.lock();
-            let members = parties.members(owner.Id);
-            if members.is_empty() {
-                return system_message("SMT_CHAT_CANT_INPUT_PARTY", &[]);
-            }
-            for online in members.iter().filter(|member| member.id != owner.Id) {
-                let _ = online.mailbox.try_send(wire.clone());
+            let others = {
+                let parties = parties.lock();
+                let members = parties.members(owner.Id);
+                if members.is_empty() {
+                    return system_message("SMT_CHAT_CANT_INPUT_PARTY", &[]);
+                }
+                let others = members.iter().filter(|member| member.id != owner.Id);
+                Vec::from_iter(others.map(|member| (member.id, member.mailbox.clone())))
+            };
+            let readers = Vec::from_iter(others.iter().map(|&(id, _)| id));
+            players.lock().keep_links(author, &said.Message, &readers);
+            for (_, mailbox) in others {
+                let _ = mailbox.try_send(wire.clone());
             }
         }
         2 => {
@@ -454,21 +520,24 @@ pub fn chat(
             let Some(guild) = registry.guilds.tag(owner.Id).map(|tag| tag.guild) else {
                 return system_message("SMT_CHAT_CANT_INPUT_GUILD", &[]);
             };
-            registry
-                .guilds
-                .tell_guild(guild, std::slice::from_ref(&wire), Some(owner.Id));
+            let mut readers = registry.guilds.online_members(guild);
+            readers.retain(|&id| id != owner.Id);
+            registry.keep_links(author, &said.Message, &readers);
+            for reader in readers {
+                registry.guilds.tell(reader, std::slice::from_ref(&wire));
+            }
         }
         channel => {
-            let registry = players.lock();
+            let mut registry = players.lock();
             let Some(sender) = registry.players.get(&owner.Id) else {
                 return Ok(Vec::new());
             };
-            for online in registry.players.values().filter(|player| {
+            let hearers = registry.players.values().filter(|player| {
                 player.id != owner.Id
                     && (matches!(channel, 4 | 20 | 27) || registry.same_space(sender, player))
-            }) {
-                let _ = online.mailbox.try_send(wire.clone());
-            }
+            });
+            let readers = Vec::from_iter(hearers.map(|player| player.id));
+            registry.say(author, &said.Message, &readers, &wire);
         }
     }
     Ok(vec![wire])

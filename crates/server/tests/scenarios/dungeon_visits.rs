@@ -89,3 +89,41 @@ async fn the_teleporter_in_a_dungeon_leads_out() {
     drop(alice);
     server.await.unwrap();
 }
+
+/// The page of a request shows how often the player has cleared its dungeon.
+#[tokio::test]
+async fn the_page_of_a_request_counts_the_clears_of_its_dungeon() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO character_dungeon_clears(character_id, continent_id, clears)
+             VALUES (1, 9087, 12), (2, 9088, 3);",
+        )
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::default(), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    for (dungeon, clears) in [(9087, 12), (9088, 0)] {
+        alice
+            .send(C_EVENT_MATCHING_DUNGEON_DETAIL_INFO {
+                Request: 5,
+                Dungeon: dungeon,
+            })
+            .await;
+        let page = alice
+            .receive_next::<S_EVENT_MATCHING_DUNGEON_DETAIL_INFO>()
+            .await;
+        let expected = S_EVENT_MATCHING_DUNGEON_DETAIL_INFO {
+            Request: 5,
+            Dungeon: dungeon,
+            Clears: clears,
+            Resurrections: 0,
+            Skilled: clears > 0,
+        };
+        assert_eq!(page, expected);
+    }
+    drop(alice);
+    server.await.unwrap();
+}

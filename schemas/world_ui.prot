@@ -446,6 +446,11 @@ packet C_ADD_TELEPORT_TO_POS_LIST {
     string Name;
 }
 
+packet C_RENAME_TELEPORT_TO_POS_LIST {
+    string Name;
+    int32 Index;
+}
+
 packet C_DELETE_TELEPORT_TO_POS_LIST {
     int32 Index;
 }

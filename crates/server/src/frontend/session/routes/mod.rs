@@ -22,7 +22,7 @@ use system::*;
 use tera_protocol::{
     opcode,
     packets::*,
-    wire::{Packet, Record},
+    wire::{Cursor, Packet, Record},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -66,6 +66,7 @@ pub(super) async fn run(
         Handler::Travel => travel(session, ctx, code, packet).await,
         Handler::AccountSettings => account_settings(session, ctx, packet).await,
         Handler::UserSettings => user_settings(session, ctx, packet).await,
+        Handler::ClientOptions => client_options(session, ctx, code, packet).await,
         Handler::SectionVisit => section_visit(session, ctx, packet).await,
         Handler::Social => social(session, ctx, code, packet).await,
         Handler::Chat => chat(session, ctx, packet).await,
@@ -83,6 +84,17 @@ pub(super) async fn run(
             };
             let frames = crate::handlers::interactions::dispatch(ctx, active, code, packet)?;
             session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
+        Handler::NameCards => {
+            let Some(active) = entered(&mut session.visit) else {
+                return Ok(Handled);
+            };
+            if active.name_questions.allows(tokio::time::Instant::now()) {
+                let asker = (active.character().Id, &session.out.seen);
+                let card = crate::handlers::name_cards::dispatch(ctx, asker, code, packet).await?;
+                session.out.send_all(Vec::from_iter(card)).await?;
+            }
             Ok(Handled)
         }
         Handler::Trade => trade(session, ctx, code, packet).await,
@@ -237,7 +249,7 @@ enum Selected {
 /// Selects a character, once the session that plays it has saved it. Only the account that owns
 /// the character may push a session out.
 async fn take_character(ctx: &ServerContext, owner: String, packet: &[u8]) -> io::Result<Selected> {
-    let id = i32::read(packet, &mut 4)?;
+    let id = i32::read(packet, &mut Cursor::at(packet, 4))?;
     let account = owner.clone();
     let owned = persistence::with_database(ctx.db.clone(), move |store| {
         let characters = store.list(&account).map_err(io::Error::other)?;

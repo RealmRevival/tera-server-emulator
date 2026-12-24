@@ -13,7 +13,7 @@ use crate::{
 use super::{fields, first_child, sheets};
 
 /// Item IDs of a list attribute. A single one is stored as a number.
-fn item_ids(row: &super::Attributes, name: &str) -> Vec<u32> {
+pub(super) fn item_ids(row: &super::Attributes, name: &str) -> Vec<u32> {
     let single = Some(row.number(name)).filter(|&id| id > 0);
     let listed = row
         .text(name)

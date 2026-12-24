@@ -108,7 +108,15 @@ pub async fn dispatch(
         opcode::C_RESET_ALL_DUNGEON => {
             crate::social::system_message("SMT_YOU_CANT_RESET_DUNGEON_NO_NOTHING", &[])
         }
+        opcode::C_PLAY_TIME => {
+            let id = visit.character().Id;
+            let before = with_database(db, move |db| db.play_time(id).map_err(io::Error::other));
+            let seconds = before.await?.saturating_add(visit.seconds_played());
+            let seconds = i32::try_from(seconds).unwrap_or(i32::MAX);
+            Ok(vec![S_PLAY_TIME { Seconds: seconds }.encode()?])
+        }
         opcode::C_ADD_TELEPORT_TO_POS_LIST
+        | opcode::C_RENAME_TELEPORT_TO_POS_LIST
         | opcode::C_DELETE_TELEPORT_TO_POS_LIST
         | opcode::C_TELEPORT_TO_POS
         | opcode::C_REPLY_TELEPORT => crate::teleports::dispatch(db, visit, code, packet).await,

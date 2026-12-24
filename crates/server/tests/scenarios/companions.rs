@@ -649,3 +649,245 @@ async fn ping_only(client: &mut TestClient) {
         }
     }
 }
+
+#[tokio::test]
+async fn a_companion_gets_a_name_and_is_let_go() {
+    const VOUCHER: u32 = 206_910;
+    let temp = tempfile::tempdir().unwrap();
+    let (db, catalog) = companion_world(&temp, 10);
+    rusqlite::Connection::open(temp.path().join("test.db"))
+        .unwrap()
+        .execute_batch(&format!(
+            "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
+             VALUES (1,{VOUCHER},0,20,1);"
+        ))
+        .unwrap();
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let pet = adopt(&mut alice, PET_ITEM).await;
+    let rename = |name: &str| C_CHANGE_SERVANT_NAME {
+        Name: name.into(),
+        CompanionId: pet.CompanionId,
+    };
+    let said = |name: &str| tera_protocol::sysmsg::format(name, &[]);
+
+    // The first name is free, also while the pet is not out.
+    alice.send(rename("Luna")).await;
+    let named = alice.receive_next::<S_CHANGE_SERVANT_NAME>().await;
+    assert_eq!((named.Name.as_str(), named.GameId), ("Luna", 0));
+    assert_eq!(named.CompanionId, pet.CompanionId);
+    assert_eq!(amount(&db, VOUCHER), 1);
+    alice.send(rename("@servant:1")).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, said("SMT_RE_CONFIG_LETTER_RESTRICTION"));
+
+    // The next one takes the voucher, and everybody near hears it.
+    summon(&mut alice, &pet).await;
+    let out = boris.receive_next::<S_REQUEST_SPAWN_SERVANT>().await;
+    assert_eq!(out.Name, "Luna");
+    boris.send(rename("Mine")).await;
+    alice.send(rename("Sol")).await;
+    let named = boris.receive_next::<S_CHANGE_SERVANT_NAME>().await;
+    assert_eq!((named.Name.as_str(), named.GameId), ("Sol", out.GameId));
+    alice.receive_next::<S_CHANGE_SERVANT_NAME>().await;
+    assert_eq!(amount(&db, VOUCHER), 0);
+    alice.send(rename("Luna")).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    let voucher = said("SMT_CANNOT_SERVANTNAME_CHANGE_NO_ITEM");
+    assert_eq!(refused.Message, voucher);
+
+    // It stays while it is out, and with everybody but its owner.
+    let release = C_DELETE_SERVANT {
+        CompanionId: pet.CompanionId,
+    };
+    boris.send(release.clone()).await;
+    alice.send(release.clone()).await;
+    let refused = alice.receive_next::<S_SYSTEM_MESSAGE>().await;
+    assert_eq!(refused.Message, said("SMT_CANNOT_SERVANT_DELETE_SPAWNED"));
+    assert_eq!(list(&mut alice, 0).await.Servants[0].Name, "Sol");
+    summon(&mut alice, &pet).await;
+    alice.receive_next::<S_REQUEST_DESPAWN_SERVANT>().await;
+    alice.send(release).await;
+    let gone = alice.receive_next::<S_DELETE_SERVANT>().await;
+    assert!(gone.Success && gone.CompanionId == pet.CompanionId);
+    assert!(list(&mut alice, 0).await.Servants.is_empty());
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+/// Which potion a pet uses and when is chosen in a window, and what it eats itself in another.
+#[tokio::test]
+async fn companions_use_potions_and_food_by_themselves() {
+    const NURSE_ITEM: u32 = 299_031;
+    const GOURMET_ITEM: u32 = 299_032;
+    const POTION: u32 = 6_552;
+    const BOX: u32 = 299_040;
+    /// What pet 23 and pet 204 can do.
+    const POTIONS: i32 = 141;
+    const MEALS: i32 = 151;
+    let temp = tempfile::tempdir().unwrap();
+    let (db, _) = companion_world(&temp, 10);
+    let sql = rusqlite::Connection::open(temp.path().join("test.db")).unwrap();
+    sql.execute_batch(&format!(
+        "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
+         VALUES (1,{NURSE_ITEM},0,20,1),(1,{GOURMET_ITEM},0,21,1),(1,{POTION},0,22,3),
+                (1,{BOX},0,23,1);
+         UPDATE characters SET hp=1 WHERE id=1;"
+    ))
+    .unwrap();
+    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    file(
+        "item_metadata.json",
+        &format!(
+            r#"{{"equipment":{{}},"categories":{{}},"cooldowns":{{"{POTION}":60}},
+                "max_stacks":{{"{FOOD}":100,"{POTION}":100}}}}"#
+        ),
+    );
+    file(
+        "item_use.json",
+        &format!(
+            r#"[{{"TemplateId":{NURSE_ITEM},"Category":"servant","CombatItemType":"GET_SERVANT","CompanionId":23}},
+                {{"TemplateId":{GOURMET_ITEM},"Category":"servant","CombatItemType":"GET_SERVANT","CompanionId":204}},
+                {{"TemplateId":{POTION},"Category":"combat","CombatItemType":"DISPOSAL","HpDiff":5}}]"#
+        ),
+    );
+    let npc = r#""Npc":{"HuntingZoneId":1023,"TemplateId":84000},"MaxEnergy":100,"MaxLevel":10"#;
+    file(
+        "companions.json",
+        &format!(
+            r#"{{"Storage":10,"Templates":[{{"Id":23,"Partner":false,{npc},"Name":"Nurse"}},
+                {{"Id":204,"Partner":false,{npc},"Name":"Gourmet"}}],
+                "Abilities":[{{"Id":141,"Work":8,"Switch":true,"Kind":4}},
+                {{"Id":31,"Work":3,"Switch":true,"Kind":1}},
+                {{"Id":151,"Work":10,"Switch":true,"Kind":5}}],
+                "Foods":[{{"Item":{FOOD},"Energy":30,"Partner":false}}],"Levels":[1633,1936],
+                "AutoMeals":[{{"Items":[{FOOD}],"Least":10,"Most":90}},{{"Items":[5],"Least":10,"Most":90}}],
+                "AutoPotions":[{{"Items":[5,{POTION}],"Least":10,"Most":90}},{{"Items":[5],"Least":0,"Most":90}}]}}"#
+        ),
+    );
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+
+    // Nothing is chosen yet, and a box is no potion.
+    alice
+        .send(C_REQUEST_SERVANT_AUTO_POTION_INFO::default())
+        .await;
+    let shown = alice
+        .receive_next::<S_REQUEST_SERVANT_AUTO_POTION_INFO>()
+        .await;
+    let unset = S_REQUEST_SERVANT_AUTO_POTION_INFO {
+        FirstItem: 0,
+        FirstPercent: 50,
+        SecondItem: 0,
+        SecondPercent: 50,
+    };
+    assert_eq!(shown, unset);
+    for (item, kept) in [(BOX, 0), (POTION, POTION as i32)] {
+        alice
+            .send(C_CONFIRM_SERVANT_AUTO_POTION_INFO {
+                FirstItem: item as i32,
+                FirstPercent: 990,
+                SecondItem: -1,
+                SecondPercent: 30,
+            })
+            .await;
+        alice
+            .receive_next::<S_CONFIRM_SERVANT_AUTO_POTION_INFO>()
+            .await;
+        alice
+            .send(C_REQUEST_SERVANT_AUTO_POTION_INFO::default())
+            .await;
+        let shown = alice
+            .receive_next::<S_REQUEST_SERVANT_AUTO_POTION_INFO>()
+            .await;
+        let expected = S_REQUEST_SERVANT_AUTO_POTION_INFO {
+            FirstItem: kept,
+            FirstPercent: 90,
+            SecondItem: 0,
+            SecondPercent: 30,
+        };
+        assert_eq!(shown, expected);
+    }
+
+    // A potion that hangs on a letter stays there.
+    let write = C_REQUEST_CONTRACT {
+        Type: 8,
+        ..Default::default()
+    };
+    alice.send(write).await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    alice
+        .send(C_SET_SEND_PARCEL_TYPE {
+            ContractId: contract,
+            Type: 1,
+        })
+        .await;
+    let bag = tera_database::Container::Inventory;
+    let bag = db.lock().items(1, bag).unwrap();
+    let potion = bag.iter().find(|held| held.template == POTION).unwrap();
+    alice
+        .send(mail::attach(contract, potion.db_id as u64, POTION, 1))
+        .await;
+    alice.receive_next::<S_SET_SEND_PARCEL_ITEM>().await;
+    let nurse = adopt(&mut alice, NURSE_ITEM).await;
+    summon(&mut alice, &nurse).await;
+    let out = alice.receive_next::<S_REQUEST_SPAWN_SERVANT>().await;
+    let press = |actor: u64, ability: i32| C_SERVANT_ABILITY {
+        GameId: actor,
+        Ability: ability,
+    };
+    alice.send(press(out.GameId, POTIONS)).await;
+    let on = alice.receive_next::<S_SERVANT_ABILITY>().await.Abilities;
+    assert!(on.iter().any(|own| own.Id == POTIONS && own.Active));
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(amount(&db, POTION), 3);
+    alice
+        .send(C_CANCEL_CONTRACT {
+            Type: 8,
+            Id: contract,
+        })
+        .await;
+    // Then one is used, and no other while it cools down.
+    let cooldown = alice.receive_next::<S_START_COOLTIME_ITEM>().await;
+    assert_eq!((cooldown.ItemId, cooldown.Cooldown), (POTION, 60));
+    tokio::time::sleep(Duration::from_millis(2_600)).await;
+    assert_eq!(amount(&db, POTION), 2);
+
+    // The other pet eats at half its energy, once: then it has enough.
+    let gourmet = adopt(&mut alice, GOURMET_ITEM).await;
+    alice
+        .send(C_CONFIRM_SERVANT_AUTO_FEED_INFO {
+            FirstItem: FOOD as i32,
+            FirstPercent: 50,
+            SecondItem: FOOD as i32,
+            SecondPercent: 50,
+        })
+        .await;
+    alice
+        .receive_next::<S_CONFIRM_SERVANT_AUTO_FEED_INFO>()
+        .await;
+    sql.execute("UPDATE owned_companions SET energy=40", [])
+        .unwrap();
+    summon(&mut alice, &gourmet).await;
+    let mut out = alice.receive_next::<S_REQUEST_SPAWN_SERVANT>().await;
+    while out.CompanionId != gourmet.CompanionId {
+        out = alice.receive_next::<S_REQUEST_SPAWN_SERVANT>().await;
+    }
+    alice.send(press(out.GameId, MEALS)).await;
+    let fed = alice.receive_next::<S_CHANGE_SERVANT_ENERGY>().await;
+    assert_eq!((fed.CompanionId, fed.Energy), (gourmet.CompanionId, 70));
+    tokio::time::sleep(Duration::from_millis(2_600)).await;
+    assert_eq!(amount(&db, FOOD), 3);
+    // Presents are for partners.
+    alice
+        .send(C_REQUEST_SERVANT_AUTO_FEED_INFO::default())
+        .await;
+    let shown = alice
+        .receive_next::<S_REQUEST_SERVANT_AUTO_FEED_INFO>()
+        .await;
+    assert_eq!((shown.FirstItem, shown.SecondItem), (FOOD as i32, 0));
+    drop(alice);
+    server.await.unwrap();
+}

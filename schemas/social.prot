@@ -288,6 +288,22 @@ packet S_MY_DESCRIPTION {
     string Text;
 }
 
+# The introduction in the friends window, which friends see; the description above belongs to the
+# window of the own character.
+packet C_CHANGE_MY_PROFILE {
+    string Text;
+}
+
+packet S_RESULT_CHANGE_MY_PROFILE {
+    string Text;
+}
+
+# A friend has a new introduction; the client looks the friend up in its list.
+packet S_CHANGE_FRIEND_PROFILE {
+    string Text;
+    uint32 Id;
+}
+
 packet C_ADD_FRIEND {
     string Name;
     string Message = "";
@@ -345,6 +361,13 @@ packet S_USER_BLOCK_LIST {
 
 packet C_BLOCK_USER {
     string Name = "";
+    uint32 ServerId;
+}
+
+# The client shows the new note by itself.
+packet C_EDIT_BLOCKED_USER_MEMO {
+    string Memo;
+    uint32 Id;
     uint32 ServerId;
 }
 
@@ -429,6 +452,38 @@ packet C_REQUEST_PARTY_MATCH_INFO_PAGE {
     int16 Page;
     int32 Unk1 = 3;
     int32 Unk2 = 0;
+}
+
+# Announces the own listing in the chat.
+packet C_REQUEST_PARTY_MATCH_LINK {
+}
+
+# The client writes the line with a link to the party into the channel for the whole server and,
+# if `Level` is near the reader's, into the one for parties. Lines of blocked players stay out.
+packet S_PARTY_MATCH_LINK {
+    string Name;
+    string Message;
+    uint32 PlayerId;
+    uint32 ServerId = 2800;
+    bool Unk = false;
+    bool Raid;
+    int32 Level;
+}
+
+# A place on the map, or an object in the world, that is shown to the party. The client writes
+# and reads `Place`.
+packet C_SHARE_USER_PING {
+    string Place;
+    int32 Unk = 0;
+    int32 Kind;
+}
+
+packet S_SHARE_USER_PING {
+    string Place;
+    uint32 PlayerId;
+    uint32 ServerId = 2800;
+    int32 Unk = 0;
+    int32 Kind;
 }
 
 packet C_REQUEST_MY_PARTY_MATCH_INFO {

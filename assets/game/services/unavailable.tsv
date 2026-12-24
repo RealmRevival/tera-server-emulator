@@ -1,0 +1,42 @@
+request	contract	reason
+C_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST	-	battlegrounds are missing
+C_VIEW_BATTLEFIELD_STORE	-	battlegrounds are missing, and with them the points for this shop
+C_VIEW_DUNGEONWORK_STORE	-	the points for this shop cannot be earned
+C_ENTER_SCENARIO_DUNGEON	-	the matching window opens no dungeons of the story
+C_REQUEST_PVE_RANKING	-	no rankings are kept
+C_REQUEST_PVP_RANKING	-	no rankings are kept
+C_REQUEST_DUNGEON_RESONANCE_RANKING_LIST	-	no rankings are kept
+C_DUNGEON_RANK_SEASON_LIST	-	no rankings are kept
+C_CREATE_GROUP_DUEL	-	duels between groups are missing
+C_TRADE_BROKER_SUGGEST_DEAL	-	the broker sells only at the price asked
+C_PETITION_CHECK_CREATABLE	-	nobody receives petitions
+C_PETITION_CREATE	-	nobody receives petitions
+C_USER_REPORT	-	nobody receives reports
+C_CHAT_REPORT	-	nobody receives reports
+C_PARCEL_REPORT	-	nobody receives reports
+C_CHANGE_PARTY_MEMBER_AUTHORITY	-	only the leader of a raid invites
+C_CHECK_TO_DECLARE_GUILD_WAR	-	wars between guilds are missing
+C_REQUEST_START_GUILD_QUEST	-	guild quests are missing
+C_REQUEST_GUILD_INCENTIVE	-	guilds pay nothing to their members
+C_REQUEST_GUILD_COOP_DUNGEON_INFO	-	the dungeon for whole guilds is missing
+C_INVITE_FRIEND_CODE	-	codes that invite friends are missing
+C_PRECONFIRM_INVITE_CODE	-	codes that invite friends are missing
+C_RECEIVE_FREE_STYLE_SHOP_ITEMS	-	the dressing room has no gifts
+C_SHOW_PETMANAGER	-	homunculi are missing
+C_REQUEST_SERVANT_LEVEL_UP	-	companions do not grow
+C_REQUEST_SERVANT_EVOLUTION	-	companions do not grow
+C_REQUEST_SERVANT_COMPOSE	-	companions cannot be combined
+C_REQUEST_SERVANT_LEAVING_FOR_ADVENTURE	-	companions go on no adventures
+C_REQUEST_CONTRACT	13	homunculi are missing
+C_REQUEST_CONTRACT	18	duels between groups are missing
+C_REQUEST_CONTRACT	25	nobody bets on duels
+C_REQUEST_CONTRACT	35	the broker sells only at the price asked
+C_REQUEST_CONTRACT	57	friends have no levels of friendship, and only close ones may summon
+C_REQUEST_CONTRACT	81	the shop for members is missing
+C_REQUEST_CONTRACT	84	guilds pay nothing to their members
+C_REQUEST_CONTRACT	85	gear hands on nothing to other gear
+C_REQUEST_CONTRACT	87	gear has no second set of options
+C_REQUEST_CONTRACT	96	this button of the bag belongs to a window that is missing
+C_REQUEST_CONTRACT	99	companions do not grow
+C_REQUEST_CONTRACT	106	this tab of the upgrade window is missing
+C_REQUEST_CONTRACT	113	this tab of the upgrade window is missing

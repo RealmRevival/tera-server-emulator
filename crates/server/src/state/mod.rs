@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 pub(crate) mod actors;
+pub(crate) mod allowance;
 pub(crate) mod duel;
 pub(crate) mod followers;
 pub(crate) mod guild;

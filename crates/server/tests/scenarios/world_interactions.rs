@@ -455,6 +455,97 @@ async fn name_cards_answer_and_aims_reach_the_space() {
     server.await.unwrap();
 }
 
+/// The client offers an invitation to whoever has no party or guild by this answer.
+#[tokio::test]
+async fn the_menu_over_a_name_offers_only_what_works() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    let clara = C_CREATE_USER {
+        Name: "Clara".into(),
+        ..Default::default()
+    };
+    assert!(db.lock().create("third", &clara).unwrap());
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "UPDATE characters SET zone_id=7001,x=0,y=0,z=0 WHERE id=2;
+             UPDATE characters SET level=40,race=1,gender=1,class=4 WHERE id=3;",
+        )
+        .unwrap();
+    let (address, server) = host_test_world(db, Arc::default(), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let by_id = |id: u32, kind: i32| C_ASK_INTERACTIVE_BY_DBID {
+        Type: kind,
+        PlayerId: id,
+        ServerId: 2800,
+    };
+    let by_name = |name: &str| C_ASK_INTERACTIVE {
+        Name: name.into(),
+        Type: 1,
+        ServerId: 2800,
+    };
+    let shown = |card: &S_ANSWER_INTERACTIVE| {
+        let invitations = (!card.HasParty, !card.HasGuild);
+        (card.Name.clone(), card.PlayerId, card.Type, invitations)
+    };
+
+    // By number only of players the client knows: nothing about Boris, and nothing about Clara.
+    alice.send(by_id(2, 1)).await;
+    alice.send(by_id(3, 1)).await;
+    let frames = alice.frames_so_far().await;
+    let answered = |frame: &&Vec<u8>| field_u16(frame, 2).unwrap() == S_ANSWER_INTERACTIVE::OPCODE;
+    assert_eq!(frames.iter().filter(answered).count(), 0);
+    // Boris is heard. Far away, but there: both invitations work.
+    boris
+        .send(C_CHAT {
+            Channel: 27,
+            Message: "<FONT>hello</FONT>".into(),
+        })
+        .await;
+    alice.receive_next::<S_CHAT>().await;
+    alice.send(by_id(2, 1)).await;
+    let card = alice.receive_next::<S_ANSWER_INTERACTIVE>().await;
+    assert_eq!(shown(&card), ("Boris".into(), 2, 1, (true, true)));
+    assert_eq!(card.ServerId, 2800);
+    // A member of a party, from the party window.
+    form_party(&mut alice, &mut boris, "Boris").await;
+    alice.send(by_id(2, 2)).await;
+    let card = alice.receive_next::<S_ANSWER_INTERACTIVE>().await;
+    assert_eq!(shown(&card), ("Boris".into(), 2, 2, (false, true)));
+    // Nobody has this number and this name, so the next answer is about Clara, who is offline and
+    // whom Alice blocks.
+    alice
+        .send(C_BLOCK_USER {
+            Name: "Clara".into(),
+            ServerId: 2800,
+        })
+        .await;
+    alice.receive_next::<S_USER_BLOCK_LIST>().await;
+    alice.send(by_id(u32::MAX, 1)).await;
+    alice.send(by_name("Nobody")).await;
+    alice.send(by_id(3, 1)).await;
+    alice.send(by_name("clara")).await;
+    for _ in 0..2 {
+        let card = alice.receive_next::<S_ANSWER_INTERACTIVE>().await;
+        assert_eq!(shown(&card), ("Clara".into(), 3, 1, (false, false)));
+        assert_eq!((card.Level, card.TemplateId), (40, 10_405));
+    }
+    // A flood is answered only in part.
+    for _ in 0..200 {
+        alice.send(by_id(3, 1)).await;
+    }
+    let frames = alice.frames_so_far().await;
+    let answers = frames.iter().filter(answered).count();
+    assert!((1..20).contains(&answers), "{answers}");
+    // Tooltips have a limit of their own.
+    alice.send(C_REQUEST_NONDB_ITEM_INFO::default()).await;
+    alice.receive_next::<S_REPLY_NONDB_ITEM_INFO>().await;
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
 #[tokio::test]
 async fn party_looting_positions_leader_changes_and_bans_reach_the_members() {
     let (address, server) = start_test_world(None).await;
@@ -516,6 +607,178 @@ async fn party_looting_positions_leader_changes_and_bans_reach_the_members() {
     alice.receive_next::<S_LEAVE_PARTY>().await;
     drop(alice);
     drop(boris);
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_listing_is_announced_and_pings_reach_the_party() {
+    let db = test_store(Path::new(":memory:"));
+    let clara = C_CREATE_USER {
+        Name: "Clara".into(),
+        ..Default::default()
+    };
+    assert!(db.lock().create("third", &clara).unwrap());
+    let (address, server) = host_test_world(db, Arc::default(), None, 3).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let mut clara = TestClient::connect(address, "third", 3).await;
+    let count = |frames: &[Vec<u8>], wanted: u16| {
+        let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+        codes.filter(|&code| code == wanted).count()
+    };
+    let ping = C_SHARE_USER_PING {
+        Place: "1@2@16260.0,1253.0,-4410.0".into(),
+        Unk: 0,
+        Kind: 156,
+    };
+    // Nothing is listed, and nobody is there to see a ping.
+    alice.send(C_REQUEST_PARTY_MATCH_LINK {}).await;
+    assert_eq!(
+        alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        message_id("SMT_PARTY_MATCHING_CANT_PR_NO_INFORMATION")
+    );
+    alice.send(ping.clone()).await;
+    let frames = alice.frames_so_far().await;
+    assert_eq!(count(&frames, S_SHARE_USER_PING::OPCODE), 0);
+
+    form_party(&mut alice, &mut boris, "Boris").await;
+    alice
+        .send(C_REGISTER_PARTY_INFO {
+            Message: "Bastion of Lok run".into(),
+            IsRaid: 0,
+        })
+        .await;
+    // Any member announces it, once in a while.
+    for _ in 0..3 {
+        boris.send(C_REQUEST_PARTY_MATCH_LINK {}).await;
+    }
+    boris.frames_so_far().await;
+    alice.send(C_REQUEST_PARTY_MATCH_LINK {}).await;
+    alice.frames_so_far().await;
+    let link = clara.receive_next::<S_PARTY_MATCH_LINK>().await;
+    assert_eq!((link.Name.as_str(), link.PlayerId), ("Alice", 1));
+    assert_eq!(
+        (link.Message.as_str(), link.Raid),
+        ("Bastion of Lok run", false)
+    );
+    let frames = clara.frames_so_far().await;
+    assert_eq!(count(&frames, S_PARTY_MATCH_LINK::OPCODE), 0);
+
+    boris.send(ping.clone()).await;
+    let seen = alice.receive_next::<S_SHARE_USER_PING>().await;
+    assert_eq!((seen.Place, seen.PlayerId, seen.Kind), (ping.Place, 2, 156));
+    boris.frames_so_far().await;
+    let frames = clara.frames_so_far().await;
+    assert_eq!(count(&frames, S_SHARE_USER_PING::OPCODE), 0);
+
+    // The command applies by the name of any member; the leader is asked.
+    for (name, answer) in [
+        ("Nobody", message_id("SMT_GENERAL_NOT_IN_THE_WORLD")),
+        (
+            "Boris",
+            tera_protocol::sysmsg::format("SMT_PARTYBOARD_APPLY", &[("UserName", "Alice")]),
+        ),
+    ] {
+        clara
+            .send(C_REQUEST_CONTRACT {
+                Name: name.into(),
+                Type: 5,
+                ..Default::default()
+            })
+            .await;
+        assert_eq!(
+            clara.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+            answer
+        );
+    }
+    let application = alice.receive_next::<S_OTHER_USER_APPLY_PARTY>().await;
+    assert_eq!(
+        (application.Name.as_str(), application.PlayerId),
+        ("Clara", 3)
+    );
+    drop((alice, boris, clara));
+    server.await.unwrap();
+}
+
+/// Whom a leader blocks does not reach them, nobody asks them over and over, and a listing goes on
+/// with the party when its leader changes.
+#[tokio::test]
+async fn applications_respect_blocks_and_a_listing_outlives_its_leader() {
+    let db = test_store(Path::new(":memory:"));
+    let clara = C_CREATE_USER {
+        Name: "Clara".into(),
+        ..Default::default()
+    };
+    assert!(db.lock().create("third", &clara).unwrap());
+    let (address, server) = host_test_world(db.clone(), Arc::default(), None, 3).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    let mut clara = TestClient::connect(address, "third", 3).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    alice
+        .send(C_REGISTER_PARTY_INFO {
+            Message: "<b>Bastion</b>\nrun\u{202E}".into(),
+            IsRaid: 0,
+        })
+        .await;
+    let mine = alice.receive_next::<S_MY_PARTY_MATCH_INFO>().await;
+    assert_eq!(mine.Message, "bBastion/b run");
+    alice.send(C_REQUEST_PARTY_MATCH_LINK {}).await;
+    clara.receive_next::<S_PARTY_MATCH_LINK>().await;
+
+    // Boris leads now. The listing is still the one Alice posted.
+    alice
+        .send(C_CHANGE_PARTY_MANAGER {
+            ServerId: 2800,
+            PlayerId: 2,
+        })
+        .await;
+    boris.frames_so_far().await;
+    alice.frames_so_far().await;
+    db.lock().block_user(2, "Clara").unwrap();
+    let command = C_REQUEST_CONTRACT {
+        Name: "Boris".into(),
+        Type: 5,
+        ..Default::default()
+    };
+    let button = C_APPLY_PARTY {
+        PlayerId: 1,
+        ServerId: 2800,
+    };
+    for by_command in [true, false] {
+        if by_command {
+            clara.send(command.clone()).await;
+        } else {
+            clara.send(button.clone()).await;
+        }
+        let refused = clara.receive_next::<S_SYSTEM_MESSAGE>().await;
+        assert_eq!(refused.Message, message_id("SMT_FRIEND_BLOCKED_USER"));
+    }
+    let block = db.lock().blocked_users(2).unwrap()[0].id;
+    db.lock().unblock_user(2, block).unwrap();
+    for _ in 0..10 {
+        clara.send(command.clone()).await;
+        clara.send(button.clone()).await;
+    }
+    clara.frames_so_far().await;
+    let count = |frames: &[Vec<u8>], wanted: u16| {
+        let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+        codes.filter(|&code| code == wanted).count()
+    };
+    let asked = boris.frames_so_far().await;
+    assert_eq!(count(&asked, S_OTHER_USER_APPLY_PARTY::OPCODE), 1);
+
+    // The pause belongs to the party, whoever leads it, and ends.
+    boris.send(C_REQUEST_PARTY_MATCH_LINK {}).await;
+    boris.frames_so_far().await;
+    let frames = clara.frames_so_far().await;
+    assert_eq!(count(&frames, S_PARTY_MATCH_LINK::OPCODE), 0);
+    tokio::time::sleep(Duration::from_millis(10_100)).await;
+    boris.send(C_REQUEST_PARTY_MATCH_LINK {}).await;
+    let link = clara.receive_next::<S_PARTY_MATCH_LINK>().await;
+    assert_eq!((link.Name.as_str(), link.PlayerId), ("Boris", 2));
+    assert_eq!(link.Message, "bBastion/b run");
+    drop((alice, boris, clara));
     server.await.unwrap();
 }
 
@@ -689,11 +952,17 @@ async fn party_board_lists_searches_and_carries_applications() {
 async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    put(
-        &temp,
-        "item_metadata.json",
-        r#"{"equipment":{},"categories":{},"cooldowns":{},"rare_grades":{"5000":3}}"#,
-    );
+    std::fs::write(
+        temp.path().join("item_metadata.json"),
+        r#"{"equipment":{},"categories":{},"cooldowns":{},"rare_grades":{"5000":3},
+            "unidentified":{"5000":3},"option_pools":{"5000":[1]},"identified_drops":[5000]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        temp.path().join("passivity_pools.json"),
+        r#"[{"Id":1,"Passivities":[11,12]}]"#,
+    )
+    .unwrap();
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -708,6 +977,14 @@ async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
         })
         .await;
     boris.receive_next::<S_PARTY_LOOTING_METHOD>().await;
+    // From a merchant or a box it comes unidentified.
+    let about = C_REQUEST_NONDB_ITEM_INFO {
+        ItemId: 5000,
+        ..Default::default()
+    };
+    boris.send(about.clone()).await;
+    let told = boris.receive_next::<S_REPLY_NONDB_ITEM_INFO>().await;
+    assert_eq!(told.Enigma, 3);
 
     alice
         .send(C_CHAT {
@@ -728,6 +1005,10 @@ async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
         boris.receive_next::<S_ASK_BIDDING_RARE_ITEM>().await.Index,
         ask.Index
     );
+    // As a drop it does not, and the party rolls for a drop.
+    boris.send(about).await;
+    let told = boris.receive_next::<S_REPLY_NONDB_ITEM_INFO>().await;
+    assert_eq!(told.Enigma, 0);
 
     alice
         .send(C_TRY_ITEM_BIDDING {

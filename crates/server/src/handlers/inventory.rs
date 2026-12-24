@@ -17,7 +17,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 pub(crate) use self::binding::{Consent, bind, may_bind};
 use self::{crystals::Gear, details::ItemDetails};
 use crate::{
-    online::game_id,
+    online::{Linker, game_id},
     persistence::{Database, with_database},
     social::system_message,
     world::Visit,
@@ -258,11 +258,13 @@ impl Inventory<'_> {
         })
     }
 
-    /// Describes an own item, or one that `offered` names: its owner and the offered amount.
+    /// Describes an own item, or one that `offered` names: its owner and the offered amount; or
+    /// one that somebody of `linked` sent the player in the chat, as long as it is still theirs.
     fn tooltip(
         &self,
         request: C_SHOW_ITEM_TOOLTIP_EX,
         offered: Option<(i32, u32)>,
+        linked: Vec<Linker>,
     ) -> io::Result<Option<Vec<u8>>> {
         let owner = offered.map_or(self.owner, |(owner, _)| owner);
         let id = request.DbId as i64;
@@ -272,7 +274,16 @@ impl Inventory<'_> {
             None => self.db.offered_item(self.owner, id),
             own => Ok(own),
         };
-        let Some(mut item) = found.map_err(io::Error::other)? else {
+        let mut shown = found.map_err(io::Error::other)?;
+        let (mut owner, mut owner_name) = (owner, self.owner_name.clone());
+        for (linker, name) in linked {
+            if shown.is_some() {
+                break;
+            }
+            shown = self.db.item(linker, id).map_err(io::Error::other)?;
+            (owner, owner_name) = (linker, name.to_string());
+        }
+        let Some(mut item) = shown else {
             return Ok(None);
         };
         if let Some((_, amount)) = offered {
@@ -305,7 +316,7 @@ impl Inventory<'_> {
             Damaged: item.damaged,
             Soulbound: item.soulbound,
             SoulboundName: if item.soulbound {
-                self.owner_name.clone()
+                owner_name
             } else {
                 String::new()
             },
@@ -837,7 +848,8 @@ async fn with_inventory<T: Send + 'static>(
     .await
 }
 
-/// Describes an item of the player, or one the other side offers in an open trade.
+/// Describes an item of the player, one the other side offers in an open trade, or one that
+/// somebody linked for the player in the chat.
 pub(crate) async fn tooltip(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -845,14 +857,35 @@ pub(crate) async fn tooltip(
     request: C_SHOW_ITEM_TOOLTIP_EX,
 ) -> io::Result<Option<Vec<u8>>> {
     let player = visit.character().Id;
-    let offered = visit
-        .online()
-        .lock()
-        .offered_to(player, request.DbId as i64);
+    let (offered, linked) = {
+        let (online, item) = (visit.online().lock(), request.DbId as i64);
+        (
+            online.offered_to(player, item),
+            online.links.linkers(item, player),
+        )
+    };
     with_inventory(db, catalog, visit, move |inventory| {
-        inventory.tooltip(request, offered)
+        inventory.tooltip(request, offered, linked)
     })
     .await
+}
+
+/// Describes an item the player knows only by its kind. Kinds that do not exist get an answer
+/// too, or the client would wait for it.
+fn kind_tooltip(catalog: &RuntimeCatalog, visit: &Visit, template: u32) -> io::Result<Vec<u8>> {
+    let now = visit.clock.now();
+    let dropped = visit.party_rolls_for(template);
+    let item = details::new_item(catalog, template, dropped, now);
+    let details = ItemDetails(&item);
+    S_REPLY_NONDB_ITEM_INFO {
+        ItemId: template,
+        Enchant: item.enchant as i32,
+        Enigma: details.unidentified(),
+        BoundToItem: details.bound_to(),
+        SecRemaining: i32::try_from(details.seconds_left(now)).unwrap_or(i32::MAX),
+        ..Default::default()
+    }
+    .encode()
 }
 
 pub async fn dispatch(
@@ -862,6 +895,13 @@ pub async fn dispatch(
     code: u16,
     packet: Vec<u8>,
 ) -> io::Result<Update> {
+    if code == opcode::C_REQUEST_NONDB_ITEM_INFO {
+        let request = C_REQUEST_NONDB_ITEM_INFO::decode(&packet)?;
+        return Ok(Update {
+            frames: vec![kind_tooltip(&catalog, visit, request.ItemId)?],
+            ..Default::default()
+        });
+    }
     if code == opcode::C_SHOW_ITEM_TOOLTIP_EX {
         let request = C_SHOW_ITEM_TOOLTIP_EX::decode(&packet)?;
         return Ok(Update {

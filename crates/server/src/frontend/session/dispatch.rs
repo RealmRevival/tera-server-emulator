@@ -4,8 +4,9 @@ use super::{
     transport::{accept_keys, read_frame_into, send_frame, send_work_frames},
 };
 use crate::{
-    combat, consumables, dialog, gathering, gm, handlers, inventory::crystals, npcs, online, party,
-    persistence, quests, seat, social, work_objects, world,
+    combat, consumables, dialog, gathering, gm, handlers, handlers::name_cards::SeenPlayers,
+    inventory::crystals, npcs, online, party, persistence, quests, seat, social,
+    state::allowance::Allowance, work_objects, world,
 };
 use std::{io, sync::Arc, time::Duration};
 use tera_datacenter::RuntimeCatalog;
@@ -66,6 +67,8 @@ pub(super) struct Outbound {
     connection: u32,
     /// Set while the session plays a character.
     pub(super) takeover: Option<seat::Takeover>,
+    /// The characters this client has been told about.
+    pub(super) seen: SeenPlayers,
 }
 
 /// Waits until another session takes over the character of this one.
@@ -88,6 +91,7 @@ impl Outbound {
     /// A client that is gone without a word takes no more frames at some point. The session must
     /// not wait for it when the player is back in another one.
     pub(super) async fn send(&mut self, frame: Vec<u8>) -> io::Result<()> {
+        self.seen.note(&frame);
         tokio::select! {
             biased;
             sent = send_frame(
@@ -148,6 +152,8 @@ pub(super) struct Session {
     pub(super) last_character_id: Option<i32>,
     /// The server banner was shown on the first world entry.
     pub(super) greeted: bool,
+    /// How many settings the client may still save now.
+    pub(super) saves: Allowance,
     pub(super) out: Outbound,
     npcs: npcs::WorldNpcs,
 }
@@ -214,6 +220,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         visit: None,
         last_character_id: None,
         greeted: false,
+        saves: Allowance::new(20.0, 2.0),
         npcs: ctx.npcs.clone(),
         out: Outbound {
             writer,
@@ -221,6 +228,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
             opcodes: ctx.opcodes.clone(),
             connection: NEXT_CONNECTION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             takeover: None,
+            seen: SeenPlayers::default(),
         },
     };
     let login_by = Instant::now() + ctx.login_deadline;
@@ -611,20 +619,31 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
         let _request = emu_telemetry::scope!("session.request");
         // The client holds back every later contract request until this reply arrives, so each
         // one is answered here whatever its type and outcome.
+        let mut contract = None;
         if code == opcode::C_REQUEST_CONTRACT
             && session.visit.as_ref().is_some_and(world::Visit::entered)
             && let Ok(request) = C_REQUEST_CONTRACT::decode(&packet)
         {
+            contract = Some(request.Type);
             let reply = S_REPLY_REQUEST_CONTRACT { Type: request.Type };
             session.out.send_all(vec![reply.encode()?]).await?;
         }
+        let mut routed = false;
         for handler in handlers::Registry::routes(code) {
+            routed = true;
             let _route = emu_telemetry::span(handler.scope());
             if routes::run(handler, &mut session, &ctx, code, &mut packet).await?
                 == Outcome::Handled
             {
                 break;
             }
+        }
+        if (!routed || contract.is_some())
+            && let Some(active) = session.visit.as_mut().filter(|v| v.entered())
+        {
+            let now = tokio::time::Instant::now();
+            let frames = active.notices.answer(code, contract, now)?;
+            session.out.send_all(frames).await?;
         }
         if let Some(active) = session.visit.as_mut() {
             // A new friend can complete a friend-count achievement.
@@ -744,6 +763,7 @@ mod tests {
             opcodes: Arc::new(OpcodeMap::load(None).unwrap()),
             connection: 0,
             takeover: Some(seat.takeover()),
+            seen: SeenPlayers::default(),
         };
         let old = async {
             let _seat = seat;

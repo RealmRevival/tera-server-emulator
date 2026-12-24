@@ -36,6 +36,8 @@ pub struct Friend {
     /// Whether the owner sees who the friend is and whether they are online: not before the
     /// request is accepted, and not when the friend blocks the owner.
     pub shown: bool,
+    /// What the friend writes about themselves.
+    pub introduction: String,
 }
 
 /// The other side of a friendship.
@@ -88,7 +90,10 @@ impl Store {
                         NOT EXISTS(SELECT 1 FROM character_blocked_users b
                                    JOIN characters friend ON friend.id = b.character_id
                                    JOIN characters me ON me.name = b.blocked_name
-                                   WHERE friend.name = f.friend_name AND me.id = f.character_id)
+                                   WHERE friend.name = f.friend_name AND me.id = f.character_id),
+                        COALESCE((SELECT i.text FROM character_introductions i
+                                  JOIN characters c ON c.id = i.character_id
+                                  WHERE c.name = f.friend_name), '')
                  FROM character_friends f LEFT JOIN character_friend_details d ON d.friend_id = f.id
                  WHERE f.character_id = ?1 ORDER BY f.id",
             )?
@@ -100,8 +105,29 @@ impl Store {
                     kind,
                     memo: row.get(3)?,
                     shown: kind == FriendKind::Friends && row.get(4)?,
+                    introduction: row.get(5)?,
                 })
             })?
+            .collect()
+    }
+
+    /// The friends who see what `owner` writes about themselves: their name, and the entry of
+    /// `owner` in their list.
+    pub fn shown_to(&self, owner: i32) -> Result<Vec<(String, u32)>> {
+        self.connection
+            .prepare_cached(
+                "SELECT peer.name, theirs.id FROM characters me
+                 JOIN character_friends mine ON mine.character_id = me.id
+                 JOIN characters peer ON peer.name = mine.friend_name
+                 JOIN character_friends theirs
+                      ON theirs.character_id = peer.id AND theirs.friend_name = me.name
+                 LEFT JOIN character_friend_details own ON own.friend_id = mine.id
+                 LEFT JOIN character_friend_details d ON d.friend_id = theirs.id
+                 WHERE me.id = ?1 AND COALESCE(own.kind, 0) = 0 AND COALESCE(d.kind, 0) = 0
+                   AND NOT EXISTS(SELECT 1 FROM character_blocked_users b
+                                  WHERE b.character_id = me.id AND b.blocked_name = peer.name)",
+            )?
+            .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect()
     }
 
@@ -499,6 +525,79 @@ mod tests {
         // One saved next to an older block tells nothing about the friend.
         db.connection.execute(legacy, []).unwrap();
         assert!(!db.friends(1).unwrap()[0].shown);
+    }
+
+    #[test]
+    fn an_introduction_is_shown_to_friends_but_not_to_whom_its_writer_blocks() {
+        let mut db = store();
+        for (owner, name) in [(1, "Boris"), (1, "Clara"), (1, "Doris")] {
+            db.ask_friend(owner, name, "", &LIMITS, 0).unwrap();
+        }
+        assert!(db.shown_to(1).unwrap().is_empty());
+        for friend in [2, 3] {
+            db.accept_friend(friend, "Alice").unwrap().unwrap();
+        }
+        let entry = db.friends(2).unwrap()[0].id;
+        let names = |db: &Store| {
+            let shown = db.shown_to(1).unwrap().into_iter();
+            Vec::from_iter(shown.map(|(name, _)| name))
+        };
+        assert_eq!(names(&db), ["Boris", "Clara"]);
+        assert!(db.shown_to(1).unwrap().contains(&("Boris".into(), entry)));
+        db.connection
+            .execute(
+                "INSERT INTO character_blocked_users(character_id, blocked_name)
+                 VALUES (1, 'clara')",
+                [],
+            )
+            .unwrap();
+        assert_eq!(names(&db), ["Boris"]);
+    }
+
+    #[test]
+    fn nobody_inherits_a_block_from_a_deleted_character() {
+        let mut db = store();
+        db.block_user(1, "Boris").unwrap();
+        db.block_user(2, "Clara").unwrap();
+        let block = db.blocked_users(2).unwrap()[0].id;
+        db.set_block_memo(2, block, "sells rocks").unwrap();
+        assert!(db.delete("b", 2).unwrap());
+        assert!(db.blocked_users(1).unwrap().is_empty());
+        let left: u32 = db
+            .connection
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM character_blocked_users)
+                      + (SELECT COUNT(*) FROM character_blocked_user_memos)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn friends_guild_mates_and_blocked_players_are_known() {
+        let mut db = store();
+        let known = |db: &Store| {
+            let known = (0..7).filter(|&id| db.knows(1, id).unwrap());
+            Vec::from_iter(known)
+        };
+        assert!(known(&db).is_empty());
+        db.ask_friend(1, "Boris", "", &LIMITS, 0).unwrap();
+        db.block_user(1, "clara").unwrap();
+        db.connection
+            .execute_batch(
+                "INSERT INTO guilds(id, name, name_key, leader_id, founded)
+                 VALUES (9, 'Mates', 'mates', 4, 0), (8, 'Others', 'others', 5, 0);
+                 INSERT INTO guild_ranks(guild_id, id, name) VALUES (9, 1, 'M'), (8, 1, 'M');
+                 INSERT INTO guild_members(character_id, guild_id, rank_id)
+                 VALUES (1, 9, 1), (4, 9, 1), (5, 8, 1);",
+            )
+            .unwrap();
+        // A character in a guild knows itself through it.
+        assert_eq!(known(&db), [1, 2, 3, 4]);
+        // Nobody learns that they are blocked.
+        assert!(!db.knows(3, 1).unwrap());
     }
 
     #[test]

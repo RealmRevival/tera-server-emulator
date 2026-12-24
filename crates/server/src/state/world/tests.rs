@@ -238,6 +238,197 @@ async fn a_pet_brings_only_what_its_owner_could_get_and_no_heap_hides_the_rest()
     WALL.set(None);
 }
 
+/// Alice has lost most of her HP, holds `potions`, and her pet gives her one below 90 percent.
+async fn with_a_nurse(
+    dir: &std::path::Path,
+    potions: &[(u32, u32)],
+) -> (Visit, Database, Arc<RuntimeCatalog>) {
+    let path = dir.join("test.db");
+    let db = empty_inventory_fixture(&path);
+    let direct = rusqlite::Connection::open(&path).unwrap();
+    direct
+        .execute_batch(
+            "INSERT INTO owned_companions (id,character_id,template,energy,active)
+             VALUES (7,1,1,100,1);
+             INSERT INTO companion_switches VALUES (7,61);
+             UPDATE characters SET hp=1 WHERE id=1;",
+        )
+        .unwrap();
+    for (slot, (item, amount)) in potions.iter().enumerate() {
+        let sql = "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
+                   VALUES (1,?1,0,?2,?3)";
+        direct.execute(sql, (item, slot, amount)).unwrap();
+    }
+    let file = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let ids: Vec<u32> = potions.iter().map(|&(item, _)| item).collect();
+    file(
+        "companions.json",
+        &format!(
+            r#"{{"Storage":10,"Templates":[{{"Id":204,"Partner":false,"MaxEnergy":100,"Name":"Nurse",
+                "Npc":{{"HuntingZoneId":1023,"TemplateId":84000}}}}],
+                "Abilities":[{{"Id":31,"Work":6,"Switch":true,"Kind":2,"Potions":{ids:?},"Below":0.9}}]}}"#
+        ),
+    );
+    let uses: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            format!(
+                r#"{{"TemplateId":{id},"Category":"combat","CombatItemType":"DISPOSAL","HpDiff":2}}"#
+            )
+        })
+        .collect();
+    file("item_use.json", &format!("[{}]", uses.join(",")));
+    file(
+        "item_metadata.json",
+        r#"{"equipment":{},"categories":{},"cooldowns":{"6552":10},"max_stacks":{"6552":100}}"#,
+    );
+    file(
+        "npcs.tsv",
+        "header\n1023\t84000\t840\t1\t10\t1\t0\tNurse\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t60\t110\t[]\n",
+    );
+    direct
+        .execute_batch(
+            "UPDATE owned_companions SET template=204;
+             UPDATE companion_switches SET ability=31;",
+        )
+        .unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(dir).unwrap());
+    let mut visit = select_first(&db, Default::default())
+        .await
+        .unwrap()
+        .unwrap();
+    visit.handle(opcode::C_LOAD_TOPO_FIN, &[]).unwrap();
+    let come = crate::companions::enter(db.clone(), &catalog, &mut visit).await;
+    assert_eq!(come.unwrap().len(), 1);
+    (visit, db, catalog)
+}
+
+fn held(db: &Database, item: u32) -> u32 {
+    let bag = db.lock().items(1, tera_database::Container::Inventory);
+    let bag = bag.unwrap().into_iter();
+    bag.filter(|held| held.template == item)
+        .map(|held| held.amount)
+        .sum()
+}
+
+/// Lets `seconds` go by in steps of half a second; returns the frames the companion caused.
+async fn nursed(
+    visit: &mut Visit,
+    (db, catalog): (&Database, &Arc<RuntimeCatalog>),
+    seconds: u64,
+) -> usize {
+    let mut frames = 0;
+    for _ in 0..seconds * 2 {
+        tokio::time::advance(std::time::Duration::from_millis(500)).await;
+        let npcs = Default::default();
+        let tick = crate::companions::tick(db.clone(), catalog.clone(), npcs, visit);
+        frames += tick.await.unwrap().len();
+    }
+    frames
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_last_potion_is_used_once_and_a_click_at_the_same_moment_counts() {
+    const POTION: u32 = 6_552;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut visit, db, catalog) = with_a_nurse(dir.path(), &[(POTION, 2)]).await;
+    let all = (&db, &catalog);
+    // The player clicks in the very moment in which the pet would use one.
+    tokio::time::advance(std::time::Duration::from_millis(500)).await;
+    let before = visit.vitals().hp;
+    let click =
+        crate::handlers::consumables::use_one(db.clone(), catalog.clone(), &mut visit, POTION);
+    assert!(!click.await.unwrap().is_empty());
+    let after = visit.vitals().hp;
+    assert!(after > before);
+    nursed(&mut visit, all, 3).await;
+    assert_eq!((held(&db, POTION), visit.vitals().hp), (1, after));
+    // Ten seconds later the pet uses the last one, and then there is nothing left to use.
+    visit.forget_item_cooldowns();
+    nursed(&mut visit, all, 10).await;
+    assert_eq!(held(&db, POTION), 0);
+    let hp = visit.vitals().hp;
+    assert!(hp > after);
+    visit.forget_item_cooldowns();
+    nursed(&mut visit, all, 30).await;
+    assert_eq!(visit.vitals().hp, hp);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_companion_gives_no_potion_to_the_dead_on_the_way_or_where_it_is_forbidden() {
+    /// Disabled in the first section of continent 3026.
+    const FORBIDDEN: u32 = 204_479;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut visit, db, catalog) = with_a_nurse(dir.path(), &[(FORBIDDEN, 3)]).await;
+    let all = (&db, &catalog);
+    let there = tera_assets::item_sections(3026)
+        .iter()
+        .position(|section| section.disabled.contains(&FORBIDDEN))
+        .unwrap();
+    visit.item_sections = vec![(3026, there)];
+    // Not even a word about it, which a click would get.
+    assert_eq!(nursed(&mut visit, all, 20).await, 0);
+    visit.item_sections.clear();
+
+    // Sent away in the moment in which it would have used one.
+    tokio::time::advance(std::time::Duration::from_secs(6)).await;
+    crate::companions::hide(&mut visit).unwrap();
+    assert_eq!(nursed(&mut visit, all, 10).await, 0);
+    assert_eq!(held(&db, FORBIDDEN), 3);
+    let come = crate::companions::enter(db.clone(), &catalog, &mut visit).await;
+    assert_eq!(come.unwrap().len(), 1);
+
+    visit.change_vitals(|vitals| vitals.hp = 0).unwrap();
+    nursed(&mut visit, all, 10).await;
+    assert_eq!((held(&db, FORBIDDEN), visit.vitals().hp), (3, 0));
+
+    // While the next map loads nobody is there to help.
+    let dir = tempfile::tempdir().unwrap();
+    let (mut visit, db, catalog) = with_a_nurse(dir.path(), &[(FORBIDDEN, 3)]).await;
+    visit.teleport_to(7001, [0.0; 3], 0).unwrap();
+    assert!(!visit.entered());
+    assert_eq!(nursed(&mut visit, (&db, &catalog), 10).await, 0);
+    assert_eq!(held(&db, FORBIDDEN), 3);
+}
+
+/// What several hundred companions cost that have nothing to do, and that have.
+#[tokio::test(start_paused = true)]
+#[ignore = "measures time"]
+async fn the_cost_of_companions_that_look_after_their_owners() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut visit, db, catalog) = with_a_nurse(dir.path(), &[(6_552, 90)]).await;
+    let npcs = crate::npcs::WorldNpcs::default();
+    let measure = async |visit: &mut Visit, what: &str| {
+        let mut spent = std::time::Duration::ZERO;
+        for _ in 0..5_000 {
+            tokio::time::advance(std::time::Duration::from_millis(500)).await;
+            let tick = crate::companions::tick(db.clone(), catalog.clone(), npcs.clone(), visit);
+            let start = std::time::Instant::now();
+            tick.await.unwrap();
+            spent += start.elapsed();
+        }
+        let each = spent.as_secs_f64() * 1e6 / 5_000.0;
+        let share = each * 2.0 * 500.0 / 1e6 * 100.0;
+        println!("{what}: {each:.1} us a look, 500 companions take {share:.2}% of a core");
+    };
+    // The energy would run out meanwhile.
+    let rich = "UPDATE owned_companions SET energy=1000000";
+    let path = dir.path().join("test.db");
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .execute(rich, [])
+        .unwrap();
+    let forever = tokio::time::Duration::from_secs(1_000_000);
+    visit.start_item_cooldown(super::ItemCooldown::Item(6_552), forever);
+    measure(&mut visit, "wounded, potion cooling down").await;
+    visit
+        .change_vitals(|vitals| vitals.hp = vitals.max_hp)
+        .unwrap();
+    measure(&mut visit, "healthy").await;
+    crate::companions::hide(&mut visit).unwrap();
+    measure(&mut visit, "no companion").await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_pet_lets_go_of_loot_that_its_owner_has_left_behind() {
     let dir = tempfile::tempdir().unwrap();

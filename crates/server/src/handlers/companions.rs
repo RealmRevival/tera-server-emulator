@@ -6,6 +6,9 @@
 //! abilities are switches. One that loots walks to what its owner may take and takes it for the
 //! owner, by the same rules as if the owner had bent down.
 
+mod care;
+mod helps;
+
 use std::{f32::consts::PI, io, sync::Arc, time::Duration};
 
 use tera_assets::constant;
@@ -60,6 +63,10 @@ pub(crate) struct Outing {
     rest: Option<Duration>,
     /// When it looks for loot again.
     looks_at: Option<Instant>,
+    /// When it looks after its owner and itself again.
+    cares_at: Option<Instant>,
+    /// What the player has chosen for that, once it was read.
+    care: helps::Chosen,
     errand: Option<Errand>,
     /// Drops it could not take, and until when it leaves them alone.
     refused: Vec<(u64, Instant)>,
@@ -76,7 +83,7 @@ struct Errand {
 impl Outing {
     /// When the companion does something by itself.
     pub fn deadline(&self) -> Option<Instant> {
-        let all = [self.leaves_at, self.tires_at, self.looks_at];
+        let all = [self.leaves_at, self.tires_at, self.cares_at, self.looks_at];
         all.into_iter().flatten().min()
     }
 
@@ -139,6 +146,22 @@ pub async fn dispatch(
         opcode::C_USE_SERVANT_FEED_ITEM if visit.entered() => {
             let request = C_USE_SERVANT_FEED_ITEM::decode(packet)?;
             feed(db, catalog, visit, request).await
+        }
+        opcode::C_CHANGE_SERVANT_NAME if visit.entered() => {
+            let request = C_CHANGE_SERVANT_NAME::decode(packet)?;
+            care::rename(db, catalog, visit, request).await
+        }
+        opcode::C_REQUEST_SERVANT_AUTO_FEED_INFO
+        | opcode::C_CONFIRM_SERVANT_AUTO_FEED_INFO
+        | opcode::C_REQUEST_SERVANT_AUTO_POTION_INFO
+        | opcode::C_CONFIRM_SERVANT_AUTO_POTION_INFO
+            if visit.entered() =>
+        {
+            helps::settings(db, &catalog, visit, code, packet).await
+        }
+        opcode::C_DELETE_SERVANT if visit.entered() => {
+            let request = C_DELETE_SERVANT::decode(packet)?;
+            care::release(db, visit, request).await
         }
         _ => Ok(Vec::new()),
     }
@@ -323,6 +346,7 @@ fn show(
     visit.outing.tires_at = Some(now + visit.outing.rest.unwrap_or_else(energy_time));
     let frames = visit.set_follower(FollowerKind::Companion, Some(actor))?;
     visit.outing.looks_at = looting(catalog, visit).map(|_| now + LOOK);
+    visit.outing.cares_at = helps::helps(catalog, visit).then(|| now + LOOK);
     Ok(frames)
 }
 
@@ -441,7 +465,7 @@ async fn switch(
         return Ok(Vec::new());
     };
     let turn_on = !own.Active;
-    if turn_on && ![LOOT, LOOT_GOLD].contains(&ability.work) {
+    if turn_on && ![LOOT, LOOT_GOLD].contains(&ability.work) && !helps::is_help(ability.work) {
         return system_message("SMT_PET_CANT_ACTION_ORDER", &[]);
     }
     if turn_on && is_tired(&actor) {
@@ -474,6 +498,7 @@ async fn switch(
     visit.change_companion(|actor| actor.Abilities = abilities);
     call_back(visit);
     visit.outing.looks_at = looting(catalog, visit).map(|_| Instant::now());
+    visit.outing.cares_at = helps::helps(catalog, visit).then(Instant::now);
     Ok(vec![answer.encode()?])
 }
 
@@ -490,6 +515,8 @@ pub(crate) async fn tick(
         hide(visit)
     } else if due(visit.outing.tires_at) {
         tire(db, visit).await
+    } else if due(visit.outing.cares_at) {
+        helps::help(db, catalog, visit).await
     } else if due(visit.outing.looks_at) {
         look(db, catalog, npcs, visit).await
     } else {

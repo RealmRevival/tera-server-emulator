@@ -44,6 +44,46 @@ impl Store {
         Ok(())
     }
 
+    /// One of the settings that the client keeps on the server, as the answer to it.
+    pub fn client_option(&self, owner: &SettingsOwner<'_>, kind: u32) -> Result<Option<Vec<u8>>> {
+        let value = match owner {
+            SettingsOwner::Account(name) => self.connection.query_row(
+                "SELECT data FROM account_client_options WHERE account_name=?1 AND kind=?2",
+                params![name, kind],
+                |row| row.get(0),
+            ),
+            SettingsOwner::Character(id) => self.connection.query_row(
+                "SELECT data FROM character_client_options WHERE character_id=?1 AND kind=?2",
+                params![id, kind],
+                |row| row.get(0),
+            ),
+        };
+        value.optional()
+    }
+
+    /// Nothing is stored for a character that has just been deleted.
+    pub fn save_client_option(
+        &self,
+        owner: &SettingsOwner<'_>,
+        kind: u32,
+        data: &[u8],
+    ) -> Result<()> {
+        match owner {
+            SettingsOwner::Account(name) => self.connection.execute(
+                "INSERT INTO account_client_options(account_name,kind,data) VALUES (?1,?2,?3)
+                 ON CONFLICT(account_name,kind) DO UPDATE SET data=excluded.data",
+                params![name, kind, data],
+            )?,
+            SettingsOwner::Character(id) => self.connection.execute(
+                "INSERT INTO character_client_options(character_id,kind,data)
+                 SELECT ?1,?2,?3 WHERE EXISTS (SELECT 1 FROM characters WHERE id=?1)
+                 ON CONFLICT(character_id,kind) DO UPDATE SET data=excluded.data",
+                params![id, kind, data],
+            )?,
+        };
+        Ok(())
+    }
+
     /// Stops showing tutorial tip `tip` to character `id`.
     pub fn hide_tip(&self, id: i32, tip: u32) -> Result<()> {
         self.connection.execute(
