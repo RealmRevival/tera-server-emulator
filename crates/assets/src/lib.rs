@@ -5,6 +5,7 @@
 //! Each table is parsed once on first use;
 //! a malformed table is a build defect, so parsing panics with the file and line.
 
+mod air;
 mod area;
 mod battlegrounds;
 mod combat;
@@ -24,6 +25,7 @@ pub mod tables;
 #[cfg(test)]
 mod tests;
 
+pub use air::*;
 pub use area::*;
 pub use battlegrounds::*;
 pub use combat::*;

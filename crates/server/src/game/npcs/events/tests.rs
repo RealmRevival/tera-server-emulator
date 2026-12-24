@@ -40,6 +40,11 @@ pub(in crate::game::npcs) fn catalog_with(world: &str) -> RuntimeCatalog {
 
 /// The same with abnormalities of its own.
 pub(in crate::game::npcs) fn catalog_of(world: &str, abnormalities: &str) -> RuntimeCatalog {
+    catalog_from(world, &[("abnormalities.json", abnormalities)])
+}
+
+/// The same with these files.
+pub(in crate::game::npcs) fn catalog_from(world: &str, files: &[(&str, &str)]) -> RuntimeCatalog {
     let directory = tempfile::tempdir().unwrap();
     let write = |name: &str, content: &str| {
         std::fs::write(directory.path().join(name), content).unwrap();
@@ -47,7 +52,9 @@ pub(in crate::game::npcs) fn catalog_of(world: &str, abnormalities: &str) -> Run
     write("teleports.json", "[]");
     write("work_objects.json", "[]");
     write("quests.json", "[]");
-    write("abnormalities.json", abnormalities);
+    for (name, content) in files {
+        write(name, content);
+    }
     write(
         "npc_skills.json",
         r#"[{"HuntingZoneId":88,"TemplateId":5000,"Skills":[

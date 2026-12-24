@@ -27,7 +27,9 @@ use std::{
 use tokio::time::Instant;
 
 mod aggro;
+mod air;
 mod battlegrounds;
+pub use air::Taker;
 mod combat;
 mod combat_ai;
 mod debug;
@@ -390,6 +392,8 @@ pub struct SpawnedNpc {
     untouchable: bool,
     /// The skill it has been told to use now.
     ordered: Option<u32>,
+    /// It hangs or flies in the air of a mission, for players to take what it has.
+    air: Option<Box<air::Airborne>>,
     /// It has come back after its death because a quest asks for it. Its death counts for quests
     /// alone.
     back: bool,
@@ -796,6 +800,8 @@ pub struct VisibleWorldNpc {
     pub packet: S_SPAWN_NPC,
     /// What it carries.
     pub abnormalities: Vec<S_ABNORMALITY_BEGIN>,
+    /// How it flies.
+    pub flight: Vec<Vec<u8>>,
 }
 
 /// A world NPC leaving a player's visibility set.

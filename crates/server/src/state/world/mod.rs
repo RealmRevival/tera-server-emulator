@@ -131,6 +131,8 @@ pub struct Visit {
     /// The riding skill the mount came with.
     pub(crate) mount_skill: u32,
     pub(crate) flying: wings::Flying,
+    /// What it has taken in the air of a mission.
+    pub(crate) passing: crate::handlers::guardian::Passing,
     abnormalities: Abnormalities,
     regeneration: passivities::Regeneration,
     pub follower_tick: Option<tokio::time::Instant>,
@@ -827,6 +829,7 @@ impl Visit {
                 mount_id: 0,
                 mount_skill: 0,
                 flying: Default::default(),
+                passing: Default::default(),
                 abnormalities: Abnormalities::default(),
                 regeneration: Default::default(),
                 follower_tick: None,

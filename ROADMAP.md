@@ -339,7 +339,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 ## Quests and world content
 
 - [ ] Remaining quest task kinds: battleground wins (`전장승리`, 76 GF condition tasks, needs battlegrounds), Dark Rift (`검은틈Task`) and minigames. The other kinds run; what is left of them misses its data (see [Priorities](#1-play-the-main-story-through)).
-- [ ] Guardian Legion missions: the four small and the two medium ones run with schedule, points, rewards and quests. Next the two flying ones (rings and eggs to fly through, points by interaction), the large one (two of its bosses have no AI yet), more channels and the ranking.
+- [ ] Guardian Legion missions: the four small, the two medium and the first flying one run with schedule, points, rewards and quests. Next the second flying one (7021 1: spy planes and portals), the large one (two of its bosses have no AI yet), more channels and the ranking.
 - [ ] Quest givers and targets without a place in the world (664 side quests cannot be finished, most for this reason). Sort out first which belong to retired content.
 - [ ] Territory-triggered acceptance, timed expiry and reset.
 - [ ] Remaining movement tracker conflicts, missing territories, absolute-height fences and timed objectives.

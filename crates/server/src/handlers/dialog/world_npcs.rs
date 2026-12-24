@@ -45,9 +45,15 @@ pub fn sync_world_npcs_with(
     // The first visitor of a map places its monsters, for which the ground has to be read.
     crate::game::terrain::load(zone);
     let who = visit.applicant();
-    let visibility =
-        npcs.lock()
-            .spawn_near(space, catalog, origin, &mut visit.visible_npcs, &known, who);
+    let taken = visit.passing.gone(tokio::time::Instant::now());
+    let visibility = npcs.lock().spawn_near_but(
+        space,
+        catalog,
+        origin,
+        &mut visit.visible_npcs,
+        (&known, who),
+        taken,
+    );
     visit.encounter_deadline = visibility.next_encounter_spawn;
     visit.revoke_hidden_npcs();
     let (newly_visible, despawned) = (visibility.spawned, visibility.despawned);
@@ -101,6 +107,7 @@ pub fn sync_world_npcs_with(
         entry.packet.QuestInfo = marker;
         let (x, y, z) = (entry.packet.X, entry.packet.Y, entry.packet.Z);
         frames.push(entry.packet.encode()?);
+        frames.append(&mut entry.flight);
         for abnormality in entry.abnormalities {
             frames.push(abnormality.encode()?);
         }

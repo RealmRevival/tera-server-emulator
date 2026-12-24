@@ -6,14 +6,20 @@
 //! Points and claimed rewards belong to the account. The day begins with that of the Vanguard
 //! requests.
 
+mod passing;
+pub(crate) use passing::Passing;
+
 use std::{io, sync::Arc};
 
 use tera_assets::constant;
-use tera_database::{GuardianClaim, GuardianPoints, GuardianReward, GuardianRules, ReputationPay};
+use tera_database::{
+    GuardianClaim, GuardianPoints, GuardianReward, GuardianRules, NewParcel, ReputationPay,
+};
 use tera_datacenter::{RuntimeCatalog, TaskKind};
-use tera_protocol::{opcode, packets::*, wire::Packet};
+use tera_protocol::{opcode, packets::*, sysmsg, wire::Packet};
 
 use crate::{
+    damage::{Roll, SplitMix},
     npcs::MissionRefusal,
     persistence::{Database, with_database},
     quests,
@@ -62,6 +68,13 @@ pub async fn dispatch(ctx: &ServerContext, visit: &mut Visit, code: u16, packet:
             claim(ctx.db.clone(), ctx.catalog.clone(), visit).await
         }
         opcode::C_FIELD_EVENT_BAN => send_away(ctx, visit).await,
+        opcode::C_TRY_NPC_INTERACTION => {
+            passing::take(ctx, visit, &C_TRY_NPC_INTERACTION::decode(packet)?)
+        }
+        opcode::C_REQUEST_FLY_MOVE_INFO => {
+            let wanted = C_REQUEST_FLY_MOVE_INFO::decode(packet)?;
+            passing::flight(ctx, visit, wanted.Npc)
+        }
         _ => Ok(Vec::new()),
     }
 }
@@ -246,6 +259,43 @@ async fn claim(db: Database, catalog: Arc<RuntimeCatalog>, visit: &mut Visit) ->
     let kind = TaskKind::GuardianReward;
     frames.extend(credit(db, catalog, visit, (kind, 1), |_| true).await?);
     Ok(frames)
+}
+
+/// A mission has ended well. Whoever has enough points in it gets something by mail.
+pub(crate) async fn cleared(
+    ctx: &ServerContext,
+    visit: &mut Visit,
+    (reward, points): (u32, i64),
+) -> Frames {
+    let roll = SplitMix(getrandom::u64().unwrap_or_default()).unit() as f32;
+    let Some((item, amount)) = tera_assets::guardian_clear_reward(reward, points, roll) else {
+        return Ok(Vec::new());
+    };
+    let owner = visit.character().Id;
+    let sent = with_database(ctx.db.clone(), move |store| {
+        let [sender, title, body] = [
+            "SMT_FIELD_EVENT_CLEAR_REWARD_PARCEL_SENDER",
+            "SMT_FIELD_EVENT_CLEAR_REWARD_PARCEL_TITLE",
+            "SMT_FIELD_EVENT_CLEAR_REWARD_PARCEL_BODY",
+        ]
+        .map(|text| sysmsg::format(text, &[]));
+        let letter = NewParcel {
+            sender: &sender,
+            title: &title,
+            body: &body,
+            money: 0,
+            item_id: item,
+            item_amount: amount,
+        };
+        store
+            .create_parcel(owner, &letter)
+            .map_err(io::Error::other)
+    });
+    if sent.await?.is_none() {
+        return Ok(Vec::new());
+    }
+    super::mail::notify(ctx.db.clone(), &ctx.players, owner).await?;
+    system_message("SMT_FIELD_EVENT_CLEAR_REWARD_SENT", &[])
 }
 
 /// Takes the player to a mission. The map asks before it sends this, and does not offer it in

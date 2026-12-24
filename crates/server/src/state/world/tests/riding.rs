@@ -11,6 +11,8 @@ const HORSE: u32 = 111_110;
 const WINGS: u32 = 117_003;
 const SAME_WINGS: u32 = 117_004;
 const SLOW: u32 = 70_001;
+/// Flight speed up by half, and no harm by falls.
+const SWIFT: u32 = 70_002;
 const LEVEL: i32 = 1;
 const BOOST: i32 = 4;
 const DESCENT: i32 = 7;
@@ -34,7 +36,10 @@ async fn rider(dir: &tempfile::TempDir, players: online::Players) -> (Database, 
         dir.path().join("abnormalities.json"),
         format!(
             r#"[{{"Id":{SLOW},"DurationMs":60000,"IsBuff":false,"Kind":1,
-                "StatEffects":[{{"Type":5,"Method":3,"Value":0.5}}]}}]"#
+                "StatEffects":[{{"Type":5,"Method":3,"Value":0.5}}]}},
+              {{"Id":{SWIFT},"DurationMs":60000,"IsBuff":true,"Kind":2,
+                "StatEffects":[{{"Type":44,"Method":2,"Value":0.5}}],
+                "TooltipValues":[{{"EffectType":278,"Value":0.0}}]}}]"#
         ),
     )
     .unwrap();
@@ -480,6 +485,56 @@ async fn whoever_goes_on_boosting_without_saying_so_runs_dry() {
     pilot.go(3.5, DESCENT, 500.0, GLIDE).await.unwrap();
     let dive = pilot.spent() - before;
     assert!((40.0..60.0).contains(&dive), "{dive}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_makes_a_mount_fly_faster_is_no_cheating_and_costs_no_more() {
+    let mut costs = Vec::new();
+    for swift in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (_db, mut pilot) = Pilot::new(&dir).await;
+        if swift {
+            pilot.visit.apply_abnormality(SWIFT, 60_000).unwrap();
+        }
+        pilot.go(2.0, LEVEL, 250.0, UP).await.unwrap();
+        // The speed that reports are measured by.
+        assert_eq!(pilot.visit.pace(true), if swift { 750.0 } else { 500.0 });
+        let before = pilot.spent();
+        // Faster than the mount is by itself without a boost, and for longer than the ten seconds
+        // of way that a flier has in reserve.
+        for _ in 0..10 {
+            for way in [EAST, [-1.0, 0.0]] {
+                pilot.go(1.0, LEVEL, 480.0, way).await.unwrap();
+            }
+        }
+        costs.push(pilot.spent() - before);
+    }
+    // Without the effect it can only have been a boost, and that costs.
+    assert!((515.0..525.0).contains(&costs[1]), "{costs:?}");
+    assert!(costs[0] > costs[1] + 30.0, "{costs:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn who_is_protected_falls_for_nothing() {
+    for protected in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (_db, mut pilot) = Pilot::new(&dir).await;
+        if protected {
+            pilot.visit.apply_abnormality(SWIFT, 60_000).unwrap();
+        }
+        pilot.go(4.0, LEVEL, 250.0, UP).await.unwrap();
+        let full = pilot.hp();
+        pilot.visit.set_mount(0, WINGS).unwrap();
+        let max = pilot.visit.vitals().max_hp;
+        assert_eq!(pilot.visit.hp_after_fall(full, max) == full, protected);
+        advance(seconds(2.0)).await;
+        pilot
+            .visit
+            .handle(opcode::C_PLAYER_LOCATION, &step([0.0; 3], 0))
+            .unwrap();
+        assert!(!pilot.visit.falls());
+        assert_eq!(pilot.hp() == full, protected);
+    }
 }
 
 #[tokio::test(start_paused = true)]

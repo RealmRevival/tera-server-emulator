@@ -100,3 +100,64 @@ struct MissionRewardsEntry {
 packet S_FIELD_POINT_REWARD_INFO_LIST {
     array<MissionRewardsEntry> Rewards;
 }
+
+# 24 bytes: the player takes what an NPC has to give in passing. X, Y and Z are its own place.
+packet C_TRY_NPC_INTERACTION {
+    uint64 Npc;
+    float X;
+    float Y;
+    float Z;
+}
+
+# 17 bytes. Result: 0 it worked, 2 it does not fly, 3 it does not fly and move, 4 there is
+# nothing, 5 too far, 6 too soon, 7 it lacks the effect for it, 8 used up, 9 only for those who take part.
+packet S_INTERACTION_RESULT {
+    uint64 Npc;
+    bool Taken;
+    int32 Result = 0;
+}
+
+# 32 bytes: how many in a row, the points of the last one and what the row adds to them.
+packet S_NPC_INTERACTION_COMBO_INFO {
+    uint64 Npc;
+    int32 Count;
+    int64 Points;
+    int64 Extra;
+}
+
+# 12 bytes: the client asks where a flying object is.
+packet C_REQUEST_FLY_MOVE_INFO {
+    uint64 Npc;
+}
+
+# 36 bytes. Elapsed counts the milliseconds of the current move.
+packet S_CURR_FLY_MOVE_INFO {
+    uint64 Npc;
+    int64 Elapsed;
+    float X;
+    float Y;
+    float Z;
+    int32 Move;
+}
+
+struct FlyMoveEntry {
+    float SpeedX;
+    float SpeedY;
+    float SpeedZ;
+}
+
+# 56 bytes and the speed with which each move of the flight (FlyObjectData) begins. From is where
+# the flight began, X, Y and Z where the object is now.
+packet S_SET_FLY_MOVE_INFO {
+    array<FlyMoveEntry> Starts;
+    uint64 Npc;
+    int32 Flight;
+    float FromX;
+    float FromY;
+    float FromZ;
+    float X;
+    float Y;
+    float Z;
+    int64 Elapsed;
+    int32 Move;
+}

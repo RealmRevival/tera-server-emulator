@@ -45,7 +45,7 @@ struct World {
 }
 
 /// The local GF catalog, read once for all tests that need it.
-fn gf_catalog() -> Arc<RuntimeCatalog> {
+pub(in crate::game::npcs) fn gf_catalog() -> Arc<RuntimeCatalog> {
     static CATALOG: std::sync::OnceLock<Arc<RuntimeCatalog>> = std::sync::OnceLock::new();
     let load = || {
         let path = std::env::var_os("TERA_TEST_CATALOG").map_or_else(
@@ -195,7 +195,7 @@ fn a_full_mission_takes_the_next_one_when_somebody_leaves() {
     assert_eq!(part.len(), 2);
     let out = (1..=3).find(|id| !part.contains(id)).unwrap();
     let catalog = world.registry.catalog.clone().unwrap();
-    let way = |id, level| {
+    let mut way = |id, level| {
         world
             .registry
             .way_to_mission(&catalog, (ZONE, 2), (id, level))

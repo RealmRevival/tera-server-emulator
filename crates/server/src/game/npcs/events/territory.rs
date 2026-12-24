@@ -213,7 +213,7 @@ impl NpcRegistry {
 }
 
 /// Takes an NPC that is no more out of the sight of the players.
-pub(super) fn vanish(online: &mut Online, npc: &SpawnedNpc) {
+pub(in crate::game::npcs) fn vanish(online: &mut Online, npc: &SpawnedNpc) {
     if let Ok(frame) = (S_DESPAWN_NPC {
         GameId: npc.game_id,
         X: npc.xyz[0],

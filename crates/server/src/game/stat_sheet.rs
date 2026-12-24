@@ -42,6 +42,8 @@ pub enum Stat {
     /// Multiplier of the distance skill stages move the creature (lunges, charges); `1` by
     /// default. Slows author it next to their run-speed cut.
     SkillMoveRate,
+    /// Multiplier of the speed of a mount in the air (type 44); `1` by default.
+    FlightSpeed,
     /// Run speed before the peace or combat bonus (type 5).
     RunSpeed,
     /// Run speed added out of combat (type 27; class speed passives).
@@ -80,7 +82,7 @@ pub enum Stat {
     MagicalIgnoreDefence,
 }
 
-const STATS: usize = 31;
+const STATS: usize = 32;
 
 /// The floor of the skill movement multiplier.
 pub const MIN_SKILL_MOVE_RATE: f64 = 0.0001;
@@ -108,6 +110,7 @@ impl Stat {
             Effect::Threat => Self::Threat,
             Effect::AttackSpeed | Effect::AttackSpeedCut => Self::AttackSpeed,
             Effect::SkillMoveRate => Self::SkillMoveRate,
+            Effect::FlightSpeed => Self::FlightSpeed,
             Effect::MoveSpeed => Self::RunSpeed,
             Effect::MoveSpeedPercent => Self::PeaceSpeed,
             Effect::CombatMoveSpeed => Self::CombatSpeed,
@@ -310,6 +313,7 @@ impl Default for StatSheet {
     fn default() -> Self {
         let mut sheet = Self([0.0; STATS]);
         sheet.set(Stat::SkillMoveRate, 1.0);
+        sheet.set(Stat::FlightSpeed, 1.0);
         sheet.set(Stat::Threat, 1.0);
         sheet.set(Stat::CritPower, 2.0);
         sheet.set(Stat::PhysicalCritPower, 1.0);

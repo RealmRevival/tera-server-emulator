@@ -15,6 +15,7 @@ mod tasks;
 mod territory;
 mod timers;
 mod waves;
+pub(super) use territory::vanish;
 pub(super) use waves::PartyKey;
 
 use std::{
@@ -198,6 +199,11 @@ impl EventRuntime {
         self.triggers.forget_space(gone);
     }
 
+    pub(super) fn is_flagged(&self, layer: Layer, name: &str) -> bool {
+        let flag = self.flags.get(&(layer, name.to_owned()));
+        flag.is_some_and(|value| *value != 0)
+    }
+
     /// Queues an event that runs once, unless it has.
     pub(super) fn queue_once(&mut self, layer: Layer, index: usize) {
         let known = (layer, index);
@@ -306,7 +312,7 @@ impl NpcRegistry {
 
     /// The events of `space` whose trigger matches: those of the mission to which what happens
     /// now belongs, or those of the map.
-    fn matching(
+    pub(super) fn matching(
         &self,
         space: WorldSpace,
         matches: impl Fn(&DungeonEventTrigger) -> bool,
@@ -319,7 +325,7 @@ impl NpcRegistry {
         waiting.map(|(index, _)| index).collect()
     }
 
-    fn queue(&mut self, space: WorldSpace, events: Vec<usize>) {
+    pub(super) fn queue(&mut self, space: WorldSpace, events: Vec<usize>) {
         let layer = self.events.layer(space);
         let events = events.into_iter().map(|index| (layer, index));
         self.events.pending.extend(events);
@@ -395,7 +401,13 @@ impl NpcRegistry {
                 // cleans up comes back with every try, too (emulator choice).
                 let again =
                     event.repeat || matches!(event.trigger, DungeonEventTrigger::NpcReset(_));
-                if running || (!again && !self.events.fired.insert((layer, index))) {
+                // Each one that players take counts, however many they take at once.
+                let counts = matches!(
+                    event.trigger,
+                    DungeonEventTrigger::NpcInteraction { .. }
+                        | DungeonEventTrigger::NpcGone { .. }
+                );
+                if (running && !counts) || (!again && !self.events.fired.insert((layer, index))) {
                     continue;
                 }
                 let choice = event.choose(self.unit_roll());

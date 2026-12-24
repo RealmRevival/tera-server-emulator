@@ -41,6 +41,14 @@ pub struct FieldMission {
     /// part: the first for one, and the last for as many as there are and more.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub balance: Vec<u32>,
+    /// How much of what steps add to the progress counts, by the number of those who take part:
+    /// each row holds from so many on. Without any it is all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pace: Vec<(u32, f64)>,
+    /// What those get by mail who have enough points when it ends with the whole progress
+    /// (`guardian_clear_rewards.tsv`).
+    #[serde(default, skip_serializing_if = "is_no_reward")]
+    pub clear_reward: u32,
     /// Where those who die in it get up, with all of their health.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revive: Option<MissionPlace>,
@@ -87,7 +95,8 @@ pub struct MissionPlace {
 }
 
 /// A way to earn points while it is on: `points` for whoever gets `abnormality` from the scene,
-/// or `damage` points for each point of health a player takes from its monsters.
+/// `damage` points for each point of health a player takes from its monsters, or what the scene
+/// gives in passing, times `interaction`.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MissionPoint {
@@ -98,6 +107,12 @@ pub struct MissionPoint {
     pub points: i64,
     #[serde(default, skip_serializing_if = "is_no_rate")]
     pub damage: f64,
+    #[serde(default, skip_serializing_if = "is_no_rate")]
+    pub interaction: f64,
+}
+
+fn is_no_reward(value: &u32) -> bool {
+    *value == 0
 }
 
 fn is_no_abnormality(value: &u32) -> bool {
@@ -153,6 +168,42 @@ pub struct MissionGuide {
 pub struct NpcSkillOrder {
     pub npc: EventNpc,
     pub skill: u32,
+}
+
+/// The NPCs lose `percent` of all their health, whoever has done it.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcHealthLoss {
+    pub npc: EventNpc,
+    pub percent: f32,
+}
+
+/// The NPC at the place `by` of a territory lets go of one like that at `place`, beside itself:
+/// `x` ahead, `y` to its right and `z` above. Both are counted from 0 in the order of the
+/// territory's `npcs`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissionBring {
+    pub territory: u32,
+    pub by: u16,
+    pub place: u16,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub delay_ms: u32,
+    /// How long it stays; 0 is for good.
+    #[serde(default, skip_serializing_if = "super::is_zero")]
+    pub lasts_ms: u32,
+}
+
+impl FieldMission {
+    /// How much of a step's progress counts with so many who take part.
+    pub fn pace(&self, members: usize) -> f64 {
+        let mut known = self.pace.iter().rev();
+        let row = known.find(|(from, _)| members.max(1) >= *from as usize);
+        row.map_or(1.0, |(_, rate)| *rate)
+    }
 }
 
 impl DungeonEvents {

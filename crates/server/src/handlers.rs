@@ -537,6 +537,8 @@ impl Registry {
             C_TRY_TELEPORT_FIELD_EVENT => C_TRY_TELEPORT_FIELD_EVENT => Guardian,
             C_FIELD_EVENT_BAN => C_FIELD_EVENT_BAN => Guardian,
             C_REQUEST_FIELD_POINT_REWARD => C_REQUEST_FIELD_POINT_REWARD => Guardian,
+            C_TRY_NPC_INTERACTION => C_TRY_NPC_INTERACTION => Guardian,
+            C_REQUEST_FLY_MOVE_INFO => C_REQUEST_FLY_MOVE_INFO => Guardian,
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,
             C_APPLY_TITLE => C_APPLY_TITLE => Services,
             C_SKILL_LEARN_LIST => SkillLearnListPacket => Services,
