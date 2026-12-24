@@ -340,6 +340,8 @@ pub struct KillShare {
 }
 
 pub enum WorkEvent {
+    /// The skills of the player's guild changed: the session looks at them before it goes on.
+    GuildPerks,
     RefreshNpcs,
     /// Damage used up the player's shield: end its abnormality.
     ShieldBroken,

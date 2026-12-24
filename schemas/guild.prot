@@ -258,6 +258,19 @@ packet S_REPLY_GUILD_WANTED_WRITING_LIST {
     int32 Pages;
 }
 
+# A picture the client asked for, in its own format.
+packet S_IMAGE_DATA {
+    string Name;
+    bytes Data;
+}
+
+# The emblem beside a character in the list, with the two numbers of the request.
+packet S_GET_USER_GUILD_LOGO {
+    bytes Data;
+    int32 PlayerId;
+    int32 GuildLogo;
+}
+
 packet S_REQUEST_INVITE_GUILD_TAG {
     int32 Invitations;
 }
@@ -278,10 +291,11 @@ packet S_REPLY_INVITE_GUILD_LIST {
     int32 Pages;
 }
 
+# Replaced marks a rank below the one that works.
 struct GuildPerkEntry {
     int32 SkillId;
-    bool Unk1 = false;
-    bool Unk2 = false;
+    bool Active;
+    bool Replaced;
 }
 
 packet S_GUILD_PERK_LIST {
@@ -301,10 +315,44 @@ packet S_GUILD_PERK_LIST {
     int64 Founded;
 }
 
+# Exp counts from the founding on.
+packet S_GUILD_LEVEL_INFO_CHANGED {
+    int32 GuildId;
+    int32 Level;
+    int64 Exp;
+}
+
+packet S_GUILD_POINT_INFO_CHANGED {
+    int32 GuildId;
+    int64 Points;
+}
+
+packet S_GUILD_ACCOUNT_LIMIT_INFO_CHANGED {
+    int32 GuildId;
+    int32 Accounts;
+}
+
+# The window marks what is new when it gets this.
+packet S_RESULT_LEARN_GUILD_PERK {
+    bool Learned;
+}
+
 # Kind 1: the window without a guild, 2: the own guild, 3: another guild, 5: the member list.
 packet C_REQUEST_GUILD_INFO {
     int32 GuildId;
     int32 Kind;
+}
+
+# Previous is the rank that the new one replaces.
+struct WantedPerkEntry {
+    int32 Previous;
+    int32 SkillId;
+    bool Active;
+}
+
+packet C_REQUEST_LEARN_GUILD_PERK {
+    stamp Stamp;
+    array<WantedPerkEntry> Perks;
 }
 
 packet C_INVITE_USER_TO_GUILD {
@@ -355,6 +403,21 @@ packet C_REQUEST_SET_GUILD_WANTED_WRITING {
 
 packet C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE {
     int32 Page;
+}
+
+# The emblem as the client's picture format; empty to take it away.
+packet C_UPDATE_GUILD_LOGO {
+    bytes Data;
+}
+
+packet C_GET_USER_GUILD_LOGO {
+    int32 PlayerId;
+    int32 GuildLogo;
+}
+
+# Asks for a picture whose name another packet carried, such as `S_GUILD_NAME.Emblem`.
+packet C_REQUEST_IMAGE_DATA {
+    string Name;
 }
 
 packet C_APPLY_GUILD {

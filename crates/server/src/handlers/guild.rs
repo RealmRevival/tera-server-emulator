@@ -6,7 +6,9 @@
 
 mod adverts;
 mod applications;
+mod emblem;
 mod frames;
+mod growth;
 mod manage;
 mod search;
 
@@ -14,7 +16,7 @@ use std::{io, sync::Arc};
 use tokio::time::Instant;
 
 use tera_database::{Departure, Guild, GuildLimits, GuildRefusal, NewGuild, Store};
-use tera_datacenter::{GuildRules, RuntimeCatalog};
+use tera_datacenter::{GuildEffect, GuildRules, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
@@ -26,7 +28,9 @@ use crate::{
     social::system_message,
 };
 
-use frames::{CHANGED, unix_now};
+pub(crate) use emblem::remove_emblem;
+use frames::CHANGED;
+pub(crate) use growth::{busy, settle};
 
 type Frames = Vec<Vec<u8>>;
 
@@ -235,9 +239,14 @@ pub async fn login(ctx: &ServerContext, player: i32) -> io::Result<Frames> {
         let Some(guild) = guild else {
             return Ok(own);
         };
-        let Some(guild) = hall.guild(guild)? else {
+        let Some(mut guild) = hall.guild(guild)? else {
             return Ok(own);
         };
+        // The server stopped between the experience and the level it brought.
+        if hall.rules().level(guild.exp) > guild.level {
+            hall.grow(guild.id)?;
+            guild = hall.guild(guild.id)?.unwrap_or(guild);
+        }
         own.push(hall.info(&guild, player, CHANGED)?);
         own.push(hall.application_count(guild.id, player)?);
         if !guild.announcement.is_empty() {
@@ -328,6 +337,10 @@ pub async fn dispatch(
             })
             .await
         }
+        opcode::C_REQUEST_LEARN_GUILD_PERK => {
+            let wanted = C_REQUEST_LEARN_GUILD_PERK::decode(packet)?.Perks;
+            in_hall(ctx, move |hall| hall.learn(player, &wanted)).await
+        }
         opcode::C_INVITE_USER_TO_GUILD => {
             let request = C_INVITE_USER_TO_GUILD::decode(packet)?;
             in_hall(ctx, move |hall| {
@@ -363,6 +376,12 @@ pub async fn dispatch(
         opcode::C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE => {
             let page = C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE::decode(packet)?.Page;
             in_hall(ctx, move |hall| hall.adverts(player, page)).await
+        }
+        opcode::C_UPDATE_GUILD_LOGO => {
+            emblem::upload(ctx, player, C_UPDATE_GUILD_LOGO::decode(packet)?.Data).await
+        }
+        opcode::C_REQUEST_IMAGE_DATA => {
+            emblem::picture(ctx, player, C_REQUEST_IMAGE_DATA::decode(packet)?.Name).await
         }
         opcode::C_APPLY_GUILD => {
             let request = C_APPLY_GUILD::decode(packet)?;
@@ -402,6 +421,11 @@ pub async fn dispatch(
 }
 
 impl Hall<'_> {
+    /// The time in Unix seconds, by the clock of the store.
+    fn now(&self) -> i64 {
+        self.store.clock().now()
+    }
+
     fn rules(&self) -> &GuildRules {
         &self.catalog.guild_rules
     }
@@ -418,7 +442,7 @@ impl Hall<'_> {
     }
 
     fn invitations(&self, player: i32) -> io::Result<usize> {
-        let guilds = self.store.guild_invitations(player, unix_now());
+        let guilds = self.store.guild_invitations(player, self.now());
         Ok(guilds.map_err(io::Error::other)?.len())
     }
 
@@ -431,7 +455,7 @@ impl Hall<'_> {
     /// When `character` may be in a guild again, if it left one too recently.
     fn wait(&self, character: i32) -> io::Result<Option<i64>> {
         self.store
-            .guild_wait(character, limits().rejoin_seconds, unix_now())
+            .guild_wait(character, limits().rejoin_seconds, self.now())
             .map_err(io::Error::other)
     }
 
@@ -467,12 +491,29 @@ impl Hall<'_> {
     }
 
     fn info(&self, guild: &Guild, viewer: i32, kind: i32) -> io::Result<Vec<u8>> {
+        let limit = self.account_limit(&guild.perks);
         let online = self.players.lock();
-        frames::info(guild, self.rules(), &online.guilds, viewer, kind)
+        frames::info(guild, self.rules(), &online.guilds, limit, viewer, kind)
+    }
+
+    /// The accounts a guild takes in that learned `perks`.
+    fn account_limit(&self, perks: &[i32]) -> u32 {
+        let more = self.catalog.guild_effect(GuildEffect::Accounts, perks);
+        limits().accounts + more
+    }
+
+    /// How many may join `guild`.
+    fn limits(&self, guild: i32) -> io::Result<GuildLimits> {
+        let perks = self.store.guild_perks(guild).map_err(io::Error::other)?;
+        Ok(GuildLimits {
+            accounts: self.account_limit(&perks),
+            ..limits()
+        })
     }
 
     fn members(&self, guild: &Guild, open: bool) -> io::Result<Frames> {
-        frames::members(guild, self.rules(), &self.players.lock().guilds, open)
+        let now = self.now();
+        frames::members(guild, self.rules(), &self.players.lock().guilds, now, open)
     }
 
     fn tell(&self, player: i32, frames: &[Vec<u8>]) {
@@ -529,9 +570,10 @@ impl Hall<'_> {
             (true, Outcome::Open) => self.found(id, founder, member, &names)?,
             (true, Outcome::Founded(guild)) => {
                 let applied = self.applied(member)?;
+                let limits = self.limits(guild)?;
                 let joined = self
                     .store
-                    .join_guild(member, guild, false, limits(), unix_now())
+                    .join_guild(member, guild, false, limits, self.now())
                     .map_err(io::Error::other)?;
                 if joined.is_ok() {
                     self.joined(guild, member, &self.arrival(member)?, &applied)?;
@@ -576,7 +618,7 @@ impl Hall<'_> {
         applied.extend(self.applied(member)?);
         let founded = self
             .store
-            .found_guild(founder, member, &new, unix_now())
+            .found_guild(founder, member, &new, self.now())
             .map_err(io::Error::other)?;
         let guild = match founded {
             Ok(guild) => guild,
@@ -642,7 +684,7 @@ impl Hall<'_> {
         let Some(id) = id else {
             return Ok(Err(missing));
         };
-        let advert = self.store.has_advert(id, unix_now());
+        let advert = self.store.has_advert(id, self.now());
         if !advert.map_err(io::Error::other)? {
             return Ok(Err(missing));
         }
@@ -671,7 +713,7 @@ impl Hall<'_> {
         let user = [("userName", target_name.as_str())];
         let invited = self
             .store
-            .invite_to_guild(inviter, target, unix_now())
+            .invite_to_guild(inviter, target, self.now())
             .map_err(io::Error::other)?;
         let guild = match invited {
             Ok(guild) => guild,
@@ -690,7 +732,7 @@ impl Hall<'_> {
     }
 
     fn invitation_page(&self, player: i32, page: i32) -> io::Result<Frames> {
-        let ids = self.store.guild_invitations(player, unix_now());
+        let ids = self.store.guild_invitations(player, self.now());
         let guilds = ids
             .map_err(io::Error::other)?
             .into_iter()
@@ -728,9 +770,10 @@ impl Hall<'_> {
             guild
         };
         let applied = self.applied(player)?;
+        let limits = self.limits(guild)?;
         let joined = self
             .store
-            .join_guild(player, guild, true, limits(), unix_now())
+            .join_guild(player, guild, true, limits, self.now())
             .map_err(io::Error::other)?;
         match joined {
             Ok(()) => {}

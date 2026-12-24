@@ -27,6 +27,8 @@ pub(crate) struct Inputs {
     pub ep: EpState,
     /// Passivities of the perks on the page in use.
     pub ep_passives: Vec<i32>,
+    /// Passivities of the skills its guild learned.
+    pub guild_passives: Vec<i32>,
 }
 
 impl Inputs {
@@ -47,7 +49,17 @@ impl Inputs {
             .flat_map(|effect| effect.passivities.iter().copied())
             .collect();
         let ep = store.ep(owner).map_err(io::Error::other)?;
+        let guild = store.guild_of(owner).map_err(io::Error::other)?;
+        let perks = guild.map_or(Ok(Vec::new()), |guild| store.guild_perks(guild));
+        let perks = perks.map_err(io::Error::other)?;
+        let guild_passives = catalog
+            .guild_rules
+            .current_perks(&perks)
+            .filter(|perk| !perk.active)
+            .map(|perk| perk.id)
+            .collect();
         Ok(Self {
+            guild_passives,
             polishing,
             polishing_passives,
             ep_passives: catalog.ep().passivities(ep.perks()),

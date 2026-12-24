@@ -78,13 +78,13 @@ fn list(found: FoundGuilds) -> io::Result<Vec<u8>> {
             .map(|guild| FoundGuildEntry {
                 Name: guild.name,
                 Introduction: guild.recruiting.introduction,
+                Emblem: guild.emblem,
                 GuildId: guild.id,
                 Accounts: guild.accounts,
                 JoinMethod: guild.recruiting.join_method as i32,
                 PlayStyle: guild.recruiting.play_style,
                 MinLevel: guild.recruiting.min_level,
                 MaxLevel: guild.recruiting.max_level,
-                ..Default::default()
             })
             .collect(),
         Page: found.page,

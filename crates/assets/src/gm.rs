@@ -153,6 +153,8 @@ pub const IMPLEMENTED: &[&str] = &[
     "vaporize",
     "spawn_territory",
     "despawn_territory",
+    // Guilds
+    "remove_guildlogo",
     // Pets & mounts
     // Server
     "notify",

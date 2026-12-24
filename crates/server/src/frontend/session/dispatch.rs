@@ -42,6 +42,8 @@ pub(crate) struct ServerContext {
     pub(crate) movement_checks: bool,
     /// See [`crate::ServerConfig::small_parties`].
     pub(crate) small_parties: bool,
+    /// See [`crate::ServerConfig::guild_emblems`].
+    pub(crate) guild_emblems: bool,
     pub(crate) timing: Option<Arc<crate::timing::Trace>>,
     pub(crate) login_deadline: Duration,
 }
@@ -269,6 +271,14 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
 
                     if active.entered() && crate::handlers::ep::begins(&ctx.catalog, active) {
                         let frames = crate::handlers::ep::settle(ctx.db.clone(), &ctx.catalog, active).await?;
+                        session.out.send_all(frames).await?;
+                    }
+
+                    // And every change of the guild's level and skills.
+                    if active.entered() && active.guild_news() {
+                        // The list of skills was queued before.
+                        send_queued(&mut session.out, active).await?;
+                        let frames = crate::handlers::guild::settle(&ctx, active).await?;
                         session.out.send_all(frames).await?;
                     }
 

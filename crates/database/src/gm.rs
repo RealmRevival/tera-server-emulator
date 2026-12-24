@@ -76,6 +76,7 @@ impl Store {
         if quest <= 0 {
             return Ok(false);
         }
+        let now = self.clock().now();
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -85,7 +86,7 @@ impl Store {
              ON CONFLICT(character_id,quest_id) DO UPDATE SET step=0,progress=0,completed=1",
             params![owner, quest],
         )?;
-        if updated != 1 || !apply_effects(&tx, owner, effects)? {
+        if updated != 1 || !apply_effects(&tx, owner, effects, now)? {
             return Ok(false);
         }
         tx.execute(

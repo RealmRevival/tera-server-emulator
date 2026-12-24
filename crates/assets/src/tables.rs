@@ -151,6 +151,7 @@ tables! {
     REUSABLE_TRAVEL_ITEMS => "services/reusable_travel_items.tsv",
     MERCHANT_ITEMS => "services/merchant_items.tsv",
     GUILD_JOINING => "services/guild_joining.tsv",
+    GUILD_MEMBER_LEVELS => "services/guild_member_levels.tsv",
     GUILD_MANAGERS => "services/guild_managers.tsv",
     SKILL_TRAINERS => "services/skill_trainers.tsv",
     UNAVAILABLE => "services/unavailable.tsv",

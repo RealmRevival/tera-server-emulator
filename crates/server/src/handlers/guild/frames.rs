@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What the client is shown of a guild.
 
-use std::{
-    io,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::io;
 
 use tera_database::{Guild, GuildMember, GuildRank};
 use tera_datacenter::GuildRules;
@@ -18,12 +15,6 @@ pub(super) const CHANGED: i32 = 0;
 const MEMBERS_PER_PAGE: usize = 31;
 const INVITATIONS_PER_PAGE: usize = 8;
 
-pub(super) fn unix_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs() as i64)
-}
-
 /// The guild as `viewer` sees it. Whoever is no member gets what the page of a guild shows, and
 /// nothing of what the guild keeps to itself: announcement, ranks and their rights, funds,
 /// experience, and who is online.
@@ -31,6 +22,7 @@ pub(super) fn info(
     guild: &Guild,
     rules: &GuildRules,
     guilds: &Guilds,
+    account_limit: u32,
     viewer: i32,
     kind: i32,
 ) -> io::Result<Vec<u8>> {
@@ -45,8 +37,9 @@ pub(super) fn info(
         Size: rules.size(accounts),
         Characters: guild.members.len() as i32,
         Accounts: accounts as i32,
-        AccountLimit: tera_assets::guild_joining().accounts as i32,
+        AccountLimit: account_limit as i32,
         Introduction: guild.recruiting.introduction.clone(),
+        Emblem: guild.emblem.clone(),
         PlayStyle: guild.recruiting.play_style,
         MinLevel: guild.recruiting.min_level,
         MaxLevel: guild.recruiting.max_level,
@@ -88,9 +81,9 @@ pub(super) fn members(
     guild: &Guild,
     rules: &GuildRules,
     guilds: &Guilds,
+    now: i64,
     open: bool,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let now = unix_now();
     let accounts = guild.accounts();
     let pages = guild.members.chunks(MEMBERS_PER_PAGE);
     let last = pages.len().saturating_sub(1);
@@ -143,6 +136,8 @@ fn entry(member: &GuildMember, guilds: &Guilds, now: i64) -> GuildMemberEntry {
         } else {
             (now - member.last_online).max(0)
         },
+        Contribution: i32::try_from(member.contribution).unwrap_or(i32::MAX),
+        TotalContribution: member.total_contribution,
         ..Default::default()
     }
 }
@@ -167,7 +162,7 @@ pub(super) fn added(member: &GuildMember, status: i32) -> io::Result<Vec<u8>> {
     .encode()
 }
 
-/// The guild's perks: none, because perks are not modelled.
+/// The skills the guild learned, and the points it has for more.
 pub(super) fn perks(guild: &Guild, rules: &GuildRules) -> io::Result<Vec<u8>> {
     let accounts = guild.accounts();
     S_GUILD_PERK_LIST {
@@ -183,7 +178,16 @@ pub(super) fn perks(guild: &Guild, rules: &GuildRules) -> io::Result<Vec<u8>> {
         Accounts: accounts as i32,
         Size: rules.size(accounts),
         Founded: guild.founded,
-        ..Default::default()
+        Points: guild.points,
+        Perks: guild
+            .perks
+            .iter()
+            .map(|&perk| GuildPerkEntry {
+                SkillId: perk,
+                Active: rules.perks.get(&perk).is_some_and(|perk| perk.active),
+                Replaced: rules.replaced(perk, &guild.perks),
+            })
+            .collect(),
     }
     .encode()
 }
@@ -243,7 +247,10 @@ mod tests {
             funds: 0,
             announcement: String::new(),
             founded: 5,
+            emblem: String::new(),
             recruiting: tera_database::Recruiting::default(),
+            perks: Vec::new(),
+            points: 1,
             ranks: vec![GuildRank {
                 id: 1,
                 name: "Master".into(),
@@ -261,6 +268,8 @@ mod tests {
                     gender: 0,
                     place: [1, 2, 3],
                     last_online: 0,
+                    contribution: 0,
+                    total_contribution: 0,
                 })
                 .collect(),
         }
@@ -280,7 +289,7 @@ mod tests {
             starts.filter(|&start| start != 0).min().unwrap()
         };
 
-        let frame = info(&guild, &rules, &guilds, 1, 2).unwrap();
+        let frame = info(&guild, &rules, &guilds, 100, 1, 2).unwrap();
         assert_eq!(tail(&frame, &[6, 8, 10, 12, 14, 16, 18]), 152);
         assert_eq!((number(&frame, 20), number(&frame, 32)), (7, 1));
         assert_eq!((number(&frame, 36), number(&frame, 44)), (5, 1));
@@ -289,7 +298,7 @@ mod tests {
         assert_eq!((number(&frame, 118), number(&frame, 122)), (-1, -1));
         assert_eq!(number(&frame, 147), 2);
 
-        let page = members(&guild, &rules, &guilds, true).unwrap().remove(0);
+        let page = members(&guild, &rules, &guilds, 0, true).unwrap().remove(0);
         assert_eq!(tail(&page, &[6, 8, 10]), 71);
         assert_eq!((number(&page, 12), number(&page, 48)), (7, 2));
         assert_eq!(page[68..71], [1, 1, 1]);
@@ -312,7 +321,7 @@ mod tests {
     #[test]
     fn long_lists_come_in_pages() {
         let (rules, guilds) = (GuildRules::default(), Guilds::default());
-        let pages: Vec<_> = members(&guild(63), &rules, &guilds, false)
+        let pages: Vec<_> = members(&guild(63), &rules, &guilds, 0, false)
             .unwrap()
             .iter()
             .map(|page| S_GUILD_MEMBER_LIST::decode(page).unwrap())

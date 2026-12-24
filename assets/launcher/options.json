@@ -35,6 +35,14 @@
       "default": false
     },
     {
+      "key": "TERA_NO_GUILD_EMBLEMS",
+      "section": "server",
+      "category": "world",
+      "label": "No guild emblems",
+      "description": "Guild masters cannot upload pictures, which everybody would see. Emblems that are there stay; the GM command /@remove_guildlogo takes the one of a guild away.",
+      "default": false
+    },
+    {
       "key": "TERA_NATIVE_ITEM_MIX_TEST",
       "section": "server",
       "category": "test",

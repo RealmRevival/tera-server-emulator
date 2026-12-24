@@ -230,7 +230,12 @@ pub(super) async fn guild(
         return Ok(Handled);
     };
     let player = active.character().Id;
-    let frames = crate::handlers::guild::dispatch(ctx, player, code, packet).await?;
+    let refusal =
+        crate::handlers::guild::busy(active).filter(|_| code == opcode::C_REQUEST_LEARN_GUILD_PERK);
+    let frames = match refusal {
+        Some(refusal) => social::system_message(refusal, &[])?,
+        None => crate::handlers::guild::dispatch(ctx, player, code, packet).await?,
+    };
     session.out.send_all(frames).await?;
     Ok(Handled)
 }

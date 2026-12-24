@@ -249,6 +249,7 @@ impl Store {
         period: RequestPeriod,
         report: &RequestReport<'_>,
     ) -> Result<Option<RequestPaid>> {
+        let now = self.clock().now();
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -283,7 +284,7 @@ impl Store {
                 [owner],
             )?;
         }
-        if !apply_effects(&tx, owner, &report.effects)? {
+        if !apply_effects(&tx, owner, &report.effects, now)? {
             return Ok(None);
         }
         let Some(items) = pay_items(&tx, owner, report.items, &report.letter)? else {

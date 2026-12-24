@@ -191,7 +191,13 @@ impl RuntimeCatalog {
             requested_kills: Default::default(),
             offered_dungeons: Default::default(),
             dungeon_matching: read_json(&directory.join("dungeon_matching.json"))?,
-            guild_rules: guild_rules(&directory.join("guild_rules.json"))?,
+            guild_rules: GuildRules {
+                perks: read_json::<Vec<GuildPerk>>(&directory.join("guild_perks.json"))?
+                    .into_iter()
+                    .map(|perk| (perk.id, perk))
+                    .collect(),
+                ..guild_rules(&directory.join("guild_rules.json"))?
+            },
             workshop: Default::default(),
             document_texts,
             speakers,
@@ -341,6 +347,33 @@ fn guild_rules(path: &Path) -> io::Result<GuildRules> {
 mod tests {
     use super::*;
 
+    /// Every skill of a guild does something and can be reached rank by rank. All together cost a
+    /// little more than the points of the highest level, so a guild has to choose.
+    #[test]
+    #[ignore = "reads the runtime catalog of the client"]
+    fn a_guild_of_the_client_catalog_can_learn_every_skill() {
+        let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+        let path = path.unwrap_or_else(|| "../../data/game_data".into());
+        let catalog = RuntimeCatalog::from_cache(&path).unwrap();
+        let rules = &catalog.guild_rules;
+        let highest = *rules.level_exp.last_key_value().unwrap().0;
+        assert_eq!((rules.perks.len(), highest), (70, 309));
+        for perk in rules.perks.values() {
+            assert!((1..=highest).contains(&perk.level) && perk.points > 0);
+            assert!(perk.active || catalog.passivities.contains_key(&perk.id));
+            if let Some(previous) = perk.previous {
+                assert!(rules.perks[&previous].level <= perk.level);
+            }
+        }
+        let all: Vec<i32> = rules.perks.keys().copied().collect();
+        let cost: i64 = rules.perks.values().map(|perk| perk.points).sum();
+        assert_eq!(cost, 317);
+        // The highest rank counts alone.
+        assert_eq!(catalog.guild_effect(crate::GuildEffect::BankTabs, &all), 4);
+        assert_eq!(catalog.guild_effect(crate::GuildEffect::Accounts, &all), 35);
+        assert_eq!(catalog.passive_mount_speed(&all), 1 + 2 + 3 + 4 + 5);
+    }
+
     #[test]
     fn guild_rules_give_the_founding_price_and_the_steps_of_level_and_size() {
         let temp = tempfile::tempdir().unwrap();
@@ -364,5 +397,27 @@ mod tests {
             [1, 39, 40, 80].map(|accounts| rules.size(accounts)),
             [0, 0, 1, 2]
         );
+        assert_eq!(
+            [0, 99, 100, 9_999].map(|exp| rules.level(exp)),
+            [1, 1, 2, 2]
+        );
+        let perk = |id, previous| GuildPerk {
+            id,
+            active: false,
+            level: 1,
+            points: 1,
+            previous,
+        };
+        let rules = GuildRules {
+            perks: [perk(5, None), perk(6, Some(5)), perk(7, None)]
+                .map(|perk| (perk.id, perk))
+                .into(),
+            ..rules
+        };
+        let current = |learned: &[i32]| -> Vec<i32> {
+            rules.current_perks(learned).map(|perk| perk.id).collect()
+        };
+        assert_eq!(current(&[5, 7, 99]), [5, 7]);
+        assert_eq!(current(&[5, 6]), [6]);
     }
 }

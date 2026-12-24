@@ -112,3 +112,5 @@ warning_hp_ratio	0.25
 weapon_attack_rate	3
 profession_places	1
 profession_reset_item	6446
+guild_points_per_level	1
+guild_weekly_contribution	1000

@@ -43,6 +43,9 @@ impl Visit {
         // preserves the overflow progress.
         if progression.level > previous_level {
             self.quest.conditions_changed = true;
+            let reached = previous_level + 1..=progression.level;
+            let mut rewards = tera_assets::guild_member_levels().iter();
+            self.guild_exp |= rewards.any(|reward| reached.contains(&reward.level));
             // The store has filled the coins together with the level.
             let rules = crate::handlers::coins::rules(&self.catalog, progression.level);
             if self.purse.coins.amount < rules.most {

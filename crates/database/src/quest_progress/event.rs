@@ -40,6 +40,7 @@ impl QuestEvent<'_> {
         {
             return Ok(None);
         }
+        let now = self.store.clock().now();
         let tx = self.transition()?;
         if let Some((template, instance)) = item {
             let owned: bool = tx.query_row(
@@ -85,7 +86,7 @@ impl QuestEvent<'_> {
             |row| row.get(0),
         )?;
         let advanced = total >= target;
-        if advanced && !apply_effects(&tx, owner, &transition.effects)? {
+        if advanced && !apply_effects(&tx, owner, &transition.effects, now)? {
             return Ok(None);
         }
         let (next, progress, goal) = if advanced && transition.next_step != 0 {
@@ -124,6 +125,7 @@ impl QuestEvent<'_> {
         if !transition.valid(step) {
             return Ok(None);
         }
+        let now = self.store.clock().now();
         let tx = self.transition()?;
         let goal = if transition.next_step == 0 {
             0
@@ -146,7 +148,7 @@ impl QuestEvent<'_> {
                 read_quest,
             )
             .optional()?;
-        if result.is_none() || !apply_effects(&tx, owner, &transition.effects)? {
+        if result.is_none() || !apply_effects(&tx, owner, &transition.effects, now)? {
             return Ok(None);
         }
         if transition.complete {

@@ -282,6 +282,7 @@ guildwar_raise	std	guild	in			Raise a guild war.
 guildwar_start	std	guild	in			Start a guild war.
 invite_guild	std	guild	in			Invite a player to a guild.
 learn_guild_skill	std	guild	in		<skill> <0 active|1 passive>	Learn a guild skill.
+remove_guildlogo	own	guild	in	guild:text:::	<guild>	Take the emblem of a guild away.
 remove_guildtower	std	guild	in		<area>	Remove the outposts of an area.
 remove_target_guildtower	std	guild	in			Remove the targeted outpost.
 accomplish_achievement_rate	std	achievements	in	percent:int:0:100:50	<percent>	Complete a share of the achievements.

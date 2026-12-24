@@ -88,7 +88,12 @@ impl Store {
         owner: i32,
         progression: CharacterProgression,
     ) -> Result<bool> {
-        let updated = self.connection.execute(
+        let now = self.clock().now();
+        let tx = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        crate::guilds::growth::member_level(&tx, owner, progression.level, now)?;
+        let updated = tx.execute(
             "UPDATE characters SET level=?1,exp=?2,hp=?3,mp=?4,money=?5 WHERE id=?6",
             params![
                 progression.level,
@@ -99,6 +104,7 @@ impl Store {
                 owner
             ],
         )?;
+        tx.commit()?;
         Ok(updated > 0)
     }
 

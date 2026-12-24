@@ -343,6 +343,24 @@ impl RuntimeCatalog {
         })
     }
 
+    /// What the skills a guild has `learned` give it of `effect`; a higher rank counts instead of
+    /// the lower ones.
+    pub fn guild_effect(&self, effect: crate::GuildEffect, learned: &[i32]) -> u32 {
+        let perks = self.guild_rules.current_perks(learned);
+        perks
+            .filter_map(|perk| self.passivities.get(&perk.id))
+            .filter(|passivity| passivity.r#type == effect as i32)
+            .map(|passivity| passivity.value.max(0.0) as u32)
+            .sum()
+    }
+
+    /// What `passivities` add to the speed of a mount (type 249).
+    pub fn passive_mount_speed(&self, passivities: &[i32]) -> i32 {
+        let known = passivities.iter().filter_map(|id| self.passivities.get(id));
+        let faster = known.filter(|effect| effect.r#type == 249 && effect.method == 2);
+        faster.map(|effect| effect.value.round() as i32).sum()
+    }
+
     /// The stat (1007 to 1010) and the flat change of it that passivity `id` gives the hits of a
     /// skill with `categories` alone (condition 25).
     pub fn passive_strike_stat(&self, id: i32, categories: &[i32]) -> Option<(u16, f64)> {

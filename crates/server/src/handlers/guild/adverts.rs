@@ -24,7 +24,7 @@ impl Hall<'_> {
         let set = match conditions(request) {
             Some(said) => self
                 .store
-                .set_recruiting(player, &said, unix_now())
+                .set_recruiting(player, &said, self.now())
                 .map_err(io::Error::other)?
                 .ok(),
             None => None,
@@ -53,7 +53,7 @@ impl Hall<'_> {
         let registered = !forged
             && self
                 .store
-                .advertise(player, &wish, unix_now())
+                .advertise(player, &wish, self.now())
                 .map_err(io::Error::other)?
                 .is_ok();
         // The client reads a message for either answer, and asks for the list after a yes.
@@ -65,7 +65,7 @@ impl Hall<'_> {
     pub(super) fn adverts(&self, player: i32, page: i32) -> io::Result<Frames> {
         let found = self
             .store
-            .guild_adverts(player, page, PER_PAGE, unix_now())
+            .guild_adverts(player, page, PER_PAGE, self.now())
             .map_err(io::Error::other)?;
         Ok(vec![list(found)?])
     }

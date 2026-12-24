@@ -15,7 +15,7 @@ use crate::{
 
 use super::{
     Hall,
-    frames::{self, CHANGED, unix_now},
+    frames::{self, CHANGED},
     hidden, rank_name,
 };
 
@@ -49,14 +49,14 @@ impl Hall<'_> {
     pub(super) fn manage(&mut self, player: i32, code: u16, packet: &[u8]) -> io::Result<()> {
         match code {
             opcode::C_LEAVE_GUILD => {
-                let left = self.store.leave_guild(player, unix_now());
+                let left = self.store.leave_guild(player, self.now());
                 if let Ok(departure) = left.map_err(io::Error::other)? {
                     self.departed(player, &departure, "SMT_GUILD_LOG_LEAVE")?;
                 }
             }
             opcode::C_BANISH_GUILD_MEMBER => {
                 let target = C_BANISH_GUILD_MEMBER::decode(packet)?.PlayerId;
-                let left = self.store.banish_guild_member(player, target, unix_now());
+                let left = self.store.banish_guild_member(player, target, self.now());
                 if let Ok(departure) = left.map_err(io::Error::other)? {
                     self.departed(target, &departure, "SMT_GUILD_LOG_BAN")?;
                 }
