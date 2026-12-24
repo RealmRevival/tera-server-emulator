@@ -57,9 +57,9 @@ pub use friends::{AskFriend, EndedFriend, Friend, FriendKind, FriendLimits, Peer
 pub use guardian::{GuardianClaim, GuardianPaid, GuardianPoints, GuardianReward, GuardianRules};
 pub use guilds::{
     AUTHORITY_QUESTS, Advert, Adverts, Application, Applied, Departure, FoundGuild, FoundGuilds,
-    Guild, GuildAnswer, GuildGrowth, GuildLimits, GuildMember, GuildRank, GuildRefusal,
-    GuildSearch, GuildTag, JoinMethod, NewGuild, PerkRefusal, PerkTerms, QuestBoard, QuestProgress,
-    QuestRefusal, REWARD_STEPS, Recruiting, RunningQuest, Wish, weekly_tokens,
+    Guild, GuildAnswer, GuildEntry, GuildEvent, GuildGrowth, GuildLimits, GuildMember, GuildRank,
+    GuildRefusal, GuildSearch, GuildTag, JoinMethod, NewGuild, PerkRefusal, PerkTerms, QuestBoard,
+    QuestProgress, QuestRefusal, REWARD_STEPS, Recruiting, RunningQuest, Wish, weekly_tokens,
 };
 pub use inventory::{
     BANK_TAB, BankAction, BankAnswer, BankEntry, BankMove, BankRefusal, Combined, Container,
@@ -461,6 +461,10 @@ impl Store {
                 ),
                 params![account, id],
             )?;
+        }
+        if let Some(guild) = guild {
+            let name = guilds::log::name(&tx, id)?;
+            guilds::note(&tx, guild, GuildEvent::Left, 0, [&name, ""])?;
         }
         let deleted = tx.execute(
             "DELETE FROM characters WHERE account_name=?1 AND id=?2

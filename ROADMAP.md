@@ -221,7 +221,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The looting window of a new party and after a change (does GF start with other values?), server rolls, and the rare-drop dice window (`S_ASK_BIDDING_RARE_ITEM`): roll, pass, timeout, waiting count and the winner's loot; `/roll` in party chat.
 - [ ] The ready check with two clients: question, answers beside the members, result and timeout.
 - [ ] Friend requests with two clients: the question window, accept, refuse, the note and a block.
-- [ ] Guilds: the founding window and its question to the party, both window tabs, the guild finder with its filters and pages, the text and conditions of the guild, an advert of a player and an invitation from the list, an emblem (upload, over heads, in the lists, taken away, in the character list), a level and a skill, a quest with its tracker and reward, the bank with its tabs and log, an application with its question and message, the list of applicants, an invitation, guild chat, and guild names over characters.
+- [ ] Guilds: the founding window and its question to the party, both window tabs, the guild finder with its filters and pages, the text and conditions of the guild, an advert of a player and an invitation from the list, an emblem (upload, over heads, in the lists, taken away, in the character list), a level and a skill, a quest with its tracker and reward, the log on the first tab, the bank with its tabs and log, an application with its question and message, the list of applicants, an invitation, guild chat, and guild names over characters.
 - [ ] The death window names the region of the revive point, and reviving loads that place, in the open world and in dungeons.
 - [ ] Quest plants and work objects answer from everywhere the client offers the action (70 and 100 units), also on slopes, and the gathering bar matches the 2 s to 15 s of the node.
 - [ ] Mark a monster as the leader, then let a member join, change the map and come back: the mark is still over it.
@@ -344,14 +344,13 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Raids (extending, places, the right to invite, merging) and party votes (kick, dismiss, looting rule, dungeon reset); the leader still decides alone.
 - [ ] Party gold bidding for rare drops and the longer life of bind-on-pickup drops; every other looting option runs.
 - [ ] The rest of guilds, in the order of what players notice (GF ships and shows all of it unless noted):
-  - the log on the first tab (`C_GET_GUILD_HISTORY`, `S_GUILD_HISTORY`; layout known, its kinds of entries not all);
   - the distribution of funds (`C_REQUEST_GUILD_INCENTIVE`; once a week, a share by rank through the mail; GF's data leaves the rates out);
   - the three skills somebody uses: summoning members, attack and defence for all (`C_START_GUILD_SKILL`; they cost funds);
   - rally quests: six bosses at set hours for all guilds (`S_NOTIFY_GUILD_QUEST_URGENT`), and battleground quests once there are battlegrounds;
   - the ranking of guilds by level, a new name for a guild, and members' titles;
   - guild wars: declaring, counter-declaring, surrender, kill points and their costs (about 20 opcodes; the rules are in the data);
   - the shared guild dungeon with its leader board (about 20 opcodes; needs the dungeon itself), and guild towers of the siege.
-  Founding, members, ranks, the announcement, chat, the guild finder, recruiting, applications, emblems, levels, passive skills, guild quests and the guild bank run.
+  Founding, members, ranks, the announcement, chat, the guild finder, recruiting, applications, emblems, levels, passive skills, guild quests, the guild bank and the log run.
 - [ ] Trade broker: price offers between two players who are online (`C_TRADE_BROKER_SUGGEST_DEAL`).
 - [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check of the whole window; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.
 - [ ] Matching window: the progress of a wait, the entrances of 3105, 3109 and 3209, dungeons that need a quest, and copies for parties that come through a portal; confirm the window on desktop.

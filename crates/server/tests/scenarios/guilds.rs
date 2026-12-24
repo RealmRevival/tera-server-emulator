@@ -2012,3 +2012,74 @@ async fn members_share_a_bank_and_its_log() {
     assert_eq!(guild_bank(&mut boris).await.Action, 1);
     world.end(vec![alice, boris]).await;
 }
+
+#[tokio::test]
+async fn the_log_tells_members_what_happened_and_strangers_nothing() {
+    let world = GuildWorld::host(3).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let mut clara = world.clara().await;
+    let ask = |page| C_GET_GUILD_HISTORY { Page: page };
+    assert!(all::<S_GUILD_HISTORY>(&kit::ask(&mut clara, ask(1)).await).is_empty());
+
+    world.db.lock().add_guild_rank(1, "Scout").unwrap().unwrap();
+    send_empty(&mut boris, opcode::C_LEAVE_GUILD).await;
+    boris.receive_next::<S_LEAVE_GUILD>().await;
+    // The guild ends with its last member but the leader, and its log with it.
+    assert!(all::<S_GUILD_HISTORY>(&kit::ask(&mut alice, ask(1)).await).is_empty());
+    world.end(vec![alice, boris, clara]).await;
+}
+
+#[tokio::test]
+async fn log_lines_name_texts_of_the_client_with_their_values() {
+    let world = GuildWorld::host(2).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    let clock = world.db.lock().clock();
+    clock.stop(1_798_000_000);
+    let scout = world.db.lock().add_guild_rank(1, "Scout").unwrap().unwrap();
+    let given = world.db.lock().set_guild_member_rank(1, 2, scout.1.id);
+    given.unwrap().unwrap();
+    let frames = kit::ask(&mut boris, C_GET_GUILD_HISTORY { Page: 1 }).await;
+    let log: S_GUILD_HISTORY = all(&frames).pop().unwrap();
+    assert_eq!((log.Page, log.Pages), (1, 1));
+    let line = |name: &str, values: &str| {
+        let id = tera_protocol::sysmsg::id(name).unwrap();
+        format!("@guild:{id}{values}")
+    };
+    let entries: Vec<_> = log
+        .Entries
+        .iter()
+        .map(|one| (one.Name.as_str(), one.Text.clone(), one.Kind))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (
+                "Alice",
+                line(
+                    "SMT_GUILDLOG_CHANGE_GROUP",
+                    "\x0bUserName\x0bBoris\x0bGroupName\x0bScout"
+                ),
+                32
+            ),
+            (
+                "",
+                line("SMT_GUILDLOG_CREATE_GROUP", "\x0bGroupName\x0bScout"),
+                21
+            ),
+            (
+                "",
+                line("SMT_GUILDLOG_ADD_MEMBER", "\x0bUserName\x0bBoris"),
+                11
+            ),
+            ("Alice", line("SMT_GUILDLOG_CREATE_GUILD", ""), 1),
+        ]
+    );
+    assert_eq!(log.Entries[0].At, 1_798_000_000);
+    // Made-up pages show the nearest one.
+    for page in [i32::MIN, 0, 2, i32::MAX] {
+        let frames = kit::ask(&mut alice, C_GET_GUILD_HISTORY { Page: page }).await;
+        let log: S_GUILD_HISTORY = all(&frames).pop().unwrap();
+        assert_eq!((log.Page, log.Entries.len()), (1, 4));
+    }
+    world.end(vec![alice, boris]).await;
+}
