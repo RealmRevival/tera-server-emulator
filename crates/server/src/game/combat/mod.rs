@@ -418,6 +418,8 @@ struct HitSpec {
     second_hit: bool,
     /// It answers an attack that a perfect block has stopped.
     strikes_back: bool,
+    /// It brings the debuffs that follow an earlier strike, to one whom that has struck.
+    late: bool,
     /// How many targets this arrow or piercing shell struck before this one, for the rule that
     /// damage falls with their number.
     nth: u32,
@@ -455,6 +457,7 @@ impl HitSpec {
             reaction: None,
             second_hit: false,
             strikes_back: false,
+            late: false,
             nth: 0,
             harmless: false,
             exploding: None,

@@ -342,3 +342,94 @@ async fn a_glyph_turns_a_skill_into_another_one() {
         server.await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn a_bombardment_falls_where_the_gunner_has_aimed() {
+    const AIM: u32 = 20_100;
+    const FIRE: u32 = 20_101;
+    let skills = format!(
+        r#"[{{"TemplateId":10110,"SkillId":{AIM},"AttackRange":600.0,"StageDurationsMs":[60000],
+             "IsNonDamaging":true,"NextSkillId":{FIRE},"LeadsTo":[{FIRE}]}},
+            {{"TemplateId":10110,"SkillId":{FIRE},"StageDurationsMs":[1000],"ShotLeavesMs":0,
+             "Impacts":[{{"DelayMs":500,"Power":0.0,"TargetingId":1,
+               "Areas":[{{"Radius":500.0,"Atk":0.0}}]}}],
+             "Placements":[{{"SkillId":20120,"Distance":0.0,"AtEnd":true}}]}},
+            {{"TemplateId":10110,"SkillId":20120,"LifeMs":1000,"TotalAtk":10.0,"Impacts":[
+              {{"DelayMs":200,"Power":10.0,"TargetingId":-1,
+                "Areas":[{{"Radius":60.0,"Atk":1.0}}]}}]}}]"#
+    );
+    // The mob stands 500 units ahead.
+    with_mob(9, 500.0, (&skills, "[]"), |mut client, mob| async move {
+        let fire = |x: f32| C_START_INSTANCE_SKILL {
+            SkillId: action(FIRE),
+            X: 16_260.0,
+            Y: 1_253.0,
+            Z: -4_410.0,
+            Endpoints: vec![SkillEndpoint {
+                X: 16_260.0 + x,
+                Y: 1_253.0,
+                Z: -4_410.0,
+            }],
+            ..Default::default()
+        };
+        // Beside the mob nothing happens to it.
+        for (aimed, lands, hits) in [(500.0, 500.0, 1), (300.0, 300.0, 0), (5_000.0, 600.0, 0)] {
+            client.send(cast(u64::from(AIM))).await;
+            client.receive_next::<S_ACTION_STAGE>().await;
+            client.send(fire(aimed)).await;
+            let frames = frames_within(&mut client, Duration::from_millis(2_500)).await;
+            let volley = &decoded::<S_SPAWN_PROJECTILE>(&frames)[0];
+            assert!((volley.X - 16_260.0 - lands).abs() < 1.0, "{}", volley.X);
+            assert_eq!(hits_on(mob, &frames), hits, "aimed {aimed}");
+        }
+        drop(client);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_brawler_leaps_to_the_place_it_has_aimed_at_and_pays_once() {
+    const AIM: u32 = 30_200;
+    const WRATH: u32 = 30_201;
+    let skills = format!(
+        r#"[{{"TemplateId":10111,"SkillId":{AIM},"AttackRange":600.0,"StageDurationsMs":[30000],
+             "IsNonDamaging":true,"MpCost":1000,"NextSkillId":{WRATH},"LeadsTo":[{WRATH}]}},
+            {{"TemplateId":10111,"SkillId":{WRATH},"StageDurationsMs":[600,600],"ShotLeavesMs":0,
+             "MpCost":1000,"TotalAtk":10.0,"Impacts":[{{"DelayMs":700,"Power":10.0,
+               "TargetingId":-1,"Areas":[{{"Radius":100.0,"Atk":1.0}}]}}]}}]"#
+    );
+    // The mob stands 500 units ahead.
+    with_mob(10, 500.0, (&skills, "[]"), |mut client, mob| async move {
+        client.send(chat("/@mpfull")).await;
+        let full = client.receive_next::<S_PLAYER_CHANGE_MP>().await.Current;
+        client.send(cast(u64::from(AIM))).await;
+        let request = C_START_INSTANCE_SKILL {
+            SkillId: action(WRATH),
+            X: 16_260.0,
+            Y: 1_253.0,
+            Z: -4_410.0,
+            Endpoints: vec![SkillEndpoint {
+                X: 16_760.0,
+                Y: 1_253.0,
+                Z: -4_410.0,
+            }],
+            ..Default::default()
+        };
+        let aimed = frames_within(&mut client, Duration::from_millis(500)).await;
+        assert!(
+            decoded::<S_PLAYER_CHANGE_MP>(&aimed).is_empty(),
+            "aiming is free"
+        );
+        client.send(request).await;
+        let frames = frames_within(&mut client, Duration::from_millis(1_000)).await;
+        let paid = &decoded::<S_PLAYER_CHANGE_MP>(&frames)[0];
+        assert_eq!(paid.Current, full - 1_000);
+        let own = |stage: &S_ACTION_STAGE| stage.SkillId == action(WRATH);
+        let mut stages = decoded::<S_ACTION_STAGE>(&frames);
+        stages.retain(own);
+        assert_eq!((stages[0].DestX, stages[1].X), (16_760.0, 16_760.0));
+        assert_eq!(hits_on(mob, &frames), 1);
+        drop(client);
+    })
+    .await;
+}

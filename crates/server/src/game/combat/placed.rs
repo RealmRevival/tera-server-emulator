@@ -89,6 +89,8 @@ pub(super) struct Placed {
     cast: Option<u32>,
     /// Whom its friendly areas have reached.
     reached: Reached,
+    /// The monsters its chain holds, which it pulls to itself.
+    chained: Vec<u64>,
 }
 
 impl Placed {
@@ -116,6 +118,8 @@ enum Beat {
     Support(usize),
     /// Index into the skill's ally abnormalities: those for its owner alone.
     Gift(usize),
+    /// It pulls whom it struck.
+    Pull,
 }
 
 /// When a targeting that starts at `delay` strikes: once, or at each interval until the next
@@ -204,6 +208,9 @@ fn timeline(skill: &tera_datacenter::PlayerSkill) -> Vec<(i32, Beat)> {
                 .into_iter()
                 .map(|time| (time, Beat::Gift(index))),
         );
+    }
+    if let Some(capture) = tera_assets::capture(skill.template_id, skill.skill_id) {
+        beats.push((capture.pull_ms, Beat::Pull));
     }
     beats.sort_by_key(|&(time, _)| time);
     beats
@@ -324,6 +331,7 @@ fn put_down(
         ends_at: after(life_ms as i32),
         cast,
         reached: Reached::new(),
+        chained: Vec::new(),
     });
     Ok(())
 }
@@ -439,11 +447,13 @@ pub(super) async fn tick(
                     )
                     .await?
                     {
+                        chain(npcs, visit, &mut placed, &mut frames)?;
                         hit = true;
                         // One that strikes whom it meets goes off once.
                         spent = vanishes || skill.collides;
                     }
                 }
+                Beat::Pull => pull(npcs, visit, &placed, &mut frames)?,
                 Beat::Support(index) => {
                     if visit.vitals().hp > 0 && !visit.airborne() {
                         let once = skill.friendly[index].targeting_id > 0;
@@ -518,6 +528,75 @@ pub(super) async fn tick(
     kept.append(&mut visit.combat.placed);
     visit.combat.placed = kept;
     Ok(frames)
+}
+
+/// Lays the chain of a projectile that pulls (`captures.tsv`) around the monsters it has just
+/// struck. Duelists are left out: what the packet tells of a pulled player is unknown.
+fn chain(
+    npcs: &WorldNpcs,
+    visit: &Visit,
+    placed: &mut Placed,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<()> {
+    if tera_assets::capture(visit.template_id(), placed.skill_id).is_none() {
+        return Ok(());
+    }
+    let struck = visit.combat.struck_by.iter();
+    let own = struck.filter(|&&(by, ..)| by == placed.id);
+    for target in own.map(|&(.., target)| target).collect::<Vec<_>>() {
+        if placed.chained.contains(&target) {
+            continue;
+        }
+        let Some(movable) = npcs.lock().can_be_dragged(visit.world_space(), target) else {
+            continue;
+        };
+        placed.chained.push(target);
+        let frame = S_READY_PULL {
+            Projectile: placed.id,
+            Target: target,
+            Movable: movable,
+            Captures: true,
+        }
+        .encode()?;
+        visit.broadcast_npc_viewers(target, &frame);
+        frames.push(frame);
+    }
+    Ok(())
+}
+
+/// The chain of a projectile pulls whom it holds to a place just ahead of it.
+fn pull(
+    npcs: &WorldNpcs,
+    visit: &Visit,
+    placed: &Placed,
+    frames: &mut Vec<Vec<u8>>,
+) -> io::Result<()> {
+    let Some(capture) = tera_assets::capture(visit.template_id(), placed.skill_id) else {
+        return Ok(());
+    };
+    let to = ahead(placed.xyz, placed.heading, capture.ahead);
+    for &target in &placed.chained {
+        let dragged = npcs.lock().drag(visit.world_space(), target, to);
+        let Some(dragged) = dragged else {
+            continue;
+        };
+        let [x, y, z] = dragged.at;
+        let frame = S_INSTANT_PULL {
+            Projectile: placed.id,
+            Target: target,
+            X: x,
+            Y: y,
+            Z: z,
+            Heading: dragged.heading,
+            Moved: dragged.moved,
+            Captures: true,
+            ..Default::default()
+        }
+        .encode()?;
+        visit.broadcast_npc_viewers(target, &frame);
+        frames.push(frame);
+    }
+    Ok(())
 }
 
 /// Where the enemies stand that an area laid out at `at` touches, and their facing.

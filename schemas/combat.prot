@@ -425,6 +425,30 @@ packet S_SPAWN_PROJECTILE {
     float EffectScale = 1.0f;
 }
 
+# A projectile lays its chain around a creature it struck, to pull it.
+packet S_READY_PULL {
+    uint64 Projectile;
+    uint64 Target;
+    # A large monster does not follow the chain.
+    bool Movable;
+    # The chain comes with the strike; without it a hook flies to the target.
+    bool Captures;
+}
+
+# The chain pulls. Without `Moved` it only breaks.
+packet S_INSTANT_PULL {
+    uint64 Projectile;
+    uint64 Target;
+    # The client reads it only for players.
+    uint64 Unk = 0;
+    float X;
+    float Y;
+    float Z;
+    int16 Heading;
+    bool Moved;
+    bool Captures;
+}
+
 # A projectile turns towards a new destination.
 packet S_CHANGE_DESTPOS_PROJECTILE {
     uint64 Id;

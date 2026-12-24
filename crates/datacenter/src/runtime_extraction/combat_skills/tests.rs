@@ -1355,3 +1355,43 @@ fn projectiles_that_launch_others_are_linked_in_any_order() {
     let circle = linked(&[shot(2, &[3]), shot(3, &[2, 3])]);
     assert!(circle.projectile(2).is_some());
 }
+
+#[test]
+fn a_delayed_targeting_brings_its_debuffs_after_the_one_with_its_id() {
+    // The later one has no area to stand in: its angle is zero.
+    let targeting = |time, kind, angle, debuff: Option<&'static str>| -> Tree {
+        let debuff = debuff.map(|id| Tree("AbnormalityOnCommon", vec![("id", id)], vec![]));
+        let effect = Tree("Effect", vec![("atk", "0.0")], debuff.into_iter().collect());
+        let attrs = vec![
+            ("type", "enemy"),
+            ("maxRadius", "200"),
+            ("rangeAngle", angle),
+            ("maxCount", "20"),
+        ];
+        let areas = Tree("AreaList", vec![], vec![Tree("Area", attrs, vec![effect])]);
+        let attrs = vec![("time", time), ("id", "1"), ("type", kind)];
+        Tree("Targeting", attrs, vec![areas])
+    };
+    let own = vec![
+        Tree(
+            "TargetingList",
+            vec![],
+            vec![
+                targeting("0", "none", "360", None),
+                targeting("400", "delayed", "0", Some("10155170")),
+            ],
+        ),
+        Tree("Projectile", vec![("lifeTime", "400")], vec![]),
+    ];
+    let doc = planted(vec![Tree("Skill", vec![("type", "projectile")], own)]);
+    let skill = first_child(&doc, Some(doc.root().unwrap()), "Skill").unwrap();
+    let attrs = fields(&doc, skill).unwrap();
+    let clips = AnimationDistances(HashMap::new());
+    let herald = player(&doc, skill.unwrap(), &attrs, 10_813, 210_120, &clips).unwrap();
+    let [stun] = &herald.target_abnormalities[..] else {
+        panic!("{:?}", herald.target_abnormalities);
+    };
+    assert_eq!((stun.abnormality_id, stun.delay_ms), (10_155_170, 400));
+    assert_eq!(stun.after, Some(1));
+    assert_eq!(herald.impacts.len(), 1);
+}

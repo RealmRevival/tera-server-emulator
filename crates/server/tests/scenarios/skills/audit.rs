@@ -100,7 +100,7 @@ const SILENT: [(i32, &[u32], &str); 5] = [
     (
         9,
         &[20_600, 20_601],
-        "falls on a place the client picks; how it tells the server is unknown",
+        "falls on a place the client picks, which this test does not",
     ),
     (
         9,

@@ -448,6 +448,15 @@ impl Push {
 }
 
 impl AreaReaction {
+    /// Whether it may throw down, stagger or push a monster of this size at all.
+    pub fn works_on(&self, size: super::NpcSize) -> bool {
+        let rate = |by_size: Option<[f32; 3]>, common| {
+            by_size.map_or(common, |rates| rates[size as usize])
+        };
+        (self.basic_motion > 0 && rate(self.basic_by_size, self.basic_rate) > 0.0)
+            || (self.mini_motion > 0 && rate(self.mini_by_size, self.mini_rate) > 0.0)
+    }
+
     /// Joins the client's rates with the curated `motions`; `None` when the area never pushes
     /// anybody.
     pub fn authored(
@@ -943,6 +952,10 @@ pub struct TargetAbnormality {
     /// The [`place`](SkillArea::place) of the area it comes with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<(u32, u32)>,
+    /// It comes `delay_ms` after the strike whose targeting has this ID (a `delayed` targeting),
+    /// to everybody whom that has struck.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<i32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]

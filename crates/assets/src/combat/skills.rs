@@ -269,6 +269,101 @@ pub fn projectile_vanishes(template_id: u32, skill_id: u32) -> bool {
         .contains(&key_of(template_id, skill_id))
 }
 
+/// What a targeting of a player skill asks of whom it strikes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SkillTargetCondition {
+    /// The target carries an abnormality of one of these kinds; an empty list asks for none.
+    pub kinds: Vec<i32>,
+    /// It carries none of these.
+    pub not_kinds: Vec<i32>,
+    /// An earlier targeting of the same cast has struck it.
+    pub struck: bool,
+}
+
+/// What the targeting at `targeting` of `skill_id` asks of its targets
+/// (`combat/skills/target_conditions.tsv`). Others do not notice it.
+pub fn skill_target_condition(
+    template_id: u32,
+    skill_id: u32,
+    targeting: i32,
+) -> Option<&'static SkillTargetCondition> {
+    type Conditions = HashMap<((i32, u32), i32), &'static SkillTargetCondition>;
+    static ROWS: OnceLock<Vec<SkillTargetCondition>> = OnceLock::new();
+    static TABLE: OnceLock<Conditions> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let kinds = |row: &Row, column| match row.text(column) {
+                "" => Vec::new(),
+                _ => ids(row, column).collect(),
+            };
+            let table = || rows(crate::tables::SKILL_TARGET_CONDITIONS);
+            let conditions = ROWS.get_or_init(|| {
+                let condition = |row: Row| SkillTargetCondition {
+                    kinds: kinds(&row, 2),
+                    not_kinds: kinds(&row, 3),
+                    struck: row.get::<u8>(4) != 0,
+                };
+                table().map(condition).collect()
+            });
+            let mut found = HashMap::new();
+            for (row, condition) in table().zip(conditions) {
+                let (class, targeting) = (row.get(0), row.get(1));
+                let skills = ids(&row, 5).map(|skill| (((class, skill), targeting), condition));
+                found.extend(skills);
+            }
+            found
+        })
+        .get(&(key_of(template_id, skill_id), targeting))
+        .copied()
+}
+
+/// Whether `skill_id` only lets its caster aim, so the skill that follows takes the price of both
+/// (`combat/skills/aiming.tsv`).
+pub fn only_aims(template_id: u32, skill_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| class_skills(crate::tables::SKILL_AIMING))
+        .contains(&key_of(template_id, skill_id))
+}
+
+/// Whether `skill_id` carries its caster to the place it has picked, in its first stage
+/// (`combat/skills/leaps.tsv`).
+pub fn leaps_to_its_place(template_id: u32, skill_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| class_skills(crate::tables::SKILL_LEAPS))
+        .contains(&key_of(template_id, skill_id))
+}
+
+/// A projectile that chains whom it strikes and pulls them to itself.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Capture {
+    /// When it pulls, from its own beginning.
+    pub pull_ms: i32,
+    /// How far ahead of it they end.
+    pub ahead: f32,
+}
+
+/// Whether the projectile `skill_id` pulls whom it struck (`combat/skills/captures.tsv`).
+pub fn capture(template_id: u32, skill_id: u32) -> Option<Capture> {
+    static TABLE: OnceLock<HashMap<(i32, u32), Capture>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            let mut found = HashMap::new();
+            for row in rows(crate::tables::SKILL_CAPTURES) {
+                let class = row.get(0);
+                let capture = Capture {
+                    pull_ms: row.get(1),
+                    ahead: row.get(2),
+                };
+                found.extend(ids(&row, 3).map(|skill| ((class, skill), capture)));
+            }
+            found
+        })
+        .get(&key_of(template_id, skill_id))
+        .copied()
+}
+
 /// How long the second hits of `skill_id` wait after the hit they follow, besides their own time
 /// (`combat/skills/second_hit_delays.tsv`).
 pub fn second_hit_delay_ms(template_id: u32, skill_id: u32) -> u64 {

@@ -2401,6 +2401,7 @@ fn a_monster_takes_marks_off_players_before_its_new_ones() {
     let impact = &mut attack.impacts[0];
     impact.areas[0].place = Some((0, 0));
     impact.abnormalities = vec![tera_datacenter::TargetAbnormality {
+        after: None,
         delay_ms: 0,
         abnormality_id: 477_014,
         landing: tera_datacenter::AbnormalityLanding {
