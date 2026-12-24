@@ -5,7 +5,7 @@
 
 use std::io;
 
-use tera_database::{Departure, GuildRank};
+use tera_database::{Departure, Guild, GuildRank};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
@@ -16,19 +16,20 @@ use crate::{
 use super::{
     Hall,
     frames::{self, CHANGED, unix_now},
-    rank_name,
+    hidden, rank_name,
 };
 
 /// The longest announcement, in UTF-16 units.
 const ANNOUNCEMENT: usize = 200;
 
-/// An announcement as it is stored and shown: with plain line feeds, without markup of its
-/// own, cut to the longest length.
-fn announcement(text: &str) -> String {
+/// A text as it is stored and shown where the client draws markup: with plain line feeds, without
+/// markup of its own and hidden letters, cut to `most` UTF-16 units.
+pub(super) fn escaped(text: &str, most: usize) -> String {
     let mut shown = String::new();
     let mut length = 0;
     let letters = text.chars();
-    for letter in letters.filter(|&letter| letter == '\n' || !letter.is_control()) {
+    let shows = |letter: char| letter == '\n' || !letter.is_control() && !hidden(letter);
+    for letter in letters.filter(|&letter| shows(letter)) {
         let mut own = [0; 4];
         let part = match letter {
             '<' => "&lt;",
@@ -36,7 +37,7 @@ fn announcement(text: &str) -> String {
             letter => letter.encode_utf8(&mut own),
         };
         length += part.encode_utf16().count();
-        if length > ANNOUNCEMENT {
+        if length > most {
             break;
         }
         shown.push_str(part);
@@ -77,7 +78,8 @@ impl Hall<'_> {
                 }
             }
             opcode::C_REQUEST_UPDATE_ANNOUNCE => {
-                let text = announcement(&C_REQUEST_UPDATE_ANNOUNCE::decode(packet)?.Text);
+                let text = C_REQUEST_UPDATE_ANNOUNCE::decode(packet)?.Text;
+                let text = escaped(&text, ANNOUNCEMENT);
                 let changed = self.store.set_guild_announcement(player, &text);
                 if let Ok(guild) = changed.map_err(io::Error::other)? {
                     let frame = S_UPDATE_GUILD_ANNOUNCE { Text: text }.encode()?;
@@ -206,10 +208,16 @@ impl Hall<'_> {
         let Some(guild) = self.guild(departure.guild)? else {
             return Ok(());
         };
-        let list = self.members(&guild, false)?;
-        for member in &guild.members {
-            self.tell(member.id, &[self.info(&guild, member.id, CHANGED)?]);
-            self.tell(member.id, &list);
+        self.show_guild(&guild)?;
+        self.tell_guild(guild.id, &self.members(&guild, false)?, None);
+        Ok(())
+    }
+
+    /// Shows a changed guild to its members who are online.
+    pub(super) fn show_guild(&self, guild: &Guild) -> io::Result<()> {
+        let members = self.players.lock().guilds.online_members(guild.id);
+        for member in members {
+            self.tell(member, &[self.info(guild, member, CHANGED)?]);
         }
         Ok(())
     }
@@ -218,6 +226,10 @@ impl Hall<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn announcement(text: &str) -> String {
+        escaped(text, ANNOUNCEMENT)
+    }
 
     #[test]
     fn announcements_keep_lines_lose_markup_and_end_at_the_limit() {

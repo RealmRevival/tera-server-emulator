@@ -17,8 +17,6 @@ pub(super) const CHANGED: i32 = 0;
 /// Members in one `S_GUILD_MEMBER_LIST`.
 const MEMBERS_PER_PAGE: usize = 31;
 const INVITATIONS_PER_PAGE: usize = 8;
-/// How new guilds take in players who were not invited: by application.
-const JOIN_BY_APPLICATION: i32 = 1;
 
 pub(super) fn unix_now() -> i64 {
     SystemTime::now()
@@ -26,7 +24,9 @@ pub(super) fn unix_now() -> i64 {
         .map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
-/// The guild as `viewer` sees it.
+/// The guild as `viewer` sees it. Whoever is no member gets what the page of a guild shows, and
+/// nothing of what the guild keeps to itself: announcement, ranks and their rights, funds,
+/// experience, and who is online.
 pub(super) fn info(
     guild: &Guild,
     rules: &GuildRules,
@@ -35,6 +35,28 @@ pub(super) fn info(
     kind: i32,
 ) -> io::Result<Vec<u8>> {
     let accounts = guild.accounts();
+    let page = S_GUILD_INFO {
+        Name: guild.name.clone(),
+        LeaderName: guild.leader_name().into(),
+        GuildId: guild.id,
+        Founded: guild.founded,
+        Level: guild.level,
+        NextLevelExp: rules.next_level_exp(guild.level),
+        Size: rules.size(accounts),
+        Characters: guild.members.len() as i32,
+        Accounts: accounts as i32,
+        AccountLimit: tera_assets::guild_joining().accounts as i32,
+        Introduction: guild.recruiting.introduction.clone(),
+        PlayStyle: guild.recruiting.play_style,
+        MinLevel: guild.recruiting.min_level,
+        MaxLevel: guild.recruiting.max_level,
+        JoinMethod: guild.recruiting.join_method as i32,
+        Kind: kind,
+        ..Default::default()
+    };
+    let Some(member) = guild.member(viewer) else {
+        return page.encode();
+    };
     let online = guild
         .members
         .iter()
@@ -50,30 +72,13 @@ pub(super) fn info(
                 Authority: rank.authority,
             })
             .collect(),
-        Name: guild.name.clone(),
-        LeaderName: guild.leader_name().into(),
         Announcement: guild.announcement.clone(),
-        RankName: guild
-            .member(viewer)
-            .map_or("", |member| guild.rank_name(member.rank))
-            .into(),
-        GuildId: guild.id,
+        RankName: guild.rank_name(member.rank).into(),
         LeaderId: guild.leader,
-        Founded: guild.founded,
-        Level: guild.level,
         Exp: guild.exp,
-        NextLevelExp: rules.next_level_exp(guild.level),
         Funds: guild.funds,
-        Size: rules.size(accounts),
         Online: online as i32,
-        Characters: guild.members.len() as i32,
-        Accounts: accounts as i32,
-        AccountLimit: tera_assets::guild_joining().accounts as i32,
-        MinLevel: 1,
-        MaxLevel: tera_assets::max_level(),
-        JoinMethod: JOIN_BY_APPLICATION,
-        Kind: kind,
-        ..Default::default()
+        ..page
     }
     .encode()
 }
@@ -142,8 +147,8 @@ fn entry(member: &GuildMember, guilds: &Guilds, now: i64) -> GuildMemberEntry {
     }
 }
 
-/// Someone who just joined.
-pub(super) fn added(member: &GuildMember) -> io::Result<Vec<u8>> {
+/// Someone who just joined, maybe while offline.
+pub(super) fn added(member: &GuildMember, status: i32) -> io::Result<Vec<u8>> {
     let [world, guard, section] = member.place;
     S_ADD_GUILD_MEMBER {
         Name: member.name.clone(),
@@ -155,7 +160,7 @@ pub(super) fn added(member: &GuildMember) -> io::Result<Vec<u8>> {
         Level: member.level,
         Race: member.race,
         Class: member.class,
-        Status: ONLINE,
+        Status: status,
         Gender: member.gender,
         ..Default::default()
     }
@@ -196,9 +201,10 @@ pub(super) fn invitations(guilds: &[Guild], page: i32) -> io::Result<Vec<u8>> {
                 Name: guild.name.clone(),
                 GuildId: guild.id,
                 Characters: guild.members.len() as i32,
-                MinLevel: 1,
-                MaxLevel: tera_assets::max_level(),
-                ..Default::default()
+                Introduction: guild.recruiting.introduction.clone(),
+                PlayStyle: guild.recruiting.play_style,
+                MinLevel: guild.recruiting.min_level,
+                MaxLevel: guild.recruiting.max_level,
             })
             .collect(),
         Page: page as i32,
@@ -237,6 +243,7 @@ mod tests {
             funds: 0,
             announcement: String::new(),
             founded: 5,
+            recruiting: tera_database::Recruiting::default(),
             ranks: vec![GuildRank {
                 id: 1,
                 name: "Master".into(),
@@ -294,7 +301,7 @@ mod tests {
         assert_eq!(number(&page, first + 52), OFFLINE);
         assert_eq!(tail(&page, &[first + 4, first + 6]), first + 77);
 
-        let frame = added(&guild.members[0]).unwrap();
+        let frame = added(&guild.members[0], OFFLINE).unwrap();
         assert_eq!((tail(&frame, &[4]), number(&frame, 6)), (60, 1));
         let frame = crate::guild::member_update(&guild.members[0], OFFLINE).unwrap();
         assert_eq!((tail(&frame, &[4]), number(&frame, 42)), (61, OFFLINE));

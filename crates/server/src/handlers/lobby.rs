@@ -101,12 +101,11 @@ pub async fn dispatch(
                     Some(guild) => db.guild(guild).map_err(io::Error::other)?,
                     None => None,
                 };
+                let applied = db.applied_guilds(id).map_err(io::Error::other)?;
                 let deleted = db.delete(&account, id).map_err(io::Error::other)?;
                 if deleted {
                     parties.lock().forget(id)?;
-                    if let Some(left) = left {
-                        guild::after_deletion(db, &players, &catalog, &left, id)?;
-                    }
+                    guild::after_deletion(db, &players, &catalog, left.as_ref(), &applied, id)?;
                 }
                 frame(opcode::S_DELETE_USER, &[deleted as u8])?
             }

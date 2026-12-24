@@ -2,7 +2,13 @@
 //! Guilds: founding, membership, ranks and invitations. Every change checks the acting
 //! character's guild and rank inside its own transaction, never what a client claims.
 
-use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
+mod adverts;
+mod applications;
+
+pub use adverts::{Advert, Adverts, Wish};
+pub use applications::{Application, Applied};
+
+use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, params};
 
 use crate::{Store, inventory::changes::change_balance};
 
@@ -28,6 +34,8 @@ pub enum GuildRefusal {
     NotEnoughMoney,
     NoSuchGuild,
     NotInvited,
+    /// The guild takes in nobody like this character.
+    NotTakenIn,
     AlreadyInvited,
     /// The actor's rank lacks the authority.
     NoAuthority,
@@ -75,6 +83,81 @@ pub struct GuildMember {
     pub last_online: i64,
 }
 
+/// How a guild takes in players it did not invite.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum JoinMethod {
+    /// By an application that a member has to accept.
+    Application = 1,
+    /// At once.
+    Open = 2,
+    /// Not at all.
+    Closed = 3,
+}
+
+impl JoinMethod {
+    pub fn from_id(id: i32) -> Option<Self> {
+        [Self::Application, Self::Open, Self::Closed]
+            .into_iter()
+            .find(|&method| method as i32 == id)
+    }
+}
+
+/// What a guild tells players who look for one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recruiting {
+    pub introduction: String,
+    /// Bits: 1 for PvE, 2 for PvP, 4 for casual play.
+    pub play_style: i32,
+    pub min_level: i32,
+    pub max_level: i32,
+    pub join_method: JoinMethod,
+}
+
+/// A guild that never said anything takes applications from everybody.
+impl Default for Recruiting {
+    fn default() -> Self {
+        Self {
+            introduction: String::new(),
+            play_style: 0,
+            min_level: 1,
+            max_level: tera_assets::max_level(),
+            join_method: JoinMethod::Application,
+        }
+    }
+}
+
+/// What a player looks for in a guild.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GuildSearch {
+    /// Words of the name or the introduction, in any case.
+    pub keywords: String,
+    /// A level the guild takes in; 0 for any.
+    pub level: i32,
+    /// The least accounts, and those that are too many.
+    pub accounts: Option<(i64, i64)>,
+    pub join_method: Option<JoinMethod>,
+    /// Bits the guild's play style has to have, all of them.
+    pub play_style: i32,
+}
+
+/// A guild as a search shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundGuild {
+    pub id: i32,
+    pub name: String,
+    pub accounts: i32,
+    pub recruiting: Recruiting,
+}
+
+/// A page of a search, counted from 1; no pages without a guild that fits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FoundGuilds {
+    pub guilds: Vec<FoundGuild>,
+    pub page: i32,
+    pub pages: i32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Guild {
     pub id: i32,
@@ -85,6 +168,7 @@ pub struct Guild {
     pub funds: i64,
     pub announcement: String,
     pub founded: i64,
+    pub recruiting: Recruiting,
     pub ranks: Vec<GuildRank>,
     /// Members by character ID.
     pub members: Vec<GuildMember>,
@@ -185,6 +269,32 @@ fn led_guild(db: &Connection, character: i32) -> Result<Option<i32>> {
         .map(|seat| seat.guild))
 }
 
+/// How long an invitation stays open (an emulator choice).
+const INVITATION_SECONDS: i64 = 14 * 86_400;
+
+/// The condition for an invitation `i` to be open, with the oldest time that counts as `?{oldest}`:
+/// it is recent, and whoever sent it is still in the guild and may still invite.
+fn open_invitation(oldest: u8) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM guild_invitation_times t
+                 WHERE t.character_id = i.character_id AND t.guild_id = i.guild_id
+                   AND t.invited > ?{oldest})
+         AND EXISTS (SELECT 1 FROM guild_members m
+                     JOIN guilds g ON g.id = m.guild_id
+                     JOIN guild_ranks r ON r.guild_id = m.guild_id AND r.id = m.rank_id
+                     WHERE m.character_id = i.inviter_id AND m.guild_id = i.guild_id
+                       AND (g.leader_id = i.inviter_id OR r.authority & {AUTHORITY_INVITE}))"
+    )
+}
+
+/// The condition that the reader `?{reader}` does not block the character `c`.
+fn not_blocked(reader: u8) -> String {
+    format!(
+        "NOT EXISTS (SELECT 1 FROM character_blocked_users b
+                     WHERE b.character_id = ?{reader} AND b.blocked_name = c.name)"
+    )
+}
+
 /// Guild names that differ only in case are the same name.
 fn name_key(name: &str) -> String {
     name.to_lowercase()
@@ -202,6 +312,34 @@ fn wait(db: &Connection, character: i32, rejoin_seconds: i64, now: i64) -> Resul
     Ok(left
         .map(|left| left + rejoin_seconds)
         .filter(|&until| now < until))
+}
+
+/// The recruiting data in the five columns of `row` from `first` on, or what a guild without any
+/// has.
+fn recruiting_in(row: &Row<'_>, first: usize) -> Result<Recruiting> {
+    let Some(introduction) = row.get(first)? else {
+        return Ok(Recruiting::default());
+    };
+    let method = row.get(first + 4)?;
+    Ok(Recruiting {
+        introduction,
+        play_style: row.get(first + 1)?,
+        min_level: row.get(first + 2)?,
+        max_level: row.get(first + 3)?,
+        join_method: JoinMethod::from_id(method).unwrap_or(JoinMethod::Closed),
+    })
+}
+
+/// What `guild` says about itself.
+fn recruiting(db: &Connection, guild: i32) -> Result<Recruiting> {
+    let said = db
+        .prepare_cached(
+            "SELECT introduction, play_style, min_level, max_level, join_method
+             FROM guild_recruiting WHERE guild_id = ?1",
+        )?
+        .query_row([guild], |row| recruiting_in(row, 0))
+        .optional()?;
+    Ok(said.unwrap_or_default())
 }
 
 fn guild_name(db: &Connection, guild: i32) -> Result<Option<String>> {
@@ -224,11 +362,44 @@ fn enroll(db: &Connection, character: i32, guild: i32, rank: i32) -> Result<()> 
         "INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES (?1, ?2, ?3)",
         params![character, guild, rank],
     )?;
-    db.execute(
-        "DELETE FROM guild_invitations WHERE character_id = ?1",
-        [character],
-    )?;
+    for ended in ["guild_invitations", "guild_applications", "guild_adverts"] {
+        db.execute(
+            &format!("DELETE FROM {ended} WHERE character_id = ?1"),
+            [character],
+        )?;
+    }
     Ok(())
+}
+
+/// Makes `character` a member of `guild` when there is room and its wait is over.
+fn admit(
+    db: &Connection,
+    character: i32,
+    guild: i32,
+    limits: GuildLimits,
+    now: i64,
+) -> Result<GuildAnswer<()>> {
+    if seat(db, character)?.is_some() {
+        return Ok(Err(GuildRefusal::InGuild));
+    }
+    // Another character of an account that is in counts against the characters only.
+    let (characters, accounts, known): (u32, u32, bool) = db.query_row(
+        "SELECT COUNT(*), COUNT(DISTINCT c.account_name),
+                COALESCE(MAX(c.account_name =
+                    (SELECT account_name FROM characters WHERE id = ?2)), 0)
+         FROM guild_members m JOIN characters c ON c.id = m.character_id
+         WHERE m.guild_id = ?1",
+        [guild, character],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    if characters >= limits.characters || (accounts >= limits.accounts && !known) {
+        return Ok(Err(GuildRefusal::Full));
+    }
+    if let Some(until) = wait(db, character, limits.rejoin_seconds, now)? {
+        return Ok(Err(GuildRefusal::TooSoon(until)));
+    }
+    enroll(db, character, guild, MEMBER_RANK)?;
+    Ok(Ok(()))
 }
 
 /// Ends a guild that has nobody but its leader. Returns who is left and whether it ended.
@@ -302,6 +473,10 @@ impl Store {
         wait(&self.connection, character, rejoin_seconds, now)
     }
 
+    pub fn guild_name(&self, guild: i32) -> Result<Option<String>> {
+        guild_name(&self.connection, guild)
+    }
+
     /// The guild called `name` in any case.
     pub fn guild_named(&self, name: &str) -> Result<Option<i32>> {
         self.connection
@@ -311,6 +486,125 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()
+    }
+
+    /// A page of the guilds that fit `search`, without the one of `searcher`: those of the
+    /// highest level first, then those with the most characters. Accounts take a look at every
+    /// character, so only the guilds of the page are counted, and those whose size is in doubt.
+    pub fn search_guilds(
+        &self,
+        searcher: i32,
+        search: &GuildSearch,
+        page: i32,
+        per_page: usize,
+    ) -> Result<FoundGuilds> {
+        let nothing = Recruiting::default();
+        let fitting: Vec<(FoundGuild, i64)> = self
+            .connection
+            .prepare_cached(
+                "SELECT g.id, g.name,
+                        (SELECT COUNT(*) FROM guild_members m WHERE m.guild_id = g.id) AS members,
+                        r.introduction, r.play_style, r.min_level, r.max_level, r.join_method
+                 FROM guilds g
+                 LEFT JOIN guild_recruiting r ON r.guild_id = g.id
+                 WHERE g.id IS NOT (SELECT guild_id FROM guild_members WHERE character_id = ?1)
+                   AND (?2 = 0 OR ?2 BETWEEN COALESCE(r.min_level, ?3) AND COALESCE(r.max_level, ?4))
+                   AND (?5 = 0 OR COALESCE(r.join_method, ?6) = ?5)
+                   AND COALESCE(r.play_style, 0) & ?7 = ?7
+                 ORDER BY g.level DESC, members DESC, g.id",
+            )?
+            .query_map(
+                params![
+                    searcher,
+                    search.level,
+                    nothing.min_level,
+                    nothing.max_level,
+                    search.join_method.map_or(0, |method| method as i32),
+                    nothing.join_method as i32,
+                    search.play_style,
+                ],
+                |row| {
+                    let guild = FoundGuild {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        accounts: 0,
+                        recruiting: recruiting_in(row, 3)?,
+                    };
+                    Ok((guild, row.get(2)?))
+                },
+            )?
+            .collect::<Result<_>>()?;
+        // SQLite folds the case of ASCII letters only.
+        let keywords = search.keywords.to_lowercase();
+        let mut found = Vec::new();
+        for (guild, members) in fitting {
+            let name = name_key(&guild.name);
+            // The text is kept as the client draws it, with these two letters escaped.
+            let introduction = guild.recruiting.introduction.replace("&lt;", "<");
+            let introduction = introduction.replace("&gt;", ">").to_lowercase();
+            let mut words = keywords.split_whitespace();
+            if words.all(|word| name.contains(word) || introduction.contains(word))
+                && self.has_size(guild.id, members, search.accounts)?
+            {
+                found.push(guild);
+            }
+        }
+        let pages = found.len().div_ceil(per_page);
+        let page = usize::try_from(page).unwrap_or(1).clamp(1, pages.max(1));
+        let shown = found.into_iter().skip((page - 1) * per_page).take(per_page);
+        let guilds = shown.map(|guild| {
+            let accounts = self.guild_accounts(guild.id)?;
+            Ok(FoundGuild { accounts, ..guild })
+        });
+        Ok(FoundGuilds {
+            guilds: guilds.collect::<Result<_>>()?,
+            page: page as i32,
+            pages: pages as i32,
+        })
+    }
+
+    /// Whether `guild` with `members` characters has at least the first and less than the second
+    /// number of accounts. There are never more accounts than characters.
+    fn has_size(&self, guild: i32, members: i64, size: Option<(i64, i64)>) -> Result<bool> {
+        let Some((least, too_many)) = size else {
+            return Ok(true);
+        };
+        if members < least {
+            return Ok(false);
+        }
+        if least <= 1 && members < too_many {
+            return Ok(true);
+        }
+        let accounts = i64::from(self.recent_accounts(guild, members)?);
+        Ok((least..too_many).contains(&accounts))
+    }
+
+    /// The accounts of `guild`, counted anew when the number of its members changed or the last
+    /// count is a minute old: a search may need those of every guild.
+    fn recent_accounts(&self, guild: i32, members: i64) -> Result<i32> {
+        const KEPT: std::time::Duration = std::time::Duration::from_secs(60);
+        let known = self.guild_sizes.borrow().get(&guild).copied();
+        if let Some((counted, for_members, accounts)) = known
+            && for_members == members
+            && counted.elapsed() < KEPT
+        {
+            return Ok(accounts);
+        }
+        let accounts = self.guild_accounts(guild)?;
+        let counted = std::time::Instant::now();
+        let mut sizes = self.guild_sizes.borrow_mut();
+        sizes.insert(guild, (counted, members, accounts));
+        Ok(accounts)
+    }
+
+    fn guild_accounts(&self, guild: i32) -> Result<i32> {
+        self.connection
+            .prepare_cached(
+                "SELECT COUNT(DISTINCT c.account_name)
+                 FROM guild_members m JOIN characters c ON c.id = m.character_id
+                 WHERE m.guild_id = ?1",
+            )?
+            .query_row([guild], |row| row.get(0))
     }
 
     /// The guild with its ranks and members.
@@ -331,6 +625,7 @@ impl Store {
                     funds: row.get(5)?,
                     announcement: row.get(6)?,
                     founded: row.get(7)?,
+                    recruiting: Recruiting::default(),
                     ranks: Vec::new(),
                     members: Vec::new(),
                 })
@@ -339,6 +634,7 @@ impl Store {
         else {
             return Ok(None);
         };
+        guild.recruiting = recruiting(&self.connection, id)?;
         guild.ranks = self
             .connection
             .prepare_cached(
@@ -462,37 +758,31 @@ impl Store {
         }
         if invited
             && !tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM guild_invitations
-                               WHERE character_id = ?1 AND guild_id = ?2)",
-                [character, guild],
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM guild_invitations i
+                                   WHERE i.character_id = ?1 AND i.guild_id = ?2 AND {})",
+                    open_invitation(3)
+                ),
+                params![character, guild, now - INVITATION_SECONDS],
                 |row| row.get::<_, bool>(0),
             )?
         {
             return Ok(Err(GuildRefusal::NotInvited));
         }
-        // Another character of an account that is in counts against the characters only.
-        let (characters, accounts, known): (u32, u32, bool) = tx.query_row(
-            "SELECT COUNT(*), COUNT(DISTINCT c.account_name),
-                    COALESCE(MAX(c.account_name =
-                        (SELECT account_name FROM characters WHERE id = ?2)), 0)
-             FROM guild_members m JOIN characters c ON c.id = m.character_id
-             WHERE m.guild_id = ?1",
-            [guild, character],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )?;
-        if characters >= limits.characters || (accounts >= limits.accounts && !known) {
-            return Ok(Err(GuildRefusal::Full));
+        if let Err(refusal) = admit(&tx, character, guild, limits, now)? {
+            return Ok(Err(refusal));
         }
-        if let Some(until) = wait(&tx, character, limits.rejoin_seconds, now)? {
-            return Ok(Err(GuildRefusal::TooSoon(until)));
-        }
-        enroll(&tx, character, guild, MEMBER_RANK)?;
         tx.commit()?;
         Ok(Ok(()))
     }
 
     /// Leaves an invitation to `inviter`'s guild with `target`. Returns the guild's name.
-    pub fn invite_to_guild(&mut self, inviter: i32, target: i32) -> Result<GuildAnswer<String>> {
+    pub fn invite_to_guild(
+        &mut self,
+        inviter: i32,
+        target: i32,
+        now: i64,
+    ) -> Result<GuildAnswer<String>> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -505,6 +795,15 @@ impl Store {
         if self::seat(&tx, target)?.is_some() {
             return Ok(Err(GuildRefusal::OtherInGuild));
         }
+        // One that is over makes room.
+        tx.execute(
+            &format!(
+                "DELETE FROM guild_invitations AS i
+                 WHERE i.character_id = ?1 AND i.guild_id = ?2 AND NOT ({})",
+                open_invitation(3)
+            ),
+            params![target, seat.guild, now - INVITATION_SECONDS],
+        )?;
         let added = tx.execute(
             "INSERT INTO guild_invitations(character_id, guild_id, inviter_id)
              VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
@@ -513,18 +812,27 @@ impl Store {
         if added == 0 {
             return Ok(Err(GuildRefusal::AlreadyInvited));
         }
+        tx.execute(
+            "INSERT INTO guild_invitation_times(character_id, guild_id, invited)
+             VALUES (?1, ?2, ?3)",
+            params![target, seat.guild, now],
+        )?;
         let name = guild_name(&tx, seat.guild)?.unwrap_or_default();
         tx.commit()?;
         Ok(Ok(name))
     }
 
-    /// The guilds that invited `character`, by ID.
-    pub fn guild_invitations(&self, character: i32) -> Result<Vec<i32>> {
+    /// The guilds whose invitation is open for `character`, by ID.
+    pub fn guild_invitations(&self, character: i32, now: i64) -> Result<Vec<i32>> {
         self.connection
-            .prepare_cached(
-                "SELECT guild_id FROM guild_invitations WHERE character_id = ?1 ORDER BY guild_id",
-            )?
-            .query_map([character], |row| row.get(0))?
+            .prepare_cached(&format!(
+                "SELECT i.guild_id FROM guild_invitations i
+                 WHERE i.character_id = ?1 AND {} ORDER BY i.guild_id",
+                open_invitation(2)
+            ))?
+            .query_map(params![character, now - INVITATION_SECONDS], |row| {
+                row.get(0)
+            })?
             .collect()
     }
 
@@ -761,22 +1069,22 @@ impl Store {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::Path;
 
     use tera_protocol::packets::C_CREATE_USER;
 
     use super::*;
 
-    const LIMITS: GuildLimits = GuildLimits {
+    pub(super) const LIMITS: GuildLimits = GuildLimits {
         accounts: 3,
         characters: 4,
         rejoin_seconds: 100,
     };
-    const NOW: i64 = 1_000;
+    pub(super) const NOW: i64 = 1_000;
 
     /// Characters 1 to 6 on accounts a, b, c, d, a, a: old and rich enough for a guild.
-    fn store() -> Store {
+    pub(super) fn store() -> Store {
         let db = Store::open(Path::new(":memory:")).unwrap();
         for (index, account) in ["a", "b", "c", "d", "a", "a"].into_iter().enumerate() {
             let request = C_CREATE_USER {
@@ -791,7 +1099,7 @@ mod tests {
         db
     }
 
-    fn new(name: &str) -> NewGuild<'_> {
+    pub(super) fn new(name: &str) -> NewGuild<'_> {
         NewGuild {
             name,
             leader_rank: "Master",
@@ -802,11 +1110,11 @@ mod tests {
         }
     }
 
-    fn founded(db: &mut Store) -> i32 {
+    pub(super) fn founded(db: &mut Store) -> i32 {
         db.found_guild(1, 2, &new("Wolves"), NOW).unwrap().unwrap()
     }
 
-    fn members(db: &Store, guild: i32) -> Vec<(i32, i32)> {
+    pub(super) fn members(db: &Store, guild: i32) -> Vec<(i32, i32)> {
         db.guild(guild)
             .unwrap()
             .unwrap()
@@ -862,21 +1170,21 @@ mod tests {
         let mut db = store();
         let wolves = founded(&mut db);
         let bears = db.found_guild(3, 4, &new("Bears"), NOW).unwrap().unwrap();
-        assert_eq!(db.invite_to_guild(1, 5).unwrap(), Ok("Wolves".into()));
-        assert_eq!(db.invite_to_guild(3, 5).unwrap(), Ok("Bears".into()));
+        assert_eq!(db.invite_to_guild(1, 5, NOW).unwrap(), Ok("Wolves".into()));
+        assert_eq!(db.invite_to_guild(3, 5, NOW).unwrap(), Ok("Bears".into()));
         assert_eq!(
-            db.invite_to_guild(1, 5).unwrap(),
+            db.invite_to_guild(1, 5, NOW).unwrap(),
             Err(GuildRefusal::AlreadyInvited)
         );
-        assert_eq!(db.guild_invitations(5).unwrap(), [wolves, bears]);
+        assert_eq!(db.guild_invitations(5, NOW).unwrap(), [wolves, bears]);
         assert_eq!(db.join_guild(5, bears, true, LIMITS, NOW).unwrap(), Ok(()));
         assert_eq!(
             db.join_guild(5, wolves, true, LIMITS, NOW).unwrap(),
             Err(GuildRefusal::InGuild)
         );
-        assert!(db.guild_invitations(5).unwrap().is_empty());
+        assert!(db.guild_invitations(5, NOW).unwrap().is_empty());
         assert_eq!(
-            db.invite_to_guild(1, 5).unwrap(),
+            db.invite_to_guild(1, 5, NOW).unwrap(),
             Err(GuildRefusal::OtherInGuild)
         );
         // Nobody joins without an invitation. One ends with its sender's membership, so that
@@ -895,16 +1203,88 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        db.invite_to_guild(4, 6).unwrap().unwrap();
+        db.invite_to_guild(4, 6, NOW).unwrap().unwrap();
         db.leave_guild(4, NOW).unwrap().unwrap();
-        assert!(db.guild_invitations(6).unwrap().is_empty());
+        assert!(db.guild_invitations(6, NOW).unwrap().is_empty());
         assert_eq!(
             db.join_guild(6, bears, true, LIMITS, NOW).unwrap(),
             Err(GuildRefusal::NotInvited)
         );
-        assert_eq!(db.invite_to_guild(3, 6).unwrap(), Ok("Bears".into()));
+        assert_eq!(db.invite_to_guild(3, 6, NOW).unwrap(), Ok("Bears".into()));
         assert!(db.decline_guild(6, bears).unwrap());
         assert!(!db.decline_guild(6, bears).unwrap());
+    }
+
+    #[test]
+    fn an_invitation_ends_with_time_and_with_the_right_of_its_sender() {
+        let mut db = store();
+        let guild = founded(&mut db);
+        db.connection
+            .execute("UPDATE guild_ranks SET authority = 1 WHERE id = 2", [])
+            .unwrap();
+        assert!(db.invite_to_guild(2, 3, NOW).unwrap().is_ok());
+        let end = NOW + INVITATION_SECONDS;
+        assert_eq!(db.guild_invitations(3, end - 1).unwrap(), [guild]);
+        assert!(db.guild_invitations(3, end).unwrap().is_empty());
+        let late = db.join_guild(3, guild, true, LIMITS, end).unwrap();
+        assert_eq!(late, Err(GuildRefusal::NotInvited));
+        // A new one is possible then.
+        assert!(db.invite_to_guild(2, 3, end).unwrap().is_ok());
+        assert_eq!(db.guild_invitations(3, end).unwrap(), [guild]);
+
+        db.connection
+            .execute("UPDATE guild_ranks SET authority = 0 WHERE id = 2", [])
+            .unwrap();
+        assert!(db.guild_invitations(3, end).unwrap().is_empty());
+        let without = db.join_guild(3, guild, true, LIMITS, end).unwrap();
+        assert_eq!(without, Err(GuildRefusal::NotInvited));
+        assert!(db.invite_to_guild(1, 3, end).unwrap().is_ok());
+        let joined = db.join_guild(3, guild, true, LIMITS, end).unwrap();
+        assert_eq!(joined, Ok(()));
+    }
+
+    #[test]
+    fn a_guild_of_an_older_database_keeps_its_invitations() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("old.db");
+        let added = [
+            "guild_invitation_times",
+            "guild_recruiting",
+            "guild_applications",
+            "guild_adverts",
+        ];
+        let mut db = Store::open(&path).unwrap();
+        for (account, name) in [("a", "Alice"), ("b", "Boris"), ("c", "Clara")] {
+            let character = tera_protocol::packets::C_CREATE_USER {
+                Name: name.into(),
+                ..Default::default()
+            };
+            assert!(db.create(account, &character).unwrap());
+        }
+        db.connection
+            .execute("UPDATE characters SET level = 10, money = 1000000", [])
+            .unwrap();
+        let guild = founded(&mut db);
+        db.invite_to_guild(1, 3, NOW).unwrap().unwrap();
+        for table in added {
+            let drop = format!("DROP TABLE {table}");
+            db.connection.execute_batch(&drop).unwrap();
+        }
+        drop(db);
+
+        let mut db = Store::open(&path).unwrap();
+        let kept = db.guild(guild).unwrap().unwrap();
+        assert_eq!((&*kept.name, kept.members.len()), ("Wolves", 2));
+        assert_eq!(kept.recruiting, Recruiting::default());
+        // Its time begins with this start.
+        let now: i64 = db
+            .connection
+            .query_row("SELECT CAST(strftime('%s','now') AS INTEGER)", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(db.guild_invitations(3, now).unwrap(), [guild]);
+        assert_eq!(db.join_guild(3, guild, true, LIMITS, now).unwrap(), Ok(()));
     }
 
     #[test]
@@ -968,6 +1348,117 @@ mod tests {
     }
 
     #[test]
+    fn a_search_looks_at_words_size_level_way_in_and_style() {
+        let mut db = store();
+        // Two accounts, three characters of two accounts, and three accounts.
+        let wolves = db.found_guild(1, 2, &new("Wolves"), NOW).unwrap().unwrap();
+        let bears = db.found_guild(3, 4, &new("Bären"), NOW).unwrap().unwrap();
+        for (character, guild) in [(5, wolves), (6, bears)] {
+            let joined = db.join_guild(character, guild, false, LIMITS, NOW);
+            assert_eq!(joined.unwrap(), Ok(()));
+        }
+        let found = |db: &Store, search: GuildSearch| -> Vec<i32> {
+            let found = db.search_guilds(0, &search, 1, 10).unwrap();
+            found.guilds.iter().map(|guild| guild.id).collect()
+        };
+        let any = GuildSearch::default;
+        // As many characters, but not as many accounts.
+        let all = db.search_guilds(0, &any(), 1, 10).unwrap();
+        let sizes: Vec<_> = all.guilds.iter().map(|it| (it.id, it.accounts)).collect();
+        assert_eq!(sizes, [(wolves, 2), (bears, 3)]);
+        assert_eq!(all.guilds[0].recruiting, Recruiting::default());
+        for (page, shown) in [(1, 1), (2, 2), (3, 2), (-1, 1)] {
+            let one = db.search_guilds(0, &any(), page, 1).unwrap();
+            assert_eq!((one.page, one.pages, one.guilds.len()), (shown, 2, 1));
+        }
+        db.connection
+            .execute("UPDATE guilds SET level = 2 WHERE id = ?1", [bears])
+            .unwrap();
+        assert_eq!(found(&db, any()), [bears, wolves], "the higher level first");
+        // Nobody finds the own guild.
+        let others = db.search_guilds(5, &any(), 1, 10).unwrap();
+        assert_eq!((others.guilds.len(), others.guilds[0].id), (1, bears));
+
+        db.connection
+            .execute(
+                "INSERT INTO guild_recruiting VALUES (?1, 'Ruhige Jäger, late EVENINGS &lt;3', 5, 20, 40, 3, 0)",
+                [wolves],
+            )
+            .unwrap();
+        let words = |keywords: &str| GuildSearch {
+            keywords: keywords.into(),
+            ..any()
+        };
+        assert_eq!(found(&db, words("BÄR")), [bears]);
+        assert_eq!(found(&db, words("evenings JÄGER")), [wolves]);
+        assert_eq!(found(&db, words("wolves jäger")), [wolves], "name and text");
+        // As a player reads the text, not as it is kept.
+        assert_eq!(found(&db, words("<3")), [wolves]);
+        assert!(found(&db, words("lt")).is_empty());
+        assert!(found(&db, words("jäger bären")).is_empty());
+        assert!(found(&db, words("%")).is_empty());
+        for (level, guilds) in [
+            (19, vec![bears]),
+            (20, vec![bears, wolves]),
+            (41, vec![bears]),
+        ] {
+            assert_eq!(
+                found(&db, GuildSearch { level, ..any() }),
+                guilds,
+                "{level}"
+            );
+        }
+        for (method, guilds) in [
+            (JoinMethod::Application, vec![bears]),
+            (JoinMethod::Open, vec![]),
+            (JoinMethod::Closed, vec![wolves]),
+        ] {
+            let join_method = Some(method);
+            assert_eq!(
+                found(
+                    &db,
+                    GuildSearch {
+                        join_method,
+                        ..any()
+                    }
+                ),
+                guilds
+            );
+        }
+        for (play_style, guilds) in [
+            (1, vec![wolves]),
+            (5, vec![wolves]),
+            (2, vec![]),
+            (7, vec![]),
+        ] {
+            assert_eq!(
+                found(
+                    &db,
+                    GuildSearch {
+                        play_style,
+                        ..any()
+                    }
+                ),
+                guilds,
+                "{play_style}"
+            );
+        }
+        for (accounts, guilds) in [
+            ((1, 3), vec![wolves]),
+            ((3, 9), vec![bears]),
+            ((4, 9), vec![]),
+        ] {
+            let accounts = Some(accounts);
+            assert_eq!(found(&db, GuildSearch { accounts, ..any() }), guilds);
+        }
+        // What a guild said about itself goes with it.
+        db.disband_guild(1).unwrap().unwrap();
+        let left = "SELECT COUNT(*) FROM guild_recruiting";
+        let left: i32 = db.connection.query_row(left, [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
     fn names_that_differ_only_in_case_are_one_name() {
         let mut db = store();
         let guild = db.found_guild(1, 2, &new("Wölfe"), NOW).unwrap().unwrap();
@@ -996,7 +1487,7 @@ mod tests {
             assert_eq!(refused, Err(GuildRefusal::NotAllowed));
         }
         assert_eq!(
-            db.invite_to_guild(2, 4).unwrap(),
+            db.invite_to_guild(2, 4, NOW).unwrap(),
             Err(GuildRefusal::NoAuthority)
         );
         assert_eq!(
@@ -1021,10 +1512,10 @@ mod tests {
     fn a_guild_can_be_disbanded_with_members_and_frees_its_name() {
         let mut db = store();
         let guild = founded(&mut db);
-        db.invite_to_guild(1, 4).unwrap().unwrap();
+        db.invite_to_guild(1, 4, NOW).unwrap().unwrap();
         let ended = db.disband_guild(1).unwrap().unwrap();
         assert_eq!((ended.guild, ended.members), (guild, vec![1, 2]));
-        assert!(db.guild_invitations(4).unwrap().is_empty());
+        assert!(db.guild_invitations(4, NOW).unwrap().is_empty());
         db.found_guild(3, 2, &new("Wolves"), NOW).unwrap().unwrap();
     }
 

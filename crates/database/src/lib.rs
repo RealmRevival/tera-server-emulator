@@ -42,8 +42,9 @@ pub use dungeon_returns::Place;
 pub use ep::{EpChange, EpCost, EpDay, EpState};
 pub use friends::{AskFriend, EndedFriend, Friend, FriendKind, FriendLimits, Peer};
 pub use guilds::{
-    Departure, Guild, GuildAnswer, GuildLimits, GuildMember, GuildRank, GuildRefusal, GuildTag,
-    NewGuild,
+    Advert, Adverts, Application, Applied, Departure, FoundGuild, FoundGuilds, Guild, GuildAnswer,
+    GuildLimits, GuildMember, GuildRank, GuildRefusal, GuildSearch, GuildTag, JoinMethod, NewGuild,
+    Recruiting, Wish,
 };
 pub use inventory::{
     Combined, Container, Crystal, Detached, DismantleInput, DismantleOutcome, DismantleOutput,
@@ -75,7 +76,10 @@ pub use schema::OpenError;
 pub use services::{EvolveOutcome, Fare, ItemEvolution, SaleStack, SavedPosition, ShopPurchase};
 pub use settings::SettingsOwner;
 pub use skill_ends::SkillLesson;
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 use tera_protocol::packets::{C_CREATE_USER, LobbyEntry, LobbySlot};
 pub use upgrade::Upgraded;
 
@@ -85,6 +89,8 @@ pub struct Store {
     journal_version: std::sync::Arc<std::sync::atomic::AtomicU64>,
     clock: Clock,
     saved_copy: Option<std::path::PathBuf>,
+    /// See `Store::recent_accounts`: when they were counted, for how many members, and how many.
+    guild_sizes: std::cell::RefCell<HashMap<i32, (std::time::Instant, i64, i32)>>,
 }
 
 pub struct Selected {
@@ -134,6 +140,7 @@ impl Store {
             journal_version,
             clock: Clock::new(),
             saved_copy,
+            guild_sizes: Default::default(),
         };
         store.limit_stacks(|_| u32::MAX)?;
         store.bind_on_pickup(|_| false)?;

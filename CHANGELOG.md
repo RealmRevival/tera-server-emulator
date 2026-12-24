@@ -16,6 +16,9 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Towns are inhabited: over 700 merchants, bankers, brokers, trainers and travel guides stand where they belong, and every large map sells potions.
 - Both Ice Thrones can be entered, won and left; their last bosses drop emblems and crates with legendary gear.
 - More bosses call helpers in the middle of a fight, among them Melkatran, Yativio, Demokraxus and Thalweg.
+- Players find guilds in the guild window: by words, level, size, play style and way to join.
+- Players apply to a guild with a message, and the guild accepts or refuses them, even while they are offline.
+- Guild masters write a text for the guild finder and choose who can join. Players without a guild can register a message, and guilds invite them from the list.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
@@ -32,6 +35,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Monsters no longer stand idle while their attacks rest: they strike a plain blow. Dungeons from level 20 to 29 become somewhat harder.
 - Skills that strike while they guard block attacks from the front, above all those of the Brawler: Counter, Ground Pounder, Counterpunch, Rampage and Growing Fury. A block right after the start is perfect, gives Rage and strikes back.
 - A blow that a block can no longer pay for hurts and empties the resource, but the block and the skill that blocks go on.
+- Guild invitations end after 14 days, or when whoever sent them may not invite any more.
 
 ## [0.6.0-alpha] - 2026-12-23
 

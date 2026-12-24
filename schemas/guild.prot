@@ -180,6 +180,84 @@ packet S_GUILD_NAME {
     uint64 GameId;
 }
 
+struct FoundGuildEntry {
+    string Name;
+    string Introduction;
+    string Emblem;
+    int32 GuildId;
+    int32 Accounts;
+    int32 JoinMethod;
+    int32 PlayStyle;
+    int32 MinLevel;
+    int32 MaxLevel;
+}
+
+# Six guilds a page. The client leaves out its own guild.
+packet S_REPLY_GUILD_LIST {
+    array<FoundGuildEntry> Guilds;
+    int32 Page;
+    int32 Pages;
+    int32 Unk1 = 0;
+}
+
+# The client shows the battles, asks whether to go on and lets the player write to the guild.
+packet S_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
+    string Name;
+    int32 Wars;
+    bool AtWar;
+}
+
+struct ApplicantEntry {
+    string Name;
+    string Message;
+    int32 PlayerId;
+    int32 Class;
+    int32 Level;
+    int64 Applied;
+}
+
+packet S_GUILD_APPLY_LIST {
+    array<ApplicantEntry> Applicants;
+    bool MayDecide;
+    int32 Page;
+    int32 Pages;
+}
+
+packet S_GUILD_APPLY_COUNT {
+    int32 Applications;
+}
+
+packet S_SET_GUILD_JOIN_CONDITION {
+    bool Set;
+}
+
+packet S_REPLY_SET_GUILD_WANTED_WRITING {
+    bool Set;
+}
+
+# Free is false for somebody the reader's guild has invited already.
+struct AdvertEntry {
+    string Name;
+    string Message;
+    int32 PlayerId;
+    int32 Level;
+    int32 Class;
+    int32 PlayStyle;
+    int32 Size;
+    int64 Registered;
+    bool Free;
+}
+
+# Eight adverts a page. Pause counts the seconds until the player may register again.
+packet S_REPLY_GUILD_WANTED_WRITING_LIST {
+    array<AdvertEntry> Adverts;
+    bool MayRegister;
+    bool MayInvite;
+    int64 Pause;
+    int32 Page;
+    int32 Pages;
+}
+
 packet S_REQUEST_INVITE_GUILD_TAG {
     int32 Invitations;
 }
@@ -235,14 +313,62 @@ packet C_INVITE_USER_TO_GUILD {
     byte Unk1 = 0;
 }
 
+# Level 0 and JoinMethod 0 stand for any, Size -1 too. PlayStyle has the bits 1 (PvE), 2 (PvP)
+# and 4 (casual).
+packet C_REQUEST_GUILD_LIST {
+    string Keywords;
+    int32 Level;
+    int32 Size;
+    int32 JoinMethod;
+    int32 PlayStyle;
+}
+
+packet C_REQUEST_GUILD_LIST_PAGE {
+    int32 Page;
+}
+
 packet C_REQUEST_INVITE_GUILD_LIST_PAGE {
     int32 Page;
 }
 
-# Accepts an invitation; GuildId 0 means the guild of that name.
+# Accepts an invitation, or asks for the question before an application. GuildId 0 means the guild
+# of that name, or that of the player with this name.
 packet C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
     string Name;
     int32 GuildId;
+}
+
+packet C_SET_GUILD_JOIN_CONDITION {
+    string Introduction;
+    int32 MinLevel;
+    int32 MaxLevel;
+    int32 JoinMethod;
+    int32 PlayStyle;
+}
+
+# The advert of a player who looks for a guild. Size 0 stands for any.
+packet C_REQUEST_SET_GUILD_WANTED_WRITING {
+    string Message;
+    int32 Size;
+    int32 PlayStyle;
+}
+
+packet C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE {
+    int32 Page;
+}
+
+packet C_APPLY_GUILD {
+    string Name;
+    string Message;
+}
+
+packet C_GUILD_APPLY_LIST_PAGE {
+    int32 Page;
+}
+
+packet C_ACCEPT_GUILD_APPLY {
+    bool Accept;
+    int32 PlayerId;
 }
 
 packet C_REJECT_INVITE_USER_TO_GUILD {
