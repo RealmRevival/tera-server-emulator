@@ -4,7 +4,7 @@
 //! its battleground match (`state/battlegrounds.rs`). The
 //! blow follows the rules of a hit on a monster and of a monster's hit on a player.
 
-use tera_assets::effects::PassivityEffectType as Effect;
+use tera_assets::effects::{AbnormalityEffectType, PassivityEffectType as Effect};
 use tera_datacenter::TargetAbnormality;
 
 use super::*;
@@ -402,7 +402,16 @@ pub(super) fn strike(
             * tera_assets::ep_attack(class);
         let ep = crate::damage::ep_damage(&attacker, &defender, &hit, ep, outcome.critical);
         let taken = crate::passive_conditions::taken_share(guards, &defence);
-        let pvp = crate::passive_conditions::pvp(&passives, &attack, guards, &defence);
+        let points = |held: &[u32], effect| {
+            let values = held.iter();
+            let values = values.filter_map(|&id| catalog.abnormality_effect_value(id, effect));
+            values.map(f64::from).sum::<f64>()
+        };
+        let extra = [
+            points(&own_held, AbnormalityEffectType::PvpAttack),
+            points(&target_held, AbnormalityEffectType::PvpDefence),
+        ];
+        let pvp = crate::passive_conditions::pvp(&passives, &attack, guards, &defence, extra);
         let mut roll = crate::damage::SplitMix(seed.rotate_left(17));
         // The part of the EP perks heeds everything but the passivities for damage.
         let both = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll)

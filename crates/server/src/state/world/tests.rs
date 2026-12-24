@@ -2335,6 +2335,12 @@ async fn an_item_that_ends_in_a_fight_stays_until_the_fight_is_over() {
         let bag = tera_database::Container::Inventory;
         db.lock().items(1, bag).unwrap().len()
     };
+    assert!(crate::handlers::guild::skills::may_be_summoned(&visit));
+    // Nor does it call anybody to or from its own copy of a map.
+    let copy = (visit.location().0, crate::party::CopyId::private(1));
+    players.lock().instances.insert(1, copy);
+    assert!(!crate::handlers::guild::skills::may_be_summoned(&visit));
+    players.lock().instances.remove(&1);
     let struck = Some(tokio::time::Instant::now());
     players.lock().players.get_mut(&1).unwrap().pve_damaged_at = struck;
     let npcs = crate::npcs::WorldNpcs::default();
@@ -2342,6 +2348,8 @@ async fn an_item_that_ends_in_a_fight_stays_until_the_fight_is_over() {
         .await
         .unwrap();
     assert!(visit.combat.in_combat());
+    // The guild master calls nobody out of a fight.
+    assert!(!crate::handlers::guild::skills::may_be_summoned(&visit));
     crate::inventory::lifetimes::tick(db.clone(), Arc::default(), &mut visit)
         .await
         .unwrap();

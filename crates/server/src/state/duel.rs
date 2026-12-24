@@ -364,7 +364,8 @@ impl Online {
         Some(self.duels.open.get(&id)?.sender)
     }
 
-    fn opponent(&self, id: i32) -> Option<i32> {
+    /// The other one in the duel of `id`, also before it has begun.
+    pub(crate) fn opponent(&self, id: i32) -> Option<i32> {
         Some(self.players.get(&id)?.duel.as_ref()?.opponent)
     }
 

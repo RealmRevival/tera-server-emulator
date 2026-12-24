@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 107/213 | 13458/15151 effect rows | `█████████████████░░░` 88% |
+| Abnormality effects | 109/213 | 13494/15151 effect rows | `█████████████████░░░` 89% |
 | Passivity effects | 130/154 | 24177/24263 passivities | `███████████████████░` 99% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **109** / 213 total authored types (122 catalogued in `AbnormalityEffectType`).
+Implemented: **111** / 213 total authored types (124 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -60,11 +60,13 @@ Implemented: **109** / 213 total authored types (122 catalogued in `AbnormalityE
 | `103` | `ReactionTaken` | Implemented |
 | `104` | `DamageTaken` | Implemented |
 | `105` | `HealReceived` | Implemented |
+| `108` | `PvpDefence` | Implemented |
 | `113` | `BlockValue` | Implemented |
 | `151` | `HpOnHit` | Implemented |
 | `162` | `DamageDealtMultiplier` | Implemented |
 | `164` | `HealingGiven` | Implemented |
 | `167` | `CritChance` | Implemented |
+| `168` | `PvpAttack` | Implemented |
 | `169` | `LinkedCooldownReset` | Implemented |
 | `153` | `ResourceOnHit` | Missing |
 | `259` | `BodyScale` | Missing |

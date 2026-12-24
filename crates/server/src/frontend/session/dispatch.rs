@@ -425,6 +425,12 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         Vec::new()
                                     }
                                 }
+                                online::WorkEvent::GuildEffect(abnormality) => {
+                                    crate::handlers::guild::skills::receive(&ctx.catalog, active, abnormality)?
+                                }
+                                online::WorkEvent::GuildSummons { from, zone, xyz, heading } => {
+                                    crate::teleports::offer_from_guild(active, &from, zone, xyz, heading)?
+                                }
                                 online::WorkEvent::TeleportOffer { from, zone, xyz, heading, timeout } => {
                                     crate::teleports::offer_from_event(active, &from, (zone, xyz, heading), timeout)?
                                 }

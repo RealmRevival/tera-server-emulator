@@ -274,9 +274,14 @@ pub(super) async fn guild(
     code: u16,
     packet: &[u8],
 ) -> io::Result<Outcome> {
-    let Some(active) = session.visit.as_ref().filter(|v| v.entered()) else {
+    let Some(active) = entered(&mut session.visit) else {
         return Ok(Handled);
     };
+    if code == opcode::C_START_GUILD_SKILL {
+        let frames = crate::handlers::guild::skills::start(ctx, active, packet).await?;
+        session.out.send_all(frames).await?;
+        return Ok(Handled);
+    }
     let player = active.character().Id;
     let refusal =
         crate::handlers::guild::busy(active).filter(|_| code == opcode::C_REQUEST_LEARN_GUILD_PERK);

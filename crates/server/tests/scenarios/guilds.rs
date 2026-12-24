@@ -68,6 +68,13 @@ impl GuildWorld {
         );
         put(
             &temp,
+            "abnormalities.json",
+            r#"[{"Id":15200006,"DurationMs":300000,"IsBuff":true,"Kind":2504,"Level":99,
+                "Property":4,"Priority":1,"KeptOnDeath":true,
+                "TooltipValues":[{"EffectType":168,"Value":10.0}]}]"#,
+        );
+        put(
+            &temp,
             "item_metadata.json",
             format!(
                 r#"{{"equipment":{{}},"categories":{{}},"cooldowns":{{}},
@@ -2160,4 +2167,140 @@ async fn a_guild_master_shares_out_funds_by_mail_once_a_week() {
         (45, "Alice")
     );
     world.end(vec![alice, boris]).await;
+}
+
+const CONVERGENCE: u32 = 8_881_001;
+const BATTLE_WILL: u32 = 8_881_002;
+
+fn guild_skill(skill: u32) -> C_START_GUILD_SKILL {
+    C_START_GUILD_SKILL {
+        SkillId: action(skill),
+        X: 16_260.0,
+        Y: 1_253.0,
+        Z: -4_410.0,
+        ..Default::default()
+    }
+}
+
+/// What `client` hears within a second: enough for whatever others have set off.
+async fn later(client: &mut TestClient) -> Vec<Vec<u8>> {
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    client.frames_so_far().await
+}
+
+/// The wolves with their guild skills and these funds.
+async fn skilled_wolves(connections: usize, funds: i64) -> (GuildWorld, TestClient, TestClient) {
+    let world = GuildWorld::host(connections).await;
+    let (alice, boris) = world.wolves().await;
+    world.sql(&format!(
+        "UPDATE guilds SET funds = {funds};
+         INSERT INTO guild_perks SELECT id, {CONVERGENCE}, 5 FROM guilds;
+         INSERT INTO guild_perks SELECT id, {BATTLE_WILL}, 5 FROM guilds;"
+    ));
+    (world, alice, boris)
+}
+
+#[tokio::test]
+async fn a_guild_master_calls_the_members_and_they_may_come() {
+    let (world, mut alice, mut boris) = skilled_wolves(2, 1_000).await;
+    // Only the master, and only what there is.
+    let frames = kit::ask(&mut boris, guild_skill(CONVERGENCE)).await;
+    assert!(says(&frames, "SMT_GUILD_SKILL_FAIL_AUTHORITY"));
+    assert_eq!(all::<S_CANNOT_START_SKILL>(&frames).len(), 1);
+    for made_up in [0, 501, 8_885_001, u32::MAX >> 4] {
+        let frames = kit::ask(&mut alice, guild_skill(made_up)).await;
+        assert_eq!(all::<S_CANNOT_START_SKILL>(&frames).len(), 1);
+        assert!(all::<S_GUILD_MONEY_INFO_CHANGED>(&frames).is_empty());
+    }
+
+    // Boris is on another map.
+    console(&mut boris, "/@teleport 7031 22657 3464 5859").await;
+    boris.receive_next::<S_LOAD_TOPO>().await;
+    arrive(&mut boris).await;
+    boris.frames_so_far().await;
+    let frames = kit::ask(&mut alice, guild_skill(CONVERGENCE)).await;
+    let cooldown: S_START_COOLTIME_SKILL = all(&frames).pop().unwrap();
+    assert_eq!(
+        (cooldown.SkillId, cooldown.Milliseconds),
+        (action(CONVERGENCE), 3_600_000)
+    );
+    assert_eq!(all::<S_GUILD_MONEY_INFO_CHANGED>(&frames)[0].Funds, 520);
+    assert!(all::<S_ASK_TELEPORT>(&frames).is_empty(), "not the caller");
+    let frames = boris.frames_so_far().await;
+    assert_eq!(all::<S_ASK_TELEPORT>(&frames)[0].Name, "Alice");
+    boris.send(C_REPLY_TELEPORT { Accept: 1 }).await;
+    let there = boris.receive_next::<S_LOAD_TOPO>().await;
+    assert_eq!((there.Zone, there.X), (5, 16_260.0));
+    arrive(&mut boris).await;
+    boris.frames_so_far().await;
+
+    // It rests for an hour, whatever the funds.
+    let frames = kit::ask(&mut alice, guild_skill(CONVERGENCE)).await;
+    assert_eq!(all::<S_CANNOT_START_SKILL>(&frames).len(), 1);
+    assert!(later(&mut boris).await.is_empty());
+    assert_eq!(world.db.lock().guild_funds(1).unwrap().unwrap().1, 520);
+    let frames = kit::ask(&mut alice, guild_skill(BATTLE_WILL)).await;
+    assert!(says(&frames, "SMT_GUILD_SKILL_FAIL_NOCOIN"));
+    world.end(vec![alice, boris]).await;
+}
+
+#[tokio::test]
+async fn nobody_is_called_into_or_out_of_a_dungeon() {
+    let (world, mut alice, mut boris) = skilled_wolves(2, 5_000).await;
+    // Boris says yes only once he is in a dungeon.
+    kit::ask(&mut alice, guild_skill(CONVERGENCE)).await;
+    assert_eq!(all::<S_ASK_TELEPORT>(&boris.frames_so_far().await).len(), 1);
+    console(&mut boris, "/@teleport 9017 22984 -130320 12251").await;
+    boris.receive_next::<S_LOAD_TOPO>().await;
+    arrive(&mut boris).await;
+    boris.frames_so_far().await;
+    let frames = kit::ask(&mut boris, C_REPLY_TELEPORT { Accept: 1 }).await;
+    assert!(all::<S_LOAD_TOPO>(&frames).is_empty());
+    // The strength for all does not reach him there either.
+    let frames = kit::ask(&mut alice, guild_skill(BATTLE_WILL)).await;
+    assert_eq!(all::<S_GUILD_MONEY_INFO_CHANGED>(&frames)[0].Funds, 2_120);
+    let begun = |frames: &[Vec<u8>]| -> Vec<(u32, u32)> {
+        let begun: Vec<S_ABNORMALITY_BEGIN> = all(frames);
+        begun
+            .iter()
+            .map(|one| (one.Id, one.Duration as u32))
+            .collect()
+    };
+    assert_eq!(begun(&frames), [(15_200_006, 300_000)]);
+    assert!(begun(&later(&mut boris).await).is_empty());
+
+    // And from inside nobody calls.
+    world.sql("DELETE FROM guild_perks; INSERT INTO guild_perks SELECT id, 8881001, 5 FROM guilds");
+    drop(alice);
+    let frames = kit::ask(&mut boris, guild_skill(CONVERGENCE)).await;
+    assert!(says(&frames, "SMT_SUMMON_PARTY_INVALID_LOCATION"));
+    world.end(vec![boris]).await;
+}
+
+#[tokio::test]
+async fn nobody_is_called_out_of_a_duel() {
+    let (world, mut alice, mut boris) = skilled_wolves(3, 5_000).await;
+    let mut clara = world.clara().await;
+    alice.frames_so_far().await;
+    // The countdown runs, and nobody can strike yet.
+    duels::agree(&mut clara, &mut boris).await;
+    let frames = kit::ask(&mut alice, guild_skill(CONVERGENCE)).await;
+    assert_eq!(all::<S_START_COOLTIME_SKILL>(&frames).len(), 1);
+    assert!(all::<S_ASK_TELEPORT>(&later(&mut boris).await).is_empty());
+    world.end(vec![alice, boris, clara]).await;
+}
+
+#[tokio::test]
+async fn nobody_is_called_out_of_a_duel_between_groups() {
+    let (world, mut alice, mut boris) = skilled_wolves(3, 5_000).await;
+    let mut clara = world.clara().await;
+    alice.frames_so_far().await;
+    // Nobody in a party joins one.
+    send_empty(&mut boris, opcode::C_LEAVE_PARTY).await;
+    boris.frames_so_far().await;
+    group_duels::agree(&mut clara, "Clara", &mut boris).await;
+    let frames = kit::ask(&mut alice, guild_skill(CONVERGENCE)).await;
+    assert_eq!(all::<S_START_COOLTIME_SKILL>(&frames).len(), 1);
+    assert!(all::<S_ASK_TELEPORT>(&later(&mut boris).await).is_empty());
+    world.end(vec![alice, boris, clara]).await;
 }

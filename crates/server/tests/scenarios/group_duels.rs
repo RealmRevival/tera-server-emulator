@@ -86,6 +86,19 @@ fn join() -> C_JOIN_GROUP_DUEL {
     }
 }
 
+/// `leader` opens a duel, `other` joins it, and both are ready: the countdown runs.
+pub(super) async fn agree(leader: &mut TestClient, name: &str, other: &mut TestClient) {
+    ask(leader, open(1, true)).await;
+    other.send(C_JOIN_GROUP_DUEL { Name: name.into() }).await;
+    ping_through(other).await;
+    other.send(ready(true)).await;
+    ping_through(other).await;
+    leader.send(ready(true)).await;
+    for client in [leader, other] {
+        client.receive_next::<S_COUNTDOWN_GROUP_DUEL>().await;
+    }
+}
+
 fn ready(ready: bool) -> C_TOGGLE_GROUP_DUEL_READY {
     C_TOGGLE_GROUP_DUEL_READY { Ready: ready }
 }

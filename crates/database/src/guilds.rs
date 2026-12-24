@@ -12,7 +12,7 @@ mod quests;
 
 pub use adverts::{Advert, Adverts, Wish};
 pub use applications::{Application, Applied};
-pub use growth::{GuildGrowth, PerkRefusal, PerkTerms};
+pub use growth::{GuildGrowth, GuildSkillRefusal, PerkRefusal, PerkTerms};
 pub use incentive::{Incentive, IncentiveRefusal, IncentiveRules};
 pub(crate) use log::note;
 pub use log::{GuildEntry, GuildEvent};

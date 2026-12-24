@@ -162,6 +162,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest, or one of several |
 | `quest/guild_quests.tsv` | Guild quests: the deed and how often, minutes, and what they pay in tokens, contribution, funds and experience |
 | `quest/guild_incentives.tsv` | The least and the most percentage of its funds a guild may share out at once, by its size. GF's values: the client shows the same ones, so other numbers here are refused without a reason the player sees |
+| `quest/guild_skills.tsv` | The skills a guild master uses for the whole guild: their cost in guild funds (GF's texts), the seconds until the next use (`inferred`), and the abnormality every member gets; 0 calls the members |
 | `quest/guild_rewards.tsv` | The rewards for the tokens of a week, by the size of the guild |
 | `services/dungeon_retries.tsv` | The kinds of getting up for gold in dungeons: for characters with fewer clears than `clears_below`, at most `uses` times in one copy (both GF `DungeonRetry`), the price in gold and what each use multiplies it by, and the abnormalities for fighters, casters (Sorcerer, Ninja) and healers (Inferred) |
 | `services/dungeon_retry_places.tsv` | Which dungeon has which kind of it (Inferred) |
