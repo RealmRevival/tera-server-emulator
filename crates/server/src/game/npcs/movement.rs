@@ -23,7 +23,8 @@ const PATH_FAILURES_TO_RETURN: u8 = 3;
 const NPC_MOVE_WALK: i32 = 0;
 const NPC_MOVE_STOP: i32 = 7;
 const NPC_PATROL_SPEED: i16 = 60;
-const NPC_PATROL_DWELL: Duration = Duration::from_secs(3);
+// How long critters rest at the corners of their territory (an emulator choice).
+const CORNER_REST: Duration = Duration::from_secs(3);
 
 fn distance_per_tick(speed: i16) -> f32 {
     f32::from(speed) * (crate::NPC_TICK_MS as f32 / 1_000.0)
@@ -212,15 +213,17 @@ impl SpawnedNpc {
         arrived || dist_sq_3d(from, self.xyz) < 1.0
     }
 
-    /// Peace-state behaviour: periodic ambient speech balloons, plus `RandomMove`
-    /// when the AI defines one, otherwise the authored patrol route.
+    /// Peace-state behaviour: periodic ambient speech balloons, plus the patrol route of the NPC
+    /// or, without one, the `RandomMove` of its AI. Critters have no route but the edge of their
+    /// territory, which only those without a `RandomMove` walk.
     pub(super) fn idle(&mut self, online: &Online, now: Instant) {
         self.maybe_balloon(online, now);
         // Partners who have gone are forgotten in either case.
         if self.in_conversation(online, now) || self.presentation.fixed_pose {
             return;
         }
-        if self.template.behavior.random_move.is_some() {
+        let on_route = !self.passive && !self.patrol_points.is_empty() && self.strolls();
+        if !on_route && self.template.behavior.random_move.is_some() {
             self.wander(online, now);
         } else if self.strolls() {
             self.patrol(online, now);
@@ -355,13 +358,15 @@ impl SpawnedNpc {
             return;
         }
         let from = self.xyz;
-        let distance = dist_sq_3d(from, target).sqrt();
+        // The ground gives the height, which the corner may miss a little.
+        let distance = dist_sq_2d(from, target).sqrt();
         let speed = self.walk_speed();
         let step = distance_per_tick(speed);
         let arrived = distance <= step;
         if arrived {
             self.patrol_index = (self.patrol_index + 1) % self.patrol_points.len();
-            self.next_patrol_at = Some(now + NPC_PATROL_DWELL);
+            // Nobody rests at the corners of a route.
+            self.next_patrol_at = self.passive.then(|| now + CORNER_REST);
         }
         if distance <= 0.01 {
             return;
@@ -374,12 +379,20 @@ impl SpawnedNpc {
         };
         self.xyz = terrain::walk_reachable(self.space.zone_id(), from, self.xyz, true).end;
         self.heading = heading_toward(from, target);
+        if !arrived && dist_sq_2d(from, self.xyz) < 1.0 {
+            // It stands at a wall: it rests and tries the next corner instead of going on
+            // against it.
+            self.patrol_index = (self.patrol_index + 1) % self.patrol_points.len();
+            self.next_patrol_at = Some(now + CORNER_REST);
+            self.stop_moving(online);
+            return;
+        }
         self.send_move(
             online,
             from,
             target,
             speed,
-            if arrived {
+            if arrived && self.passive {
                 NPC_MOVE_STOP
             } else {
                 NPC_MOVE_WALK

@@ -16,7 +16,7 @@ The [layout registry](../../crates/datacenter/src/world_tables/layout.rs) maps t
 | `lootBags` → `_items` | Distinct loot item lists (item, amount range, weight); thousands of NPCs share a few hundred lists |
 | `npcRandomMoves` → `_profiles` | Idle wandering and social motions |
 | `npcPhases` | When quest progress shows or hides an NPC |
-| `npcPlacements`, `npcPatrols` | NPCs the client data does not place, and patrol routes |
+| `npcPlacements`, `npcPatrols` | NPCs the client data does not place, and patrol routes. `at` tells where the one stands that walks a route; without it all of its kind on the map do |
 | `instanceQuests` → `_stages` (→ `_stages_area_fence`, `_stages_encounterSpawns`), `_startArea_fence` | Quest task stages: areas, encounters, movies, teleports and item use |
 | `workEffects` → `_outcomes` (→ `_spawns`, `_abnormalities`), `_grantItems` | Outcomes of work objects |
 | `workHeadings`, `workVisuals`, `teleports`, `openingQuests` | Work-object orientation, visual NPCs, teleport destinations and the opening quest |

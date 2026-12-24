@@ -2845,6 +2845,97 @@ fn an_encounter_stage_only_stands_in_for_actors_that_are_missing() {
     }
 }
 
+/// Two of a kind that strolls about when left alone, and a player who sees them. The one at the
+/// origin has a route along `points`.
+fn guards(points: &str) -> (NpcRegistry, Online) {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+    write("npcs.tsv", "header\n9\t501\t0\t1\t100\t1\t0\tGuard\n");
+    write(
+        "spawns.tsv",
+        "header\n5\t9\t501\t0\t0\t0\n5\t9\t501\t900\t0\t0\n",
+    );
+    write(
+        "content.json",
+        &format!(
+            r#"{{"npcPatrols":[{{"npc":{{"huntingZoneId":9,"templateId":501}},"zoneId":5,
+                "at":[10,0],"points":{points}}}],
+                "npcRandomMoves":[{{"npc":{{"huntingZoneId":9,"templateId":501}},
+                "checkIntervalMs":1000,"moveProbability":0,"socialProbability":0,
+                "minDistance":1,"maxDistance":2,"radius":9}}]}}"#
+        ),
+    );
+    let mut catalog = RuntimeCatalog::from_cache(root).unwrap();
+    catalog
+        .load_world_content(&root.join("content.json"))
+        .unwrap();
+    let space = WorldSpace::Shared(5);
+    let mut registry = NpcRegistry::default();
+    registry.ensure_space(space, &catalog);
+    let mut online = Online::default();
+    let mut player = super::bench_player(1, 5);
+    player.visible_npcs.extend(registry.npcs.keys());
+    online.players.insert(1, player);
+    (registry, online)
+}
+
+#[test]
+fn a_route_is_walked_round_without_a_rest_by_whoever_it_belongs_to() {
+    // The second corner is recorded above the ground.
+    let (mut registry, online) = guards("[[0,0,0],[60,0,30],[60,60,0]]");
+    let mut places: HashMap<bool, Vec<[f32; 3]>> = HashMap::new();
+    let now = Instant::now();
+    for tick in 0..32 {
+        let now = now + Duration::from_millis(crate::NPC_TICK_MS) * tick;
+        for npc in registry.npcs.values_mut() {
+            npc.idle(&online, now);
+            let guards = npc.spawn_xyz[0] < 100.0;
+            places.entry(guards).or_default().push(npc.xyz);
+        }
+    }
+    assert!(places[&false].iter().all(|at| at[0] == 900.0));
+    let route = &places[&true];
+    // At 60 units a second the sides take 5 ticks each, and the way back 8, without a rest.
+    let corners = [(5, [60.0, 0.0]), (10, [60.0, 60.0]), (18, [0.0, 0.0])];
+    for (tick, corner) in corners {
+        for tick in [tick, tick + 18]
+            .into_iter()
+            .filter(|&tick| tick < route.len())
+        {
+            let [x, y, _] = route[tick];
+            assert!(
+                (x - corner[0]).hypot(y - corner[1]) < 1.0,
+                "{tick}: {x} {y}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_wall_on_a_route_sends_the_walker_to_the_next_corner() {
+    let (mut registry, online) = guards("[[0,0,0],[60,0,0],[0,60,0]]");
+    crate::game::terrain::WALL.set(Some(30.0));
+    let start = Instant::now();
+    let mut walked = Vec::new();
+    // One lap: later it comes to the wall again.
+    for tick in 0..26 {
+        let now = start + Duration::from_millis(crate::NPC_TICK_MS) * tick;
+        let mut npcs = registry.npcs.values_mut();
+        let npc = npcs.find(|npc| npc.spawn_xyz[0] < 100.0).unwrap();
+        npc.idle(&online, now);
+        walked.push(npc.xyz);
+    }
+    crate::game::terrain::WALL.set(None);
+    assert!(walked.iter().all(|at| at[0] < 30.0));
+    // It rests at the wall for three seconds, 15 ticks, and then goes on to the last corner.
+    let before_wall = walked
+        .iter()
+        .filter(|at| (at[0] - 24.0).abs() < 0.1 && at[1] == 0.0);
+    assert!((14..=17).contains(&before_wall.count()));
+    assert!(walked.iter().any(|at| at[1] > 55.0), "{walked:?}");
+}
+
 /// The catalog of the GF client with the world content of the server.
 fn client_catalog() -> Arc<RuntimeCatalog> {
     let path = std::env::var_os("TERA_TEST_CATALOG")

@@ -116,11 +116,17 @@ struct WorldNpcRandomMove {
     random_move: NpcRandomMove,
 }
 
+/// How far from the place a route names the one who walks it may stand.
+const PATROL_START: f32 = 30.0;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WorldNpcPatrol {
     npc: WorldNpcKey,
     zone_id: i32,
+    /// Where the one stands that walks it; all of its kind on the map do without.
+    #[serde(default)]
+    at: Option<[f32; 2]>,
     points: Vec<[f32; 3]>,
 }
 
@@ -329,8 +335,12 @@ impl CombatCatalog {
                 continue;
             };
             for spawn in spawns.iter_mut().filter(|spawn| {
+                let near = |at: [f32; 2]| {
+                    (spawn.xyz[0] - at[0]).hypot(spawn.xyz[1] - at[1]) <= PATROL_START
+                };
                 spawn.npc.hunting_zone_id == route.npc.hunting_zone_id
                     && spawn.npc.template_id == route.npc.template_id
+                    && route.at.is_none_or(near)
             }) {
                 spawn.patrol_points.clone_from(&route.points);
             }
