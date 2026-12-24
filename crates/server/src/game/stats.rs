@@ -183,6 +183,8 @@ pub(crate) struct IncomingStats {
     pub received: Vec<tera_datacenter::ReceivedAbnormality>,
     /// Its passivities that answer a hit on it (106, 252).
     pub answers: Vec<tera_datacenter::PassiveTrigger>,
+    /// Who takes a part of the damage it would take (abnormality effect 233).
+    pub protectors: Vec<Protector>,
     /// What its passivities throw back of the damage it takes (203).
     pub reflections: Vec<tera_datacenter::Reflection>,
     /// What its passivities add to the healing by skills (110), as a share.
@@ -193,6 +195,17 @@ pub(crate) struct IncomingStats {
     pub block_damage_reduction: i64,
     /// Abnormalities that scale the block value (effect 113).
     pub block_scales: Vec<BlockScale>,
+}
+
+/// Somebody who takes a share of the damage of another player near.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Protector {
+    pub player: i32,
+    pub share: f64,
+    /// Only from nearer than this.
+    pub radius: f32,
+    /// When the protection runs out.
+    pub until: tokio::time::Instant,
 }
 
 /// One abnormality's change of the block value.

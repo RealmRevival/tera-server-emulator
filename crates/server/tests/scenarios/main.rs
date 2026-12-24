@@ -76,6 +76,7 @@ mod npc_ai;
 mod options;
 mod party;
 mod passivities;
+mod pledges;
 mod point_shops;
 mod polishing;
 mod quest_world;

@@ -10,6 +10,15 @@
 
 use super::*;
 use crate::stat_sheet::{LinkedStat, linked_stats};
+use tera_assets::effects::AbnormalityEffectType;
+
+/// The effect with which somebody takes a part of the damage of others.
+const PROTECTION: AbnormalityEffectType = AbnormalityEffectType::DamageShared;
+
+/// A share as the client data has it: 0.2, not what single precision makes of it.
+fn decimals(share: f32) -> f64 {
+    (f64::from(share) * 1e6).round() / 1e6
+}
 
 /// Most auras a character holds up at once.
 const MOST: usize = 8;
@@ -186,6 +195,7 @@ impl Visit {
             let until = lasts.map(|lasts| tokio::time::Instant::now() + lasts);
             let givers = self.abnormalities.givers.entry(effect).or_default();
             givers.insert(holder, until);
+            self.note_protectors(effect);
         }
         Ok(frames)
     }
@@ -195,7 +205,61 @@ impl Visit {
         if self.forget_giver(effect, holder) {
             return self.end_abnormalities(|id| id == effect);
         }
+        self.note_protectors(effect);
         Ok(Vec::new())
+    }
+
+    /// Who takes a part of the damage of the character by an aura it stands in (effect 233): for
+    /// each of them whoever renewed it last.
+    pub(super) fn protectors(&self) -> Vec<crate::stats::Protector> {
+        let own_id = self.character().Id;
+        let mut protectors = Vec::new();
+        for (&id, givers) in &self.abnormalities.givers {
+            let Some(share) = self.catalog.abnormality_effect_value(id, PROTECTION) else {
+                continue;
+            };
+            let share = decimals(share);
+            let rule = tera_assets::abnormality_effect_rule(id, PROTECTION.id(), share);
+            let others = givers.iter().filter(|&(&holder, _)| holder != own_id);
+            let last = others.max_by_key(|&(&holder, &until)| (until, holder));
+            // A share of everything, or of nothing, is none.
+            if let (Some(rule), Some((&player, &Some(until)))) = (rule, last)
+                && 0.0 < share
+                && share < 1.0
+            {
+                protectors.push(crate::stats::Protector {
+                    player,
+                    share,
+                    radius: rule.variation as f32,
+                    until,
+                });
+            }
+        }
+        protectors
+    }
+
+    /// Lets the hits on the character know who protects it, when `effect` is about that.
+    fn note_protectors(&self, effect: u32) {
+        if self.catalog.abnormality_has_effect(effect, PROTECTION) {
+            self.sync_combat_stats();
+        }
+    }
+
+    /// Loses the HP that the character takes over from somebody it protects. No shield helps.
+    pub(crate) fn suffer_for_another(&mut self, damage: i64) -> io::Result<Vec<Vec<u8>>> {
+        let mut vitals = self.vitals();
+        if vitals.hp <= 0 || self.flying() {
+            return Ok(Vec::new());
+        }
+        let before = vitals.hp;
+        vitals.hp = (vitals.hp - damage).max(0);
+        let mut frames = self.apply_vitals(vitals)?;
+        let left = self.vitals().hp;
+        self.suffer(before - left);
+        if left <= 0 {
+            frames.extend(self.show_death()?);
+        }
+        Ok(frames)
     }
 
     /// Whether `holder` was the last who gave `effect`.

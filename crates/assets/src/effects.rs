@@ -125,6 +125,8 @@ pub enum AbnormalityEffectType {
     SkillMpCost = 230,
     /// Makes its holder drop what it does and run; the value is how far before it turns.
     Fear = 232,
+    /// Whoever gives it takes a share of the damage of its holder.
+    DamageShared = 233,
     /// Keeps away the debuffs of the category its value names, or all of them (`0`).
     CategoryImmunity = 234,
     /// Attack speed of the skill categories the abnormality names (chained and basic attacks).
@@ -283,6 +285,7 @@ impl AbnormalityEffectType {
         Self::Rebirth,
         Self::SkillMpCost,
         Self::Fear,
+        Self::DamageShared,
         Self::CategoryImmunity,
         Self::SkillAttackSpeed,
         Self::SkillChargeSpeed,
@@ -393,6 +396,7 @@ impl AbnormalityEffectType {
             229 => Some(Self::Rebirth),
             230 => Some(Self::SkillMpCost),
             232 => Some(Self::Fear),
+            233 => Some(Self::DamageShared),
             234 => Some(Self::CategoryImmunity),
             235 => Some(Self::SkillAttackSpeed),
             236 => Some(Self::SkillChargeSpeed),
@@ -509,6 +513,7 @@ impl AbnormalityEffectType {
             Self::Rebirth => "Rebirth",
             Self::SkillMpCost => "SkillMpCost",
             Self::Fear => "Fear",
+            Self::DamageShared => "DamageShared",
             Self::CategoryImmunity => "CategoryImmunity",
             Self::SkillAttackSpeed => "SkillAttackSpeed",
             Self::SkillChargeSpeed => "SkillChargeSpeed",
@@ -663,6 +668,7 @@ impl AbnormalityEffectType {
                 | Self::HpAtOnce
                 | Self::GatheringTime
                 | Self::GatheringTool
+                | Self::DamageShared
         )
     }
 }

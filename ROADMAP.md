@@ -88,7 +88,7 @@ Ranked by what players would notice, with who carries them ([registry](docs/COMB
 
 - [ ] Noctenium infusion (abnormality effects 108, 168, 203, 282, 317; quest and Vanguard rewards, elixirs): its bonus for single skills. The elixir's own 4% to 12% work.
 - [ ] Frightened players (232): three debuffs of bosses, Fearsome Shout in duels. Reversed movement keys (213) and freezing (340) are left to the client, the server checks neither.
-- [ ] Pledge of Protection of the Lancer (233): 20% of the damage goes to the Lancer within 20 m. The rest of the skill works.
+- [ ] Pledge of Protection of the Lancer (233): damage over time and duels, which are not shared yet.
 - [ ] More damage from whoever gave the debuff (231): Mana Burst and the Curse of Kaprima, 16 debuffs of bosses. It needs the giver of a debuff on the player.
 - [ ] Skill damage (22): Bloodshed of the Berserker, Egg Tteokguk, a weapon; the stat is known, what it multiplies is **Unknown**.
 - [ ] Invisibility (254) and the end of a running skill (220): potions, Shrouded Escape, eight bosses. Together with being ignored (216).

@@ -610,6 +610,7 @@ impl Visit {
                 .catalog
                 .passive_answers(&passivities, &crate::game::passive_triggers::WHEN_HIT),
             reflections: self.catalog.passive_reflections(&passivities),
+            protectors: self.protectors(),
             healing_share: self.catalog.passive_healing_received(&passivities) - 1.0,
             skill_resistance: self.catalog.passive_skill_resistance(&passivities) - 1.0,
             block_damage_reduction: self.catalog.passive_block_damage_reduction(&passivities),
