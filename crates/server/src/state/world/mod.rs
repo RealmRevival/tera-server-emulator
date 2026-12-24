@@ -165,6 +165,10 @@ pub struct Visit {
     landed: bool,
     /// GM protection against incoming damage, kept across zone changes.
     damage_guard: crate::online::DamageGuard,
+    /// The character reached a level that brings its guild experience.
+    guild_exp: bool,
+    /// Set from outside when the skills of its guild are others now.
+    perks_changed: Arc<std::sync::atomic::AtomicBool>,
     /// Achievement events waiting for the session to count them after the current request.
     pub achievement_events: Vec<crate::achievements::Event>,
     /// Members of the last party roster this player received; 0 outside a party.
@@ -681,14 +685,17 @@ impl Visit {
                 .guild_tag(id)
                 .inspect_err(|_| store.release(id))
                 .map_err(io::Error::other)?;
-            {
+            let perks_changed = {
                 let mut online = online.lock();
-                online.guilds.admit(id, tag, mailbox.clone());
+                let perks_changed = online.guilds.admit(id, tag, mailbox.clone());
                 if let Some(copy) = copy {
                     online.instances.insert(id, (state.zone, copy));
                 }
-            }
+                perks_changed
+            };
             let mut visit = Self {
+                guild_exp: false,
+                perks_changed,
                 death_settled: false,
                 fell: false,
                 db,

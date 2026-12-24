@@ -45,6 +45,22 @@ impl GuildWorld {
                     {{"Id":6,"Rule":"SizeAccounts","Step":2,"Value":80}}]"#
             ),
         );
+        put(
+            &temp,
+            "guild_perks.json",
+            r#"[{"Id":501,"Active":false,"Level":1,"Points":1,"Previous":null},
+                {"Id":502,"Active":false,"Level":1,"Points":1,"Previous":501},
+                {"Id":503,"Active":false,"Level":9,"Points":1,"Previous":null},
+                {"Id":504,"Active":true,"Level":1,"Points":9,"Previous":null},
+                {"Id":505,"Active":false,"Level":1,"Points":1,"Previous":null}]"#,
+        );
+        put(
+            &temp,
+            "passivities.json",
+            r#"[{"Id":501,"Type":1,"Method":2,"Value":300.0,"Condition":0},
+                {"Id":502,"Type":1,"Method":2,"Value":700.0,"Condition":0},
+                {"Id":505,"Type":503,"Method":0,"Value":5.0,"Condition":0}]"#,
+        );
         let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
         let world = Self::with(db, catalog, connections, temp, emblems).await;
         world.sql(&format!("UPDATE characters SET level = 8, money = {PURSE}"));
@@ -1354,6 +1370,157 @@ async fn emblem_over(client: &mut TestClient, id: i32, name: &str) {
             return;
         }
     }
+}
+
+fn learning(perks: &[i32]) -> C_REQUEST_LEARN_GUILD_PERK {
+    C_REQUEST_LEARN_GUILD_PERK {
+        Perks: perks
+            .iter()
+            .map(|&perk| WantedPerkEntry {
+                SkillId: perk,
+                ..Default::default()
+            })
+            .collect(),
+    }
+}
+
+/// The highest HP the client is told next.
+async fn max_hp(client: &mut TestClient) -> i64 {
+    client.receive_next::<S_PLAYER_STAT_UPDATE>().await.MaxHp
+}
+
+#[tokio::test]
+async fn members_raise_the_level_of_their_guild_and_its_skills_strengthen_them() {
+    let world = GuildWorld::host(2).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    // A new guild has the point of its first level.
+    send_empty(&mut alice, opcode::C_REQUEST_GUILD_PERK_LIST).await;
+    let list = alice.receive_next::<S_GUILD_PERK_LIST>().await;
+    assert_eq!((list.Points, list.Perks.len()), (1, 0));
+
+    console(&mut boris, "/@level 30").await;
+    let grown = alice.receive_next::<S_GUILD_LEVEL_INFO_CHANGED>().await;
+    assert_eq!((grown.Level, grown.Exp), (1, 20 + 25 + 30));
+    console(&mut boris, "/@level 36").await;
+    let grown = alice.receive_next::<S_GUILD_LEVEL_INFO_CHANGED>().await;
+    assert_eq!((grown.Level, grown.Exp), (2, 110));
+    assert_eq!(
+        alice
+            .receive_next::<S_GUILD_POINT_INFO_CHANGED>()
+            .await
+            .Points,
+        2
+    );
+    read_message(&mut alice, "SMT_CHANGE_GUILDLEVEL", &[("GuildLevel", "2")]).await;
+    assert_eq!(alice.receive_next::<S_GUILD_INFO>().await.Level, 2);
+    boris.frames_so_far().await;
+
+    // Only the master chooses, and only what level, points and ranks allow.
+    boris.send(learning(&[501])).await;
+    read_message(&mut boris, "SMT_SKILL_LEARN_FAILED", &[]).await;
+    for (perk, refusal) in [
+        (502, "SMT_LEARN_GUILD_SKILL_FAIL_GUILD_PRE_SKILL"),
+        (503, "SMT_LEARN_GUILD_SKILL_FAIL_GUILD_LEVEL"),
+        (504, "SMT_LEARN_GUILD_SKILL_FAIL_GUILD_POINT"),
+    ] {
+        alice.send(learning(&[perk])).await;
+        read_message(&mut alice, refusal, &[]).await;
+    }
+    for forged in [learning(&[]), learning(&[999]), learning(&[501; 200])] {
+        alice.send(forged).await;
+    }
+
+    // Each rank takes the place of the one before, for every member at once.
+    alice.send(learning(&[501])).await;
+    assert!(
+        alice
+            .receive_next::<S_RESULT_LEARN_GUILD_PERK>()
+            .await
+            .Learned
+    );
+    let with_first = max_hp(&mut boris).await;
+    alice.send(learning(&[502])).await;
+    let list = boris.receive_next::<S_GUILD_PERK_LIST>().await;
+    let perks = list.Perks.iter().map(|perk| (perk.SkillId, perk.Replaced));
+    assert_eq!(perks.collect::<Vec<_>>(), [(501, true), (502, false)]);
+    assert_eq!(list.Points, 0);
+    let with_second = max_hp(&mut boris).await;
+    assert_eq!(with_second - with_first, 400);
+
+    // Whoever leaves loses it, whoever comes back later has it from the start.
+    send_empty(&mut boris, opcode::C_LEAVE_GUILD).await;
+    assert_eq!(max_hp(&mut boris).await, with_first - 300);
+    world.end(vec![alice, boris]).await;
+}
+
+#[tokio::test]
+async fn a_skill_makes_room_for_more_members() {
+    let world = GuildWorld::host(3).await;
+    world.sql(&eight_guilds());
+    let mut alice = world.alice().await;
+    let mut clara = world.clara().await;
+    // A guild that is full but for the room its skill makes.
+    world.sql("INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES (1, 10, 1)");
+    world.sql("INSERT INTO guild_ranks(guild_id, id, name) VALUES (10, 2, 'Recruit')");
+    world.sql("UPDATE guilds SET leader_id = 1 WHERE id = 10");
+    drop(alice);
+    alice = world.alice().await;
+    let most = tera_assets::guild_joining().accounts as i32;
+    assert_eq!(
+        alice.receive_next::<S_GUILD_INFO>().await.AccountLimit,
+        most
+    );
+    world.sql(&(0..most).fold(String::new(), |sql, id| {
+        sql + &format!(
+            "INSERT INTO characters(id, account_name, name, gender, race, class, appearance,
+                                    details, shape, created_at_unix)
+                 SELECT {0}, 'crowd{id}', 'Crowd{id}', gender, race, class, appearance, details,
+                        shape, created_at_unix
+                 FROM characters WHERE id = 1;
+             INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES ({0}, 10, 1);",
+            1_000 + id
+        )
+    }));
+    let invite = || C_INVITE_USER_TO_GUILD {
+        Name: "Clara".into(),
+        ..Default::default()
+    };
+    alice.send(invite()).await;
+    read_message(
+        &mut clara,
+        "SMT_INVITE_GUILD_SUCCESS_MSG_FOR_INVITEE",
+        &[("guildName", "Guild10")],
+    )
+    .await;
+    let accept = || C_REQUEST_GUILD_INFO_BEFORE_APPLY_GUILD {
+        Name: String::new(),
+        GuildId: 10,
+    };
+    clara.send(accept()).await;
+    read_message(&mut clara, "SMT_INVITE_GUILD_FAIL_BECAUSE_LIMIT", &[]).await;
+    alice.send(learning(&[505])).await;
+    let limit = alice
+        .receive_next::<S_GUILD_ACCOUNT_LIMIT_INFO_CHANGED>()
+        .await;
+    assert_eq!(limit.Accounts, most + 5);
+    clara.send(accept()).await;
+    assert_eq!(
+        clara.receive_next::<S_GUILD_INFO>().await.AccountLimit,
+        most + 5
+    );
+    world.end(vec![alice, clara]).await;
+}
+
+#[tokio::test]
+async fn a_level_the_server_did_not_get_to_comes_with_the_next_login() {
+    let world = GuildWorld::host(3).await;
+    let (alice, boris) = world.wolves().await;
+    drop(alice);
+    drop(boris);
+    world.sql("UPDATE guilds SET exp = 100");
+    let mut alice = world.alice().await;
+    while alice.receive_next::<S_GUILD_INFO>().await.Level != 2 {}
+    world.end(vec![alice]).await;
 }
 
 fn pass(world: &GuildWorld, seconds: i64) {

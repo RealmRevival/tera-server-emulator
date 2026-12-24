@@ -298,7 +298,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.
 - [ ] Raids (extending, places, the right to invite, merging) and party votes (kick, dismiss, looting rule, dungeon reset); the leader still decides alone.
 - [ ] Party gold bidding for rare drops and the longer life of bind-on-pickup drops; every other looting option runs.
-- [ ] The rest of guilds: perks, levels and funds, wars and the guild bank. Founding, members, ranks, the announcement, chat, the guild finder, recruiting, applications and emblems run.
+- [ ] The rest of guilds: funds and guild quests, the guild bank, the log, the three guild skills somebody uses, wars. Founding, members, ranks, the announcement, chat, the guild finder, recruiting, applications, emblems, levels and passive skills run.
 - [ ] Trade broker: price offers between two players who are online (`C_TRADE_BROKER_SUGGEST_DEAL`).
 - [ ] Player trade: history (`C_SHOW_TRADE_LOG`, `C_SHOW_TRADE_ITEM`), locking offered items, time-limited items, refusing outlaws (the server has no outlaw state) and a desktop check of the whole window; trading items and money runs. Known race: a confirmation sent just before the other side's change arrives confirms the changed offer, because `C_TRADE_BAG_DONE` names no version of the offer.
 - [ ] Matching window: the progress of a wait, the entrances of 3105, 3109 and 3209, dungeons that need a quest, and copies for parties that come through a portal; confirm the window on desktop.

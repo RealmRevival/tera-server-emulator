@@ -686,6 +686,30 @@ pub fn unavailable() -> &'static [Unavailable] {
     })
 }
 
+/// What a guild gets when a member reaches a level (`services/guild_member_levels.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GuildMemberLevel {
+    pub level: i32,
+    pub guild_exp: i64,
+    pub contribution: i64,
+    /// Reapers count too. They start at a higher level.
+    pub reapers: bool,
+}
+
+pub fn guild_member_levels() -> &'static [GuildMemberLevel] {
+    static TABLE: OnceLock<Vec<GuildMemberLevel>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::GUILD_MEMBER_LEVELS)
+            .map(|row| GuildMemberLevel {
+                level: row.get(0),
+                guild_exp: row.get(1),
+                contribution: row.get(2),
+                reapers: row.get::<u8>(3) != 0,
+            })
+            .collect()
+    })
+}
+
 /// Whether the world NPC offers to found a guild (`services/guild_managers.tsv`).
 pub fn founds_guilds(hunting_zone_id: u16, template_id: u32) -> bool {
     static TABLE: OnceLock<Vec<(u16, u32)>> = OnceLock::new();

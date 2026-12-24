@@ -300,6 +300,7 @@ impl Store {
         if step < 0 {
             return Ok(false);
         }
+        let now = self.clock().now();
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -308,7 +309,7 @@ impl Store {
              WHERE character_id=?1 AND quest_id=?2 AND step=?3 AND completed=0",
             params![owner, quest, step],
         )? != 1
-            || !apply_effects(&tx, owner, effects)?
+            || !apply_effects(&tx, owner, effects, now)?
         {
             return Ok(false);
         }
@@ -337,6 +338,7 @@ impl Store {
         if step < 0 || restart.step <= 0 || restart.target_count < 0 || restart.id != quest {
             return Ok(false);
         }
+        let now = self.clock().now();
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -365,7 +367,7 @@ impl Store {
                 params![owner, quest, step, restart.step, restart.target_count],
             )?
         };
-        if updated != 1 || !apply_effects(&tx, owner, effects)? {
+        if updated != 1 || !apply_effects(&tx, owner, effects, now)? {
             return Ok(false);
         }
         tx.execute(

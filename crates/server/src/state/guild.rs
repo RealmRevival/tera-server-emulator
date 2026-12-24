@@ -8,7 +8,10 @@ mod founding;
 use std::{
     collections::{HashMap, VecDeque},
     io,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::time::Instant;
@@ -18,7 +21,7 @@ use tera_protocol::{packets::*, wire::Packet};
 use tokio::sync::mpsc;
 
 use crate::{
-    online::{Online, game_id},
+    online::{Online, WorkEvent, game_id},
     social::system_message,
 };
 
@@ -49,6 +52,8 @@ struct Session {
     search: GuildSearch,
     /// When its last search was answered.
     searched: Option<tokio::time::Instant>,
+    /// The skills of its guild are others now, or the guild itself; the session looks at it.
+    perks_changed: Arc<AtomicBool>,
     /// Up to when the pictures it asked for would have kept a client busy.
     pictures: Instant,
 }
@@ -84,7 +89,14 @@ pub struct Guilds {
 
 impl Guilds {
     /// A character logs in with its stored guild.
-    pub(crate) fn admit(&mut self, id: i32, tag: Option<GuildTag>, mailbox: mpsc::Sender<Vec<u8>>) {
+    /// Returns what tells the session that the skills of its guild changed.
+    pub(crate) fn admit(
+        &mut self,
+        id: i32,
+        tag: Option<GuildTag>,
+        mailbox: mpsc::Sender<Vec<u8>>,
+    ) -> Arc<AtomicBool> {
+        let perks_changed = Arc::new(AtomicBool::new(false));
         self.sessions.insert(
             id,
             Session {
@@ -96,8 +108,10 @@ impl Guilds {
                 search: GuildSearch::default(),
                 searched: None,
                 pictures: Instant::now(),
+                perks_changed: perks_changed.clone(),
             },
         );
+        perks_changed
     }
 
     /// The character's first world entry; returns its guild.
@@ -187,6 +201,17 @@ impl Guilds {
 }
 
 impl Online {
+    /// Lets the session of `id` look at the skills of its guild again. With a full mailbox it
+    /// does so after the event it is at.
+    pub(crate) fn perks_changed(&self, id: i32) {
+        if let Some(session) = self.guilds.sessions.get(&id) {
+            session.perks_changed.store(true, Ordering::Release);
+        }
+        if let Some(player) = self.players.get(&id) {
+            let _ = player.work_mailbox.try_send(WorkEvent::GuildPerks);
+        }
+    }
+
     /// Puts a guild and rank over a character, or takes them away, for everyone who sees it.
     pub(crate) fn set_guild(&mut self, id: i32, tag: Option<GuildTag>) -> io::Result<()> {
         let frame = guild_name(id, tag.as_ref())?;
@@ -197,8 +222,12 @@ impl Online {
                 .map(|tag| (tag.name.clone(), tag.rank.clone(), tag.emblem.clone()))
                 .unwrap_or_default();
         }
+        let guild = tag.as_ref().map(|tag| tag.guild);
         if let Some(session) = self.guilds.sessions.get_mut(&id) {
-            session.tag = tag;
+            let before = std::mem::replace(&mut session.tag, tag);
+            if before.map(|tag| tag.guild) != guild {
+                self.perks_changed(id);
+            }
         }
         self.guilds.tell(id, std::slice::from_ref(&frame));
         for viewer in self
@@ -237,6 +266,8 @@ impl Online {
             gender: character.Gender,
             place: [character.WorldId, character.GuardId, character.SectionId],
             last_online: 0,
+            contribution: 0,
+            total_contribution: 0,
         };
         let mut frames = vec![member_update(&member, OFFLINE)?];
         frames.extend(system_message(

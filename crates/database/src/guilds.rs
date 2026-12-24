@@ -5,9 +5,11 @@
 mod adverts;
 mod applications;
 mod emblems;
+pub(crate) mod growth;
 
 pub use adverts::{Advert, Adverts, Wish};
 pub use applications::{Application, Applied};
+pub use growth::{GuildGrowth, PerkRefusal, PerkTerms};
 
 use rusqlite::{Connection, OptionalExtension, Result, Row, TransactionBehavior, params};
 
@@ -84,6 +86,9 @@ pub struct GuildMember {
     pub place: [i32; 3],
     /// Unix time of the last logout.
     pub last_online: i64,
+    /// What it did for the guild this week, and in all.
+    pub contribution: i64,
+    pub total_contribution: i64,
 }
 
 /// How a guild takes in players it did not invite.
@@ -176,6 +181,9 @@ pub struct Guild {
     /// The name of the emblem, empty without one.
     pub emblem: String,
     pub recruiting: Recruiting,
+    /// The skills it learned, and the points left for more.
+    pub perks: Vec<i32>,
+    pub points: i64,
     pub ranks: Vec<GuildRank>,
     /// Members by character ID.
     pub members: Vec<GuildMember>,
@@ -647,6 +655,8 @@ impl Store {
                     founded: row.get(7)?,
                     emblem: String::new(),
                     recruiting: Recruiting::default(),
+                    perks: Vec::new(),
+                    points: 0,
                     ranks: Vec::new(),
                     members: Vec::new(),
                 })
@@ -657,6 +667,8 @@ impl Store {
         };
         guild.recruiting = recruiting(&self.connection, id)?;
         guild.emblem = emblems::emblem_name(&self.connection, id)?;
+        guild.perks = self.guild_perks(id)?;
+        guild.points = self.guild_points(id, guild.level)?;
         guild.ranks = self
             .connection
             .prepare_cached(
@@ -675,11 +687,13 @@ impl Store {
             .prepare_cached(
                 "SELECT c.id, c.account_name, c.name, m.rank_id, c.level, c.race, c.class,
                         c.gender, c.world_id, c.guard_id, c.section_id,
-                        COALESCE(NULLIF(c.last_logout_time, 0), c.created_at_unix)
+                        COALESCE(NULLIF(c.last_logout_time, 0), c.created_at_unix),
+                        IIF(w.week = ?2, w.weekly, 0), COALESCE(w.total, 0)
                  FROM guild_members m JOIN characters c ON c.id = m.character_id
+                 LEFT JOIN guild_contributions w ON w.character_id = c.id
                  WHERE m.guild_id = ?1 ORDER BY c.id",
             )?
-            .query_map([id], |row| {
+            .query_map(params![id, growth::week(self.clock().now())], |row| {
                 Ok(GuildMember {
                     id: row.get(0)?,
                     account: row.get(1)?,
@@ -691,6 +705,8 @@ impl Store {
                     gender: row.get(7)?,
                     place: [row.get(8)?, row.get(9)?, row.get(10)?],
                     last_online: row.get(11)?,
+                    contribution: row.get(12)?,
+                    total_contribution: row.get(13)?,
                 })
             })?
             .collect::<Result<_>>()?;

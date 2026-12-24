@@ -234,12 +234,55 @@ pub struct GuildRules {
     pub level_exp: BTreeMap<i32, i64>,
     /// Accounts that make a guild of each size.
     pub size_accounts: BTreeMap<i32, i64>,
+    pub perks: BTreeMap<i32, GuildPerk>,
+}
+
+/// What some guild skills do for the guild itself, by the type of their passivity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuildEffect {
+    /// Tabs of the guild bank.
+    BankTabs = 502,
+    /// Accounts more that the guild takes in.
+    Accounts = 503,
+}
+
+/// A skill a guild learns with its points.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct GuildPerk {
+    /// The skill, or the passivity every member has.
+    pub id: i32,
+    /// Somebody uses it; the others work by themselves.
+    pub active: bool,
+    /// The guild level it needs.
+    pub level: i32,
+    pub points: i64,
+    /// The rank before, which it replaces.
+    pub previous: Option<i32>,
 }
 
 impl GuildRules {
     /// Experience at which a guild of `level` reaches the next one; 0 at the last level.
     pub fn next_level_exp(&self, level: i32) -> i64 {
         self.level_exp.get(&(level + 1)).copied().unwrap_or(0)
+    }
+
+    /// The highest level a guild with `exp` in all has reached.
+    pub fn level(&self, exp: i64) -> i32 {
+        let reached = self.level_exp.iter().filter(|&(_, &needed)| exp >= needed);
+        reached.map(|(&level, _)| level).max().unwrap_or(1)
+    }
+
+    /// The perks of `learned` that no other one replaces.
+    pub fn current_perks<'a>(&'a self, learned: &'a [i32]) -> impl Iterator<Item = &'a GuildPerk> {
+        let known = learned.iter().filter_map(|id| self.perks.get(id));
+        known.filter(|perk| !self.replaced(perk.id, learned))
+    }
+
+    /// Whether one of `learned` replaces perk `id`.
+    pub fn replaced(&self, id: i32, learned: &[i32]) -> bool {
+        let mut known = learned.iter().filter_map(|id| self.perks.get(id));
+        known.any(|perk| perk.previous == Some(id))
     }
 
     /// The size step of a guild with members of `accounts` accounts.

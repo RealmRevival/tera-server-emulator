@@ -8,6 +8,7 @@ mod adverts;
 mod applications;
 mod emblem;
 mod frames;
+mod growth;
 mod manage;
 mod search;
 
@@ -15,7 +16,7 @@ use std::{io, sync::Arc};
 use tokio::time::Instant;
 
 use tera_database::{Departure, Guild, GuildLimits, GuildRefusal, NewGuild, Store};
-use tera_datacenter::{GuildRules, RuntimeCatalog};
+use tera_datacenter::{GuildEffect, GuildRules, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
@@ -29,6 +30,7 @@ use crate::{
 
 pub(crate) use emblem::remove_emblem;
 use frames::CHANGED;
+pub(crate) use growth::{busy, settle};
 
 type Frames = Vec<Vec<u8>>;
 
@@ -237,9 +239,14 @@ pub async fn login(ctx: &ServerContext, player: i32) -> io::Result<Frames> {
         let Some(guild) = guild else {
             return Ok(own);
         };
-        let Some(guild) = hall.guild(guild)? else {
+        let Some(mut guild) = hall.guild(guild)? else {
             return Ok(own);
         };
+        // The server stopped between the experience and the level it brought.
+        if hall.rules().level(guild.exp) > guild.level {
+            hall.grow(guild.id)?;
+            guild = hall.guild(guild.id)?.unwrap_or(guild);
+        }
         own.push(hall.info(&guild, player, CHANGED)?);
         own.push(hall.application_count(guild.id, player)?);
         if !guild.announcement.is_empty() {
@@ -329,6 +336,10 @@ pub async fn dispatch(
                     .collect()
             })
             .await
+        }
+        opcode::C_REQUEST_LEARN_GUILD_PERK => {
+            let wanted = C_REQUEST_LEARN_GUILD_PERK::decode(packet)?.Perks;
+            in_hall(ctx, move |hall| hall.learn(player, &wanted)).await
         }
         opcode::C_INVITE_USER_TO_GUILD => {
             let request = C_INVITE_USER_TO_GUILD::decode(packet)?;
@@ -480,8 +491,24 @@ impl Hall<'_> {
     }
 
     fn info(&self, guild: &Guild, viewer: i32, kind: i32) -> io::Result<Vec<u8>> {
+        let limit = self.account_limit(&guild.perks);
         let online = self.players.lock();
-        frames::info(guild, self.rules(), &online.guilds, viewer, kind)
+        frames::info(guild, self.rules(), &online.guilds, limit, viewer, kind)
+    }
+
+    /// The accounts a guild takes in that learned `perks`.
+    fn account_limit(&self, perks: &[i32]) -> u32 {
+        let more = self.catalog.guild_effect(GuildEffect::Accounts, perks);
+        limits().accounts + more
+    }
+
+    /// How many may join `guild`.
+    fn limits(&self, guild: i32) -> io::Result<GuildLimits> {
+        let perks = self.store.guild_perks(guild).map_err(io::Error::other)?;
+        Ok(GuildLimits {
+            accounts: self.account_limit(&perks),
+            ..limits()
+        })
     }
 
     fn members(&self, guild: &Guild, open: bool) -> io::Result<Frames> {
@@ -543,9 +570,10 @@ impl Hall<'_> {
             (true, Outcome::Open) => self.found(id, founder, member, &names)?,
             (true, Outcome::Founded(guild)) => {
                 let applied = self.applied(member)?;
+                let limits = self.limits(guild)?;
                 let joined = self
                     .store
-                    .join_guild(member, guild, false, limits(), self.now())
+                    .join_guild(member, guild, false, limits, self.now())
                     .map_err(io::Error::other)?;
                 if joined.is_ok() {
                     self.joined(guild, member, &self.arrival(member)?, &applied)?;
@@ -742,9 +770,10 @@ impl Hall<'_> {
             guild
         };
         let applied = self.applied(player)?;
+        let limits = self.limits(guild)?;
         let joined = self
             .store
-            .join_guild(player, guild, true, limits(), self.now())
+            .join_guild(player, guild, true, limits, self.now())
             .map_err(io::Error::other)?;
         match joined {
             Ok(()) => {}

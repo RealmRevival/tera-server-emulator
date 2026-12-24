@@ -22,6 +22,7 @@ pub(super) fn info(
     guild: &Guild,
     rules: &GuildRules,
     guilds: &Guilds,
+    account_limit: u32,
     viewer: i32,
     kind: i32,
 ) -> io::Result<Vec<u8>> {
@@ -36,7 +37,7 @@ pub(super) fn info(
         Size: rules.size(accounts),
         Characters: guild.members.len() as i32,
         Accounts: accounts as i32,
-        AccountLimit: tera_assets::guild_joining().accounts as i32,
+        AccountLimit: account_limit as i32,
         Introduction: guild.recruiting.introduction.clone(),
         Emblem: guild.emblem.clone(),
         PlayStyle: guild.recruiting.play_style,
@@ -135,6 +136,8 @@ fn entry(member: &GuildMember, guilds: &Guilds, now: i64) -> GuildMemberEntry {
         } else {
             (now - member.last_online).max(0)
         },
+        Contribution: i32::try_from(member.contribution).unwrap_or(i32::MAX),
+        TotalContribution: member.total_contribution,
         ..Default::default()
     }
 }
@@ -159,7 +162,7 @@ pub(super) fn added(member: &GuildMember, status: i32) -> io::Result<Vec<u8>> {
     .encode()
 }
 
-/// The guild's perks: none, because perks are not modelled.
+/// The skills the guild learned, and the points it has for more.
 pub(super) fn perks(guild: &Guild, rules: &GuildRules) -> io::Result<Vec<u8>> {
     let accounts = guild.accounts();
     S_GUILD_PERK_LIST {
@@ -175,7 +178,16 @@ pub(super) fn perks(guild: &Guild, rules: &GuildRules) -> io::Result<Vec<u8>> {
         Accounts: accounts as i32,
         Size: rules.size(accounts),
         Founded: guild.founded,
-        ..Default::default()
+        Points: guild.points,
+        Perks: guild
+            .perks
+            .iter()
+            .map(|&perk| GuildPerkEntry {
+                SkillId: perk,
+                Active: rules.perks.get(&perk).is_some_and(|perk| perk.active),
+                Replaced: rules.replaced(perk, &guild.perks),
+            })
+            .collect(),
     }
     .encode()
 }
@@ -237,6 +249,8 @@ mod tests {
             founded: 5,
             emblem: String::new(),
             recruiting: tera_database::Recruiting::default(),
+            perks: Vec::new(),
+            points: 1,
             ranks: vec![GuildRank {
                 id: 1,
                 name: "Master".into(),
@@ -254,6 +268,8 @@ mod tests {
                     gender: 0,
                     place: [1, 2, 3],
                     last_online: 0,
+                    contribution: 0,
+                    total_contribution: 0,
                 })
                 .collect(),
         }
@@ -273,7 +289,7 @@ mod tests {
             starts.filter(|&start| start != 0).min().unwrap()
         };
 
-        let frame = info(&guild, &rules, &guilds, 1, 2).unwrap();
+        let frame = info(&guild, &rules, &guilds, 100, 1, 2).unwrap();
         assert_eq!(tail(&frame, &[6, 8, 10, 12, 14, 16, 18]), 152);
         assert_eq!((number(&frame, 20), number(&frame, 32)), (7, 1));
         assert_eq!((number(&frame, 36), number(&frame, 44)), (5, 1));

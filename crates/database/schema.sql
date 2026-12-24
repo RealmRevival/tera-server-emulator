@@ -616,6 +616,21 @@ CREATE TABLE IF NOT EXISTS guild_adverts (
     registered INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_guild_adverts ON guild_adverts(registered);
+-- What a member did for its guild. It ends with the membership.
+CREATE TABLE IF NOT EXISTS guild_contributions (
+    character_id INTEGER PRIMARY KEY REFERENCES guild_members(character_id) ON DELETE CASCADE,
+    total INTEGER NOT NULL,
+    -- Weeks since 1970 that begin on Mondays, and what the member did in this one.
+    week INTEGER NOT NULL,
+    weekly INTEGER NOT NULL
+);
+-- The skills a guild learned, and the points each of them took.
+CREATE TABLE IF NOT EXISTS guild_perks (
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    perk_id INTEGER NOT NULL,
+    points INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, perk_id)
+);
 -- The emblem of a guild. Without a picture it was taken away. Clients know a picture by a name
 -- made of the guild and the time of the upload.
 CREATE TABLE IF NOT EXISTS guild_emblems (

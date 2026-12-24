@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 27, manifest.service_tables.len())?;
+    count("service tables", 28, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("inventory_expansion", "inventory_expansion.json", "Id"),
         ("flight_paths", "flight_paths.json", "Id"),
@@ -203,6 +203,24 @@ pub(super) fn check(
     }
     let passivities = service(directory, manifest, "passivities", "passivities.json")?;
     let passivity_ids = passivities.ids("Id")?;
+    let perks = service(directory, manifest, "guild_perks", "guild_perks.json")?;
+    let perk_ids = perks.ids("Id")?;
+    for perk in perks.json::<crate::GuildPerk>()? {
+        if !perk.active {
+            reference(
+                findings,
+                (perks.name, id(perk.id), "Id"),
+                (passivities.name, id(perk.id), &passivity_ids),
+            );
+        }
+        if let Some(previous) = perk.previous {
+            reference(
+                findings,
+                (perks.name, id(perk.id), "Previous"),
+                (perks.name, id(previous), &perk_ids),
+            );
+        }
+    }
     let mut granted = |table: &'static str, key, field, passivity: i32| {
         reference(
             findings,

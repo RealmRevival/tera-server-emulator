@@ -551,7 +551,8 @@ impl Registry {
             C_GUILD_APPLY_LIST => GuildApplyListPacket => Guild,
             C_GUILD_APPLY_LIST_PAGE => C_GUILD_APPLY_LIST_PAGE => Guild,
             C_ACCEPT_GUILD_APPLY => C_ACCEPT_GUILD_APPLY => Guild,
-            C_REQUEST_GUILD_PERK_LIST => GuildPerkListPacket => Guild, // coverage: empty
+            C_REQUEST_GUILD_PERK_LIST => GuildPerkListPacket => Guild,
+            C_REQUEST_LEARN_GUILD_PERK => C_REQUEST_LEARN_GUILD_PERK => Guild,
             C_INVITE_USER_TO_GUILD => C_INVITE_USER_TO_GUILD => Guild,
             C_REQUEST_INVITE_GUILD_LIST => InviteGuildListPacket => Guild,
             C_REQUEST_INVITE_GUILD_LIST_PAGE => C_REQUEST_INVITE_GUILD_LIST_PAGE => Guild,

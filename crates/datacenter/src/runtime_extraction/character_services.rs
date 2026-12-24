@@ -67,6 +67,7 @@ pub(crate) fn write(
     write_json(&directory.join("vanguard.json"), &vanguard)?;
     counts.insert("vanguard", vanguard.requests.len());
     write_table(directory, counts, "guild_rules", &guild_rules(doc)?)?;
+    write_table(directory, counts, "guild_perks", &guild_perks(doc)?)?;
     write_table(directory, counts, "skill_polishing", &polishing)?;
     write_table(
         directory,
@@ -204,6 +205,12 @@ fn crests_and_passivities(
                 .flat_map(|level| level.effects.iter().map(|effect| effect.passivity)),
         )
         .chain(tera_assets::etching_effects())
+        .chain(
+            guild_perks(doc)?
+                .iter()
+                .filter(|perk| !perk.active)
+                .map(|perk| perk.id),
+        )
         .collect();
     // The lowest level at which an item teaches a glyph.
     let mut taught: HashMap<i32, i32> = HashMap::new();
@@ -637,6 +644,25 @@ fn guild_rules(doc: &Document) -> io::Result<Vec<GuildRule>> {
         }
     }
     Ok(rules)
+}
+
+/// The skills a guild learns, by ID (`SkillGetConList`).
+fn guild_perks(doc: &Document) -> io::Result<Vec<crate::GuildPerk>> {
+    let mut perks = BTreeMap::new();
+    rows(doc, "SkillGetConList", |row| {
+        if row.text("learnType").trim() == "guild" {
+            let id = row.integer("skillId", 0);
+            let perk = crate::GuildPerk {
+                id,
+                active: row.flag("isActive"),
+                level: row.integer("guildLevel", 1),
+                points: i64::from(row.integer("guildPoint", 0).max(0)),
+                previous: Some(row.integer("prevSkillId", 0)).filter(|&id| id > 0),
+            };
+            perks.insert(id, perk);
+        }
+    })?;
+    Ok(perks.into_values().collect())
 }
 
 /// The numbers of an attribute authored as one number or a list with commas.

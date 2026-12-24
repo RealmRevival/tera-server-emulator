@@ -132,6 +132,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/merchant_items.tsv` | Goods of each world merchant in shop order, with `buyPrice` x `priceRevision`. What merchants pay comes from the client data |
 | `services/doors.tsv` | Work objects that only teleport: place, direction, the quest that opens them (0 for everyone), destination and departure script |
 | `services/quest_journeys.tsv` | NPCs that offer their journey only during a quest, or one of several |
+| `services/guild_member_levels.tsv` | The experience and contribution a guild gets when a member reaches a level, and whether Reapers, who start higher, count too |
 | `services/guild_joining.tsv` | The most accounts and characters in a guild, and the hours a character waits after leaving one |
 | `services/unavailable.tsv` | Requests that a click sends and nobody answers, because the system behind the button is missing, and why. `C_REQUEST_CONTRACT` is listed with the contract it asks for. The player is told that the service is unavailable. Whoever answers such a request deletes its row; a test insists on it. Requests that the client also sends by itself do not belong here. The list of battlegrounds will be one of them once somebody sends `S_BATTLE_FIELD_ENTRANCE_INFO`: the client then asks for it again without a click |
 | `services/guild_managers.tsv` | World NPCs whose menu founds a guild |

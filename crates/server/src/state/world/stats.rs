@@ -7,6 +7,7 @@ use crate::{
     skill_effects::{Contact, RunningEffect},
     stat_sheet::LinkedStat,
 };
+use std::sync::atomic::Ordering;
 
 /// What passivity `id` draws from the stats of its holder, if it is linked to one.
 fn drawn(id: i32, sheet: &StatSheet) -> Option<f64> {
@@ -442,6 +443,7 @@ impl Visit {
                 .chain(self.stat_inputs.passives.iter().copied())
                 .chain(self.stat_inputs.polishing_passives.iter().copied())
                 .chain(self.ep_passives().iter().copied())
+                .chain(self.stat_inputs.guild_passives.iter().copied())
                 .chain(self.combat.gm_passivities.iter().copied()),
         )
     }
@@ -460,6 +462,19 @@ impl Visit {
         self.catalog
             .passivity_needs(id)
             .is_none_or(|needed| self.abnormalities.active.contains_key(&needed))
+    }
+
+    /// Whether something about the guild waits for the session.
+    pub(crate) fn guild_news(&self) -> bool {
+        self.guild_exp || self.perks_changed.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn take_guild_exp(&mut self) -> bool {
+        std::mem::take(&mut self.guild_exp)
+    }
+
+    pub(crate) fn take_perk_change(&self) -> bool {
+        self.perks_changed.swap(false, Ordering::AcqRel)
     }
 
     /// Enhancement points and the perks bought with them.
@@ -655,7 +670,15 @@ impl Visit {
         if let Some(multiplier) = self.combat.gm_run_speed {
             speed = (base + speed) * f64::from(multiplier) - base;
         }
-        (speed.round() as i32).saturating_add(if self.mount_id != 0 { 130 } else { 0 })
+        let mount = match self.mount_id {
+            0 => 0,
+            _ => {
+                130 + self
+                    .catalog
+                    .passive_mount_speed(&self.stat_inputs.guild_passives)
+            }
+        };
+        (speed.round() as i32).saturating_add(mount)
     }
 
     /// What the player does, as `S_USER_STATUS` and every stat update tell its client.

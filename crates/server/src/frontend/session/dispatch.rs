@@ -274,6 +274,14 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                         session.out.send_all(frames).await?;
                     }
 
+                    // And every change of the guild's level and skills.
+                    if active.entered() && active.guild_news() {
+                        // The list of skills was queued before.
+                        send_queued(&mut session.out, active).await?;
+                        let frames = crate::handlers::guild::settle(&ctx, active).await?;
+                        session.out.send_all(frames).await?;
+                    }
+
                     // Or past what ends fishing.
                     session.out.send_all(crate::fishing::settle(active)?).await?;
                     let abnormality_deadline = active.abnormality_deadline();

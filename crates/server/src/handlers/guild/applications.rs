@@ -28,9 +28,10 @@ pub(super) fn plain(text: &str, most: usize) -> String {
 impl Hall<'_> {
     /// The client asks before it lets the player write to the guild.
     pub(super) fn question(&self, player: i32, guild: i32) -> io::Result<Frames> {
+        let limits = self.limits(guild)?;
         let may = self
             .store
-            .may_apply(player, guild, limits(), self.now())
+            .may_apply(player, guild, limits, self.now())
             .map_err(io::Error::other)?;
         if let Err(refusal) = may {
             return refusal_message(refusal);
@@ -55,9 +56,10 @@ impl Hall<'_> {
         let named = self.store.guild_name(guild).map_err(io::Error::other)?;
         let message = plain(message, MESSAGE);
         let waited = self.applied(player)?;
+        let limits = self.limits(guild)?;
         let applied = self
             .store
-            .apply_to_guild(player, guild, &message, limits(), self.now())
+            .apply_to_guild(player, guild, &message, limits, self.now())
             .map_err(io::Error::other)?;
         match applied {
             Err(refusal) => return refusal_message(refusal),
@@ -137,9 +139,11 @@ impl Hall<'_> {
         accept: bool,
     ) -> io::Result<Frames> {
         let mut applied = self.applied(applicant)?;
+        let own = self.store.guild_of(decider).map_err(io::Error::other)?;
+        let limits = self.limits(own.unwrap_or(0))?;
         let decided = self
             .store
-            .decide_application(decider, applicant, accept, limits(), self.now())
+            .decide_application(decider, applicant, accept, limits, self.now())
             .map_err(io::Error::other)?;
         let guild = match decided {
             Ok(guild) => guild,

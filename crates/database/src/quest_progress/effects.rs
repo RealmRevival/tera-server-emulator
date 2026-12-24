@@ -35,9 +35,13 @@ pub(crate) fn apply_effects(
     tx: &impl WriteScope,
     owner: i32,
     effects: &QuestEffects,
+    now: i64,
 ) -> Result<bool> {
     if !apply_quest_items(tx, owner, &effects.items)? {
         return Ok(false);
+    }
+    if let Some(progression) = &effects.progression {
+        crate::guilds::growth::member_level(tx, owner, progression.level, now)?;
     }
     if let Some(progression) = &effects.progression
         && (!(1..=70).contains(&progression.level)
