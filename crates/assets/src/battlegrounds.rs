@@ -23,15 +23,75 @@ pub struct BattlegroundPay {
     pub items: u32,
 }
 
-/// A battleground of rounds: a round is won when nobody of the other team is left.
+/// Who makes the teams.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TeamEntry {
+    /// A party is a team.
+    Party,
+    /// Everybody comes alone, and the server makes the teams.
+    Alone,
+    /// The server makes the teams of parties and of players who come alone.
+    Anybody,
+}
+
+/// A site that a team can take and hold.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BattlegroundSite {
+    pub id: i32,
+    /// `StrSheet_BattleField`
+    pub name_id: i32,
+    pub xyz: [f32; 3],
+    pub radius: f32,
+    /// How far it reaches down and up.
+    pub below: f32,
+    pub above: f32,
+    /// What it brings its team.
+    pub points_a_second: i32,
+}
+
+impl BattlegroundSite {
+    pub fn contains(&self, [x, y, z]: [f32; 3]) -> bool {
+        let up = z - self.xyz[2];
+        (x - self.xyz[0]).hypot(y - self.xyz[1]) <= self.radius
+            && (-self.below..=self.above).contains(&up)
+    }
+}
+
+/// How teams fight for sites (`services/battleground_site_rules.tsv`,
+/// `services/battleground_sites.tsv`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SiteRules {
+    /// The points that win.
+    pub target: i32,
+    /// What a kill brings the team.
+    pub kill_points: i32,
+    /// A site belongs to a team once it has pulled its gauge so far.
+    pub gauge: i32,
+    /// What one player more than the enemy pulls in a second, and each beyond that.
+    pub first_player: i32,
+    pub each_more: i32,
+    /// What the gauge goes back in a second when no enemy is there.
+    pub restore: i32,
+    /// What a capture brings each player who took part, on the scoreboard.
+    pub capture_points: i32,
+    /// Until the dead get up at their base.
+    pub revival: Duration,
+    /// A change of the lead is announced once both teams have so many points.
+    pub lead_counts_from: i32,
+    /// Points that are announced.
+    pub milestones: Vec<i32>,
+    pub sites: Vec<BattlegroundSite>,
+}
+
+/// A battleground. Without sites it is one of rounds: a round is won when nobody of the other team
+/// is left. With sites there is one long round, and points decide.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Battleground {
     pub id: i32,
     /// `BattleField@type` as the packets number it.
     pub kind: i32,
     pub continent: i32,
-    /// Only for players who come alone; the server makes the teams. Otherwise a party is a team.
-    pub solo: bool,
+    pub entry: TeamEntry,
     pub team_size: usize,
     pub min_level: i32,
     pub max_level: i32,
@@ -57,6 +117,41 @@ pub struct Battleground {
     /// Also for a draw.
     pub lose: BattlegroundPay,
     pub bases: [TeamBase; 2],
+    pub sites: Option<SiteRules>,
+}
+
+fn site_rules(battleground: i32) -> Option<SiteRules> {
+    let mut known = rows(crate::tables::BATTLEGROUND_SITE_RULES);
+    let row = known.find(|row| row.get::<i32>(0) == battleground)?;
+    let sites = rows(crate::tables::BATTLEGROUND_SITES);
+    let sites = sites.filter(|row| row.get::<i32>(0) == battleground);
+    Some(SiteRules {
+        target: row.get(1),
+        kill_points: row.get(2),
+        gauge: row.get(3),
+        first_player: row.get(4),
+        each_more: row.get(5),
+        restore: row.get(6),
+        capture_points: row.get(7),
+        revival: Duration::from_secs(row.get(8)),
+        lead_counts_from: row.get(9),
+        milestones: row
+            .text(10)
+            .split(',')
+            .map(|points| points.parse().expect("points of a milestone"))
+            .collect(),
+        sites: sites
+            .map(|row| BattlegroundSite {
+                id: row.get(1),
+                name_id: row.get(2),
+                xyz: [row.get(3), row.get(4), row.get(5)],
+                radius: row.get(6),
+                below: row.get(7),
+                above: row.get(8),
+                points_a_second: row.get(9),
+            })
+            .collect(),
+    })
 }
 
 fn base(row: &Row, from: usize) -> TeamBase {
@@ -79,7 +174,12 @@ pub fn battlegrounds() -> &'static [Battleground] {
                     id: row.get(0),
                     kind: row.get(1),
                     continent: row.get(2),
-                    solo: row.get::<u8>(3) != 0,
+                    entry: match row.text(3) {
+                        "party" => TeamEntry::Party,
+                        "alone" => TeamEntry::Alone,
+                        "anybody" => TeamEntry::Anybody,
+                        other => panic!("unknown way into a battleground {other}"),
+                    },
                     team_size: row.get(4),
                     min_level: row.get(5),
                     max_level: row.get(6),
@@ -104,6 +204,7 @@ pub fn battlegrounds() -> &'static [Battleground] {
                     },
                     item: row.get(20),
                     bases: [base(&row, 23), base(&row, 28)],
+                    sites: site_rules(row.get(0)),
                 }
             })
             .collect()

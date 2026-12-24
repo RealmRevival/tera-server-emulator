@@ -81,6 +81,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Enchantment scrolls raise the enchantment of bound gear. There is no way to get one in play yet.
 - Ace dungeons: enter Akasha's Trial, Baracos' Trial or Lilith's Trial alone with one or two tasks, watch your hits, combo and time, and get ace medals by your grade.
 - Hits in a row are counted on the screen.
+- Cards for mounts work: some make every mount a little faster, others make the boost of flying mounts cost less energy.
+- Shore Hold opens from level 70: two teams of up to seven fight for three pyres, alone or with your party. Hold them, defeat enemies and reach 5,000 points first. The dead are back after three seconds. Its Vanguard requests open with it.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

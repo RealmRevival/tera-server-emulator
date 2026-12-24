@@ -5,6 +5,7 @@
 //! stands ([`Online::tick_battlegrounds`]), and whoever leaves its continent leaves the match.
 
 pub mod queue;
+mod sites;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -12,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use tera_assets::{Battleground, MatchResult};
+use tera_assets::{Battleground, MatchResult, TeamEntry};
 use tera_protocol::{packets::*, wire::Packet};
 use tokio::time::Instant;
 
@@ -23,6 +24,7 @@ use crate::{
     social::system_message,
 };
 use queue::{Patience, Unit};
+use sites::Hold;
 
 /// `MatchRequest@Type` of battlegrounds.
 pub const BATTLEGROUND: i32 = 1;
@@ -44,6 +46,8 @@ const ASSIST: Duration = Duration::from_secs(10);
 const BOARD_EVERY: u64 = 5;
 /// An idle player is warned so long before it has to go.
 const IDLE_WARNING: Duration = Duration::from_secs(60);
+/// So long a party that a match has parted waits for members who are still on their way.
+const REUNION: Duration = Duration::from_secs(60);
 /// The winner of a round or a match that nobody has won.
 const DRAW: i32 = 3;
 
@@ -60,8 +64,9 @@ pub struct Side {
 /// What a match wants from the session of a player.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
-    /// Get up, if need be, and go back to the base: the next round is about to begin.
-    NextRound,
+    /// Get up, if need be, and go back to the base: the next round is about to begin, or the wait
+    /// of the dead is over.
+    ToBase,
     /// The match is over.
     Over(Outcome),
     /// Go back to where you came from.
@@ -115,6 +120,10 @@ struct Member {
     kills: i32,
     assists: i32,
     deaths: i32,
+    /// Sites it has helped to take.
+    captures: i32,
+    /// When it gets up at its base, where the dead need not wait for the next round.
+    gets_up_at: Option<Instant>,
     /// Kills in a row, and when the last one was.
     streak: (i32, Option<Instant>),
     /// Where it stood when it last moved.
@@ -143,6 +152,8 @@ impl Member {
             kills: 0,
             assists: 0,
             deaths: 0,
+            captures: 0,
+            gets_up_at: None,
             streak: (0, None),
             place: None,
             moved_at: now,
@@ -201,8 +212,12 @@ struct Match {
     /// The winners of the rounds so far.
     rounds: Vec<i32>,
     ticks: u64,
-    /// The server has made the teams, and takes them apart again.
-    made_teams: bool,
+    /// Which teams the server has made, to take them apart again.
+    made_teams: [bool; 2],
+    /// The parties that have become part of such a team, to put them together again.
+    parties: Vec<Vec<i32>>,
+    /// The sites the teams fight for, if any.
+    hold: Option<Hold>,
 }
 
 impl Match {
@@ -260,6 +275,41 @@ impl Match {
         }
     }
 
+    fn rounds_begun(&self, team: i32) -> S_INIT_ROUND_PVP_BATTLE_FIELD {
+        let enemy = self.team(3 - team).find(|member| member.is_here());
+        let leader = enemy.or_else(|| self.team(3 - team).next());
+        S_INIT_ROUND_PVP_BATTLE_FIELD {
+            EnemyLeader: leader
+                .map(|leader| BattlegroundLeader {
+                    PlayerId: leader.id as u32,
+                    GameId: game_id(leader.id),
+                })
+                .into_iter()
+                .collect(),
+            Rounds: (1..)
+                .zip(&self.rounds)
+                .map(|(round, &winner)| BattlegroundRound {
+                    Round: round,
+                    Winner: winner,
+                })
+                .collect(),
+            Id: self.field.id,
+            Team: team,
+            RoundSeconds: self.field.round.as_secs() as i32,
+        }
+    }
+
+    /// `id` does not go back into the party it came with.
+    fn part(&mut self, id: i32) {
+        for party in &mut self.parties {
+            party.retain(|&member| member != id);
+        }
+    }
+
+    fn is_made(&self, team: i32) -> bool {
+        self.made_teams[team as usize - 1]
+    }
+
     /// The state the packets call it by.
     fn state(&self) -> i32 {
         match self.phase {
@@ -290,12 +340,45 @@ impl Match {
             _ => 0,
         };
         let points = |member: &Member| {
-            member.kills * self.field.kill_points + member.assists * self.field.assist_points
+            let captures = self
+                .hold
+                .as_ref()
+                .map_or(0, |hold| hold.rules.capture_points);
+            member.kills * self.field.kill_points
+                + member.assists * self.field.assist_points
+                + member.captures * captures
         };
         let leads = |member: &Member| {
             let mut there = self.team(member.team);
             there.find(|it| it.is_here()).map(|first| first.id) == Some(member.id)
         };
+        if self.hold.is_some() {
+            let players = self.members.iter().map(|member| SiteFighter {
+                Name: member.name.clone(),
+                Team: member.team,
+                Class: member.class,
+                Race: member.race,
+                Gender: member.gender,
+                Kills: member.kills,
+                Assists: member.assists,
+                Deaths: member.deaths,
+                Captures: member.captures,
+                Points: points(member),
+                Rating: member.rating.unwrap_or(0),
+                Alive: !member.dead,
+                Here: member.is_here(),
+                Leader: leads(member),
+            });
+            return S_STRONGHOLD_OCCUPATION_BATTLE_FIELD_BOARD {
+                Players: players.collect(),
+                Elapsed: elapsed,
+                ClosesIn: closes_in,
+                Winner: winner,
+                Over: closes_in >= 0,
+                ..Default::default()
+            }
+            .encode();
+        }
         S_ROUND_PVP_BATTLE_FIELD_BOARD {
             Players: self
                 .members
@@ -329,10 +412,14 @@ impl Match {
 
     fn score(&self, now: Instant) -> io::Result<Vec<u8>> {
         let (elapsed, closes_in) = self.clock(now);
+        let hold = self.hold.as_ref();
+        let [first, second] = hold.map_or([0; 2], |hold| hold.points);
         S_BATTLE_FIELD_SCORE {
+            First: first,
+            Second: second,
+            Target: hold.map_or(0, |hold| hold.rules.target),
             ClosesIn: closes_in,
             Elapsed: elapsed,
-            ..Default::default()
         }
         .encode()
     }
@@ -366,6 +453,8 @@ pub struct Battlegrounds {
     deserters: HashMap<i32, Desertion>,
     /// Members of teams the server has made who are out of their match.
     parted: Vec<i32>,
+    /// Parties to put together again, as soon as everybody is back or this time has come.
+    reunions: Vec<(Vec<i32>, Instant)>,
     doors: Vec<DoorMove>,
     ended: Vec<CopyId>,
 }
@@ -376,6 +465,7 @@ impl Battlegrounds {
         self.queue.is_empty()
             && self.matches.is_empty()
             && self.parted.is_empty()
+            && self.reunions.is_empty()
             && self.doors.is_empty()
             && self.ended.is_empty()
     }
@@ -645,7 +735,6 @@ impl Online {
             return Ok(None);
         };
         let state = it.state();
-        let field = it.field;
         let preparing = matches!(it.phase, Phase::Preparing { .. });
         let fighting = matches!(it.phase, Phase::Fighting { .. });
         let dead = self.players.get(&id).is_some_and(|player| player.hp <= 0);
@@ -654,43 +743,24 @@ impl Online {
         };
         let first = member.presence != Presence::Here;
         member.presence = Presence::Here;
-        if first && preparing && dead {
-            // It has come back dead, from an earlier round.
-            member.ask(Call::NextRound);
+        if first && dead && (preparing || member.gets_up_at.take().is_some()) {
+            // It has come back dead, from an earlier round or from before its revival.
+            member.ask(Call::ToBase);
         }
         member.moved_at = now;
         let team = member.team;
-        let enemy = it.team(3 - team).find(|member| member.is_here());
-        let leader = enemy.or_else(|| it.team(3 - team).next());
-        let mut frames = vec![
-            S_BATTLE_FIELD_STATE { State: state }.encode()?,
-            S_INIT_ROUND_PVP_BATTLE_FIELD {
-                EnemyLeader: leader
-                    .map(|leader| BattlegroundLeader {
-                        PlayerId: leader.id as u32,
-                        GameId: game_id(leader.id),
-                    })
-                    .into_iter()
-                    .collect(),
-                Rounds: (1..)
-                    .zip(&it.rounds)
-                    .map(|(round, &winner)| BattlegroundRound {
-                        Round: round,
-                        Winner: winner,
-                    })
-                    .collect(),
-                Id: field.id,
-                Team: team,
-                RoundSeconds: field.round.as_secs() as i32,
-            }
-            .encode()?,
-            it.score(now)?,
-            it.board(now)?,
-        ];
+        let mut frames = vec![S_BATTLE_FIELD_STATE { State: state }.encode()?];
+        if it.hold.is_some() {
+            frames.push(sites::begun(it, team).encode()?);
+            frames.extend(it.site_info(team)?);
+        } else {
+            frames.push(it.rounds_begun(team).encode()?);
+        }
+        frames.extend([it.score(now)?, it.board(now)?]);
         if first {
             frames.extend(system_message("SMT_BF_ENTER_BATTLEFIELD", &[])?);
         }
-        if dead && fighting {
+        if dead && fighting && it.hold.is_none() {
             frames.push(crate::combat::watch_prompt().encode()?);
         }
         Ok(Some(frames))
@@ -742,12 +812,15 @@ impl Online {
         };
         let over = matches!(it.phase, Phase::Over { .. });
         let cooldown = it.field.cooldown;
-        let made_teams = it.made_teams;
         let desertion = it.desertion(id);
         if let Some(member) = it.member(id) {
             let was_in = member.presence != Presence::Invited;
             member.presence = Presence::Gone;
             let (name, team) = (member.name.clone(), member.team);
+            if !over {
+                // Whoever leaves its team leaves its party as well.
+                it.part(id);
+            }
             if was_in {
                 self.battlegrounds.resting.insert(id, now + cooldown);
                 if !over {
@@ -758,7 +831,7 @@ impl Online {
                     }
                 }
             }
-            if made_teams {
+            if it.is_made(team) {
                 self.battlegrounds.parted.push(id);
             }
         }
@@ -776,6 +849,7 @@ impl Online {
         for id in std::mem::take(&mut self.battlegrounds.parted) {
             parties.gm_leave(id)?;
         }
+        self.reunite(parties, now)?;
         self.battlegrounds.resting.retain(|_, until| *until > now);
         self.look_at_queue(parties)?;
         for field in tera_assets::battlegrounds() {
@@ -797,7 +871,28 @@ impl Online {
             } else {
                 parties.end_match(copy);
                 self.battlegrounds.ended.push(copy);
+                let parted = it.parties.into_iter().filter(|party| party.len() > 1);
+                let parted = parted.map(|party| (party, now + REUNION));
+                self.battlegrounds.reunions.extend(parted);
             }
+        }
+        Ok(())
+    }
+
+    /// Puts the parties together again that have become part of a team, when everybody is back.
+    fn reunite(&mut self, parties: &mut Directory, now: Instant) -> io::Result<()> {
+        for (party, until) in std::mem::take(&mut self.battlegrounds.reunions) {
+            let back = party.iter().filter_map(|id| self.players.get(id));
+            let back: Vec<Player> = back.cloned().collect();
+            if back.len() < party.len() && now < until {
+                self.battlegrounds.reunions.push((party, until));
+                continue;
+            }
+            // Somebody may have found other company.
+            let alone = back
+                .into_iter()
+                .filter(|it| parties.members(it.id).is_empty());
+            parties.team_up(alone.collect())?;
         }
         Ok(())
     }
@@ -842,6 +937,7 @@ impl Online {
         now: Instant,
     ) -> io::Result<()> {
         let mut members = Vec::new();
+        let (mut made_teams, mut earlier) = ([false; 2], Vec::new());
         for (team, ids) in (1..).zip(&teams) {
             let players = ids.iter().filter_map(|id| self.players.get(id));
             let players: Vec<Player> = players.cloned().collect();
@@ -849,11 +945,25 @@ impl Online {
             for player in &players {
                 parties.stop_waiting(player.id)?;
             }
-            if field.solo
-                && let [leader, others @ ..] = players.as_slice()
-            {
-                parties.gm_make_party(leader.clone(), others.to_vec())?;
+            let party: Vec<i32> = ids.first().map_or_else(Vec::new, |&first| {
+                parties
+                    .members(first)
+                    .iter()
+                    .map(|member| member.id)
+                    .collect()
+            });
+            if field.entry == TeamEntry::Party || party.len() == ids.len() {
+                continue;
             }
+            made_teams[team as usize - 1] = true;
+            for player in &players {
+                let party = parties.members(player.id);
+                let party: Vec<i32> = party.iter().map(|member| member.id).collect();
+                if party.first() == Some(&player.id) {
+                    earlier.push(party);
+                }
+            }
+            parties.team_up(players)?;
         }
         let copy = parties.open_match();
         let out = no_longer_waiting(&[field.id])?;
@@ -871,7 +981,9 @@ impl Online {
             begun: None,
             rounds: Vec::new(),
             ticks: 0,
-            made_teams: field.solo,
+            made_teams,
+            parties: earlier,
+            hold: field.sites.as_ref().map(Hold::new),
         };
         self.battlegrounds.matches.insert(copy, opened);
         Ok(())
@@ -928,6 +1040,11 @@ impl Online {
                     }
                 }
             }
+            Phase::Fighting { .. } if it.hold.is_some() => {
+                if let Some(winner) = self.tick_sites(it, now)? {
+                    self.finish(it, winner, false, now)?;
+                }
+            }
             Phase::Fighting { since } => {
                 let standing = it.count(Member::stands);
                 if standing.contains(&0) || now >= since + it.field.round {
@@ -955,13 +1072,14 @@ impl Online {
         let fighting = matches!(it.phase, Phase::Fighting { .. });
         let running = !matches!(it.phase, Phase::Over { .. });
         let idle = it.field.idle;
+        let made = it.made_teams;
         let (mut fallen, mut lost) = (Vec::new(), Vec::new());
         for member in &mut it.members {
             match member.presence {
                 Presence::Away(since) if now >= since + idle => {
                     member.presence = Presence::Gone;
                     lost.push(member.id);
-                    if it.made_teams {
+                    if made[member.team as usize - 1] {
                         self.battlegrounds.parted.push(member.id);
                     }
                     continue;
@@ -988,6 +1106,15 @@ impl Online {
             if player.hp <= 0 && !member.dead && fighting {
                 fallen.push(member.id);
             }
+            if let Some(hold) = &it.hold {
+                if player.hp > 0 {
+                    member.dead = false;
+                }
+                if hold.holds(place) {
+                    member.moved_at = now;
+                    member.warned = false;
+                }
+            }
             if !(fighting && player.hp > 0 && running) {
                 continue;
             }
@@ -1003,10 +1130,15 @@ impl Online {
             }
         }
         for id in lost {
+            it.part(id);
             self.battlegrounds.deserters.insert(id, it.desertion(id));
         }
         for &victim in &fallen {
-            self.tell(victim, &crate::combat::watch_prompt().encode()?);
+            if it.hold.is_some() {
+                self.wait_for_revival(it, victim, now)?;
+            } else {
+                self.tell(victim, &crate::combat::watch_prompt().encode()?);
+            }
             self.count_death(it, victim, now)?;
         }
         Ok(!fallen.is_empty())
@@ -1038,6 +1170,7 @@ impl Online {
             return Ok(());
         };
         killer.kills += 1;
+        let team = killer.team;
         let goes_on = killer.streak.1.is_some_and(|last| now - last <= STREAK);
         let row = if goes_on { killer.streak.0 + 1 } else { 1 };
         killer.streak = (row, Some(now));
@@ -1057,6 +1190,9 @@ impl Online {
             Team: killer.team,
         }
         .encode()?;
+        if let Some(hold) = &mut it.hold {
+            hold.give(team, hold.rules.kill_points);
+        }
         self.tell_match(it, &event);
         if (2..=5).contains(&row) {
             self.tell_match(it, &message);
@@ -1090,7 +1226,7 @@ impl Online {
             member.streak = (0, None);
             // The way back is no move of the player.
             member.place = None;
-            member.ask(Call::NextRound);
+            member.ask(Call::ToBase);
         }
         Ok(())
     }
@@ -1107,7 +1243,9 @@ impl Online {
             }
         }
         self.tell_match(it, &S_BATTLE_FIELD_STATE { State: 1 }.encode()?);
-        self.tell_match(it, &S_ROUND_START {}.encode()?);
+        if it.hold.is_none() {
+            self.tell_match(it, &S_ROUND_START {}.encode()?);
+        }
         self.move_doors(it, true);
         self.announce(it, "SMT_BATTLE_FIELD_START", &[])?;
         for viewer in it.members.iter().filter(|member| member.is_here()) {
@@ -1144,11 +1282,12 @@ impl Online {
     /// Ends the match. `void` when no round was fought.
     fn finish(&mut self, it: &mut Match, winner: i32, void: bool, now: Instant) -> io::Result<()> {
         it.phase = Phase::Over { since: now, winner };
+        let made = it.made_teams;
         for member in &mut it.members {
             // Whoever has not come yet, or is not back, does not any more.
             if matches!(member.presence, Presence::Invited | Presence::Away(_)) {
                 member.presence = Presence::Gone;
-                if it.made_teams {
+                if made[member.team as usize - 1] {
                     self.battlegrounds.parted.push(member.id);
                 }
             }
@@ -1156,7 +1295,12 @@ impl Online {
         self.move_doors(it, true);
         self.tell_match(it, &S_BATTLE_FIELD_STATE { State: 2 }.encode()?);
         self.tell_match(it, &it.board(now)?);
-        self.tell_match(it, &S_FIN_ROUND_PVP_BATTLE_FIELD {}.encode()?);
+        let end = if it.hold.is_some() {
+            S_FIN_BASE_POINT_BATTLE_FIELD {}.encode()?
+        } else {
+            S_FIN_ROUND_PVP_BATTLE_FIELD {}.encode()?
+        };
+        self.tell_match(it, &end);
         self.announce(it, "SMT_BATTLE_FIELD_END", &[])?;
         let winners: Vec<i32> = (winner != DRAW).then_some(winner).into_iter().collect();
         let small = it.members.len() < 2 * it.field.team_size;

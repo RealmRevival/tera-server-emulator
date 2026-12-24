@@ -297,8 +297,8 @@ mod tests {
             .collect();
         println!("{} held back: {closed:?}", closed.len());
         assert!(closed.contains(&800050), "a battleground nobody runs");
-        for request in [2204, 2205, 92204, 92205] {
-            assert!(!closed.contains(&request), "{request}: Champions' Skyring");
+        for request in [2204, 2205, 2207, 92204, 92205, 92207] {
+            assert!(!closed.contains(&request), "{request}: Skyring, Shore Hold");
         }
         assert!(closed.contains(&2330), "its monsters stand nowhere");
         assert!(!closed.contains(&98351), "fish");

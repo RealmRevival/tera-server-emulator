@@ -784,6 +784,7 @@ fn the_credits_of_a_victory_bring_next_to_no_gold() {
         let mut brings: Vec<_> = goods.map(|&(item, _)| (gold(item), item)).collect();
         brings.sort_by(|a, b| b.0.total_cmp(&a.0));
         println!("{}: {:?}", field.id, &brings[..5]);
-        assert!(brings[0].0 < 5.0, "{}: {:?}", field.id, brings[0]);
+        // A match for sites pays ten times as much as one of rounds.
+        assert!(brings[0].0 < 50.0, "{}: {:?}", field.id, brings[0]);
     }
 }

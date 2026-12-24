@@ -141,22 +141,25 @@ impl Directory {
         self.publish(id)
     }
 
-    /// Makes one party of `members`, a raid when they are too many for a party.
-    pub(crate) fn team_up(&mut self, members: Vec<Player>) -> io::Result<()> {
-        if members.len() < 2 {
+    /// Makes one party of `players`, the first one its leader, or a raid of more than five. They
+    /// leave the parties they are in and wait for no dungeon any more.
+    pub(crate) fn team_up(&mut self, players: Vec<Player>) -> io::Result<()> {
+        if players.len() < 2 {
             return Ok(());
         }
-        for member in &members {
-            self.leave(member.id)?;
-            self.leave_queue(member.id, "SMT_DUNGEONMATCHING_CANCEL2")?;
-            self.board.joined(member.id);
+        for player in &players {
+            self.leave(player.id)?;
+            self.leave_queue(player.id, "SMT_DUNGEONMATCHING_CANCEL2")?;
+            self.board.joined(player.id);
         }
         self.next_id += 1;
         let id = u64::from(self.next_id) | (1 << 40);
-        if members.len() > LIMIT {
+        let ids: Vec<i32> = players.iter().map(|player| player.id).collect();
+        self.form_party(id, &ids);
+        if players.len() > LIMIT {
             self.raids.insert(id, Raid::default());
         }
-        self.groups.insert(id, members);
+        self.groups.insert(id, players);
         self.publish(id)
     }
 

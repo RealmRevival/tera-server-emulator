@@ -1,0 +1,2 @@
+battleground	target	kill_points	gauge	first_player	each_more	restore	capture_points	revival_sec	lead_counts_from	milestones
+30	5000	10	100	8	3	2	250	3	2000	2500,4000

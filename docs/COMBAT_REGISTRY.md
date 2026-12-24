@@ -9,7 +9,7 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
 | Abnormality effects | 105/213 | 13434/15151 effect rows | `█████████████████░░░` 88% |
-| Passivity effects | 128/154 | 24161/24263 passivities | `███████████████████░` 99% |
+| Passivity effects | 130/154 | 24177/24263 passivities | `███████████████████░` 99% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
@@ -141,7 +141,7 @@ Implemented: **107** / 213 total authored types (120 catalogued in `AbnormalityE
 
 ## Passivity effect types
 
-Implemented: **129** / 154 total authored types (131 catalogued in `PassivityEffectType`).
+Implemented: **131** / 154 total authored types (133 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -172,6 +172,7 @@ Implemented: **129** / 154 total authored types (131 catalogued in `PassivityEff
 | `52` | `MpRegeneration` | Implemented |
 | `65` | `GatheringTalent` | Implemented |
 | `67` | `GatheringTime` | Implemented |
+| `68` | `FlightBoostCost` | Implemented |
 | `71` | `SkillCooldownScale` | Implemented |
 | `72` | `SkillMpCostDelta` | Implemented |
 | `73` | `SkillHpCostScale` | Implemented |
@@ -258,6 +259,7 @@ Implemented: **129** / 154 total authored types (131 catalogued in `PassivityEff
 | `241` | `AbnormalityOnMount` | Missing |
 | `247` | `ComboHotkeyTrigger` | Implemented |
 | `248` | `AbnormalityWhileCharging` | Implemented |
+| `249` | `MountSpeed` | Implemented |
 | `252` | `AbnormalityOnPerfectBlock` | Implemented |
 | `255` | `AbnormalityByResource` | Implemented |
 | `257` | `AutomaticFishingTime` | Implemented |

@@ -7,6 +7,7 @@ use super::{
 
 const TEAMS: i32 = 37;
 const ALONE: i32 = 38;
+const SITES: i32 = 30;
 const RING: i32 = 115;
 const BOX: u32 = 9_368;
 const CREDITS: i32 = 901;
@@ -182,7 +183,7 @@ async fn two_lone_players_fight_a_match_from_the_window_to_the_reward() {
         .await;
     let shown = list.Battlegrounds.iter();
     let shown: Vec<_> = shown.map(|it| (it.Id, it.Type, it.Status)).collect();
-    assert_eq!(shown, [(TEAMS, 3, -1), (ALONE, 3, -1)]);
+    assert_eq!(shown, [(SITES, 6, -1), (TEAMS, 3, -1), (ALONE, 3, -1)]);
 
     alice.send(wish(ALONE, &[1])).await;
     let pool = alice.receive_next::<S_ADD_INTER_PARTY_MATCH_POOL>().await;
@@ -273,6 +274,126 @@ async fn two_lone_players_fight_a_match_from_the_window_to_the_reward() {
     alice.send(wish(ALONE, &[1])).await;
     let told = heard(&mut alice).await;
     assert!(told.starts_with(&message_id("SMT_CANT_ENTER_BATTLEFIELD_COOLTIME")));
+    drop((alice, boris));
+    world.end().await;
+}
+
+/// "Enter now" for Shore Hold; returns the team.
+async fn enter_sites(client: &mut TestClient) -> i32 {
+    let ready = client.receive_next::<S_BATTLE_FIELD_ENTRANCE_INFO>().await;
+    assert_eq!(ready.Id, SITES);
+    client.send(C_ENTER_BATTLE_FIELD {}).await;
+    let (zone, _) = travels(client).await;
+    let begun = client
+        .receive_next::<S_INIT_BASE_POINT_BATTLE_FIELD>()
+        .await;
+    assert_eq!((zone, begun.Id, begun.EnemyLeader.len()), (1_200, SITES, 1));
+    begun.Team
+}
+
+#[tokio::test]
+async fn two_players_fight_for_the_sites_of_shore_hold() {
+    let world = setup().host(2).await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    alice.send(wish(SITES, &[1])).await;
+    alice.receive_next::<S_ADD_INTER_PARTY_MATCH_POOL>().await;
+    boris.send(wish(SITES, &[2])).await;
+    tokio::time::sleep(Duration::from_secs(62)).await;
+    assert_eq!(enter_sites(&mut alice).await, 1);
+    let info = alice
+        .receive_next::<S_BASE_POINT_BATTLE_FIELD_NODEPOINT_INFO>()
+        .await;
+    let shown = info
+        .Sites
+        .iter()
+        .map(|site| (site.Id, site.NameId, site.State));
+    assert_eq!(
+        shown.collect::<Vec<_>>(),
+        [(1, 10_053, 0), (2, 10_054, 0), (3, 10_055, 0)]
+    );
+    assert_eq!(enter_sites(&mut boris).await, 2);
+    state(&mut alice, 1).await;
+    state(&mut boris, 1).await;
+
+    let field = tera_assets::battleground(SITES).unwrap();
+    let pyre = field.sites.as_ref().unwrap().sites[0].xyz;
+    stand(&mut alice, pyre).await;
+    assert_eq!(
+        alice
+            .receive_next::<S_BATTLE_FIELD_USER_OCCUPIABLE_ENTER>()
+            .await
+            .Id,
+        1
+    );
+    let gauge = &boris
+        .receive_next::<S_BATTLE_FIELD_NODEPOINT_GAUGE_INFO>()
+        .await
+        .Sites[0];
+    assert_eq!((gauge.Id, gauge.First, gauge.Second), (1, 1, 0));
+    assert_eq!((gauge.Gauge, gauge.Change), (-8, -8));
+    for client in [&mut alice, &mut boris] {
+        let taken = client.receive_next::<S_BATTLE_FIELD_END_OCCUPATION>().await;
+        assert_eq!((taken.Id, taken.NameId, taken.First), (1, 10_053, true));
+        assert_eq!((taken.State, taken.Kind), (1, 2));
+    }
+
+    // The enemy dies there and gets up at its base three seconds later, on its own.
+    stand(&mut boris, pyre).await;
+    boris
+        .receive_next::<S_BATTLE_FIELD_USER_OCCUPIABLE_ENTER>()
+        .await;
+    kill(&mut alice, &mut boris, pyre).await;
+    let died = tokio::time::Instant::now();
+    let window = boris.receive_next::<S_SHOW_DEAD_UI>().await;
+    assert_eq!((window.ProceedType, window.MinutesRemaining), (1, 3));
+    boris.send(C_REVIVE_NOW::default()).await;
+    assert_eq!(travels(&mut boris).await, (1_200, field.bases[1].xyz));
+    assert!((2..6).contains(&died.elapsed().as_secs()));
+
+    // Alice holds on. Boris keeps moving, or it would have deserted.
+    let [x, y, z] = field.bases[1].xyz;
+    let mut frames = Vec::new();
+    for step in 0..20 {
+        stand(&mut boris, [x + 50.0 * (step % 2) as f32, y, z]).await;
+        frames.extend(frames_within(&mut alice, Duration::from_secs(50)).await);
+        frames_within(&mut boris, Duration::from_millis(100)).await;
+        if !all::<S_BATTLE_FIELD_RESULT>(&frames).is_empty() {
+            break;
+        }
+    }
+    let scores = all::<S_BATTLE_FIELD_SCORE>(&frames);
+    let last = scores.last().unwrap();
+    assert_eq!((last.First, last.Second, last.Target), (5_000, 0, 5_000));
+    assert_eq!(all::<S_FIN_BASE_POINT_BATTLE_FIELD>(&frames).len(), 1);
+    let result = &all::<S_BATTLE_FIELD_RESULT>(&frames)[0];
+    assert_eq!(
+        (result.Winners[0].Team, result.Rewards[0].Result),
+        (1, 135_000)
+    );
+    let milestone = |points: &str| {
+        let params = [("TensionPoint", points)];
+        tera_protocol::sysmsg::format("SMT_BF_REACH_TENSION_POINT_OUR_TEAM", &params)
+    };
+    let said: Vec<_> = all::<S_SYSTEM_MESSAGE>(&frames);
+    for points in ["2500", "4000"] {
+        let told = said.iter().filter(|it| it.Message == milestone(points));
+        assert_eq!(told.count(), 1, "{points}");
+    }
+    let board = all::<S_STRONGHOLD_OCCUPATION_BATTLE_FIELD_BOARD>(&frames);
+    let board = board.last().unwrap();
+    let row = &board.Players[0];
+    assert_eq!(
+        (row.Kills, row.Captures, row.Points, row.Rating),
+        (1, 1, 350, 1_000)
+    );
+    assert_eq!(
+        (board.Players[1].Deaths, board.Winner, board.Over),
+        (1, 1, true)
+    );
+    assert_eq!((credits(&world, 1), credits(&world, 2)), (135_000, 45_000));
+    assert_eq!(bag(&world.db, 1), [(9_367, 4)]);
+    alice.send(C_BATTLE_FIELD_REWARD {}).await;
+    assert_eq!(travels(&mut alice).await, OUTSIDE);
     drop((alice, boris));
     world.end().await;
 }
