@@ -327,6 +327,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Leaps of monsters that are as long as the way to the target (`adjustAnimToTarget`) and those that do not end at it (`pushtarget`).
 - [x] Monsters walk into the reach of the attack they chose, step back and move by their target.
 - [x] Monsters answer players who only run.
+- [ ] Eleven objects that kill in seconds (the fire behind the entrance of 3010, Pylon in 3007, Rotting Dead in 3008), six objects without a usable pattern (424:1506, 425:6011, 724:1506, 725:6011, 759:75941, 825:6011), and what fills the bar of the players in 9066.
 - [ ] Rest of the monster AI: the counter of monsters after a block of their own (414:8000), works of several monsters together, and the 130 kinds whose fight is bound to the fence of their territory instead of a distance (3020, 3028, 425, 467).
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.

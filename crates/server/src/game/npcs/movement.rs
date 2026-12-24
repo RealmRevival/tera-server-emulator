@@ -72,9 +72,24 @@ impl SpawnedNpc {
         self.template.obstacle && self.template.behavior.combat_ai.is_none()
     }
 
-    /// Whether it never leaves its place: a thing, or a monster authored without a run speed.
+    /// Whether it never leaves its place: a thing, a monster authored without a run speed, or an
+    /// object with an AI none of whose works walks, such as a curse or a crystal. Others are
+    /// waves of fire and the like.
     pub(super) fn is_rooted(&self) -> bool {
-        self.template.run_speed <= 0 || self.is_thing()
+        self.template.run_speed <= 0 || self.is_thing() || self.is_fixture()
+    }
+
+    fn is_fixture(&self) -> bool {
+        use tera_datacenter::NpcAiAction::{Flee, Move, Walk};
+        let ai = self.template.behavior.combat_ai.as_ref();
+        let walks = |action| matches!(action, Move(_) | Walk(_) | Flee(_));
+        self.template.obstacle
+            && ai.is_some_and(|ai| {
+                !ai.attacks.iter().any(|work| {
+                    let actions = [Some(work.action), work.anger_action];
+                    work.walks_into_reach || actions.into_iter().flatten().any(walks)
+                })
+            })
     }
 
     /// Sends a move from `from` toward `dest`. The destination is where the current movement
@@ -524,7 +539,7 @@ impl SpawnedNpc {
     /// them either, as with another storey, it gives up in the time others do.
     fn waits_in_vain(&mut self, target_xyz: [f32; 3]) -> bool {
         let now = Instant::now();
-        if self.is_thing() || self.path_retry_at.is_some_and(|at| now < at) {
+        if self.template.obstacle || self.path_retry_at.is_some_and(|at| now < at) {
             return false;
         }
         self.path_retry_at = Some(now + PATH_RETRY);

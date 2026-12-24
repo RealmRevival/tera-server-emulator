@@ -1083,6 +1083,7 @@ impl SpawnedNpc {
                 };
                 weight.probability > 0.0
                     && (work.walks_into_reach && !stance.stays
+                        || stance.acts_from_afar
                         || work
                             .conditions
                             .iter()
@@ -1117,7 +1118,9 @@ impl SpawnedNpc {
                     NpcAiAction::Skill(id) => {
                         let range = work_range(&self.attack_skills, work, id, fallback);
                         let reach = scaled_range(range, work.distance_rate);
-                        (distance <= reach || work.walks_into_reach && !stance.stays)
+                        (distance <= reach
+                            || stance.acts_from_afar
+                            || work.walks_into_reach && !stance.stays)
                             && !stance.leads_away(
                                 work.action_for(enraged),
                                 target.xyz,
@@ -1411,6 +1414,7 @@ impl SpawnedNpc {
             home: self.home(),
             leash_sq: self.leash_sq(),
             stays: self.is_rooted() || self.own_run_speed(Instant::now()) <= 0,
+            acts_from_afar: self.template.obstacle && self.is_rooted(),
         }
     }
 }
@@ -1425,6 +1429,9 @@ struct Stance {
     leash_sq: f32,
     /// It never leaves its place, so it uses only what reaches from there.
     stays: bool,
+    /// It is an object in its place, which acts however far away its target is: no pattern asks
+    /// for the reach of its skill, that only keeps monsters from striking the air.
+    acts_from_afar: bool,
     /// Where its target looks.
     faces: i16,
 }
