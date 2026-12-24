@@ -566,10 +566,13 @@ pub(crate) fn give_party(
     let near = |at| tera_datacenter::distance_squared(center, at) <= radius * radius;
     let mates: Vec<i32> = {
         let mates = visit.party_teammates_in_space();
+        let squad = visit.squad();
         let online = visit.online().lock();
         let there = mates.iter().filter(|mate| {
             let player = online.players.get(&mate.id);
-            mate.alive && player.is_some_and(|player| near([player.x, player.y, player.z]))
+            mate.alive
+                && squad.contains(&mate.id)
+                && player.is_some_and(|player| near([player.x, player.y, player.z]))
         });
         there.map(|mate| mate.id).collect()
     };
@@ -796,7 +799,7 @@ fn reached(
     let itself = area.side == FriendlySide::Caster;
     let dead = area.side == FriendlySide::Dead;
     let center = spot.center();
-    let party = visit.party_members();
+    let party = visit.squad();
     let (space, now) = (visit.world_space(), Instant::now());
     let mut found: Vec<Candidate> = {
         let online = visit.online().lock();

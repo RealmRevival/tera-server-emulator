@@ -141,6 +141,7 @@ async fn a_fully_charged_mote_lands_far_ahead_and_heals_a_friend_in_a_fight() {
             ..Default::default()
         })
         .await;
+    agree_on_rule(&mut boris).await;
     boris.receive_next::<S_PARTY_LOOTING_METHOD>().await;
     for curse in [WEAK_CURSE, STRONG_CURSE] {
         console(&mut boris, format!("/@abnormality {curse}")).await;

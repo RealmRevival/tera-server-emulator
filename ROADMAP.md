@@ -210,6 +210,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Guilds: the founding window and its question to the party, both window tabs, the guild finder with its filters and pages, the text and conditions of the guild, an advert of a player and an invitation from the list, an emblem (upload, over heads, in the lists, taken away), an application with its question and message, the list of applicants, an invitation, guild chat, and guild names over characters.
 - [ ] The death window names the region of the revive point, and reviving loads that place, in the open world and in dungeons.
 - [ ] Quest plants and work objects answer from everywhere the client offers the action (70 and 100 units), also on slopes, and the gathering bar matches the 2 s to 15 s of the node.
+- [ ] The window for another looting rule with two clients, a yes and a no, and the line in the chat when a party member receives an item.
+- [ ] Raids: form one from the raid window, drag members between groups, give and take the right to invite from the menu over a name, invite a whole party with `/partyunitinvite`, and see buffs reach one's own group only.
 - [ ] Votes with three clients: a kick asked by a member who does not lead, the leader ending the party, a no, 30 seconds of silence, and what each of them reads. Both windows close by themselves.
 - [ ] An unanswered party invitation closes on both clients after 20 s.
 - [ ] A party member who loses the connection shows as offline, the lead passes on, and after the login everybody sees it back.

@@ -100,6 +100,15 @@ impl Visit {
         self.parties.lock().tell_others(self.character().Id, frame);
     }
 
+    /// Tells the other members of the character's party who are in the same world space.
+    pub(crate) fn tell_party_here(&self, frame: &[u8]) {
+        let mates = self.party_teammates_in_space();
+        let online = self.online.lock();
+        for mate in mates.iter().filter_map(|mate| online.players.get(&mate.id)) {
+            let _ = mate.mailbox.try_send(frame.to_vec());
+        }
+    }
+
     /// The death window with the time that is left until the player revives on its own.
     pub(crate) fn death_window(&mut self) -> S_SHOW_DEAD_UI {
         let left = self
@@ -217,11 +226,22 @@ impl Visit {
         self.parties.lock().cleared(id, self.state.zone)
     }
 
-    /// The members of the character's party, itself included; empty without a party.
-    pub(crate) fn party_members(&self) -> HashSet<i32> {
+    /// The members of the party whom its buffs reach, the character included: in a raid its
+    /// group. Empty without a party.
+    pub(crate) fn squad(&self) -> HashSet<i32> {
         let parties = self.parties.lock();
-        let members = parties.members(self.character().Id).iter();
+        let members = parties.squad(self.character().Id);
         members.map(|member| member.id).collect()
+    }
+
+    /// Why the character does not come into the dungeon `zone` with its raid.
+    pub(crate) fn raid_refusal(&self, zone: i32) -> Option<&'static str> {
+        tera_assets::dungeon_place(zone)?;
+        let size = self.parties.lock().raid_size(self.character().Id)?;
+        match tera_assets::raid_dungeon(zone) {
+            None => Some("SMT_CANT_ENTER_DUNGEON_UNIONPARTY"),
+            Some(most) => (size > most).then_some("SMT_ENTER_FAILED_REASON_UNIONPARTY_MEMBER_OVER"),
+        }
     }
 
     /// Shows the party of player `id` its changed HP and MP.

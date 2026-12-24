@@ -138,6 +138,8 @@ pub struct Visit {
     /// party. The others have only so much room for what they are sent.
     pub(crate) lines: Allowance,
     pub(crate) pings: Allowance,
+    /// The changes to a raid that the client may still ask for; each tells all of it.
+    pub(crate) raid_changes: Allowance,
     /// How often friends may still be told of a new introduction.
     pub(crate) introductions: Allowance,
     /// When the player was last told that a service is unavailable.
@@ -682,7 +684,8 @@ impl Visit {
                 .coins(id)
                 .inspect_err(|_| store.release(id))
                 .map_err(io::Error::other)?;
-            let (mailbox, inbox) = mpsc::channel(64);
+            // A raid tells whoever joins it two things about each of its 30 members.
+            let (mailbox, inbox) = mpsc::channel(128);
             let (work_mailbox, work_inbox) = mpsc::channel(64);
             let tag = store
                 .guild_tag(id)
@@ -747,6 +750,7 @@ impl Visit {
                 name_questions: Allowance::new(10.0, 1.0),
                 lines: Allowance::new(20.0, 2.0),
                 pings: Allowance::new(5.0, 1.0),
+                raid_changes: Allowance::new(10.0, 2.0),
                 introductions: Allowance::new(3.0, 0.1),
                 notices: Default::default(),
                 since: tokio::time::Instant::now(),

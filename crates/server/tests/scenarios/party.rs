@@ -79,6 +79,9 @@ impl Trio {
 
     async fn set_rule(&mut self, rule: C_PARTY_LOOTING_METHOD) {
         self.alice.send(rule).await;
+        for client in [&mut self.boris, &mut self.clara] {
+            agree_on_rule(client).await;
+        }
         for client in self.all() {
             client.receive_next::<S_PARTY_LOOTING_METHOD>().await;
         }
@@ -218,6 +221,7 @@ async fn rosters_carry_the_looting_rule() {
             NoCombat: true,
         })
         .await;
+    agree_on_rule(&mut boris).await;
     alice.receive_next::<S_PARTY_LOOTING_METHOD>().await;
     // A new leader finds the rule in the next roster.
     alice
@@ -298,6 +302,10 @@ async fn a_party_can_forbid_looting_while_somebody_fights() {
             ..rule(0)
         })
         .await;
+    // A drop keeps the rule under which it fell.
+    let id = party.put_down(PLAIN, 1).await;
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    party.set_rule(rule(0)).await;
     party
         .boris
         .send(C_START_SKILL {
@@ -312,10 +320,8 @@ async fn a_party_can_forbid_looting_while_somebody_fights() {
         })
         .await;
     party.boris.receive_next::<S_USER_STATUS>().await;
-    let id = party.drop_and_take(PLAIN, 1).await;
-    message(&mut party.alice, "SMT_CANT_LOOT_ITEM_IN_BATTLE").await;
-    // The drop stays and keeps its rule when the leader allows looting for later drops.
-    party.set_rule(rule(0)).await;
+    party.alice.send(rule(1)).await;
+    message(&mut party.alice, "SMT_CANT_PARTY_ROUTINGRULES").await;
     party.alice.send(C_TRY_LOOT_DROPITEM { GameId: id }).await;
     message(&mut party.alice, "SMT_CANT_LOOT_ITEM_IN_BATTLE").await;
     party.drop_and_take(PLAIN, 1).await;
@@ -691,6 +697,36 @@ async fn whoever_loses_the_connection_keeps_the_place_in_the_party() {
 }
 
 #[tokio::test]
+async fn the_party_sees_what_a_member_receives_and_agrees_on_the_rule() {
+    let mut party = trio().await;
+    // Clara does not want everybody to take what they can.
+    party.alice.send(rule(0)).await;
+    agree_on_rule(&mut party.boris).await;
+    let asked = party.clara.receive_next::<S_PARTY_LOOTING_METHOD_VOTE>();
+    let bytes = asked.await.encode().unwrap();
+    assert_eq!((bytes.len(), bytes[23]), (24, 0));
+    let no = C_PARTY_LOOTING_METHOD_VOTE { Agrees: false };
+    party.clara.send(no).await;
+    let why = message(&mut party.alice, "SMT_PARTY_BALLOT_ROUTINGRULES_DISSENT").await;
+    assert!(why.ends_with("USERNAME\x0bClara"));
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    party.set_rule(rule(0)).await;
+
+    party.drop_and_take(PLAIN, 3).await;
+    assert_eq!(looted(&mut party.alice).await, PLAIN as i32);
+    for client in [&mut party.boris, &mut party.clara] {
+        let told = client.receive_next::<S_PARTY_MEMBER_LOOT_ITEM>().await;
+        assert_eq!((told.Name.as_str(), told.ServerId), ("Alice", 2800));
+        let id = tera_protocol::sysmsg::id("SMT_PARTY_LOOT_ITEM_PARTYPLAYER").unwrap();
+        let text = format!(
+            "@{id}\x0bPartyPlayerName\x0b{{PartyPlayerName}}\x0bItemName\x0b@item:{PLAIN}\x0bItemAmount\x0b3"
+        );
+        assert_eq!(told.Message, text);
+    }
+    party.finish().await;
+}
+
+#[tokio::test]
 async fn a_party_votes_before_it_kicks_anybody_or_ends() {
     let mut party = trio().await;
     // Boris, who does not lead, wants Clara to go. Alice is asked, Clara is not.
@@ -757,5 +793,47 @@ async fn a_party_votes_before_it_kicks_anybody_or_ends() {
         client.receive_next::<S_COMPLETE_VOTE>().await;
         client.receive_next::<S_LEAVE_PARTY>().await;
     }
+    party.finish().await;
+}
+
+#[tokio::test]
+async fn a_raid_forms_grants_the_right_to_invite_and_stays_out_of_small_dungeons() {
+    let mut party = trio().await;
+    // Only the leader can: Boris hears so, Alice does it.
+    party.boris.send(C_EXTEND_PARTY { Raid: true }).await;
+    message(&mut party.boris, "SMT_PARTY_CANT_YOUR_NOT_PARTYMASTER").await;
+    party.alice.send(C_EXTEND_PARTY { Raid: true }).await;
+    for client in party.all() {
+        let roster = client.receive_next::<S_PARTY_MEMBER_LIST>().await;
+        assert_eq!((roster.Raid, roster.MemberLimit), (true, 30));
+    }
+    // Clara moves to the second group.
+    party.alice.send(C_SWAP_PARTY { From: 2, To: 5 }).await;
+    let roster = party.boris.receive_next::<S_PARTY_MEMBER_LIST>().await;
+    let places: Vec<i32> = roster.Members.iter().map(|member| member.Order).collect();
+    assert_eq!(places, [0, 1, 5]);
+
+    // Boris may invite from now on, and everybody sees it.
+    let grant = |may| C_CHANGE_PARTY_MEMBER_AUTHORITY {
+        ServerId: 2800,
+        PlayerId: 2,
+        CanInvite: may,
+    };
+    party.boris.send(grant(true)).await;
+    party.alice.send(grant(true)).await;
+    for client in party.all() {
+        let told = client
+            .receive_next::<S_CHANGE_PARTY_MEMBER_AUTHORITY>()
+            .await;
+        let bytes = told.encode().unwrap();
+        assert_eq!(bytes[4..], [0xf0, 0x0a, 0, 0, 2, 0, 0, 0, 1]);
+    }
+
+    // The matching window is for parties, and so is a dungeon for five.
+    party.alice.send(C_MATCH_ADD::default()).await;
+    message(&mut party.alice, "SMT_CANT_DUNGEONMATCHING_RAID").await;
+    console(&mut party.alice, "/@teleport 9087 68482 125779 776").await;
+    arrive(&mut party.alice).await;
+    message(&mut party.alice, "SMT_CANT_ENTER_DUNGEON_UNIONPARTY").await;
     party.finish().await;
 }

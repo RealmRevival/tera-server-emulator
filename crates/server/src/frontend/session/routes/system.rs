@@ -187,7 +187,15 @@ pub(super) async fn party(
     let Some(active) = entered(&mut session.visit) else {
         return Ok(Handled);
     };
-    if code == opcode::C_SHARE_USER_PING && !active.pings.allows(tokio::time::Instant::now()) {
+    let now = tokio::time::Instant::now();
+    let allowed = match code {
+        opcode::C_SHARE_USER_PING => active.pings.allows(now),
+        opcode::C_SWAP_PARTY | opcode::C_EXTEND_PARTY | opcode::C_CHANGE_PARTY_MEMBER_AUTHORITY => {
+            active.raid_changes.allows(now)
+        }
+        _ => true,
+    };
+    if !allowed {
         return Ok(Handled);
     }
     let player = active.character().Id;

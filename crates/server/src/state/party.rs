@@ -9,6 +9,7 @@ mod board;
 mod loot;
 mod matched;
 mod queue;
+mod raids;
 mod ready;
 mod recruit;
 mod rolls;
@@ -39,7 +40,7 @@ pub(crate) const INVITE_TYPE: i32 = 4;
 const POSITION_INTERVAL: Duration = Duration::from_secs(2);
 /// How long a shared quest waits for its answer.
 const QUEST_SHARE_DURATION: Duration = Duration::from_secs(30);
-/// Members a party holds. A raid of 30 is not modelled.
+/// Members a party holds that is no raid.
 const LIMIT: usize = 5;
 
 /// How long an invitation waits for its answer.
@@ -65,6 +66,12 @@ pub struct Directory {
     rolls: rolls::Rolls,
     /// Kicks of each party that wait for the end of the roll shown to it.
     kicks: HashMap<u64, Vec<i32>>,
+    /// The parties that are raids.
+    raids: HashMap<u64, raids::Raid>,
+    /// Members besides the leaders who may invite.
+    inviters: HashSet<i32>,
+    /// The open questions to whole parties whether they join another one, by number.
+    mergers: HashMap<i64, raids::Merger>,
     /// The open vote of each party.
     ballots: HashMap<u64, votes::Ballot>,
     /// Until when a player may not ask for another vote of the same kind.
@@ -183,22 +190,20 @@ impl Directory {
             .retain(|&recipient, share| recipient != player && share.sender != player);
     }
 
-    fn can_add(&self, leader: i32, recipient: i32) -> bool {
-        self.group(recipient).is_none()
-            && self.group(leader).is_none_or(|id| {
-                self.groups[&id][0].id == leader
-                    && self.groups[&id].len() < LIMIT
-                    && !self.runs.contains_key(&id)
-            })
+    fn can_add(&self, sender: i32, recipient: i32) -> bool {
+        self.group(recipient).is_none() && self.bars_invitation(sender, 1).is_none()
     }
 
     pub(crate) fn invite(&mut self, sender: Player, recipient: Player) -> io::Result<Vec<Vec<u8>>> {
-        if sender.id == recipient.id
-            || sender.mailbox.is_closed()
-            || recipient.mailbox.is_closed()
-            || !self.can_add(sender.id, recipient.id)
+        if sender.id == recipient.id || sender.mailbox.is_closed() || recipient.mailbox.is_closed()
         {
             return system_chat("The party invitation could not be sent.");
+        }
+        if let Some(bar) = self.bars_invitation(sender.id, 1) {
+            return system_message(bar, &[]);
+        }
+        if self.group(recipient.id).is_some() {
+            return system_message("SMT_PARTY_ALREADY_JOINED", &[]);
         }
         let now = Instant::now();
         // Lapsed ones first, so that their windows close.
@@ -257,6 +262,7 @@ impl Directory {
             .filter(|(_, invite)| invite.expires <= now)
             .map(|(&id, _)| id)
             .collect();
+        self.expire_mergers(now)?;
         for id in expired {
             if let Some(invite) = self.invites.remove(&id) {
                 let end = S_END_THROUGH_ARBITER_CONTRACT {
@@ -565,6 +571,7 @@ impl Directory {
         };
         self.remove_quest_shares(player);
         self.leave_rolls(player);
+        self.inviters.remove(&player);
         if let Some(kicks) = self.kicks.get_mut(&id) {
             kicks.retain(|&target| target != player);
         }
@@ -646,6 +653,10 @@ impl Directory {
         self.turns.remove(&id);
         self.kicks.remove(&id);
         self.end_ballot(id)?;
+        self.raids.remove(&id);
+        for member in &self.groups[&id] {
+            self.inviters.remove(&member.id);
+        }
         self.close_rolls(id);
         self.settle_check(id, None, false)?;
         self.checks.remove(&id);
@@ -691,6 +702,14 @@ impl Directory {
             let agrees = C_VOTE_DISMISS_PARTY::decode(packet)?.Agrees;
             return self.answer_ballot(player, votes::Motion::Dismiss, agrees);
         }
+        if code == opcode::C_PARTY_LOOTING_METHOD_VOTE {
+            let agrees = C_PARTY_LOOTING_METHOD_VOTE::decode(packet)?.Agrees;
+            return self.answer_ballot(player, votes::Motion::Rule, agrees);
+        }
+        if code == opcode::C_MERGE_PARTY_TO_RAID {
+            let answer = C_MERGE_PARTY_TO_RAID::decode(packet)?;
+            return self.answer_merger(player, answer.Id, answer.Accept);
+        }
         let Some(id) = self.group(player) else {
             return Ok(());
         };
@@ -714,6 +733,14 @@ impl Directory {
             }
             opcode::C_DISMISS_PARTY => self.ask_dismiss(id)?,
             opcode::C_CHECK_TO_READY_PARTY => self.start_check(id)?,
+            opcode::C_SWAP_PARTY => {
+                let swap = C_SWAP_PARTY::decode(packet)?;
+                self.swap_places(id, swap.From, swap.To)?;
+            }
+            opcode::C_CHANGE_PARTY_MEMBER_AUTHORITY => {
+                let change = C_CHANGE_PARTY_MEMBER_AUTHORITY::decode(packet)?;
+                self.authorize(id, change.PlayerId as i32, change.CanInvite)?;
+            }
             opcode::C_PARTY_MARKER => {
                 // The leader's markers reach every member.
                 let frame = S_PARTY_MARKER {
@@ -739,26 +766,31 @@ impl Directory {
             }
             opcode::C_PARTY_LOOTING_METHOD => {
                 let settings = C_PARTY_LOOTING_METHOD::decode(packet)?;
-                if !loot::is_valid(&settings) {
-                    return Ok(());
+                if loot::is_valid(&settings) {
+                    self.ask_rule(id, settings)?;
                 }
-                let frame = S_PARTY_LOOTING_METHOD {
-                    MethodLoot: settings.MethodLoot,
-                    RareGrade: settings.RareGrade,
-                    MethodRare: settings.MethodRare,
-                    RareEquipment: settings.RareEquipment,
-                    RareClass: settings.RareClass,
-                    MethodBound: settings.MethodBound,
-                    NoCombat: settings.NoCombat,
-                }
-                .encode()?;
-                for member in members.iter() {
-                    send(member, frame.clone());
-                }
-                self.looting.insert(id, settings);
             }
             _ => {}
         }
+        Ok(())
+    }
+
+    /// Party `id` shares its drops by `rule` from now on.
+    fn set_rule(&mut self, id: u64, rule: C_PARTY_LOOTING_METHOD) -> io::Result<()> {
+        let frame = S_PARTY_LOOTING_METHOD {
+            MethodLoot: rule.MethodLoot,
+            RareGrade: rule.RareGrade,
+            MethodRare: rule.MethodRare,
+            RareEquipment: rule.RareEquipment,
+            RareClass: rule.RareClass,
+            MethodBound: rule.MethodBound,
+            NoCombat: rule.NoCombat,
+        }
+        .encode()?;
+        for member in &self.groups[&id] {
+            send(member, frame.clone());
+        }
+        self.looting.insert(id, rule);
         Ok(())
     }
 
@@ -779,8 +811,10 @@ impl Directory {
         self.lead_ballot(id)
     }
 
-    /// Sends the roster of party `id` with its looting rule, and every member's state.
-    fn publish(&self, id: u64) -> io::Result<()> {
+    /// Sends the roster of party `id` with its looting rule, and every member's state. In a raid
+    /// only the states somebody has not heard of: 30 members have not much room for frames.
+    fn publish(&mut self, id: u64) -> io::Result<()> {
+        let raid = self.seat(id);
         let members = &self.groups[&id];
         let rule = self.rule(id);
         let entries = members
@@ -794,8 +828,10 @@ impl Directory {
                 Race: member.race as u32,
                 Gender: member.gender as u32,
                 GameId: member.game_id(),
-                Order: index as i32,
-                CanInvite: index == 0,
+                Order: raid
+                    .as_ref()
+                    .map_or(index as i32, |(places, _)| places[index]),
+                CanInvite: index == 0 || self.inviters.contains(&member.id),
                 Online: !self.is_absent(member.id),
                 ..Default::default()
             })
@@ -804,8 +840,9 @@ impl Directory {
         let roster = S_PARTY_MEMBER_LIST {
             Members: entries,
             InstanceMatching: run.is_some(),
+            Raid: raid.is_some(),
             PartyId: id,
-            MemberLimit: run.map_or(LIMIT as u32, |run| run.seats),
+            MemberLimit: run.map_or(self.limit(id) as u32, |run| run.seats),
             LeaderPlayerId: members[0].id as u32,
             LootMethod: rule.MethodLoot as u32,
             LootRarity: rule.RareGrade as u32,
@@ -818,34 +855,38 @@ impl Directory {
         }
         .encode()?;
         let roles = self.run_roles(id)?;
+        let mut states = Vec::new();
+        for peer in members {
+            let info = S_PARTY_INFO {
+                GameId: peer.game_id(),
+                PartyId: id,
+                Raid: raid.is_some(),
+            };
+            let state = S_PARTY_MEMBER_STAT_UPDATE {
+                PlayerId: peer.id as u32,
+                CurHp: peer.hp,
+                CurMp: peer.mp,
+                MaxHp: peer.max_hp,
+                MaxMp: peer.max_mp,
+                Level: peer.level as i16,
+                ..Default::default()
+            };
+            states.push((peer.id, [info.encode()?, state.encode()?]));
+        }
+        let is_new = |player: i32| {
+            let raid = raid.as_ref();
+            raid.is_none_or(|(_, new)| new.contains(&player))
+        };
         for member in members {
             send(member, roster.clone());
             if let Some(roles) = &roles {
                 send(member, roles.clone());
             }
-            for peer in members {
-                send(
-                    member,
-                    S_PARTY_INFO {
-                        GameId: peer.game_id(),
-                        PartyId: id,
-                        ..Default::default()
-                    }
-                    .encode()?,
-                );
-                send(
-                    member,
-                    S_PARTY_MEMBER_STAT_UPDATE {
-                        PlayerId: peer.id as u32,
-                        CurHp: peer.hp,
-                        CurMp: peer.mp,
-                        MaxHp: peer.max_hp,
-                        MaxMp: peer.max_mp,
-                        Level: peer.level as i16,
-                        ..Default::default()
-                    }
-                    .encode()?,
-                );
+            let unheard = states
+                .iter()
+                .filter(|(peer, _)| is_new(member.id) || is_new(*peer));
+            for frame in unheard.flat_map(|(_, frames)| frames) {
+                send(member, frame.clone());
             }
         }
         Ok(())

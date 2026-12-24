@@ -391,6 +391,17 @@ pub fn dungeon_place(continent_id: i32) -> Option<&'static DungeonPlace> {
     dungeon_places().get(&continent_id)
 }
 
+/// How many members of a raid the dungeon lets in (`services/raid_dungeons.tsv`); `None` for one
+/// that lets no raid in.
+pub fn raid_dungeon(continent_id: i32) -> Option<usize> {
+    static TABLE: OnceLock<HashMap<i32, usize>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::RAID_DUNGEONS);
+        rows.map(|row| (row.get(0), row.get(1))).collect()
+    });
+    table.get(&continent_id).copied()
+}
+
 /// The dungeons made for one player.
 pub fn private_dungeons() -> impl Iterator<Item = i32> {
     let private = dungeon_places().values().filter(|place| place.private);

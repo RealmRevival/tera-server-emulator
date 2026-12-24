@@ -16,6 +16,9 @@ use crate::{
 /// `C_REPLY_THROUGH_ARBITER_CONTRACT@Answer` of a yes; 2 is a no.
 pub(crate) const ARBITER_YES: i32 = 1;
 
+/// The data of an invitation has two bytes when it is for the whole party of the other one.
+const WHOLE_PARTY: usize = 2;
+
 /// The contract of the command that applies to a listed party by the name of a member.
 const APPLY_TYPE: i32 = 5;
 
@@ -184,7 +187,13 @@ pub async fn dispatch(
             return system_message("SMT_GENERAL_NOT_IN_THE_WORLD", &[]);
         };
         let sender_name = sender.name.clone();
-        let recipient_id = recipient.id;
+        let whole_party = request.Data.len() == WHOLE_PARTY;
+        // Whoever answers may have blocked the sender.
+        let recipient_id = if whole_party {
+            parties.lock().leader_of(recipient.id)
+        } else {
+            recipient.id
+        };
         if with_database(db, move |db| {
             db.blocks(recipient_id, &sender_name)
                 .map_err(io::Error::other)
@@ -193,7 +202,30 @@ pub async fn dispatch(
         {
             return system_message("SMT_FRIEND_BLOCKED_USER", &[]);
         }
-        return parties.lock().invite(sender, recipient);
+        let mut parties = parties.lock();
+        return if whole_party {
+            parties.invite_party(sender, recipient)
+        } else {
+            parties.invite(sender, recipient)
+        };
+    }
+    if code == opcode::C_EXTEND_PARTY {
+        let leader = players.lock().players.get(&player).cloned();
+        if let Some(leader) = leader.filter(|_| packet.get(4) == Some(&1)) {
+            let in_dungeon = tera_assets::dungeon_place(leader.zone).is_some();
+            parties.lock().form_raid(&leader, in_dungeon)?;
+        }
+        return Ok(Vec::new());
+    }
+
+    if code == opcode::C_PARTY_LOOTING_METHOD {
+        let parties = parties.lock();
+        let online = players.lock();
+        let mut members = parties.members(player).iter();
+        let fights = |id| online.players.get(&id).is_some_and(|one| one.in_combat);
+        if parties.leader_of(player) == player && members.any(|member| fights(member.id)) {
+            return system_message("SMT_CANT_PARTY_ROUTINGRULES", &[]);
+        }
     }
 
     if matches!(

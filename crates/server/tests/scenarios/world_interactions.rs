@@ -559,6 +559,7 @@ async fn party_looting_positions_leader_changes_and_bans_reach_the_members() {
             ..Default::default()
         })
         .await;
+    agree_on_rule(&mut boris).await;
     assert_eq!(
         boris
             .receive_next::<S_PARTY_LOOTING_METHOD>()
@@ -972,6 +973,7 @@ async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
             ..Default::default()
         })
         .await;
+    agree_on_rule(&mut boris).await;
     boris.receive_next::<S_PARTY_LOOTING_METHOD>().await;
     // From a merchant or a box it comes unidentified.
     let about = C_REQUEST_NONDB_ITEM_INFO {
