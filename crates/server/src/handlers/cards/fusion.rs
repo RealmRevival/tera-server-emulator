@@ -268,7 +268,7 @@ async fn add(
     }
     let each = fusion.each;
     let held = with_database(db, move |store| {
-        let bag = store.items(owner, tera_database::Container::Inventory);
+        let bag = store.bag_items(owner);
         let bag = bag.map_err(io::Error::other)?;
         let stacks = bag.iter().filter(|held| held.template == item);
         Ok(stacks.map(|held| held.amount).sum::<u32>() >= each)
@@ -350,7 +350,7 @@ async fn fuse(
     let each = fusion.each;
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
     let again = with_database(db, move |store| {
-        let bag = store.items(owner, tera_database::Container::Inventory);
+        let bag = store.bag_items(owner);
         let bag = bag.map_err(io::Error::other)?;
         let held = |item: u32| {
             let stacks = bag.iter().filter(|held| held.template == item);

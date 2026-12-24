@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Haggling at the trade broker: Alice (1) sells a sword for 10,000, Boris (2) wants it for less.
-use super::broker::{Market, PURSE, SWORD, offer, offers, search};
+use super::broker::{Market, PURSE, SWORD, VOUCHER, offer, offers, search};
 use super::*;
 
 const QUESTION: i32 = 35;
@@ -407,5 +407,43 @@ async fn an_agreement_without_money_sells_nothing() {
             .unwrap()
             .is_some()
     );
+    haggle.end().await;
+}
+
+/// The windows of both show the names until the talk ends.
+#[tokio::test]
+async fn nobody_takes_a_new_name_during_a_talk() {
+    let mut haggle = Haggle::new().await;
+    haggle
+        .market
+        .sql
+        .execute(
+            "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot) VALUES (200,2,?1,0,5)",
+            [VOUCHER],
+        )
+        .unwrap();
+    let voucher = C_USE_ITEM {
+        OwnerId: player_game_id(2),
+        ItemId: VOUCHER,
+        ..Default::default()
+    };
+    let rename = C_REQUEST_CHANGE_CHARACTER_NAME {
+        Name: "Selene".into(),
+    };
+    let frames = ask(&mut haggle.boris, voucher.clone()).await;
+    assert_eq!(all::<S_OPEN_CHANGE_CHARACTER_NAME_POPUP>(&frames).len(), 1);
+    // The window was open before.
+    let id = haggle.talking(6_000).await;
+    for frames in [
+        ask(&mut haggle.boris, rename.clone()).await,
+        ask(&mut haggle.boris, voucher).await,
+    ] {
+        assert!(says(&frames, "SMT_CANNOT_USE_ITEM_WHILE_CONTRACT"));
+    }
+    ask(&mut haggle.boris, C_CANCEL_CONTRACT { Type: TALK, Id: id }).await;
+    haggle.boris.send(rename).await;
+    haggle.boris.name = "Selene".into();
+    let frames = haggle.boris.frames_so_far().await;
+    assert!(all::<S_RESULT_CHANGE_CHARACTER_NAME>(&frames)[0].Success);
     haggle.end().await;
 }

@@ -141,13 +141,13 @@ impl Inventory<'_> {
             .db
             .items(self.owner, container)
             .map_err(io::Error::other)?;
-        let bag = matches!(container, Container::Inventory | Container::Pocket);
-        let expanded = bag
-            && self
-                .db
-                .pocket_filter(self.owner)
-                .map_err(io::Error::other)?
-                .is_some();
+        let number = container.bag_number();
+        let pockets = if number.is_some() {
+            self.db.pockets(self.owner).map_err(io::Error::other)?
+        } else {
+            Vec::new()
+        };
+        let own = pockets.iter().find(|pocket| Some(pocket.0) == number);
         let now = self.db.clock().now();
         Ok(S_ITEMLIST {
             Items: items
@@ -180,9 +180,14 @@ impl Inventory<'_> {
                 })
                 .collect(),
             GameId: self.game_id,
-            Container: if bag { 0 } else { container as i32 },
-            Pocket: i32::from(container == Container::Pocket),
-            NumPockets: 1 + i32::from(expanded),
+            Container: if number.is_some() {
+                0
+            } else {
+                container as i32
+            },
+            Pocket: number.unwrap_or(0),
+            NumPockets: 1 + pockets.len() as i32,
+            Filter: own.map_or(0, |pocket| pocket.1 as i32),
             Size: self
                 .db
                 .container_slots(self.owner, container)
@@ -238,21 +243,32 @@ impl Inventory<'_> {
 
     fn full_refresh(&self, item_level: f32) -> io::Result<Vec<Vec<u8>>> {
         let money = self.db.money(self.owner).map_err(io::Error::other)?;
-        let mut inventory = self.pack_items(Container::Inventory, money)?;
-        inventory.LastInBatch = false;
-        let mut frames = vec![self.userdata(item_level)?, inventory.encode()?];
-        if inventory.NumPockets > 1 {
-            let mut pocket = self.pack_items(Container::Pocket, money)?;
-            pocket.LastInBatch = false;
-            frames.push(pocket.encode()?);
+        let mut frames = vec![self.userdata(item_level)?];
+        for mut bag in self.bags(money)? {
+            bag.LastInBatch = false;
+            frames.push(bag.encode()?);
         }
         frames.push(self.pack_items(Container::Equipment, money)?.encode()?);
         Ok(frames)
     }
 
-    fn inventory_frame(&self) -> io::Result<Vec<u8>> {
+    /// The bag and the extra pockets the character has.
+    fn bags(&self, money: i64) -> io::Result<Vec<S_ITEMLIST>> {
+        let bag = self.pack_items(Container::Inventory, money)?;
+        let pockets = 1..bag.NumPockets;
+        let pockets = pockets.filter_map(Container::bag);
+        let pockets = pockets.map(|pocket| self.pack_items(pocket, money));
+        std::iter::once(Ok(bag)).chain(pockets).collect()
+    }
+
+    fn bag_frames(&self) -> io::Result<Vec<Vec<u8>>> {
         let money = self.db.money(self.owner).map_err(io::Error::other)?;
-        self.pack_items(Container::Inventory, money)?.encode()
+        let mut bags = self.bags(money)?;
+        let last = bags.len() - 1;
+        for bag in &mut bags[..last] {
+            bag.LastInBatch = false;
+        }
+        bags.iter().map(S_ITEMLIST::encode).collect()
     }
 
     fn gear_refresh(&self, ack: Option<Vec<u8>>) -> io::Result<Update> {
@@ -317,10 +333,11 @@ impl Inventory<'_> {
             OwnerId: game_id(owner),
             Slot: item.position.slot,
             Container: match item.position.container {
-                Container::Pocket | Container::Broker | Container::Companion => 0,
+                Container::Broker | Container::Companion => 0,
+                container if container.is_bag() => 0,
                 container => container as i32,
             },
-            Pocket: i32::from(item.position.container == Container::Pocket),
+            Pocket: item.position.container.bag_number().unwrap_or(0),
             Durability: self.durability(&item),
             AmountTotal: item.amount as i32,
             Amount: item.amount as i32,
@@ -360,7 +377,7 @@ impl Inventory<'_> {
         }
         let item = if request.DbId == 0 {
             self.db
-                .items(self.owner, Container::Inventory)
+                .bag_items(self.owner)
                 .map_err(io::Error::other)?
                 .into_iter()
                 .find(|item| item.template == request.ItemId)
@@ -370,7 +387,7 @@ impl Inventory<'_> {
                 .map_err(io::Error::other)?
         };
         let Some(item) = item.filter(|item| {
-            item.position.container == Container::Inventory
+            item.position.container.is_bag()
                 && (request.ItemId == 0 || item.template == request.ItemId)
         }) else {
             return Ok(Update::default());
@@ -524,12 +541,7 @@ impl Inventory<'_> {
         }
         for (&slot, &id) in slots.iter().filter(|&(_, &id)| id != 0) {
             let item = self.db.item(self.owner, id).map_err(io::Error::other)?;
-            let item = item.filter(|item| {
-                matches!(
-                    item.position.container,
-                    Container::Inventory | Container::Equipment
-                )
-            });
+            let item = item.filter(|item| item.position.container.is_carried());
             let Some(item) = item else {
                 told.extend(system_message("SMT_NO_ITEM", &[])?);
                 continue;
@@ -547,7 +559,7 @@ impl Inventory<'_> {
         for (&slot, _) in slots.iter().filter(|&(_, &id)| id == 0) {
             let worn = self.equipment()?;
             if worn.iter().any(|item| item.position.slot == slot) {
-                match self.lay_down(slot, u32::MAX)? {
+                match self.lay_down(slot, None)? {
                     Ok(_) => changed = true,
                     Err(refused) => told.extend(refused.frames),
                 }
@@ -588,15 +600,17 @@ impl Inventory<'_> {
     }
 
     fn unequip(&mut self, request: C_UNEQUIP_ITEM) -> io::Result<Update> {
-        if request.Pocket != 0 || !self.is_self(request.GameId) {
+        let bag = i32::try_from(request.Pocket).ok().and_then(Container::bag);
+        let Some(container) = bag.filter(|_| self.is_self(request.GameId)) else {
             return Ok(Update::default());
-        }
+        };
         // The request names what comes off: the gear, or a crystal in it.
         let worn = self.equipment()?.iter().any(|item| {
             item.position.slot == request.ProfileSlot && item.template == request.ItemId
         });
         if request.ItemId == 0 || worn {
-            self.take_off(request.ProfileSlot, request.InvenSlot)
+            let slot = request.InvenSlot;
+            self.take_off(request.ProfileSlot, ItemSlot { container, slot })
         } else if self.catalog.items.crystal(request.ItemId).is_some() {
             self.detach(request.ProfileSlot, request.ItemId)
         } else {
@@ -604,11 +618,11 @@ impl Inventory<'_> {
         }
     }
 
-    /// Takes off what is worn in `worn` and puts it into the bag slot `requested`, or into the
-    /// first free one when that is used. Only when the bag is full does it change places with
-    /// the item there, if the character can wear that one in its stead.
-    fn take_off(&mut self, worn: u32, requested: u32) -> io::Result<Update> {
-        let item = match self.lay_down(worn, requested)? {
+    /// Takes off what is worn in `worn` and puts it into the place `requested` in the bag or a
+    /// pocket, or into the first free one when that is used. Only when everything is full does it
+    /// change places with the item there, if the character can wear that one in its stead.
+    fn take_off(&mut self, worn: u32, requested: ItemSlot) -> io::Result<Update> {
+        let item = match self.lay_down(worn, Some(requested))? {
             Ok(item) => item,
             Err(refused) => return Ok(refused),
         };
@@ -623,24 +637,23 @@ impl Inventory<'_> {
 
     /// [`Self::take_off`] without showing the gear; `Err` has the answer when the piece did not
     /// go into the bag.
-    fn lay_down(&mut self, worn: u32, requested: u32) -> io::Result<Result<i64, Update>> {
+    fn lay_down(
+        &mut self,
+        worn: u32,
+        requested: Option<ItemSlot>,
+    ) -> io::Result<Result<i64, Update>> {
         if let Some(refused) = self.hindered()? {
             return Ok(Err(refused));
         }
-        let slots = self
-            .db
-            .container_slots(self.owner, Container::Inventory)
-            .map_err(io::Error::other)?;
+        let equipment = self.equipment()?;
+        let Some(off) = equipment.iter().find(|item| item.position.slot == worn) else {
+            return Ok(Err(Update::default()));
+        };
+        let free = self.db.free_bag_slot(self.owner, off.template);
         let mut bag = bag_snapshot(self.db, self.owner)?;
-        if bag.len() >= slots as usize {
-            if !self
-                .equipment()?
-                .iter()
-                .any(|item| item.position.slot == worn)
-            {
-                return Ok(Err(Update::default()));
-            }
-            if let Some(at) = bag.iter().position(|item| item.position.slot == requested) {
+        let Some(free) = free.map_err(io::Error::other)? else {
+            let there = |item: &Item| Some(item.position) == requested;
+            if let Some(at) = bag.iter().position(there) {
                 let other = bag.swap_remove(at);
                 if self.worn_slot(&other, worn)? == Some(worn)
                     && other.amount == 1
@@ -651,9 +664,11 @@ impl Inventory<'_> {
                 }
             }
             return notice("SMT_INVEN_FULL", &[]).map(Err);
-        }
-        let used = bag.iter().any(|item| item.position.slot == requested);
-        let destination = (requested < slots && !used).then_some(requested);
+        };
+        let place = match requested {
+            Some(place) if self.has_room_at(&bag, place)? => place,
+            _ => free,
+        };
         let result = self
             .db
             .move_item(
@@ -663,8 +678,8 @@ impl Inventory<'_> {
                         container: Container::Equipment,
                         slot: worn,
                     },
-                    to: Container::Inventory,
-                    destination,
+                    to: place.container,
+                    destination: Some(place.slot),
                     swap: false,
                     expected_id: None,
                 },
@@ -673,9 +688,22 @@ impl Inventory<'_> {
         Ok(result.ok_or_else(Update::default))
     }
 
+    /// Whether `place` is an empty slot of the bag or of a pocket the character has, which holds
+    /// what is in `bag`.
+    fn has_room_at(&self, bag: &[Item], place: ItemSlot) -> io::Result<bool> {
+        let pockets = self.db.pockets(self.owner).map_err(io::Error::other)?;
+        let number = place.container.bag_number();
+        let slots = self.db.container_slots(self.owner, place.container);
+        Ok(
+            number.is_some_and(|number| number as usize <= pockets.len())
+                && place.slot < slots.map_err(io::Error::other)?
+                && bag.iter().all(|item| item.position != place),
+        )
+    }
+
     fn move_or_swap(&mut self, request: C_MOVE_ITEM) -> io::Result<Update> {
         let allowed = |container, pocket| match (container, pocket) {
-            (0, 1) => Some(Container::Pocket),
+            (0, pocket) => i32::try_from(pocket).ok().and_then(Container::bag),
             (_, 0) => Container::from_wire(container).filter(|kind| *kind != Container::Vault),
             _ => None,
         };
@@ -685,10 +713,7 @@ impl Inventory<'_> {
         ) else {
             return Ok(Update::default());
         };
-        if request.GameId != self.game_id
-            || (matches!(from, Container::Pocket) && to == Container::Equipment)
-            || (from == Container::Equipment && to == Container::Pocket)
-        {
+        if request.GameId != self.game_id {
             return Ok(Update::default());
         }
         if to == Container::Equipment {
@@ -703,7 +728,14 @@ impl Inventory<'_> {
             };
         }
         if from == Container::Equipment {
-            return self.take_off(request.FromSlot, request.ToSlot);
+            let slot = request.ToSlot;
+            return self.take_off(
+                request.FromSlot,
+                ItemSlot {
+                    container: to,
+                    slot,
+                },
+            );
         }
         let moved = self
             .db
@@ -724,17 +756,10 @@ impl Inventory<'_> {
         if moved.is_none() {
             return Ok(Update::default());
         }
-        if from == Container::Pocket || to == Container::Pocket {
-            Ok(Update {
-                frames: self.full_refresh(self.item_level(&self.equipment()?))?,
-                ..Default::default()
-            })
-        } else {
-            Ok(Update {
-                frames: vec![self.inventory_frame()?],
-                ..Default::default()
-            })
-        }
+        Ok(Update {
+            frames: self.bag_frames()?,
+            ..Default::default()
+        })
     }
 
     fn is_self(&self, game_id: u64) -> bool {
@@ -750,18 +775,17 @@ impl Inventory<'_> {
                 if !self.is_self(request.GameId) {
                     return Ok(Update::default());
                 }
+                let pockets = self.db.pockets(self.owner).map_err(io::Error::other)?;
+                let known = 0..=pockets.len() as i32;
                 let container = match (container, request.Pocket) {
-                    (Some(kind), 0) => kind,
-                    (Some(Container::Inventory), 1)
-                        if self
-                            .db
-                            .pocket_filter(self.owner)
-                            .map_err(io::Error::other)?
-                            .is_some() =>
-                    {
-                        Container::Pocket
+                    (Some(Container::Inventory), pocket) if known.contains(&pocket) => {
+                        Container::bag(pocket)
                     }
-                    _ => return Ok(Update::default()),
+                    (kind, 0) => kind,
+                    _ => None,
+                };
+                let Some(container) = container else {
+                    return Ok(Update::default());
                 };
                 let money = self.db.money(self.owner).map_err(io::Error::other)?;
                 let mut view = self.pack_items(container, money)?;
@@ -783,17 +807,36 @@ impl Inventory<'_> {
             opcode::C_CHANGE_POCKET_NAME => {
                 return self.name_pocket(&C_CHANGE_POCKET_NAME::decode(packet)?);
             }
+            opcode::C_SET_INVEN_POCKET_GET_FILTER => {
+                let request = C_SET_INVEN_POCKET_GET_FILTER::decode(packet)?;
+                let filter = u32::try_from(request.Filter).ok();
+                let filter = filter.filter(|&filter| tera_assets::is_pocket_filter(filter));
+                let Some(filter) = filter else {
+                    return Ok(Update::default());
+                };
+                if !self
+                    .db
+                    .set_pocket_filter(self.owner, request.Pocket, filter)
+                    .map_err(io::Error::other)?
+                {
+                    return Ok(Update::default());
+                }
+                self.bag_frames()?
+            }
             opcode::C_MOVE_ITEM if packet.len() == 44 => {
                 return self.move_or_swap(C_MOVE_ITEM::decode(packet)?);
             }
             opcode::C_DEL_ITEM => {
                 let request = C_DEL_ITEM::decode(packet)?;
-                if request.Pocket != 0
-                    || !self.is_self(request.GameId)
-                    || !self
-                        .db
-                        .remove_inventory_amount(self.owner, request.Slot, request.Amount)
-                        .map_err(io::Error::other)?
+                let bag = i32::try_from(request.Pocket).ok().and_then(Container::bag);
+                let Some(container) = bag.filter(|_| self.is_self(request.GameId)) else {
+                    return Ok(Update::default());
+                };
+                let slot = request.Slot;
+                if !self
+                    .db
+                    .remove_bag_amount(self.owner, ItemSlot { container, slot }, request.Amount)
+                    .map_err(io::Error::other)?
                 {
                     return Ok(Update::default());
                 }
@@ -806,15 +849,18 @@ impl Inventory<'_> {
                     .into_iter()
                     .map(|item| (item.DbId, item.Slot))
                     .collect();
-                if request.Pocket != 0
-                    || !self
-                        .db
-                        .sort_inventory(self.owner, &requested)
-                        .map_err(io::Error::other)?
+                let bag = i32::try_from(request.Pocket).ok().and_then(Container::bag);
+                let Some(bag) = bag else {
+                    return Ok(Update::default());
+                };
+                if !self
+                    .db
+                    .sort_bag(self.owner, bag, &requested)
+                    .map_err(io::Error::other)?
                 {
                     return Ok(Update::default());
                 }
-                vec![self.inventory_frame()?]
+                self.bag_frames()?
             }
             _ => Vec::new(),
         };
@@ -903,43 +949,53 @@ fn appearance(equipment: &[Item], game_id: u64) -> S_USER_EXTERNAL_CHANGE {
     }
 }
 
+/// What lies in the bag and its extra pockets.
 pub(crate) fn bag_snapshot(store: &Store, owner: i32) -> io::Result<Vec<Item>> {
-    store
-        .items(owner, Container::Inventory)
-        .map_err(io::Error::other)
+    store.bag_items(owner).map_err(io::Error::other)
 }
 
-/// Bag slots whose item or amount differs between two snapshots of the inventory.
-pub(crate) fn changed_slots(before: &[Item], after: &[Item]) -> Vec<i32> {
+/// Slots of the bag, each with the number of its pocket.
+pub(crate) type ChangedSlots = Vec<(i32, i32)>;
+
+/// Slots whose item or amount differs between two snapshots
+/// of the bag.
+pub(crate) fn changed_slots(before: &[Item], after: &[Item]) -> ChangedSlots {
     let key = |item: &Item| (item.template, item.amount);
-    let previous: std::collections::HashMap<u32, (u32, u32)> = before
+    let place = |item: &Item| {
+        let slot = i32::try_from(item.position.slot).ok()?;
+        Some((item.position.container.bag_number()?, slot))
+    };
+    let previous: std::collections::HashMap<_, _> = before
         .iter()
-        .map(|item| (item.position.slot, key(item)))
+        .filter_map(|item| Some((place(item)?, key(item))))
         .collect();
-    let mut slots: Vec<i32> = after
+    let mut slots: ChangedSlots = after
         .iter()
-        .filter(|item| previous.get(&item.position.slot) != Some(&key(item)))
-        .filter_map(|item| i32::try_from(item.position.slot).ok())
+        .filter_map(|item| Some((place(item)?, key(item))))
+        .filter(|(place, now)| previous.get(place) != Some(now))
+        .map(|(place, _)| place)
         .collect();
     slots.sort_unstable();
     slots.dedup();
     slots
 }
 
-/// Highlights the bag slots a pickup or reward changed (`S_INVEN_CHANGEDSLOT`, main pocket).
-pub(crate) fn changed_slot_frame(slots: Vec<i32>) -> io::Result<Option<Vec<u8>>> {
-    if slots.is_empty() {
-        return Ok(None);
-    }
-    S_INVEN_CHANGEDSLOT {
-        Pocket: 0,
-        Slots: slots
-            .into_iter()
-            .map(|slot| ChangedSlot { Slot: slot })
-            .collect(),
-    }
-    .encode()
-    .map(Some)
+/// Highlights the slots a pickup or reward changed ([`changed_slots`], `S_INVEN_CHANGEDSLOT`), the
+/// bag and each pocket on its own.
+pub(crate) fn changed_slot_frames(slots: ChangedSlots) -> io::Result<Vec<Vec<u8>>> {
+    slots
+        .chunk_by(|one, next| one.0 == next.0)
+        .map(|slots| {
+            S_INVEN_CHANGEDSLOT {
+                Pocket: slots[0].0,
+                Slots: slots
+                    .iter()
+                    .map(|&(_, slot)| ChangedSlot { Slot: slot })
+                    .collect(),
+            }
+            .encode()
+        })
+        .collect()
 }
 
 pub async fn initial(

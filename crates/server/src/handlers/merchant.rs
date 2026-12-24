@@ -71,7 +71,7 @@ impl Merchant {
                 .map(|(line, stack)| StoreBasketSale {
                     ItemId: line.item,
                     Amount: line.amount,
-                    Pocket: u32::from(stack.container == Container::Pocket),
+                    Pocket: stack.container.bag_number().unwrap_or(0) as u32,
                     Slot: stack.slot,
                     DbId: stack.db_id as u64,
                 })
@@ -244,11 +244,7 @@ impl Merchant {
 
 /// The bag a pocket number of the client means.
 fn bag(pocket: u32) -> Option<Container> {
-    match pocket {
-        0 => Some(Container::Inventory),
-        1 => Some(Container::Pocket),
-        _ => None,
-    }
+    Container::bag(i32::try_from(pocket).ok()?)
 }
 
 /// Puts a selection of stacks in the sell basket and answers with the basket and its sum. One
@@ -261,13 +257,8 @@ async fn add_sale(
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
     let game_id = visit.game_id();
-    let carried = with_database(db, move |db| {
-        let items = |bag| db.items(owner, bag).map_err(io::Error::other);
-        let mut both = items(Container::Inventory)?;
-        both.extend(items(Container::Pocket)?);
-        Ok(both)
-    })
-    .await?;
+    let carried =
+        with_database(db, move |db| db.bag_items(owner).map_err(io::Error::other)).await?;
     // The merchant's own basket counts by amount, every other window blocks the whole stack.
     let Some(mut merchant) = visit.contracts.merchant.take() else {
         return Ok(Vec::new());

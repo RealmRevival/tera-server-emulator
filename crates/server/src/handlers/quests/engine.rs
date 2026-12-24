@@ -89,7 +89,7 @@ pub(crate) struct Progress {
     closing: Vec<Vec<u8>>,
     awards: StepAwards,
     bag_before: Option<Vec<Item>>,
-    slots: Vec<i32>,
+    slots: inventory::ChangedSlots,
     /// A committed transition moved the player.
     pub travelled: bool,
 }
@@ -129,7 +129,7 @@ impl Progress {
         frames.extend(awards.frames(db.clone(), catalog.clone(), visit).await?);
         if bag_changed {
             frames.extend(inventory::initial(db, catalog, visit).await?);
-            frames.extend(inventory::changed_slot_frame(slots)?);
+            frames.extend(inventory::changed_slot_frames(slots)?);
         }
         Ok(frames)
     }
@@ -319,7 +319,7 @@ pub(crate) async fn publish(
     frames.extend(gathering::sync_quest_collections(&catalog, visit, &rows)?);
     if bag_changed {
         frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
-        frames.extend(inventory::changed_slot_frame(slots)?);
+        frames.extend(inventory::changed_slot_frames(slots)?);
     }
     frames.extend(crate::work_objects::sync(db, catalog, visit).await?);
     Ok(frames)

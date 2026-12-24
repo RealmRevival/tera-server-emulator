@@ -4,7 +4,7 @@
 use rusqlite::{Result, TransactionBehavior, params};
 
 use super::{
-    Container, Item, changes, read_item,
+    Item, changes, read_item,
     state::{ItemState, roll, write},
 };
 use crate::Store;
@@ -49,7 +49,7 @@ impl Store {
         if let Some(material) = work.material {
             let fits = material.db_id != item.db_id
                 && material.amount == 1
-                && material.position.container == Container::Inventory
+                && material.position.container.is_bag()
                 && material.state.crystals.is_empty();
             if !fits
                 || !same(material)?

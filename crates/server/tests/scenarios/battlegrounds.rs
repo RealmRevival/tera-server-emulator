@@ -6,7 +6,7 @@ use super::{
 };
 
 const TEAMS: i32 = 37;
-const ALONE: i32 = 38;
+pub(super) const ALONE: i32 = 38;
 const SITES: i32 = 30;
 const RING: i32 = 115;
 const BOX: u32 = 9_368;
@@ -24,7 +24,7 @@ fn base(team: i32) -> [f32; 3] {
 }
 
 /// Alice and Boris, Warriors of level 70.
-fn setup() -> Setup {
+pub(super) fn setup() -> Setup {
     let skill = |id: u32, multiplier: f32| {
         format!(
             r#"{{"TemplateId":10101,"SkillId":{id},"AttackRange":300.0,"AttackAngle":360.0,
@@ -104,14 +104,14 @@ async fn swing(client: &mut TestClient, skill: u32, [x, y, z]: [f32; 3]) {
 }
 
 /// The map the client is sent to, once it has loaded it.
-async fn travels(client: &mut TestClient) -> (i32, [f32; 3]) {
+pub(super) async fn travels(client: &mut TestClient) -> (i32, [f32; 3]) {
     let map = client.receive_next::<S_LOAD_TOPO>().await;
     kit::arrive(client).await;
     (map.Zone, [map.X, map.Y, map.Z])
 }
 
 /// "Enter now"; returns the team.
-async fn enter(client: &mut TestClient, field: i32) -> i32 {
+pub(super) async fn enter(client: &mut TestClient, field: i32) -> i32 {
     assert_eq!(
         client
             .receive_next::<S_BATTLE_FIELD_ENTRANCE_INFO>()
@@ -143,7 +143,7 @@ async fn state(client: &mut TestClient, wanted: i32) {
 }
 
 /// Alice and Boris wait until nobody else has come for long enough.
-async fn wait_together(alice: &mut TestClient, boris: &mut TestClient) {
+pub(super) async fn wait_together(alice: &mut TestClient, boris: &mut TestClient) {
     alice.send(wish(ALONE, &[1])).await;
     alice.receive_next::<S_ADD_INTER_PARTY_MATCH_POOL>().await;
     boris.send(wish(ALONE, &[2])).await;

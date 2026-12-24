@@ -101,7 +101,7 @@ impl Inventory<'_> {
         requested: u32,
         confirmed: Option<Gear>,
     ) -> io::Result<Update> {
-        if item.position.container != Container::Inventory {
+        if !item.position.container.is_bag() {
             return Ok(Update::default());
         }
         if let Some(refused) = self.hindered()? {

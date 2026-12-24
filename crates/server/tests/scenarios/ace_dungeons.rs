@@ -360,3 +360,42 @@ async fn medals_buy_goods_anywhere_and_only_once() {
     drop(alice);
     world.end().await;
 }
+
+#[tokio::test]
+async fn medals_buy_into_an_extra_pocket_when_the_bag_is_full() {
+    const GLYPHS: u32 = 95_625;
+    let world = world(false, 1).await;
+    world.db.lock().set_reputation(1, MEDALS, 500).unwrap();
+    let fill = "WITH RECURSIVE places(slot) AS
+             (SELECT 0 UNION ALL SELECT slot+1 FROM places WHERE slot<39)
+         INSERT INTO inventory_items(character_id,item_id,container,slot)
+             SELECT 1,777,0,slot FROM places;";
+    world.sql.execute_batch(fill).unwrap();
+    let mut alice = world.alice().await;
+    let me = player_game_id(1);
+    for full in [true, false] {
+        send_empty(&mut alice, opcode::C_VIEW_DUNGEONWORK_STORE).await;
+        let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+        let add = C_DUNGEON_WORK_POINT_STORE_BUY_ADD_BASKET {
+            GameId: me,
+            ContractId: contract,
+            ItemId: GLYPHS,
+            Amount: 1,
+        };
+        ask(&mut alice, add).await;
+        let commit = C_DUNGEON_WORK_POINT_STORE_COMMIT {
+            GameId: me,
+            ContractId: contract,
+        };
+        ask(&mut alice, commit).await;
+        // Without a pocket there is no room, and the medals stay.
+        assert_eq!(medals(&world, 1), if full { 500 } else { 0 });
+        let open = "INSERT OR IGNORE INTO bag_pockets(owner,pocket) VALUES (1,1)";
+        world.sql.execute_batch(open).unwrap();
+    }
+    let pocket = world.db.lock().items(1, tera_database::Container::Pocket);
+    let pocket = pocket.unwrap();
+    assert_eq!((pocket.len(), pocket[0].template), (1, GLYPHS));
+    drop(alice);
+    world.end().await;
+}

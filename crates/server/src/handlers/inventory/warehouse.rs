@@ -88,7 +88,7 @@ impl Inventory<'_> {
     }
 
     fn transfer(&mut self, request: Transfer) -> io::Result<Vec<Vec<u8>>> {
-        let deposit = request.from == Container::Inventory;
+        let deposit = request.from != Container::Vault;
         if request.money < 0 {
             return Ok(Vec::new());
         }
@@ -122,23 +122,27 @@ impl Inventory<'_> {
                 .map_err(io::Error::other)?
         } else {
             let auto_place = !deposit && request.pocket == -1 && request.destination == -1;
-            if (request.pocket != 0 && !auto_place)
-                || request.amount < 0
+            let bag = if auto_place {
+                Some(Container::Inventory)
+            } else {
+                Container::bag(request.pocket)
+            };
+            let Some(bag) = bag else {
+                return Ok(Vec::new());
+            };
+            let from = if deposit { bag } else { Container::Vault };
+            if request.amount < 0
                 || request.slot < 0
-                || request.slot as u32 >= request.from.destination_capacity()
+                || request.slot as u32 >= from.destination_capacity()
                 || request.destination < -1
                 || request.id > i64::MAX as u64
             {
                 return Ok(Vec::new());
             }
-            let to = if deposit {
-                Container::Vault
-            } else {
-                Container::Inventory
-            };
+            let to = if deposit { Container::Vault } else { bag };
             let movement = MoveItem {
                 from: ItemSlot {
-                    container: request.from,
+                    container: from,
                     slot: request.slot as u32,
                 },
                 to,
@@ -169,10 +173,9 @@ impl Inventory<'_> {
         if !changed {
             return Ok(Vec::new());
         }
-        Ok(vec![
-            self.inventory_frame()?,
-            self.warehouse_frame(request.offset)?,
-        ])
+        let mut frames = self.bag_frames()?;
+        frames.push(self.warehouse_frame(request.offset)?);
+        Ok(frames)
     }
 
     fn warehouse_request(&mut self, code: u16, packet: &[u8]) -> io::Result<Vec<Vec<u8>>> {

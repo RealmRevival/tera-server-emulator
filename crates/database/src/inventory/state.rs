@@ -514,13 +514,26 @@ mod tests {
             assert!(go(&mut db, from, to, amount));
             assert_eq!(of(&db), state);
         }
-        assert!(db.sort_inventory(1, &[(id, 9)]).unwrap());
+        assert!(
+            db.sort_bag(1, crate::Container::Inventory, &[(id, 9)])
+                .unwrap()
+        );
         db.sort_vault(1).unwrap();
         assert_eq!(of(&db), state);
         assert_eq!(db.items(1, Inventory).unwrap()[1].state, state, "in a list");
         assert!(!db.set_item_state(2, id, &rolled()).unwrap(), "not Boris's");
 
-        assert!(db.remove_inventory_amount(1, 9, 1).unwrap());
+        assert!(
+            db.remove_bag_amount(
+                1,
+                crate::ItemSlot {
+                    container: crate::Container::Inventory,
+                    slot: 9
+                },
+                1
+            )
+            .unwrap()
+        );
         for table in [
             "item_crystals",
             "item_options",

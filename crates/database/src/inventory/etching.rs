@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Etchings: one item goes, and its effect stays on a piece of gear.
 use super::{
+    IN_BAG,
     changes::consume_inventory_item,
     state::{Etching, set_etching},
 };
@@ -35,11 +36,13 @@ impl Store {
             return Ok(EtchOutcome::Missing);
         }
         let fits: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM inventory_items
-             WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND amount=1
-               AND container IN (0,14)
-               AND NOT EXISTS (SELECT 1 FROM item_traits
-                               WHERE instance=db_id AND unidentified<>0))",
+            &format!(
+                "SELECT EXISTS (SELECT 1 FROM inventory_items
+                 WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND amount=1
+                   AND ({IN_BAG} OR container=14)
+                   AND NOT EXISTS (SELECT 1 FROM item_traits
+                                   WHERE instance=db_id AND unidentified<>0))"
+            ),
             params![owner, gear, template],
             |row| row.get(0),
         )?;

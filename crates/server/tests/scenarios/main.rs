@@ -99,6 +99,7 @@ mod options;
 mod party;
 mod passivities;
 mod pledges;
+mod pockets;
 mod point_shops;
 mod polishing;
 mod quest_world;

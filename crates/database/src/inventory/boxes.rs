@@ -204,8 +204,15 @@ mod tests {
         let sword = db.items(owner, Container::Inventory).unwrap();
         let sword = sword.iter().find(|held| held.template == SWORD).unwrap();
         assert!(
-            db.remove_inventory_amount(owner, sword.position.slot, 1)
-                .unwrap()
+            db.remove_bag_amount(
+                owner,
+                crate::ItemSlot {
+                    container: crate::Container::Inventory,
+                    slot: sword.position.slot
+                },
+                1
+            )
+            .unwrap()
         );
         let before = held(&db, owner, SWORD);
         let goods = [(POTION, 25), (SWORD, 1), (POTION, 3)];
@@ -274,7 +281,17 @@ mod tests {
         let bag = db.items(owner, Container::Inventory).unwrap();
         let sword = bag.iter().find(|held| held.template == SWORD).unwrap();
         let slot = sword.position.slot;
-        assert!(db.remove_inventory_amount(owner, slot, 1).unwrap());
+        assert!(
+            db.remove_bag_amount(
+                owner,
+                crate::ItemSlot {
+                    container: crate::Container::Inventory,
+                    slot
+                },
+                1
+            )
+            .unwrap()
+        );
         let taken = db.claim_parcel(owner, mail).unwrap();
         assert!(matches!(taken, crate::TakeParcel::Taken { .. }));
         assert_eq!(open(&mut db, &[(SWORD, 1)]), mailed);

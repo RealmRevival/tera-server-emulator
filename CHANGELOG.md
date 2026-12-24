@@ -100,6 +100,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Dungeons show the way: the goal stands on the map with a trail that leads there, in 100 dungeons from the first story mission on. Fans and floors move in the RK-9 Kennel, fog comes up in Harrowhold, backgrounds change, and the camera turns to who matters in a scene.
 - Fights show more: a rival's blow ends your hits in a row as a monster's does, bosses mark whom an attack is about and the marks of blasts follow their target, and the party reads who died and by whom.
 - Legs, head and other parts of Vergos in Harrowhold and the chest of the bosses of the RK-9 Kennel can be broken. Their fights go on from there; before, they stopped at a boss nobody could hurt or a phase that never came.
+- The bag gets up to three extra pockets: two for a Pocket Tab ticket each, one for finishing "Getty's Invention". A pocket can collect fish and food, crafting materials or cards by itself.
+- When the bag is full, new items go into the pockets. Quests, crafting, shops and everything else use what lies there.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

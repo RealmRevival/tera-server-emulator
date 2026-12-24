@@ -8,7 +8,7 @@
 use crate::{
     Store,
     inventory::{
-        Container, Crystal,
+        Container, Crystal, IN_BAG,
         changes::{
             Arrival, WriteScope, change_balance, max_stack, plain_copies, put_in_bag, take_plain,
         },
@@ -365,7 +365,7 @@ impl Store {
             .query_row(
                 &format!(
                     "SELECT enchant,{},{} FROM inventory_items
-                     WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND container=0
+                     WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND {IN_BAG}
                        AND soulbound=0",
                     plain(),
                     grade_of("db_id")
@@ -746,9 +746,11 @@ impl<'a> Filling<'a> {
             return Ok(false);
         }
         let moved = self.tx.execute(
-            "UPDATE inventory_items SET character_id=?1,container=?2,slot=?3
-             WHERE db_id=?4 AND character_id=?5 AND item_id=?6 AND container=0
-               AND amount=1 AND soulbound=0",
+            &format!(
+                "UPDATE inventory_items SET character_id=?1,container=?2,slot=?3
+                 WHERE db_id=?4 AND character_id=?5 AND item_id=?6 AND {IN_BAG}
+                   AND amount=1 AND soulbound=0"
+            ),
             params![
                 self.recipient,
                 Container::Mail as u32,

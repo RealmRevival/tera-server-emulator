@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Work on one piece of gear (enchanting, repair): its price, its materials and what becomes of
 //! the item change together or not at all.
-use super::{Item, changes, state::NO_CRYSTALS};
+use super::{IN_BAG, Item, changes};
 use crate::Store;
 use rusqlite::{Result, TransactionBehavior, params};
 
@@ -29,15 +29,7 @@ impl Item {
 impl Store {
     /// Items of `template` in the bag, where [`Store::work_on_item`] takes its materials.
     pub fn amount_in_bag(&self, owner: i32, template: u32) -> Result<u64> {
-        let held: i64 = self.connection.query_row(
-            &format!(
-                "SELECT COALESCE(SUM(amount),0) FROM inventory_items
-                 WHERE character_id=?1 AND container=0 AND item_id=?2 AND {NO_CRYSTALS}"
-            ),
-            params![owner, template],
-            |row| row.get(0),
-        )?;
-        Ok(held.max(0) as u64)
+        changes::copies(&self.connection, owner, template)
     }
 
     /// Takes `price` and `materials` and leaves `item` in the condition `after`. `false`, with
@@ -57,11 +49,14 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         // The item changes first, so a material of the same kind never consumes it.
         let changed = tx.execute(
-            "UPDATE inventory_items SET enchant=?5
-             WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND enchant=?4 AND amount=1
-               AND container IN (0,101)
-               AND COALESCE((SELECT failure_bonus FROM item_upgrades WHERE instance=db_id),0)=?6
-               AND COALESCE((SELECT damaged FROM item_upgrades WHERE instance=db_id),0)=?7",
+            &format!(
+                "UPDATE inventory_items SET enchant=?5
+                 WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND enchant=?4 AND amount=1
+                   AND {IN_BAG}
+                   AND COALESCE((SELECT failure_bonus FROM item_upgrades
+                                 WHERE instance=db_id),0)=?6
+                   AND COALESCE((SELECT damaged FROM item_upgrades WHERE instance=db_id),0)=?7"
+            ),
             params![
                 owner,
                 item.db_id,

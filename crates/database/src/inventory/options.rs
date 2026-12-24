@@ -4,8 +4,8 @@
 use rusqlite::{Connection, Error, OptionalExtension, Result, TransactionBehavior, params};
 
 use super::{
-    Container, Item,
-    changes::remove_from,
+    IN_BAG, Item,
+    changes::remove_up_to,
     read_item,
     state::{ItemState, NewOptions, read, write},
 };
@@ -72,16 +72,13 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let item = change.item;
         let now = read_item(&tx, owner, item.db_id)?;
-        if now.as_ref() != Some(item)
-            || item.position.container != Container::Inventory
-            || item.amount != 1
-        {
+        if now.as_ref() != Some(item) || !item.position.container.is_bag() || item.amount != 1 {
             return Ok(OptionOutcome::BadItem);
         }
         for &(kinds, amount) in change.costs {
             let mut left = amount;
             for &kind in kinds.iter().filter(|&&kind| kind != item.template) {
-                left = remove_from(&tx, owner, Container::Inventory, kind, left)?;
+                left = remove_up_to(&tx, owner, kind, left)?;
             }
             if left > 0 {
                 return Ok(OptionOutcome::MissingCost);
@@ -134,7 +131,7 @@ impl Store {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let item = read_item(&tx, owner, id)?;
-        let in_bag = |item: &Item| item.position.container == Container::Inventory;
+        let in_bag = |item: &Item| item.position.container.is_bag();
         let Some(item) = item.filter(in_bag) else {
             return Ok(None);
         };
@@ -157,7 +154,7 @@ impl Store {
 }
 
 impl Store {
-    /// Identifies items that are stored as unidentified: those in the bag and its extra pocket of
+    /// Identifies items that are stored as unidentified: those in the bag and its extra pockets of
     /// character `owner`, or every one there is, also in mails. `make` tells what such an item
     /// starts with now; it stays unidentified where that is still the answer. All in one
     /// transaction; returns how many were identified.
@@ -170,15 +167,11 @@ impl Store {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let stored: Vec<(i64, u32)> = tx
-            .prepare(
+            .prepare(&format!(
                 "SELECT db_id,item_id FROM inventory_items JOIN item_traits ON instance=db_id
-                 WHERE unidentified<>0
-                   AND (?1 IS NULL OR character_id=?1 AND container IN (?2,?3))",
-            )?
-            .query_map(
-                params![owner, Container::Inventory as u32, Container::Pocket as u32],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?
+                     WHERE unidentified<>0 AND (?1 IS NULL OR character_id=?1 AND {IN_BAG})"
+            ))?
+            .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<Result<_>>()?;
         let mut identified = 0;
         for (id, item) in stored {
@@ -202,6 +195,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Container;
     use tera_protocol::packets::C_CREATE_USER;
 
     const SWORD: u32 = 10;
@@ -307,6 +301,14 @@ mod tests {
                 true,
             ),
             (
+                "UPDATE inventory_items SET container=101,slot=3 WHERE db_id=?1",
+                true,
+            ),
+            (
+                "UPDATE inventory_items SET container=108,slot=3 WHERE db_id=?1",
+                true,
+            ),
+            (
                 "UPDATE inventory_items SET container=100,slot=0 WHERE db_id=?1",
                 false,
             ),
@@ -339,6 +341,12 @@ mod tests {
             assert_eq!(db.take_back_draw(1, id).unwrap().is_some(), stays, "{sql}");
             db.grant_loot(1, 20, 1, 0).unwrap().unwrap();
         }
+        // It is taken back in an extra pocket as well.
+        draw(&mut db, true);
+        let moved = "UPDATE inventory_items SET container=107,slot=5 WHERE db_id=?1";
+        db.connection.execute(moved, [id]).unwrap();
+        assert!(db.take_back_draw(1, id).unwrap().is_some());
+        db.grant_loot(1, 20, 1, 0).unwrap().unwrap();
         // A choice of the player is no draw, and settles the one before it.
         draw(&mut db, true);
         draw(&mut db, false);

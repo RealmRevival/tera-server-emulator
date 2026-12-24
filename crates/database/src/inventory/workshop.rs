@@ -1,8 +1,45 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Character-local inventory services. A rejected operation rolls back its fee.
 use super::{Container, Item, Store, changes, expansion, state::plain};
-use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, params};
+use rusqlite::{Result, Transaction, TransactionBehavior, params};
 use std::collections::{BTreeMap, HashSet};
+
+/// What came of buying an extra pocket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PocketOutcome {
+    /// The slots of the new pocket.
+    Opened(u32),
+    /// There are no more to buy.
+    Limit,
+    CannotPay,
+}
+
+/// Gives `owner` the next extra pocket; `None` when it has them all.
+fn add_pocket(tx: &Transaction<'_>, owner: i32, earned: bool) -> Result<Option<Container>> {
+    let next: i32 = tx.query_row(
+        "SELECT COALESCE(MAX(pocket),0)+1 FROM bag_pockets WHERE owner=?1",
+        [owner],
+        |row| row.get(0),
+    )?;
+    let Some(pocket) = Container::bag(next) else {
+        return Ok(None);
+    };
+    tx.execute(
+        "INSERT INTO bag_pockets(owner,pocket,earned) VALUES (?1,?2,?3)",
+        params![owner, next, earned],
+    )?;
+    Ok(Some(pocket))
+}
+
+/// Opens the pocket that a character earns once. `false` when it has it already.
+pub(crate) fn earn_pocket(tx: &Transaction<'_>, owner: i32) -> Result<bool> {
+    let earned: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM bag_pockets WHERE owner=?1 AND earned)",
+        [owner],
+        |row| row.get(0),
+    )?;
+    Ok(!earned && add_pocket(tx, owner, true)?.is_some())
+}
 
 impl Store {
     fn paid_change(
@@ -33,10 +70,7 @@ impl Store {
         amount: u32,
         cost: i64,
     ) -> Result<bool> {
-        if item.position.container != Container::Inventory
-            || item.template == output
-            || !item.is_plain()
-        {
+        if !item.position.container.is_bag() || item.template == output || !item.is_plain() {
             return Ok(false);
         }
         self.paid_change(owner, cost, |tx| {
@@ -55,14 +89,20 @@ impl Store {
         })
     }
 
-    pub fn pocket_filter(&self, owner: i32) -> Result<Option<u32>> {
+    /// The extra pockets of a character: the number of each and its filter.
+    pub fn pockets(&self, owner: i32) -> Result<Vec<(i32, u32)>> {
         self.connection
-            .query_row(
-                "SELECT filter FROM inventory_pockets WHERE owner=?1",
-                [owner],
-                |row| row.get(0),
-            )
-            .optional()
+            .prepare_cached("SELECT pocket,filter FROM bag_pockets WHERE owner=?1 ORDER BY pocket")?
+            .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    }
+
+    pub(crate) fn has_pocket(&self, owner: i32, pocket: Container) -> Result<bool> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM bag_pockets WHERE owner=?1 AND pocket=?2)",
+            params![owner, pocket.bag_number()],
+            |row| row.get(0),
+        )
     }
 
     /// Calls an extra pocket of `owner` by `name`, for `cost`. `None` when there is no such pocket,
@@ -74,7 +114,11 @@ impl Store {
         name: &str,
         cost: i64,
     ) -> Result<Option<bool>> {
-        if pocket != 1 || self.pocket_filter(owner)?.is_none() {
+        let bag = Container::bag(pocket).filter(|bag| bag.is_pocket());
+        let Some(bag) = bag else {
+            return Ok(None);
+        };
+        if !self.has_pocket(owner, bag)? {
             return Ok(None);
         }
         let paid = self.paid_change(owner, cost, |tx| {
@@ -96,45 +140,72 @@ impl Store {
             .collect()
     }
 
-    pub fn unlock_pocket(&mut self, owner: i32, cost: i64) -> Result<bool> {
-        self.paid_change(owner, cost, |tx| {
-            Ok(tx.execute(
-                "INSERT OR IGNORE INTO inventory_pockets(owner) VALUES (?1)",
-                [owner],
-            )? == 1)
-        })
-    }
-
-    pub fn set_pocket_filter(&self, owner: i32, template: u32) -> Result<bool> {
-        Ok(self.connection.execute(
-            "UPDATE inventory_pockets SET filter=?2 WHERE owner=?1",
-            params![owner, template],
-        )? == 1)
-    }
-
-    pub fn collect_pocket(&mut self, owner: i32) -> Result<bool> {
-        self.paid_change(owner,0,|tx|{
-            let slots = |sql:&str| -> Result<Vec<u32>> {
-                tx.prepare(sql)?.query_map([owner],|row| row.get(0))?.collect()
-            };
-            let used=slots("SELECT slot FROM inventory_items WHERE character_id=?1 AND container=101")?;
-            let sources=slots("SELECT slot FROM inventory_items WHERE character_id=?1 AND container=0 AND item_id=
-                (SELECT filter FROM inventory_pockets WHERE owner=?1 AND filter>0) ORDER BY slot")?;
-            if sources.is_empty(){return Ok(false);}
-            let mut free=(0..expansion::slots(tx,owner,Container::Pocket)?).filter(|slot|!used.contains(slot));
-            for source in sources {
-                let Some(slot)=free.next() else {return Ok(false);};
-                if tx.execute("UPDATE inventory_items SET container=101,slot=?3 WHERE character_id=?1 AND container=0 AND slot=?2",params![owner,source,slot])?!=1 {return Ok(false);}
+    /// Opens one more extra pocket for any one of the `tickets`; `prices` says how many the first,
+    /// the second and so on cost. The earned one does not count.
+    pub fn buy_pocket(
+        &mut self,
+        owner: i32,
+        tickets: &[u32],
+        prices: &[u32],
+    ) -> Result<PocketOutcome> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let bought: usize = tx.query_row(
+            "SELECT COUNT(*) FROM bag_pockets WHERE owner=?1 AND NOT earned",
+            [owner],
+            |row| row.get(0),
+        )?;
+        let Some(&price) = prices.get(bought) else {
+            return Ok(PocketOutcome::Limit);
+        };
+        let mut paid = false;
+        for &ticket in tickets {
+            // A kind that does not reach is not touched.
+            if !paid && changes::copies(&tx, owner, ticket)? >= u64::from(price) {
+                paid = changes::remove_items(&tx, owner, ticket, price)?;
             }
-            Ok(true)
-        })
+        }
+        if !paid {
+            return Ok(PocketOutcome::CannotPay);
+        }
+        let Some(pocket) = add_pocket(&tx, owner, false)? else {
+            return Ok(PocketOutcome::Limit);
+        };
+        let slots = expansion::slots(&tx, owner, pocket)?;
+        tx.commit()?;
+        Ok(PocketOutcome::Opened(slots))
+    }
+
+    /// [`earn_pocket`] for a character that accomplished `achievement` before it opened one.
+    pub fn settle_pocket(&mut self, owner: i32, achievement: i32) -> Result<bool> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let accomplished: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM character_achievements
+                           WHERE character_id=?1 AND achievement_id=?2)",
+            params![owner, achievement],
+            |row| row.get(0),
+        )?;
+        let opened = accomplished && earn_pocket(&tx, owner)?;
+        tx.commit()?;
+        Ok(opened)
+    }
+
+    /// Says which items `pocket` asks for from now on. `false` when there is no such pocket.
+    pub fn set_pocket_filter(&self, owner: i32, pocket: i32, filter: u32) -> Result<bool> {
+        Ok(self.connection.execute(
+            "UPDATE bag_pockets SET filter=?3 WHERE owner=?1 AND pocket=?2",
+            params![owner, pocket, filter],
+        )? == 1)
     }
 
     pub fn set_binding(&mut self, owner: i32, item: &Item, bound: bool, cost: i64) -> Result<bool> {
         self.paid_change(owner,cost,|tx|Ok(tx.execute(
             "UPDATE inventory_items SET soulbound=?4 WHERE character_id=?1 AND db_id=?2 AND item_id=?3
-             AND amount=1 AND container=0 AND soulbound<>?4 AND slot=?5",
-            params![owner,item.db_id,item.template,bound,item.position.slot])?==1))
+             AND amount=1 AND container=?6 AND soulbound<>?4 AND slot=?5",
+            params![owner,item.db_id,item.template,bound,item.position.slot,item.position.container as u32])?==1))
     }
 
     /// Gets a character up with `hp` and `mp`, while what it wears loses `points`, for a `price`:
@@ -173,8 +244,8 @@ impl Store {
             return Ok(false);
         };
         self.paid_change(owner,cost,|tx|Ok(tx.execute("DELETE FROM equipment_wear WHERE instance=?2 AND wear=?3
-            AND EXISTS(SELECT 1 FROM inventory_items WHERE character_id=?1 AND db_id=?2 AND container=0 AND slot=?4 AND amount=1)",
-            params![owner,item.db_id,item.wear,item.position.slot])?==1))
+            AND EXISTS(SELECT 1 FROM inventory_items WHERE character_id=?1 AND db_id=?2 AND container=?5 AND slot=?4 AND amount=1)",
+            params![owner,item.db_id,item.wear,item.position.slot,item.position.container as u32])?==1))
     }
 
     /// Moves belts and brooches that were stored in each other's slot, worn or in a preset, to

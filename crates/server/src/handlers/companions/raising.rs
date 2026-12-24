@@ -189,10 +189,8 @@ pub(super) async fn add(
     let Some(listed) = items(visit, request.ContractId).cloned() else {
         return Ok(Vec::new());
     };
-    let container = match request.Pocket {
-        0 => Container::Inventory,
-        1 => Container::Pocket,
-        _ => return Ok(Vec::new()),
+    let Some(container) = Container::bag(request.Pocket) else {
+        return Ok(Vec::new());
     };
     let owner = visit.character().Id;
     let bag = with_database(db.clone(), move |store| {

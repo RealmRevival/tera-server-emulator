@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Turning items into the items they are made of, in one transaction.
-use super::{Container, changes, state::NO_CRYSTALS};
+use super::{IN_BAG, changes, state::NO_CRYSTALS};
 use crate::Store;
 use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 
@@ -42,34 +42,22 @@ impl Store {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         for input in inputs {
-            let held: Option<(u32, u32)> = tx
+            let held: Option<u32> = tx
                 .query_row(
                     // Crystals would be lost with the item.
                     &format!(
-                        "SELECT container,amount FROM inventory_items
+                        "SELECT amount FROM inventory_items
                          WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND enchant=?4
-                           AND container IN (0,101) AND {NO_CRYSTALS}"
+                           AND {IN_BAG} AND {NO_CRYSTALS}"
                     ),
                     params![owner, input.db_id, input.item, input.enchant],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    |row| row.get(0),
                 )
                 .optional()?;
-            let Some((container, held)) = held else {
+            let Some(held) = held else {
                 return Ok(DismantleOutcome::Changed);
             };
-            let container = if container == Container::Pocket as u32 {
-                Container::Pocket
-            } else {
-                Container::Inventory
-            };
-            if !changes::remove_from_container(
-                &tx,
-                owner,
-                container,
-                input.db_id,
-                held,
-                input.amount,
-            )? {
+            if !changes::remove_stack(&tx, owner, input.db_id, held, input.amount)? {
                 return Ok(DismantleOutcome::Changed);
             }
         }

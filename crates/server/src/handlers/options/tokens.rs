@@ -236,7 +236,7 @@ pub(super) async fn r#use(
         let item = store.item(owner, contract.item).map_err(io::Error::other)?;
         let item = item.filter(|item| {
             item.template == contract.template
-                && item.position.container == Container::Inventory
+                && item.position.container.is_bag()
                 && item.amount == 1
         });
         let (Some(item), Some(token)) = (item, rules.option_changes.token(contract.token)) else {

@@ -3,7 +3,7 @@
 //! at all.
 use super::{
     Container, Crystal, Item, SOCKETS,
-    changes::{add_item, free_slot, remove_stack},
+    changes::{add_item, free_place, remove_stack},
 };
 use crate::Store;
 use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
@@ -103,13 +103,13 @@ impl Store {
             params![gear, socket],
         )?;
         if bound {
-            let Some(place) = free_slot(&tx, owner)? else {
+            let Some(place) = free_place(&tx, owner, crystal)? else {
                 return Ok(Detached::BagFull);
             };
             tx.execute(
                 "INSERT INTO inventory_items(character_id,item_id,container,slot,amount,soulbound)
-                 VALUES (?1,?2,0,?3,1,1)",
-                params![owner, crystal, place],
+                 VALUES (?1,?2,?4,?3,1,1)",
+                params![owner, crystal, place.slot, place.container as u32],
             )?;
             if binds {
                 tx.execute(

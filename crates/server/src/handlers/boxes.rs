@@ -11,7 +11,7 @@ use std::{
     },
 };
 
-use tera_database::{Container, NewParcel, OpenedBox};
+use tera_database::{NewParcel, OpenedBox};
 use tera_datacenter::{BoxContents, BoxDraw, BoxKind, GoodRange, Opener, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, sysmsg, wire::Packet};
 
@@ -199,7 +199,7 @@ pub(super) async fn holds(
     instance: Option<i64>,
 ) -> io::Result<bool> {
     with_database(db, move |store| {
-        let bag = store.items(owner, Container::Inventory);
+        let bag = store.bag_items(owner);
         let bag = bag.map_err(io::Error::other)?;
         Ok(bag.iter().any(|held| {
             held.template == item && instance.is_none_or(|instance| instance == held.db_id)

@@ -215,10 +215,10 @@ impl Store {
         let worn = worn.into_iter().filter(|&(_, item)| !wears(item as u32));
         let worn: Vec<i64> = worn.map(|(instance, _)| instance).collect();
         let free = free_slots(&tx, owner, worn.len())?;
-        for (instance, slot) in worn.iter().zip(&free) {
+        for (instance, place) in worn.iter().zip(&free) {
             tx.execute(
-                "UPDATE inventory_items SET container=0,slot=?2 WHERE db_id=?1",
-                params![instance, slot],
+                "UPDATE inventory_items SET container=?2,slot=?3 WHERE db_id=?1",
+                params![instance, place.container as u32, place.slot],
             )?;
         }
         for instance in &worn {

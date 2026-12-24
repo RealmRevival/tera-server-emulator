@@ -633,7 +633,7 @@ async fn take(
     let mut frames = Vec::new();
     if !taken.is_empty() {
         frames.extend(inventory::initial(db.clone(), catalog, visit).await?);
-        frames.extend(inventory::changed_slot_frame(slots)?);
+        frames.extend(inventory::changed_slot_frames(slots)?);
     }
     for parcel in &taken {
         for item in &parcel.items {

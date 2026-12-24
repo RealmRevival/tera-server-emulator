@@ -15,10 +15,13 @@ const RELIC: u32 = 20003;
 const RUNE: u32 = 20004;
 /// Binds to whoever picks it up.
 const CHARM: u32 = 20005;
+/// A Name Change Voucher.
+pub(super) const VOUCHER: u32 = 20006;
 pub(super) const PURSE: i64 = 1_000_000;
 
 const ITEMS: &str = r#"{"equipment":{"10001":65},"cooldowns":{},
     "categories":{"10001":"dual","20001":"metal","20003":"etc"},
+    "looks":{"vouchers":{"20006":"Name"}},
     "rare_grades":{"10001":3,"20001":1},
     "max_stacks":{"20001":100},"option_pools":{"10001":[1]},"stack_limits":{"20003":1},
     "bind_on_pickup":[20005]}"#;

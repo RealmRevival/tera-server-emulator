@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use super::*;
+use crate::Container;
 use std::path::Path;
 use tera_protocol::packets::C_CREATE_USER;
 

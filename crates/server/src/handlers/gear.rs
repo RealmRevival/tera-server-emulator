@@ -246,7 +246,7 @@ async fn find(db: Database, visit: &Visit, id: i64) -> io::Result<Result<Item, &
 }
 
 fn in_bag(item: &Item) -> bool {
-    item.position.container == Container::Inventory && item.amount == 1
+    item.position.container.is_bag() && item.amount == 1
 }
 
 /// What the store is asked for, in a form that can go to it.
@@ -313,7 +313,7 @@ async fn convert(
     let mut found = Vec::new();
     for id in pieces {
         match find(db.clone(), visit, id as i64).await? {
-            Ok(item) if item.position.container == Container::Inventory => found.push(item),
+            Ok(item) if item.position.container.is_bag() => found.push(item),
             Ok(_) => return system_message(WRONG_ITEM, &[]),
             Err(refusal) => return system_message(refusal, &[]),
         }

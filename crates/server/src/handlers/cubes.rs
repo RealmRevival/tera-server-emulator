@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use tera_database::{Combined, Container, Fusing, Item};
+use tera_database::{Combined, Fusing, Item};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 use tokio::time::Instant;
@@ -276,7 +276,7 @@ async fn add(
 
 /// Why `copies` of a stack cannot go into a cube. Nobody loses crystals or levels by a slip.
 fn unfit(item: &Item, copies: u32) -> Option<&'static str> {
-    if item.position.container != Container::Inventory || item.amount < copies {
+    if !item.position.container.is_bag() || item.amount < copies {
         Some(NO_MATERIAL)
     } else if !item.state.crystals.is_empty() {
         Some("SMT_YOU_MUST_DETACH_CRYSTAL")
@@ -388,7 +388,7 @@ fn of_kind(
     owner: i32,
     (item, instance): (u32, i64),
 ) -> io::Result<(u32, i64)> {
-    let bag = store.items(owner, Container::Inventory);
+    let bag = store.bag_items(owner);
     let bag = bag.map_err(io::Error::other)?;
     let mut held = bag.iter().filter(|held| held.template == item);
     let first = held.clone().next().map(|held| held.db_id);

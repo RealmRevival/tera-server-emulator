@@ -93,7 +93,7 @@ async fn holds(db: Database, visit: &Visit, offer: Offer) -> io::Result<bool> {
         return Ok(false);
     }
     crate::persistence::with_database(db, move |store| {
-        let bag = store.items(owner, tera_database::Container::Inventory);
+        let bag = store.bag_items(owner);
         let bag = bag.map_err(io::Error::other)?;
         let fits = |id: i64| offer.instance.is_none_or(|wanted| wanted == id);
         Ok(bag

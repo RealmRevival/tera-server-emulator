@@ -6,8 +6,8 @@
 use crate::{
     Store,
     inventory::{
-        Container,
-        changes::{Arrival, change_balance, put_in_bag, remove_from_container, take_out},
+        Container, IN_BAG,
+        changes::{Arrival, change_balance, put_in_bag, remove_stack, take_out},
         lifetimes::ENDS_AT,
     },
     parcels::{NewParcel, mail_items},
@@ -237,23 +237,17 @@ impl Store {
         if unsettled >= limits.unsettled {
             return Ok(OfferOutcome::TooManyUnsettled);
         }
-        let found: Option<(Container, u32, bool, bool)> = tx
+        let found: Option<(u32, bool, bool)> = tx
             .query_row(
                 &format!(
-                    "SELECT container,amount,soulbound,{ENDS_AT} IS NOT NULL FROM inventory_items
-                     WHERE db_id=?1 AND character_id=?2 AND item_id=?3 AND container IN (0,101)"
+                    "SELECT amount,soulbound,{ENDS_AT} IS NOT NULL FROM inventory_items
+                     WHERE db_id=?1 AND character_id=?2 AND item_id=?3 AND {IN_BAG}"
                 ),
                 params![offer.instance, seller, offer.item],
-                |row| {
-                    let bag = match row.get(0)? {
-                        0_u32 => Container::Inventory,
-                        _ => Container::Pocket,
-                    };
-                    Ok((bag, row.get(1)?, row.get(2)?, row.get(3)?))
-                },
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let Some((bag, held, bound, timed)) = found else {
+        let Some((held, bound, timed)) = found else {
             return Ok(OfferOutcome::Missing);
         };
         if bound {
@@ -273,7 +267,7 @@ impl Store {
             offer.instance
         } else {
             // Only copies without a state of their own share a row.
-            if !remove_from_container(&tx, seller, bag, offer.instance, held, offer.amount)? {
+            if !remove_stack(&tx, seller, offer.instance, held, offer.amount)? {
                 return Ok(OfferOutcome::Missing);
             }
             tx.execute(

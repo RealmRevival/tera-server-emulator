@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! How many slots a character's bag and extra pocket have, and buying more of them.
+//! How many slots a character's bag and extra pockets have, and buying more of them.
 
-use super::{Container, Store, changes};
+use super::{Container, IN_BAG, Store, changes};
 use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
 
 /// Slots each expansion adds.
@@ -36,7 +36,7 @@ fn starting_slots(container: Container, class: Option<i32>) -> u32 {
     match container {
         Container::Inventory if class == Some(REAPER) => 48,
         Container::Inventory => 40,
-        Container::Pocket => 16,
+        _ if container.is_pocket() => 16,
         _ => container.capacity(),
     }
 }
@@ -102,7 +102,7 @@ impl Store {
         gold_expansions(&self.connection, owner, Container::Inventory)
     }
 
-    /// Adds slots to the bag or the extra pocket and takes the payment, both or neither.
+    /// Adds slots to the bag or an extra pocket and takes the payment, both or neither.
     pub fn expand_container(
         &mut self,
         owner: i32,
@@ -137,8 +137,10 @@ impl Store {
                 let mut paid = false;
                 for &item in items {
                     let owned: i64 = tx.query_row(
-                        "SELECT COALESCE(SUM(amount),0) FROM inventory_items
-                         WHERE character_id=?1 AND container=0 AND item_id=?2",
+                        &format!(
+                            "SELECT COALESCE(SUM(amount),0) FROM inventory_items
+                             WHERE character_id=?1 AND {IN_BAG} AND item_id=?2"
+                        ),
                         params![owner, item],
                         |row| row.get(0),
                     )?;

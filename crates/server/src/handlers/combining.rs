@@ -5,7 +5,7 @@
 
 use std::{io, sync::Arc};
 
-use tera_database::{Combined, Container, Item, Yield};
+use tera_database::{Combined, Item, Yield};
 use tera_datacenter::{ItemMix, RuntimeCatalog};
 
 use super::{
@@ -65,9 +65,7 @@ pub(crate) async fn begin(
     }
     let owner = visit.character().Id;
     let bag = with_database(db, move |store| {
-        store
-            .items(owner, Container::Inventory)
-            .map_err(io::Error::other)
+        store.bag_items(owner).map_err(io::Error::other)
     })
     .await?;
     let start = bag.iter().find(|held| {

@@ -7,8 +7,11 @@ use rusqlite::{OptionalExtension, Result, Transaction, TransactionBehavior, para
 
 use super::{COLUMNS, Companion, read};
 use crate::{
-    Container, Store,
-    inventory::changes::{add_item, change_balance, consume_inventory_item, remove_from_container},
+    Store,
+    inventory::{
+        IN_BAG,
+        changes::{add_item, change_balance, consume_inventory_item, remove_stack},
+    },
 };
 
 /// What becomes of the companions that a change is about.
@@ -17,7 +20,7 @@ pub struct Change {
     pub price: i64,
     /// Kinds of items that are used up, one of each.
     pub materials: Vec<u32>,
-    /// Items of the bag or its extra pocket that are used up.
+    /// Items of the bag or an extra pocket that are used up.
     pub spent: Vec<Spent>,
     /// Companions that are gone after it.
     pub gone: Vec<i64>,
@@ -103,27 +106,24 @@ fn keep(tx: &Transaction<'_>, one: &Companion) -> Result<()> {
     Ok(())
 }
 
-/// Takes copies of an instance that lies in the bag or in its extra pocket. Gear with crystals
+/// Takes copies of an instance that lies in the bag or in an extra pocket. Gear with crystals
 /// stays.
 fn spend(tx: &Transaction<'_>, owner: i32, spent: Spent) -> Result<bool> {
-    let held: Option<(u32, u32)> = tx
+    let held: Option<u32> = tx
         .query_row(
-            "SELECT container,amount FROM inventory_items
-             WHERE db_id=?1 AND character_id=?2 AND item_id=?3 AND container IN (0,101)
-               AND NOT EXISTS (SELECT 1 FROM item_crystals WHERE instance=db_id)",
+            &format!(
+                "SELECT amount FROM inventory_items
+                 WHERE db_id=?1 AND character_id=?2 AND item_id=?3 AND {IN_BAG}
+                   AND NOT EXISTS (SELECT 1 FROM item_crystals WHERE instance=db_id)"
+            ),
             params![spent.db_id, owner, spent.item],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.get(0),
         )
         .optional()?;
-    let Some((container, held)) = held else {
+    let Some(held) = held else {
         return Ok(false);
     };
-    let container = if container == 0 {
-        Container::Inventory
-    } else {
-        Container::Pocket
-    };
-    remove_from_container(tx, owner, container, spent.db_id, held, spent.amount)
+    remove_stack(tx, owner, spent.db_id, held, spent.amount)
 }
 
 impl Store {

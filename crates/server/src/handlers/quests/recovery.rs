@@ -74,7 +74,7 @@ pub(crate) async fn restore(
     let mut frames = Vec::new();
     if outcome == QuestRestore::Restored {
         frames.extend(inventory::initial(db, catalog, visit).await?);
-        frames.extend(inventory::changed_slot_frame(slots)?);
+        frames.extend(inventory::changed_slot_frames(slots)?);
     }
     Ok((outcome, frames))
 }

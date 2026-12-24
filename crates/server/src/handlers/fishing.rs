@@ -13,7 +13,7 @@ use tera_assets::{
     FishingCatch, FishingRod, constant, effects::PassivityEffectType, fishing_area, fishing_draws,
     fishing_least_games, fishing_rod,
 };
-use tera_database::{Container, Landed, NewParcel};
+use tera_database::{Landed, NewParcel};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, sysmsg, wire::Packet};
 use tokio::time::Instant;
@@ -256,7 +256,7 @@ pub(crate) async fn use_bait(
     }
     let owner = visit.character().Id;
     let held = with_database(db.clone(), move |store| {
-        let bag = store.items(owner, Container::Inventory);
+        let bag = store.bag_items(owner);
         let bag = bag.map_err(io::Error::other)?;
         Ok(bag.iter().any(|held| held.template == item))
     });
@@ -305,9 +305,7 @@ pub(crate) async fn use_rod(
     }
     let owner = visit.character().Id;
     let bag = with_database(db.clone(), move |store| {
-        store
-            .items(owner, Container::Inventory)
-            .map_err(io::Error::other)
+        store.bag_items(owner).map_err(io::Error::other)
     });
     let mut bag = bag.await?.into_iter().filter(|held| held.template == item);
     let held = bag.find(|held| instance.is_none_or(|id| id == held.db_id));
@@ -677,7 +675,7 @@ async fn land(
         frames.extend(news);
     }
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
-    frames.extend(inventory::changed_slot_frame(slots)?);
+    frames.extend(inventory::changed_slot_frames(slots)?);
     if by_mail.contains(&true) {
         frames.push(super::mail::counters(db.clone(), owner).await?);
     }

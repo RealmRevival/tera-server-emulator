@@ -908,7 +908,7 @@ pub async fn tick(
                     amount as i32,
                 )?);
                 frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
-                frames.extend(inventory::changed_slot_frame(slots)?);
+                frames.extend(inventory::changed_slot_frames(slots)?);
                 frames.extend(
                     crate::achievements::record(
                         db,

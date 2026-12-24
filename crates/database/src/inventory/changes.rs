@@ -3,7 +3,7 @@
 //! A rejected batch must roll back its scope, including any earlier stack changes.
 
 use super::{
-    Container,
+    Container, IN_BAG, ItemSlot,
     expansion::slots,
     lifetimes::{ENDS_AT, end_of, new_end, set_end},
     state::{NO_CRYSTALS, STATEFUL, UNTOUCHED, plain, roll},
@@ -33,8 +33,9 @@ pub(crate) fn change_balance(tx: &impl WriteScope, owner: i32, delta: i64) -> Re
 }
 
 /// Adds `amount` of `item` to the bag: first to its plain stacks, up to what a stack may hold
-/// ([`crate::Store::limit_stacks`]), then as new stacks in free slots. `false`, with nothing
-/// written, when the bag has too few free slots.
+/// ([`crate::Store::limit_stacks`]), then as new stacks in free slots. The extra pockets belong to
+/// the bag, and [`filling_order`] says which comes first. `false`, with nothing written, when
+/// there are too few free slots.
 pub(crate) fn add_item(tx: &impl WriteScope, owner: i32, item: u32, amount: u32) -> Result<bool> {
     add_copies(tx, owner, item, amount, false)
 }
@@ -96,24 +97,55 @@ pub(crate) fn move_copies(
     place_copies(tx, owner, (item, amount), bound, None, Arrival::Passed)
 }
 
-/// The stacks in the bag that new copies of `item` may join, as instance, amount and end. Single
-/// items never share a stack, nor an end.
+/// The bag and the extra pockets of `owner` in the order in which `item` fills them: first the
+/// pockets whose filter wants it, stacks before free slots, then the others in the same way.
+fn filling_order(connection: &Connection, owner: i32, item: u32) -> Result<[Vec<Container>; 2]> {
+    let pockets: Vec<(i32, bool)> = connection
+        .prepare_cached(
+            "SELECT pocket, filter<>0 AND filter=pocket_filter(?2) FROM bag_pockets
+             WHERE owner=?1 ORDER BY pocket",
+        )?
+        .query_map(params![owner, item], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_>>()?;
+    let of = |wanted: bool| {
+        let pockets = pockets.iter().filter(move |pocket| pocket.1 == wanted);
+        pockets.filter_map(|pocket| Container::bag(pocket.0))
+    };
+    let others = std::iter::once(Container::Inventory).chain(of(false));
+    Ok([of(true).collect(), others.collect()])
+}
+
+struct OpenStack {
+    instance: i64,
+    held: u32,
+    ends_at: Option<i64>,
+    /// [`Container`] as a number.
+    container: u32,
+}
+
+/// The stacks in the bag that new copies of `item` may join. Single items never share a stack,
+/// nor an end.
 fn open_stacks(
     tx: &impl WriteScope,
     owner: i32,
     item: u32,
     bound: bool,
     lasting: bool,
-) -> Result<Vec<(i64, u32, Option<i64>)>> {
+) -> Result<Vec<OpenStack>> {
     tx.prepare_cached(&format!(
-        "SELECT db_id,amount,{ENDS_AT} FROM inventory_items
-         WHERE character_id=?1 AND container=0 AND item_id=?2 AND max_stack(?2)>1
+        "SELECT db_id,amount,{ENDS_AT},container FROM inventory_items
+         WHERE character_id=?1 AND {IN_BAG} AND item_id=?2 AND max_stack(?2)>1
            AND enchant=0 AND soulbound=?3 AND NOT {STATEFUL}
            AND ({ENDS_AT} IS NULL)=?4 AND COALESCE({ENDS_AT}>server_time(),1)
-         ORDER BY slot, db_id"
+         ORDER BY container, slot, db_id"
     ))?
     .query_map(params![owner, item, bound, lasting], |row| {
-        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        Ok(OpenStack {
+            instance: row.get(0)?,
+            held: row.get(1)?,
+            ends_at: row.get(2)?,
+            container: row.get(3)?,
+        })
     })?
     .collect()
 }
@@ -124,12 +156,19 @@ fn binds_on_pickup(connection: &Connection, item: u32) -> Result<bool> {
         .query_row([item], |row| row.get(0))
 }
 
-/// How many new copies of `item` the stacks in the bag still take, and how many a stack holds.
+/// How many new copies of `item` the stacks in the bag still take before it needs a free slot, and
+/// how many a stack holds.
 pub(super) fn room_in_stacks(tx: &impl WriteScope, owner: i32, item: u32) -> Result<(u64, u32)> {
     let most = max_stack(tx, item)?.max(1);
     let lasting = new_end(tx, item)?.is_none();
     let stacks = open_stacks(tx, owner, item, binds_on_pickup(tx, item)?, lasting)?;
-    let room = stacks.iter().map(|stack| most.saturating_sub(stack.1));
+    // A pocket that wants the item takes new stacks of it before others are full.
+    let [wanting, _] = filling_order(tx, owner, item)?;
+    let counts = |stack: &&OpenStack| {
+        wanting.is_empty() || wanting.iter().any(|bag| *bag as u32 == stack.container)
+    };
+    let room = stacks.iter().filter(counts);
+    let room = room.map(|stack| most.saturating_sub(stack.held));
     Ok((room.map(u64::from).sum(), most))
 }
 
@@ -149,21 +188,30 @@ fn place_copies(
     let stacks = open_stacks(tx, owner, item, bound, ends_at.is_none())?;
     let ends_at = stacks
         .iter()
-        .filter_map(|stack| stack.2)
+        .filter_map(|stack| stack.ends_at)
         .chain(ends_at)
         .max();
     let mut left = amount;
     let mut filled = Vec::new();
-    for &(id, held, _) in stacks.iter().filter(|stack| stack.1 < max_stack) {
-        let added = left.min(max_stack - held);
-        if added > 0 {
-            filled.push((id, added));
+    let mut opened = Vec::new();
+    for bags in filling_order(tx, owner, item)? {
+        let here = |stack: &&OpenStack| {
+            stack.held < max_stack && bags.iter().any(|bag| *bag as u32 == stack.container)
+        };
+        for stack in stacks.iter().filter(here) {
+            let added = left.min(max_stack - stack.held);
+            if added > 0 {
+                filled.push((stack.instance, added));
+                left -= added;
+            }
+        }
+        for place in free_in(tx, owner, &bags, left.div_ceil(max_stack) as usize)? {
+            let added = left.min(max_stack);
+            opened.push((place, added));
             left -= added;
         }
     }
-    let needed = left.div_ceil(max_stack) as usize;
-    let free = free_slots(tx, owner, needed)?;
-    if free.len() < needed {
+    if left > 0 {
         return Ok(false);
     }
     for (id, added) in filled {
@@ -172,24 +220,29 @@ fn place_copies(
             params![id, added],
         )?;
     }
-    for (id, _, end) in stacks {
-        if end != ends_at {
-            set_end(tx, id, ends_at)?;
+    for stack in stacks {
+        if stack.ends_at != ends_at {
+            set_end(tx, stack.instance, ends_at)?;
         }
     }
-    for slot in free {
-        let added = left.min(max_stack);
+    for (place, added) in opened {
         tx.execute(
             "INSERT INTO inventory_items (character_id,item_id,container,slot,amount,soulbound)
-             VALUES (?1,?2,0,?3,?4,?5)",
-            params![owner, item, slot, added, bound],
+             VALUES (?1,?2,?6,?3,?4,?5)",
+            params![
+                owner,
+                item,
+                place.slot,
+                added,
+                bound,
+                place.container as u32
+            ],
         )?;
         let instance = tx.last_insert_rowid();
         set_end(tx, instance, ends_at)?;
         if added == 1 {
             roll(tx, instance, item, arrival == Arrival::Drop)?;
         }
-        left -= added;
     }
     Ok(true)
 }
@@ -245,13 +298,19 @@ pub(crate) fn put_in_bag(
         let ends_at = if fresh { new_end(tx, item)? } else { None };
         return place_copies(tx, owner, (item, amount), bound, ends_at, arrival).map(Some);
     }
-    let Some(slot) = free_slot(tx, owner)? else {
+    let Some(place) = free_place(tx, owner, item)? else {
         return Ok(Some(false));
     };
     tx.execute(
-        "UPDATE inventory_items SET character_id=?3,container=0,slot=?2,
+        "UPDATE inventory_items SET character_id=?3,container=?5,slot=?2,
                 soulbound=soulbound OR (?4 AND binds_on_pickup(item_id)) WHERE db_id=?1",
-        params![instance, slot, owner, arrival != Arrival::Back],
+        params![
+            instance,
+            place.slot,
+            owner,
+            arrival != Arrival::Back,
+            place.container as u32
+        ],
     )?;
     if fresh && ends_at.is_none() {
         set_end(tx, instance, new_end(tx, item)?)?;
@@ -259,36 +318,57 @@ pub(crate) fn put_in_bag(
     Ok(Some(true))
 }
 
-/// The first empty slot of the bag.
-pub(super) fn free_slot(tx: &impl WriteScope, owner: i32) -> Result<Option<u32>> {
-    Ok(free_slots(tx, owner, 1)?.first().copied())
+/// The empty slot of the bag or a pocket that a new `item` gets.
+pub(crate) fn free_place(
+    connection: &Connection,
+    owner: i32,
+    item: u32,
+) -> Result<Option<ItemSlot>> {
+    let bags = filling_order(connection, owner, item)?.concat();
+    Ok(free_in(connection, owner, &bags, 1)?.pop())
 }
 
-/// The first empty slots of the bag, at most `count`.
-pub(crate) fn free_slots(tx: &impl WriteScope, owner: i32, count: usize) -> Result<Vec<u32>> {
-    if count == 0 {
-        return Ok(Vec::new());
+/// The first empty slots of the bag and its pockets, at most `count`.
+pub(crate) fn free_slots(tx: &impl WriteScope, owner: i32, count: usize) -> Result<Vec<ItemSlot>> {
+    let bags = filling_order(tx, owner, 0)?.concat();
+    free_in(tx, owner, &bags, count)
+}
+
+fn free_in(
+    connection: &Connection,
+    owner: i32,
+    bags: &[Container],
+    count: usize,
+) -> Result<Vec<ItemSlot>> {
+    let mut free = Vec::new();
+    for &container in bags {
+        if free.len() == count {
+            break;
+        }
+        let occupied = connection
+            .prepare_cached(
+                "SELECT slot FROM inventory_items WHERE character_id=?1 AND container=?2",
+            )?
+            .query_map([owner, container as i32], |row| row.get(0))?
+            .collect::<Result<HashSet<u32>>>()?;
+        let slots = 0..slots(connection, owner, container)?;
+        let empty = slots.filter(|slot| !occupied.contains(slot));
+        let empty = empty.map(|slot| ItemSlot { container, slot });
+        free.extend(empty.take(count - free.len()));
     }
-    let occupied = tx
-        .prepare_cached("SELECT slot FROM inventory_items WHERE character_id=?1 AND container=0")?
-        .query_map([owner], |row| row.get(0))?
-        .collect::<Result<HashSet<u32>>>()?;
-    let capacity = slots(tx, owner, Container::Inventory)?;
-    Ok((0..capacity)
-        .filter(|slot| !occupied.contains(slot))
-        .take(count)
-        .collect())
+    Ok(free)
 }
 
-/// The stack must still belong to this character and have the observed quantity.
-pub(super) fn remove_stack(
+/// Takes copies of a stack in the bag or an extra pocket. The stack must still belong to this
+/// character and have the observed quantity.
+pub(crate) fn remove_stack(
     tx: &impl WriteScope,
     owner: i32,
     id: i64,
     current: u32,
     amount: u32,
 ) -> Result<bool> {
-    remove_from_container(tx, owner, Container::Inventory, id, current, amount)
+    remove_where(tx, owner, IN_BAG, id, current, amount)
 }
 
 pub(crate) fn remove_from_container(
@@ -299,47 +379,66 @@ pub(crate) fn remove_from_container(
     current: u32,
     amount: u32,
 ) -> Result<bool> {
+    let place = format!("container={}", container as u32);
+    remove_where(tx, owner, &place, id, current, amount)
+}
+
+fn remove_where(
+    tx: &impl WriteScope,
+    owner: i32,
+    place: &str,
+    id: i64,
+    current: u32,
+    amount: u32,
+) -> Result<bool> {
     if amount == 0 || amount > current {
         return Ok(false);
     }
     let affected = if amount == current {
-        let gone = tx.execute("DELETE FROM inventory_items WHERE character_id=?1 AND container=?4 AND db_id=?2 AND amount=?3",
-            params![owner, id, current, container as u32])?;
+        let gone = tx.execute(
+            &format!(
+                "DELETE FROM inventory_items
+                 WHERE character_id=?1 AND {place} AND db_id=?2 AND amount=?3"
+            ),
+            params![owner, id, current],
+        )?;
         if gone == 1 {
             forget_in_gear_sets(tx, id)?;
         }
         gone
     } else {
         tx.execute(
-            "UPDATE inventory_items SET amount=amount-?4
-                    WHERE character_id=?1 AND container=?5 AND db_id=?2 AND amount=?3",
-            params![owner, id, current, amount, container as u32],
+            &format!(
+                "UPDATE inventory_items SET amount=amount-?4
+                 WHERE character_id=?1 AND {place} AND db_id=?2 AND amount=?3"
+            ),
+            params![owner, id, current, amount],
         )?
     };
     Ok(affected == 1)
 }
 
 impl Store {
-    /// Takes one of the stack `id` of `item` out of the bag or the pocket of `owner`; `false`
+    /// Takes one of the stack `id` of `item` out of the bag or a pocket of `owner`; `false`
     /// when it is not there.
     pub fn use_up_item(&mut self, owner: i32, id: i64, item: u32) -> Result<bool> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut used = false;
-        for bag in [Container::Inventory, Container::Pocket] {
-            let held: Option<u32> = tx
-                .query_row(
+        let held: Option<u32> = tx
+            .query_row(
+                &format!(
                     "SELECT amount FROM inventory_items
-                     WHERE db_id=?1 AND character_id=?2 AND item_id=?3 AND container=?4",
-                    params![id, owner, item, bag as u32],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if let Some(held) = held {
-                used = remove_from_container(&tx, owner, bag, id, held, 1)?;
-            }
-        }
+                     WHERE db_id=?1 AND character_id=?2 AND item_id=?3 AND {IN_BAG}"
+                ),
+                params![id, owner, item],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let used = match held {
+            Some(held) => remove_stack(&tx, owner, id, held, 1)?,
+            None => false,
+        };
         tx.commit()?;
         Ok(used)
     }
@@ -380,9 +479,9 @@ pub(crate) fn consume_inventory_item(
         .query_row(
             &format!(
                 "SELECT db_id,amount FROM inventory_items
-                 WHERE character_id=?1 AND item_id=?2 AND container=0 AND amount>0
+                 WHERE character_id=?1 AND item_id=?2 AND {IN_BAG} AND amount>0
                  AND (?3 IS NULL OR db_id=?3)
-                 ORDER BY {ENDS_AT} IS NULL,{ENDS_AT},slot,db_id LIMIT 1"
+                 ORDER BY {ENDS_AT} IS NULL,{ENDS_AT},container,slot,db_id LIMIT 1"
             ),
             params![owner, item, db_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
@@ -394,33 +493,47 @@ pub(crate) fn consume_inventory_item(
     remove_stack(tx, owner, id, amount, 1)
 }
 
+/// The copies of `item` that [`remove_items`] could take.
+pub(crate) fn copies(connection: &Connection, owner: i32, item: u32) -> Result<u64> {
+    let held: i64 = connection.query_row(
+        &format!(
+            "SELECT COALESCE(SUM(amount),0) FROM inventory_items
+             WHERE character_id=?1 AND {IN_BAG} AND item_id=?2 AND {NO_CRYSTALS}"
+        ),
+        params![owner, item],
+        |row| row.get(0),
+    )?;
+    Ok(held.max(0) as u64)
+}
+
 /// Takes `amount` copies from the bag: enchanted ones last, before them those with an etching or
-/// options, then any others with a state of their own. Of the rest those that end first go first. Items that hold crystals are never taken.
+/// options, then any others with a state of their own. Of the rest those that end first go first,
+/// and the bag before its pockets. Items that hold crystals are never taken.
 pub(crate) fn remove_items(
     tx: &impl WriteScope,
     owner: i32,
     item: u32,
     amount: u32,
 ) -> Result<bool> {
-    remove_from(tx, owner, Container::Inventory, item, amount).map(|left| left == 0)
+    remove_up_to(tx, owner, item, amount).map(|left| left == 0)
 }
 
-/// Removes up to `amount` copies from one container and returns how many are still to remove.
-pub(crate) fn remove_from(
+/// [`remove_items`] as far as the copies reach; returns how many are still to remove.
+pub(crate) fn remove_up_to(
     tx: &impl WriteScope,
     owner: i32,
-    container: Container,
     item: u32,
     mut amount: u32,
 ) -> Result<u32> {
     let stacks = {
         let mut query = tx.prepare_cached(&format!(
             "SELECT db_id,amount FROM inventory_items
-             WHERE character_id=?1 AND container=?3 AND item_id=?2 AND {NO_CRYSTALS}
-             ORDER BY enchant>0,NOT {UNTOUCHED},{STATEFUL},{ENDS_AT} IS NULL,{ENDS_AT},slot,db_id"
+             WHERE character_id=?1 AND {IN_BAG} AND item_id=?2 AND {NO_CRYSTALS}
+             ORDER BY enchant>0,NOT {UNTOUCHED},{STATEFUL},{ENDS_AT} IS NULL,{ENDS_AT},
+                      container,slot,db_id"
         ))?;
         query
-            .query_map(params![owner, item, container as u32], |row| {
+            .query_map(params![owner, item], |row| {
                 Ok((row.get::<_, i64>(0)?, row.get::<_, u32>(1)?))
             })?
             .collect::<Result<Vec<_>>>()?
@@ -430,7 +543,7 @@ pub(crate) fn remove_from(
         if taken == 0 {
             break;
         }
-        if remove_from_container(tx, owner, container, id, current, taken)? {
+        if remove_stack(tx, owner, id, current, taken)? {
             amount -= taken;
         }
     }
@@ -442,7 +555,7 @@ pub(crate) fn plain_copies(connection: &Connection, owner: i32, item: u32) -> Re
     let held: i64 = connection.query_row(
         &format!(
             "SELECT COALESCE(SUM(amount),0) FROM inventory_items
-             WHERE character_id=?1 AND container=0 AND item_id=?2 AND {}",
+             WHERE character_id=?1 AND {IN_BAG} AND item_id=?2 AND {}",
             plain()
         ),
         params![owner, item],
@@ -457,8 +570,8 @@ pub(crate) fn take_plain(tx: &impl WriteScope, owner: i32, item: u32, amount: u3
     let stacks: Vec<(i64, u32)> = tx
         .prepare_cached(&format!(
             "SELECT db_id,amount FROM inventory_items
-             WHERE character_id=?1 AND container=0 AND item_id=?2 AND {}
-             ORDER BY slot, db_id",
+             WHERE character_id=?1 AND {IN_BAG} AND item_id=?2 AND {}
+             ORDER BY container, slot, db_id",
             plain()
         ))?
         .query_map(params![owner, item], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -495,16 +608,8 @@ pub(crate) fn discard_owned(
     item: u32,
     amount: u32,
 ) -> Result<bool> {
-    let held: i64 = tx.query_row(
-        &format!(
-            "SELECT COALESCE(SUM(amount),0) FROM inventory_items
-             WHERE character_id=?1 AND container=0 AND item_id=?2 AND {NO_CRYSTALS}"
-        ),
-        params![owner, item],
-        |row| row.get(0),
-    )?;
-    let taken = u32::try_from(held.clamp(0, i64::from(amount))).unwrap_or(0);
-    remove_items(tx, owner, item, taken)
+    remove_up_to(tx, owner, item, amount)?;
+    Ok(true)
 }
 
 /// Ownership includes storage and equipment. Recovery can fill a deficit but

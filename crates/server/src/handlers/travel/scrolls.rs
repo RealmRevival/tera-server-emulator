@@ -6,7 +6,7 @@
 
 use std::{io, sync::Arc, time::Duration};
 
-use tera_database::{Container, Fare};
+use tera_database::Fare;
 use tera_datacenter::{RecallTarget, RuntimeCatalog};
 use tera_protocol::{packets::*, wire::Packet};
 
@@ -80,7 +80,7 @@ pub(crate) async fn holds(
     let owner = visit.character().Id;
     with_database(db, move |store| {
         Ok(store
-            .items(owner, Container::Inventory)
+            .bag_items(owner)
             .map_err(io::Error::other)?
             .iter()
             .any(|held| held.template == item && db_id.is_none_or(|id| id == held.db_id)))

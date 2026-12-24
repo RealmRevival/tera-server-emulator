@@ -240,7 +240,7 @@ pub(crate) async fn take_drop(
         }
     }
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
-    frames.extend(inventory::changed_slot_frame(changed)?);
+    frames.extend(inventory::changed_slot_frames(changed)?);
     let event = if item_id == GOLD_ITEM_ID {
         crate::achievements::Event::MoneyEarned(i64::from(amount))
     } else {

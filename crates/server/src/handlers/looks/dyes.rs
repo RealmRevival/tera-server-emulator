@@ -67,12 +67,7 @@ async fn owned(db: Database, visit: &Visit, id: i64) -> io::Result<Option<Item>>
     let item = with_database(db, move |store| {
         store.item(owner, id).map_err(io::Error::other)
     });
-    let here = |item: &Item| {
-        matches!(
-            item.position.container,
-            Container::Inventory | Container::Equipment
-        )
-    };
+    let here = |item: &Item| item.position.container.is_carried();
     Ok(item.await?.filter(here))
 }
 

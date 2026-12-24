@@ -457,14 +457,11 @@ fn over_limit(
         return Ok(None);
     }
     let mut held: HashMap<u32, u64> = HashMap::new();
-    for container in [
-        Container::Inventory,
-        Container::Pocket,
-        Container::Equipment,
-    ] {
-        for item in store.items(owner, container).map_err(io::Error::other)? {
-            *held.entry(item.template).or_default() += u64::from(item.amount);
-        }
+    let mut carried = store.bag_items(owner).map_err(io::Error::other)?;
+    let worn = store.items(owner, Container::Equipment);
+    carried.extend(worn.map_err(io::Error::other)?);
+    for item in carried {
+        *held.entry(item.template).or_default() += u64::from(item.amount);
     }
     for (item, amount, limit) in limited {
         let given: u64 = items
@@ -487,7 +484,7 @@ fn over_limit(
 enum Commit {
     Done {
         given: Vec<DismantleOutput>,
-        slots: Vec<i32>,
+        slots: inventory::ChangedSlots,
     },
     /// The list stays; the player can change it.
     Refused(Refusal),
@@ -543,7 +540,7 @@ async fn commit(
                 )?);
             }
             frames.extend(inventory::initial(db, catalog, visit).await?);
-            frames.extend(inventory::changed_slot_frame(slots)?);
+            frames.extend(inventory::changed_slot_frames(slots)?);
             reply.Success = true;
             frames.push(reply.encode()?);
             frames.push(play(visit, SUCCESS_MOTION)?);

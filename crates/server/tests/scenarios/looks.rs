@@ -822,3 +822,140 @@ async fn the_free_store_gives_the_vouchers_and_they_work() {
     drop(alice);
     world.end().await;
 }
+
+/// Uses the voucher again and confirms a name in the window that is open already.
+async fn refused(client: &mut TestClient, message: &str) {
+    for frames in [
+        ask(client, rename("Selene")).await,
+        ask(client, voucher(NAME)).await,
+    ] {
+        assert!(says(&frames, message), "{message}");
+        assert!(!renamed(&frames));
+    }
+}
+
+#[tokio::test]
+async fn nobody_takes_a_new_name_during_a_trade() {
+    let world = setup().host(2).await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    ask(&mut alice, voucher(NAME)).await;
+    alice.send(trades::ask("Boris")).await;
+    let id = boris.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    let kind = trades::TRADE;
+    refused(&mut alice, "SMT_CANNOT_USE_ITEM_WHILE_CONTRACT").await;
+    boris.send(C_ACCEPT_CONTRACT { Type: kind, Id: id }).await;
+    alice.receive_next::<S_TRADE_BOX>().await;
+    refused(&mut alice, "SMT_CANNOT_USE_ITEM_WHILE_CONTRACT").await;
+    ask(&mut boris, C_CANCEL_CONTRACT { Type: kind, Id: id }).await;
+    alice.receive_next::<S_CANCEL_CONTRACT>().await;
+    take_name(&mut alice, "Selene").await;
+    drop((alice, boris));
+    world.end().await;
+}
+
+/// The board of the match shows the names of both teams.
+#[tokio::test]
+async fn nobody_takes_a_new_name_in_a_battleground() {
+    let world = battlegrounds::setup()
+        .file(
+            "item_metadata.json",
+            r#"{"equipment":{},"categories":{"16":"service"},"cooldowns":{},"looks":{"vouchers":{"16":"Name"}}}"#,
+        )
+        .bag(1, &[(100, NAME, 0, 1)])
+        .host(2)
+        .await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    let opened = |frames: &[Vec<u8>]| all::<S_OPEN_CHANGE_CHARACTER_NAME_POPUP>(frames).len();
+    assert_eq!(opened(&ask(&mut alice, voucher(NAME)).await), 1);
+    // The match has opened, and Alice has not gone there yet.
+    battlegrounds::wait_together(&mut alice, &mut boris).await;
+    alice.receive_next::<S_BATTLE_FIELD_ENTRANCE_INFO>().await;
+    refused(&mut alice, "SMT_CHANGENAME_IMPOSSIBLE_2").await;
+    alice.send(C_ENTER_BATTLE_FIELD {}).await;
+    battlegrounds::travels(&mut alice).await;
+    battlegrounds::enter(&mut boris, battlegrounds::ALONE).await;
+    alice.frames_so_far().await;
+    // The way there has closed the window, and no other one opens.
+    let frames = ask(&mut alice, voucher(NAME)).await;
+    assert!(says(&frames, "SMT_CHANGENAME_IMPOSSIBLE_2"));
+    assert_eq!(opened(&frames), 0);
+    assert!(!renamed(&ask(&mut alice, rename("Selene")).await));
+    alice.send(C_LEAVE_PARTY {}).await;
+    battlegrounds::travels(&mut alice).await;
+    alice.frames_so_far().await;
+    assert_eq!(opened(&ask(&mut alice, voucher(NAME)).await), 1);
+    take_name(&mut alice, "Selene").await;
+    drop((alice, boris));
+    world.end().await;
+}
+
+/// Three extra pockets, and what lies in the bag of [`setup`] is in the first.
+const POCKETS: &str = "INSERT INTO bag_pockets(owner,pocket) VALUES (1,1),(1,2),(1,3);
+     UPDATE inventory_items SET container=101 WHERE character_id=1 AND container=0;";
+
+#[tokio::test]
+async fn vouchers_coupons_and_dyes_work_out_of_the_extra_pockets() {
+    let world = setup()
+        .sql(POCKETS)
+        .items(&[
+            (201, 1, RED, 107, 3, 1),
+            (402, 1, JEWEL_HAIR, 108, 0, 1),
+            (500, 1, COSTUME, 108, 7, 1),
+        ])
+        .host(1)
+        .await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
+    ask(&mut alice, voucher(RED)).await;
+    let frames = ask(&mut alice, piece(500)).await;
+    assert_eq!(window(&frames), (500, RED as i32, 0, -1));
+    assert_eq!(dyed(&dye(&mut alice, 17).await), [true]);
+    let costume = db.lock().item(1, 500).unwrap().unwrap();
+    assert_eq!(costume.state.dye.unwrap().colour, 17);
+    assert_eq!(costume.position.slot, 7);
+
+    let window = hairdresser(&mut alice, JEWEL_HAIR).await;
+    ask(&mut alice, choose(&window, Some(25))).await;
+    assert_eq!(hair(&world), [25, 253]);
+
+    let frames = ask(&mut alice, voucher(NAME)).await;
+    assert!(!says(&frames, "SMT_CANT_USE_ITEM_NOW"));
+    take_name(&mut alice, "Selene").await;
+    // Only the costume is left.
+    let left = db.lock().bag_items(1).unwrap();
+    assert_eq!(
+        left.iter().map(|item| item.db_id).collect::<Vec<_>>(),
+        [500]
+    );
+    drop(alice);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn gear_a_new_race_cannot_wear_goes_into_a_pocket_before_the_mail() {
+    let filling: Vec<_> = (0..40)
+        .map(|slot| (600 + i64::from(slot), 1, SWORD, 0, slot, 1))
+        .collect();
+    let world = setup()
+        .sql(POCKETS)
+        .items(&[
+            (301, 1, RACE, 107, 0, 1),
+            (502, 1, 502, 14, 17, 1),
+            (503, 1, 503, 14, 14, 1),
+        ])
+        .items(&filling)
+        .host(1)
+        .await;
+    let mut alice = world.alice().await;
+    screen(&mut alice, RACE).await;
+    assert!(decide(&mut alice, body(3, 1, 2)).await.0);
+    let places = [503, 502].map(|id| {
+        let at = world.db.lock().item(1, id).unwrap().unwrap().position;
+        (at.container.bag_number(), at.slot)
+    });
+    // The voucher for the name has the first slot.
+    assert_eq!(places, [(Some(1), 1), (Some(1), 2)]);
+    assert_eq!(world.db.lock().bag_items(1).unwrap().len(), 43);
+    drop(alice);
+    world.end().await;
+}

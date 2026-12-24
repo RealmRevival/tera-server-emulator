@@ -3,7 +3,7 @@
 //! uses them as its owner would, one at a time, and nothing that lies in a trade, a letter or
 //! another open window.
 
-use tera_database::{CompanionCare, Container};
+use tera_database::CompanionCare;
 use tera_datacenter::CareSlot;
 
 use crate::world::ItemCooldown;
@@ -158,9 +158,7 @@ async fn usable(
 ) -> io::Result<Option<u32>> {
     let owner = visit.character().Id;
     let bag = with_database(db, move |store| {
-        store
-            .items(owner, Container::Inventory)
-            .map_err(io::Error::other)
+        store.bag_items(owner).map_err(io::Error::other)
     })
     .await?;
     let free = |item: u32| {

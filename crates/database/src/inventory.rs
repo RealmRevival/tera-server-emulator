@@ -13,12 +13,14 @@ mod fusing;
 mod guild_bank;
 pub(crate) mod lifetimes;
 mod options;
+#[cfg(test)]
+mod pocket_tests;
 mod rework;
 pub(crate) mod state;
 pub(crate) mod trade;
 mod upgrading;
 mod vault;
-mod workshop;
+pub(crate) mod workshop;
 
 use std::collections::{HashMap, HashSet};
 
@@ -41,6 +43,7 @@ pub use rework::{ItemRework, ReworkOutcome};
 pub use state::{Crystal, Dye, Etching, Fitting, ItemState, ItemTraits, NewOptions, SOCKETS};
 pub use trade::{PastItem, PastTrade, TradeItem, TradeOffer, TradeOutcome};
 pub use upgrading::ItemCondition;
+pub use workshop::PocketOutcome;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -58,10 +61,46 @@ pub enum Container {
     Companion = 105,
     /// Items in the bank of a guild, whose negative number is their owner.
     GuildBank = 106,
+    /// The other extra pockets; [`Container::Pocket`] is the first.
+    SecondPocket = 107,
+    ThirdPocket = 108,
     Equipment = 14,
 }
 
+/// Everything a character has at hand: its bag and the extra pockets. SQL for
+/// [`Container::is_bag`].
+pub(crate) const IN_BAG: &str = "container IN (0,101,107,108)";
+
 impl Container {
+    /// The bag and its extra pockets, by the number the client gives them.
+    pub const BAGS: [Self; 4] = [
+        Self::Inventory,
+        Self::Pocket,
+        Self::SecondPocket,
+        Self::ThirdPocket,
+    ];
+
+    /// The bag (0) or one of its extra pockets.
+    pub fn bag(number: i32) -> Option<Self> {
+        Self::BAGS.get(usize::try_from(number).ok()?).copied()
+    }
+
+    /// The number of the bag or pocket; `None` for any other container.
+    pub fn bag_number(self) -> Option<i32> {
+        let place = Self::BAGS.iter().position(|bag| *bag == self)?;
+        i32::try_from(place).ok()
+    }
+
+    /// Whether this is the bag or one of its extra pockets.
+    pub fn is_bag(self) -> bool {
+        Self::BAGS.contains(&self)
+    }
+
+    /// Whether this is an extra pocket.
+    pub fn is_pocket(self) -> bool {
+        self.is_bag() && self != Self::Inventory
+    }
+
     pub fn from_wire(id: u32) -> Option<Self> {
         match id {
             0 => Some(Self::Inventory),
@@ -73,7 +112,7 @@ impl Container {
 
     /// Whether the character has what lies here with it, worn or in a bag.
     pub fn is_carried(self) -> bool {
-        matches!(self, Self::Inventory | Self::Pocket | Self::Equipment)
+        self.is_bag() || self == Self::Equipment
     }
 
     /// The most slots this container can ever have; [`Store::container_slots`] gives what a
@@ -81,7 +120,7 @@ impl Container {
     pub fn capacity(self) -> u32 {
         match self {
             Self::Inventory => 120,
-            Self::Pocket => 80,
+            Self::Pocket | Self::SecondPocket | Self::ThirdPocket => 80,
             Self::Equipment => 24,
             Self::Vault => 100,
             Self::Mail | Self::Ended | Self::Broker | Self::Companion | Self::GuildBank => 0,
@@ -160,6 +199,8 @@ fn row_item(row: &Row<'_>) -> Result<Item> {
         104 => Container::Broker,
         105 => Container::Companion,
         106 => Container::GuildBank,
+        107 => Container::SecondPocket,
+        108 => Container::ThirdPocket,
         id => Container::from_wire(id).ok_or(rusqlite::Error::InvalidQuery)?,
     };
     Ok(Item {
@@ -217,6 +258,19 @@ impl Store {
             .collect()
     }
 
+    /// What lies in the bag and then in its extra pockets.
+    pub fn bag_items(&self, owner: i32) -> Result<Vec<Item>> {
+        let mut query = self.connection.prepare_cached(&format!(
+            "SELECT {} FROM inventory_items
+             WHERE character_id = ?1 AND {IN_BAG} ORDER BY container, slot, db_id",
+            columns()
+        ))?;
+        query
+            .query_map([owner], row_item)?
+            .map(|item| with_state(&self.connection, item?))
+            .collect()
+    }
+
     pub fn item(&self, owner: i32, id: i64) -> Result<Option<Item>> {
         read_item(&self.connection, owner, id)
     }
@@ -270,14 +324,15 @@ impl Store {
             swap,
             expected_id,
         } = movement;
-        if (from.container == Container::Pocket || to == Container::Pocket)
-            && self.pocket_filter(owner)?.is_none()
-        {
-            return Ok(MoveOutcome::Rejected);
+        for place in [from.container, to] {
+            if place.is_pocket() && !self.has_pocket(owner, place)? {
+                return Ok(MoveOutcome::Rejected);
+            }
         }
-        let capacity = match to {
-            Container::Inventory | Container::Pocket => self.container_slots(owner, to)?,
-            _ => to.destination_capacity(),
+        let capacity = if to.is_bag() {
+            self.container_slots(owner, to)?
+        } else {
+            to.destination_capacity()
         };
         if from.slot >= from.container.capacity()
             || destination.is_some_and(|slot| slot >= capacity)
@@ -306,10 +361,8 @@ impl Store {
             return Ok(MoveOutcome::Rejected);
         }
         if (amount != 0 || template != 0)
-            && !matches!(
-                (from.container, to),
-                (Container::Inventory, Container::Vault) | (Container::Vault, Container::Inventory)
-            )
+            && !(from.container.is_bag() && to == Container::Vault
+                || from.container == Container::Vault && to.is_bag())
         {
             return Ok(MoveOutcome::Rejected);
         }
@@ -330,7 +383,7 @@ impl Store {
             });
         // GF right-click deposits request slot zero even when occupied.
         // Keep compatible merges, but never withdraw an unrelated item implicitly.
-        let auto_deposit = from.container == Container::Inventory
+        let auto_deposit = from.container.is_bag()
             && to == Container::Vault
             && destination == Some(0)
             && target.is_some()
@@ -338,8 +391,14 @@ impl Store {
         if auto_deposit {
             target = None;
         }
-        let slot = if let Some(slot) = destination.filter(|_| !auto_deposit) {
-            slot
+        let (to, slot) = if let Some(slot) = destination.filter(|_| !auto_deposit) {
+            (to, slot)
+        } else if to == Container::Inventory {
+            // Without a place of its own it goes where any new item would.
+            match changes::free_place(&tx, owner, stack.template)? {
+                Some(place) => (place.container, place.slot),
+                None => return Ok(MoveOutcome::Full),
+            }
         } else {
             let mut query = tx.prepare_cached(
                 "SELECT slot FROM inventory_items WHERE character_id=?1 AND container=?2",
@@ -350,7 +409,7 @@ impl Store {
             let Some(slot) = (0..capacity).find(|slot| !occupied.contains(slot)) else {
                 return Ok(MoveOutcome::Full);
             };
-            slot
+            (to, slot)
         };
         // A part of a stack is a new instance, which state cannot follow.
         if (target.is_some() && !merge && (partial || !swap)) || (partial && stack.stateful) {
@@ -408,11 +467,18 @@ impl Store {
         Ok(MoveOutcome::Moved(source))
     }
 
-    pub fn sort_inventory(&mut self, owner: i32, requested: &[(i64, u32)]) -> Result<bool> {
-        let capacity = self.container_slots(owner, Container::Inventory)?;
+    /// Puts what lies in `bag`, the bag or an extra pocket, into other slots of it.
+    pub fn sort_bag(
+        &mut self,
+        owner: i32,
+        bag: Container,
+        requested: &[(i64, u32)],
+    ) -> Result<bool> {
+        let capacity = self.container_slots(owner, bag)?;
         let targets: HashMap<_, _> = requested.iter().copied().collect();
         let slots: HashSet<_> = targets.values().copied().collect();
-        if requested.is_empty()
+        if !bag.is_bag()
+            || requested.is_empty()
             || requested.len() != targets.len()
             || slots.len() != targets.len()
             || slots.iter().any(|&slot| slot >= capacity)
@@ -425,10 +491,10 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let existing: HashMap<i64, u32> = {
             let mut query = tx.prepare_cached(
-                "SELECT db_id, slot FROM inventory_items WHERE character_id=?1 AND container=0",
+                "SELECT db_id, slot FROM inventory_items WHERE character_id=?1 AND container=?2",
             )?;
             query
-                .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .query_map([owner, bag as i32], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect::<Result<_>>()?
         };
         if targets.keys().any(|id| !existing.contains_key(id))
@@ -440,16 +506,22 @@ impl Store {
         }
         for (id, slot) in targets {
             tx.execute(
-                "UPDATE inventory_items SET slot=?2 WHERE db_id=?1 AND character_id=?3 AND container=0",
-                params![id, slot, owner],
+                "UPDATE inventory_items SET slot=?2 WHERE db_id=?1 AND character_id=?3 AND container=?4",
+                params![id, slot, owner, bag as u32],
             )?;
         }
         tx.commit()?;
         Ok(true)
     }
 
-    pub fn remove_inventory_amount(&mut self, owner: i32, slot: u32, amount: u32) -> Result<bool> {
-        if slot >= Container::Inventory.capacity() || amount == 0 {
+    /// The free slot of the bag or a pocket that a new `item` gets, if there is one.
+    pub fn free_bag_slot(&self, owner: i32, item: u32) -> Result<Option<ItemSlot>> {
+        changes::free_place(&self.connection, owner, item)
+    }
+
+    /// Destroys copies of the stack at a place in the bag or an extra pocket.
+    pub fn remove_bag_amount(&mut self, owner: i32, at: ItemSlot, amount: u32) -> Result<bool> {
+        if !at.container.is_bag() || at.slot >= at.container.capacity() || amount == 0 {
             return Ok(false);
         }
         let tx = self
@@ -458,8 +530,8 @@ impl Store {
         let existing: Option<(i64, u32)> = tx
             .query_row(
                 "SELECT db_id, amount FROM inventory_items
-             WHERE character_id=?1 AND container=0 AND slot=?2 ORDER BY db_id LIMIT 1",
-                params![owner, slot],
+             WHERE character_id=?1 AND container=?3 AND slot=?2 ORDER BY db_id LIMIT 1",
+                params![owner, at.slot, at.container as u32],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;

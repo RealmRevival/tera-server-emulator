@@ -5,10 +5,10 @@
 use rusqlite::{Result, TransactionBehavior, params};
 
 use crate::{
-    Container, ProductionRules, Store, TestCredit, TestProgress,
+    ProductionRules, Store, TestCredit, TestProgress,
     inventory::{
         boxes::{fits_each, put},
-        changes::{consume_inventory_item, remove_from},
+        changes::{consume_inventory_item, remove_items},
     },
     production, proficiency,
 };
@@ -171,9 +171,7 @@ impl Store {
             return Ok(Worked::TooFewPoints);
         };
         for &(item, amount) in work.materials {
-            // The client counts the bag and the extra pocket.
-            let left = remove_from(&tx, owner, Container::Inventory, item, amount)?;
-            if left > 0 && remove_from(&tx, owner, Container::Pocket, item, left)? > 0 {
+            if !remove_items(&tx, owner, item, amount)? {
                 return Ok(Worked::MissingMaterials);
             }
         }
@@ -208,6 +206,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Container;
     use tera_protocol::packets::C_CREATE_USER;
 
     const DESIGN: u32 = 900;

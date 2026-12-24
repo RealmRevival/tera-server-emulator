@@ -31,8 +31,15 @@ fn achievement_rewards_are_stored_with_completion_and_mailed_when_the_bag_is_ful
     let money = db.money(1).unwrap();
     // The money fits the purse; both items go to parcels instead of being lost.
     assert_eq!(
-        db.accomplish_achievement_with_rewards(1, 19, 100, &[(99, 2), (98, 1)], 40, false)
-            .unwrap(),
+        db.accomplish_achievement_with_rewards(
+            1,
+            19,
+            100,
+            &[(99, 2), (98, 1)],
+            40,
+            Default::default()
+        )
+        .unwrap(),
         Some(true)
     );
     assert_eq!(db.money(1).unwrap(), money + 40);
@@ -46,7 +53,7 @@ fn achievement_rewards_are_stored_with_completion_and_mailed_when_the_bag_is_ful
     assert_eq!(parcels, [(98, 1, 0), (99, 2, 0)]);
     // A second evaluation neither completes it again nor pays twice.
     assert_eq!(
-        db.accomplish_achievement_with_rewards(1, 19, 200, &[(99, 2)], 40, false)
+        db.accomplish_achievement_with_rewards(1, 19, 200, &[(99, 2)], 40, Default::default())
             .unwrap(),
         None
     );
@@ -133,7 +140,7 @@ fn a_grant_that_does_not_fit_leaves_every_stack_as_it_was() {
     assert_eq!(stacks(&db, 10), [9]);
     // An achievement mails the whole reward instead of splitting it.
     let paid = db
-        .accomplish_achievement_with_rewards(1, 19, 100, &[(10, 12)], 0, false)
+        .accomplish_achievement_with_rewards(1, 19, 100, &[(10, 12)], 0, Default::default())
         .unwrap();
     assert_eq!(paid, Some(false));
     assert_eq!(stacks(&db, 10), [9]);
@@ -201,13 +208,63 @@ fn discard_rejects_stale_quantities_without_losing_the_stack() {
     let mut db = store();
     db.exchange(1, &[(10, 4)], 0).unwrap().unwrap();
     for amount in [0, 5, u32::MAX] {
-        assert!(!db.remove_inventory_amount(1, 0, amount).unwrap());
+        assert!(
+            !db.remove_bag_amount(
+                1,
+                crate::ItemSlot {
+                    container: crate::Container::Inventory,
+                    slot: 0
+                },
+                amount
+            )
+            .unwrap()
+        );
     }
-    assert!(!db.remove_inventory_amount(2, 0, 1).unwrap());
-    assert!(db.remove_inventory_amount(1, 0, 3).unwrap());
-    assert!(!db.remove_inventory_amount(1, 0, 3).unwrap());
+    assert!(
+        !db.remove_bag_amount(
+            2,
+            crate::ItemSlot {
+                container: crate::Container::Inventory,
+                slot: 0
+            },
+            1
+        )
+        .unwrap()
+    );
+    assert!(
+        db.remove_bag_amount(
+            1,
+            crate::ItemSlot {
+                container: crate::Container::Inventory,
+                slot: 0
+            },
+            3
+        )
+        .unwrap()
+    );
+    assert!(
+        !db.remove_bag_amount(
+            1,
+            crate::ItemSlot {
+                container: crate::Container::Inventory,
+                slot: 0
+            },
+            3
+        )
+        .unwrap()
+    );
     assert_eq!(db.items(1, Container::Inventory).unwrap()[0].amount, 1);
-    assert!(db.remove_inventory_amount(1, 0, 1).unwrap());
+    assert!(
+        db.remove_bag_amount(
+            1,
+            crate::ItemSlot {
+                container: crate::Container::Inventory,
+                slot: 0
+            },
+            1
+        )
+        .unwrap()
+    );
     assert!(db.items(1, Container::Inventory).unwrap().is_empty());
 }
 

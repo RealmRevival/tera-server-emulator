@@ -717,6 +717,36 @@ pub fn megaphone(item: u32) -> Option<u64> {
     table.get(&item).copied()
 }
 
+/// The filters of the extra pockets by the item category each of them wants.
+fn pocket_filters() -> &'static HashMap<&'static str, u32> {
+    static TABLE: OnceLock<HashMap<&str, u32>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::POCKET_FILTERS);
+        rows.map(|row| (row.text(1), row.get(0))).collect()
+    })
+}
+
+/// The filter that wants items of `category` (`services/pocket_filters.tsv`), 0 for none.
+pub fn pocket_filter(category: &str) -> u32 {
+    let category = category.to_ascii_lowercase();
+    let filter = pocket_filters().get(category.as_str());
+    filter.copied().unwrap_or(0)
+}
+
+/// Whether an extra pocket can be set to `filter`; 0 takes the setting back.
+pub fn is_pocket_filter(filter: u32) -> bool {
+    filter == 0 || pocket_filters().values().any(|&known| known == filter)
+}
+
+/// The items that open an extra pocket (`services/pocket_tickets.tsv`).
+pub fn pocket_tickets() -> &'static [u32] {
+    static TABLE: OnceLock<Vec<u32>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::POCKET_TICKETS);
+        rows.map(|row| row.get(0)).collect()
+    })
+}
+
 /// An item that evolves into another (`progression/equipment_evolution.tsv`), always with success.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Evolution {

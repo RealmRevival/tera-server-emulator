@@ -187,7 +187,6 @@ async fn refusals_come_before_the_question() {
             (105, 1, POTION, 0, 4),
             (106, 1, SWORD, 100, 0),
             (107, 1, SWORD, 0, 5),
-            (108, 1, SWORD, 101, 0),
             (109, 1, FREE, 101, 1),
             (200, 2, SWORD, 0, 0),
         ],
@@ -205,12 +204,6 @@ async fn refusals_come_before_the_question() {
         let refusal = sysmsg::format(refusal, &[("ItemName", &format!("@item:{item}"))]);
         assert_eq!(heard(&mut alice).await, refusal);
     }
-    // In the extra pocket.
-    alice.send(ask(108, 0, 1)).await;
-    assert_eq!(
-        heard(&mut alice).await,
-        text("SMT_CANNOT_CONTINUE_CONTRACT")
-    );
     // Items that do not bind this way, one in the bank, worn or of somebody else, and none.
     for id in [104, 105, 106, 109, 102, 200, 0, 999, u64::MAX] {
         alice.send(ask(id, 0, 0)).await;
