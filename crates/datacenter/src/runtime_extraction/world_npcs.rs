@@ -45,6 +45,8 @@ struct Template {
     body: u32,
     elite: bool,
     species: i32,
+    shows_target: bool,
+    shows_pick: bool,
 }
 
 impl Template {
@@ -153,7 +155,7 @@ impl WorldNpcs {
             let name = npc.name.replace(['\t', '\r', '\n'], " ");
             writeln!(
                 npcs,
-                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 npc.shape_id,
                 npc.level,
                 npc.max_hp,
@@ -178,6 +180,8 @@ impl WorldNpcs {
                 npc.body,
                 u8::from(npc.elite),
                 npc.species,
+                u8::from(npc.shows_target),
+                u8::from(npc.shows_pick),
             )?;
         }
         npcs.flush()?;
@@ -326,6 +330,11 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                     villager: matches!(attrs.value("villager"), Some(Value::Bool(true))),
                     elite: matches!(attrs.value("elite"), Some(Value::Bool(true))),
                     species: attrs.integer("speciesId", 0),
+                    shows_target: matches!(attrs.value("showAggroTarget"), Some(Value::Bool(true))),
+                    shows_pick: matches!(
+                        attrs.value("showShorttermTarget"),
+                        Some(Value::Bool(true))
+                    ),
                     level: stat.integer("level", 1).max(1),
                     max_hp: max_hp(&stat),
                     exp: stat.decimal("exp").unwrap_or_default().max(0.0) as i32,

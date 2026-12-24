@@ -239,6 +239,7 @@ async fn run(
         let hp_regen_ticks =
             (tera_assets::constant("hp_recovery_interval_ms") as u64 / NPC_TICK_MS).max(1);
         let mut ticks: u64 = 0;
+        let mut rings = crate::npcs::Rings::default();
         loop {
             let impact_at = if impact_deadlines {
                 sim_npcs.lock().next_impact_deadline()
@@ -273,7 +274,9 @@ async fn run(
                         npcs.regenerate_vitals(&sim_players, hp_regen, mp_regen);
                     }
                     let applied = dispatch.map(|_| tokio::time::Instant::now());
+                    let pursuits = npcs.pursuits();
                     drop(npcs);
+                    rings.update(&pursuits, &sim_parties, &sim_players);
                     {
                         let mut online = sim_players.lock();
                         let now = tokio::time::Instant::now();

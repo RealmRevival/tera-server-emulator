@@ -410,6 +410,14 @@ fn npcs_by_zone(table: crate::tables::Table) -> HashSet<(u16, u32)> {
     npcs.collect()
 }
 
+/// Whether nobody sees whom a short-term trigger of an NPC picks (`combat/npc/hidden_picks.tsv`).
+pub fn npc_hides_pick(hunting_zone_id: u16, template_id: u32, trigger: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(u16, u32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| skills_by_template(crate::tables::NPC_HIDDEN_PICKS))
+        .contains(&(hunting_zone_id, template_id, trigger))
+}
+
 /// Whether an NPC keeps the HP it has lost when a fight is over
 /// (`combat/npc/keeps_wounds.tsv`); all others are whole again at once.
 pub fn npc_keeps_wounds(hunting_zone_id: u16, template_id: u32) -> bool {

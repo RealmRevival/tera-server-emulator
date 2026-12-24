@@ -55,6 +55,8 @@ pub(crate) use presentation::is_objective_arrow;
 mod reactions;
 mod records;
 pub use reactions::{CHAIN_NEAR, CHAIN_REACH, Dragged, area_reaction};
+mod rings;
+pub(crate) use rings::Rings;
 mod spawn;
 mod summons;
 mod tally;

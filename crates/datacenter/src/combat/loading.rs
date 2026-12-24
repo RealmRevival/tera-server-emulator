@@ -125,6 +125,8 @@ pub(crate) fn load_npcs_tsv(path: &Path) -> io::Result<HashMap<QuestNpc, NpcTemp
                     .unwrap_or(0),
                 elite: parts.get(26).is_some_and(|&s| s == "1"),
                 species: parts.get(27).and_then(|s| s.parse().ok()).unwrap_or(0),
+                shows_target: parts.get(28).is_some_and(|&s| s == "1"),
+                shows_pick: parts.get(29).is_some_and(|&s| s == "1"),
             },
         );
     }

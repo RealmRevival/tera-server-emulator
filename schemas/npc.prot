@@ -125,6 +125,15 @@ packet S_NPC_TARGET_USER {
     byte Status;
 }
 
+# A ring at a player's feet. Kind 2: the NPC hates it most, 3: it picked it for an attack.
+# Change 1 shows it, 2 takes it away. The client knows the look from the kind of NPC.
+packet S_USER_EFFECT {
+    uint64 Player;
+    uint64 Npc;
+    int32 Kind;
+    int32 Change;
+}
+
 # S_NPC_LOCATION.3
 packet S_NPC_LOCATION {
     uint64 GameId;

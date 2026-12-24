@@ -69,6 +69,14 @@ What quests give, by item level; twelve classes get the same, apart from a few l
 - Unknown or missing: the other villagers, chests, traps and barricades of ordinary territories (about 2,700 places), 1,429 of 2,724 numbered event groups that no AI of their dungeon names, `startAggro`, and the scenes of four clear bosses (3030, 9066, 9078, 9080).
 - **Hunts that need more kills than stand in a dungeon** keep their authored number. The monsters come back five seconds after the last of them has died, as often as the hunt needs them, and give nothing but its credit: 47622 asks for 20 of Killian's Hounds, and four stand there. What clears a dungeon or what a Vanguard request asks for does so only where a visit costs nothing and has no limit. So these need two runs each, and the kills are saved with the character in between: 6372, 55034, 55049, 55064, 55079, 55091, 55092, 55125, 55150 and 55151 (9031 and 9032), and 55154 (9809). None belongs to the main story.
 
+## Marks of bosses (2026-12-24)
+
+- A ring lies under the player a boss hates most (`S_USER_EFFECT`, kind 2) and another one under whoever it picks for an attack in between (kind 3). GF says which monsters have them: 1,442 the first (`showAggroTarget`), 1,483 the second (`showShorttermTarget`); catalog format 167 carries both. **Confirmed** in the data, the client and the server rules: the player and its party see a ring, it begins with the first monster and goes with the last, and it keeps the look of the monster it began with. Triggers that show nobody stand in `combat/npc/hidden_picks.tsv` (68 monsters).
+- Emulator choice: a member who comes near later, joins or returns sees the ring that is there, and one who leaves loses it. **Inferred:** a pick without a selector shows whom the boss fights anyway.
+- Only changes are sent, never more than one frame per viewer and change. Without a boss in a fight nothing is done.
+- Announcements of coming patterns (instant death, swap, berserk) are in the data of about 700 works, but the client of GF ignores their packet, so the server does not send them.
+- Unit tests cover several monsters on one player, members who come, go and join, and a full mailbox; an encrypted scenario a party that forms and ends in the middle of a fight. Unverified on desktop.
+
 ## Learned passive skills (2026-12-23)
 
 - An encrypted scenario learns two ranks of a passive, forgets them, changes the level and starts a new session, with a granted passive that is learned as well. With the real catalog, an ignored test learns all 106 passives one at a time: no stat moves by more than 35% or 20 points. The end of a passive learned for some days has no test of its own. Unverified on desktop.

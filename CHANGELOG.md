@@ -96,6 +96,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Fly for the Guardian Legion: in "The Rhapsody of Wind and Fire" up to 50 riders on winged mounts collect eggs in the air, shoot ghosts with their colour and chase the sky whales. Enough points bring a mail at the end.
 - Food and effects that make mounts fly faster work, and nobody is disconnected for the speed; whoever is protected from falls takes no harm.
 - Guild masters use the three skills with a button: calling all members to them, and more attack or defence against other players for the whole guild. They cost guild funds.
+- A ring at a player's feet shows whom a boss hates most, and another one whom it picks for an attack. Your party sees them too.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

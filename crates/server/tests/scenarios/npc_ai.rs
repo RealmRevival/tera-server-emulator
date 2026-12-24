@@ -1700,3 +1700,50 @@ async fn a_villager_without_a_dialogue_stays_silent() {
     drop(client);
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn a_party_sees_under_whom_a_boss_hates_most() {
+    // An ordinary monster, apart from the last two columns.
+    let names = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname";
+    let blank = "\t".repeat(20);
+    let npcs = format!(
+        "{names}{blank}\tshows_target\tshows_pick\n9\t502\t300\t5\t90000\t1\t0\tBoss{blank}\t1\t0\n"
+    );
+    let world = Setup::new()
+        .file("npcs.tsv", npcs)
+        .file(
+            "npc_skills.json",
+            r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [
+                {"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
+        )
+        .file(
+            "gameplay.json",
+            r#"{"Npcs":[{
+                "Npc": {"HuntingZoneId": 9, "TemplateId": 502},
+                "Name": "Boss", "Level": 5, "MaxHp": 90000,
+                "Behavior": {"Aggressive": true, "AggroRadius": 300.0, "AttackRange": 250.0,
+                    "AttackDamage": 1, "AttackCooldownMs": 500},
+                "Spawns": [{"ZoneId": 5, "X": 16280.0, "Y": 1253.0, "Z": -4410.0}]
+            }]}"#,
+        )
+        .host(2)
+        .await;
+    let mut alice = world.alice().await;
+    let boss = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let ring = |change| (player_game_id(1), boss, 2, change);
+    let next = async |client: &mut TestClient| {
+        let ring = client.receive_next::<S_USER_EFFECT>().await;
+        (ring.Player, ring.Npc, ring.Kind, ring.Change)
+    };
+    assert_eq!(next(&mut alice).await, ring(1));
+    // Who joins the party sees the ring that is there already, and only as long as it stays.
+    let mut boris = world.boris().await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    assert_eq!(next(&mut boris).await, ring(1));
+    send_empty(&mut boris, opcode::C_LEAVE_PARTY).await;
+    assert_eq!(next(&mut boris).await, ring(2));
+    let quiet = frames_within(&mut alice, Duration::from_secs(5)).await;
+    assert!(all::<S_USER_EFFECT>(&quiet).is_empty());
+    drop((alice, boris));
+    world.end().await;
+}

@@ -371,6 +371,21 @@ pub struct NpcTemplate {
     pub elite: bool,
     /// `speciesId`: what kind of creature it is, for bonuses against one; 0 for none.
     pub species: i32,
+    /// `showAggroTarget`: players see under whom it hates most.
+    pub shows_target: bool,
+    /// `showShorttermTarget`: they also see whom it picks in between.
+    pub shows_pick: bool,
+}
+
+impl NpcTemplate {
+    /// Whether players see whom its short-term trigger `trigger` picks.
+    pub fn shows_picks_of(&self, trigger: u32) -> bool {
+        let QuestNpc {
+            hunting_zone_id,
+            template_id,
+        } = self.key;
+        self.shows_pick && !tera_assets::npc_hides_pick(hunting_zone_id, template_id, trigger)
+    }
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
