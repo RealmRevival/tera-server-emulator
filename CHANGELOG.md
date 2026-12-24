@@ -37,6 +37,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - A blow that a block can no longer pay for hurts and empties the resource, but no longer ends the block at once: a block that is held up lasts up to half a second longer, and a skill that blocks while it strikes goes on to its end.
 - A stunned monster drops the attack it is in the middle of instead of finishing it.
 - Frightened monsters run away and this way and that, for example from Fearsome Shout. Before, fear did nothing.
+- Monsters far below your level give less experience and drop less: from seven levels below on no experience and no gold. In a party the highest level nearby counts, the experience goes to the members near the monster, and a full party of five gets twice as much in all.
 
 ### Fixed
 - Trainers open the window for learning skills.

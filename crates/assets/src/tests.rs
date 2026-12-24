@@ -70,6 +70,23 @@ fn tables_parse_and_cover_every_class_and_level() {
     assert_eq!(monster_exp(828, 5000, 300723, 5), None);
     assert_eq!(monster_exp(827, 5019, 300933, 2), Some(149));
     assert_eq!(monster_exp(599, 124, 301600, 1), Some(0));
+    // A monster above the player or a little below gives everything.
+    for monster in [70, 20, 17] {
+        let gap = level_gap(20, monster);
+        assert_eq!((gap.exp, gap.gold, gap.items), (1.0, 1.0, 1.0));
+    }
+    let gap = level_gap(20, 14);
+    assert_eq!((gap.exp, gap.gold, gap.items), (0.7, 0.7, 0.9));
+    let gap = level_gap(70, 1);
+    assert!(gap.exp < 0.000_01 && gap.gold < 0.000_01 && gap.items == 0.5);
+    assert_eq!(level_gap(200, 1), gap);
+    assert_eq!(
+        (party_level_gap(20, 17), party_level_gap(20, 20)),
+        (1.0, 1.0)
+    );
+    assert_eq!(party_level_gap(30, 22), 0.4);
+    assert!(party_level_gap(70, 1) < 0.001);
+    assert_eq!([1, 2, 5, 6].map(party_exp_bonus), [0.0, 0.2, 1.0, 0.0]);
     assert_eq!(second_hit_delay_ms(10_111, 240_101), 500);
     assert_eq!(second_hit_delay_ms(10_101, 210_100), 0);
     // Detonate goes off at the first it meets.

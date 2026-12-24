@@ -193,6 +193,8 @@ tables! {
     ETCHINGS => "progression/etchings.tsv",
     EQUIPMENT_EVOLUTION => "progression/equipment_evolution.tsv",
     EXP_LEVEL_GAP => "progression/exp_level_gap.tsv",
+    PARTY_LEVEL_GAP => "progression/party_level_gap.tsv",
+    PARTY_EXP_BONUS => "progression/party_exp_bonus.tsv",
     LEVELS => "progression/levels.tsv",
     MONSTER_EXP => "progression/monster_exp.tsv",
     ABNORMALITY_TASKS => "quest/abnormality_tasks.tsv",

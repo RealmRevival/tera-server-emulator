@@ -378,6 +378,73 @@ pub fn monster_exp(zone: u16, template: u32, shape: u32, level: i32) -> Option<i
     .copied()
 }
 
+/// What a monster still gives somebody of a higher level, as shares of the whole.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LevelGap {
+    pub exp: f64,
+    /// On the chance of each bag with gold, and of each one with items.
+    pub gold: f64,
+    pub items: f64,
+}
+
+/// The row of a table by level gap, which begins at one level. Wider gaps count as the last one.
+fn at_gap<T: Copy>(table: &[T], gap: i32) -> Option<T> {
+    let row = usize::try_from(gap).ok()?.checked_sub(1)?;
+    table.get(row).or(table.last()).copied()
+}
+
+/// What a monster of `monster` level gives at `player` level (`progression/exp_level_gap.tsv`):
+/// everything unless it is lower.
+pub fn level_gap(player: i32, monster: i32) -> LevelGap {
+    static TABLE: OnceLock<Vec<LevelGap>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::EXP_LEVEL_GAP)
+            .enumerate()
+            .map(|(index, row)| {
+                assert_eq!(row.get::<usize>(0), index + 1, "nonconsecutive level gap");
+                let left = |column| 1.0 - row.get::<f64>(column);
+                LevelGap {
+                    exp: left(1),
+                    gold: left(2),
+                    items: left(3),
+                }
+            })
+            .collect()
+    });
+    at_gap(table, player - monster).unwrap_or(LevelGap {
+        exp: 1.0,
+        gold: 1.0,
+        items: 1.0,
+    })
+}
+
+/// The share of its experience a party member of level `own` keeps beside one of level `highest`
+/// (`progression/party_level_gap.tsv`).
+pub fn party_level_gap(highest: i32, own: i32) -> f64 {
+    static TABLE: OnceLock<Vec<f64>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::PARTY_LEVEL_GAP)
+            .enumerate()
+            .map(|(index, row)| {
+                assert_eq!(row.get::<usize>(0), index + 1, "nonconsecutive level gap");
+                1.0 - row.get::<f64>(1)
+            })
+            .collect()
+    });
+    at_gap(table, highest - own).unwrap_or(1.0)
+}
+
+/// What each of `members` who share a kill gets on top of its part, as a share of that part
+/// (`progression/party_exp_bonus.tsv`).
+pub fn party_exp_bonus(members: usize) -> f64 {
+    static TABLE: OnceLock<HashMap<usize, f64>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::PARTY_EXP_BONUS);
+        rows.map(|row| (row.get(0), row.get(1))).collect()
+    });
+    table.get(&members).copied().unwrap_or(0.0)
+}
+
 /// Whether an achievement is accomplished by any one of its conditions
 /// (`progression/achievement_any_condition.tsv`); all of them are needed otherwise.
 pub fn achievement_any_condition(id: i32) -> bool {

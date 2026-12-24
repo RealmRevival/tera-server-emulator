@@ -148,7 +148,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/reputation_merchants_place.tsv` | Where the button of the request window leads, and from which level on |
 | `services/trade_broker.tsv` | Fees and limits of the trade broker, each with its certainty. The client data names the fees and the limit of offers without their values; a text of the client names the three days of the average price |
 | `progression/levels.tsv` | Cumulative XP threshold to leave each level (`StatByLevel.expNeeded`) |
-| `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |
+| `progression/exp_level_gap.tsv` | What a monster keeps back from players above its level, by the gap: experience, and the chance of its gold and item bags |
+| `progression/party_level_gap.tsv` | What a party member loses of its experience, by the gap to the highest level that shares the kill |
+| `progression/party_exp_bonus.tsv` | What each member gets on top of its part of the experience, by the number who share a kill |
 | `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |
 | `crafting/results.tsv` | Chance of exceptional work and experience by recipe, for the recipes where they are known. The jewels (28604 to 28607) have a chance of 0: with their critical results they would bring more gold than they cost |
 | `crafting/professions.tsv` | The five professions: name, motion of the work, and the most proficiency by grade |
