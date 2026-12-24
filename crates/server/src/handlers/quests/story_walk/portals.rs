@@ -334,3 +334,80 @@ fn the_ice_thrones_can_be_entered_cleared_and_left() {
         });
     }
 }
+
+/// Kezzel's Gorge: by the teleportal outside to the start, on foot to the boss and out again. The
+/// barricades that close the way behind the party when the fight begins are gone after a lost and
+/// after a won one.
+#[test]
+#[ignore = "requires a local GF catalog"]
+fn kezzels_gorge_can_be_entered_cleared_and_left() {
+    const GORGE: i32 = 9053;
+    const OUTSIDE: i32 = 7013;
+    let catalog = load_catalog();
+    let ways = (
+        Arc::new(placements(&catalog)),
+        Arc::new(BTreeSet::from([GORGE, OUTSIDE, 7031])),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    run(async move {
+        let [gate, kezzel] = [npc(75, 1501), npc(453, 999)];
+        let [out, barricade] = [npc(453, 1501), npc(453, 300)];
+        // The gear is enough for it, level 65 is not.
+        let mut walker = gear::dressed(&catalog, ways, dir.path(), (0, 65, 0)).await;
+        let refused = walker.ride(gate).await.unwrap_err();
+        assert!(refused.contains("needs level 68"), "{refused}");
+        assert_eq!(walker.visit.location().0, OUTSIDE);
+        walker.reach_level(gear::BARAKAS, 68).await;
+        assert_eq!(walker.ride(gate).await, Ok(GORGE));
+        let start = tera_assets::dungeon_place(GORGE).unwrap().start.unwrap().0;
+        assert_eq!(walker.visit.location().1, start);
+        let coins = walker.visit.purse.coins.amount;
+        let price = catalog.adventure_coins.price(GORGE);
+        walker.simulate(1, |_| false).await;
+        assert!(walker.beside(out, 900.0), "a way out at the start");
+        assert_eq!(walker.ride(out).await, Ok(OUTSIDE));
+        assert_eq!(walker.ride(gate).await, Ok(GORGE));
+        assert!(!walker.stands(barricade));
+
+        // The barricades rise behind whoever fights.
+        walker.approach(kezzel).await.unwrap();
+        let xyz = walker.visit.location().1;
+        let (_, most) = walker.life(kezzel).unwrap();
+        assert!(walker.strike(xyz, most / 20) > 0);
+        walker.simulate(8, |_| false).await;
+        assert!(walker.stands(barricade), "nobody runs from the fight");
+        walker.fall().await;
+        assert_eq!(walker.visit.location().0, OUTSIDE);
+        walker.pass(20).await;
+        assert!(!walker.stands(barricade), "nobody could come back to him");
+        assert_eq!(walker.ride(gate).await, Ok(GORGE));
+        walker.lose_to(kezzel, &[(gate, 1)], OUTSIDE).await;
+        // A lost connection in there keeps the place and the run.
+        let mut walker = walker.relog().await;
+        assert_eq!(walker.visit.location().0, GORGE);
+        assert!(walker.stands(kezzel));
+
+        walker.kill(kezzel).await.unwrap();
+        walker.simulate(8, |_| false).await;
+        assert_eq!(walker.visit.purse.coins.amount, coins - price, "one run");
+        assert!(!walker.stands(barricade) && walker.beside(out, 900.0));
+        walker.pass(60).await;
+        assert!(walker.life(kezzel).is_none(), "he stays dead");
+        let mut walker = walker.relog().await;
+        assert_eq!(walker.visit.location().0, GORGE, "the run goes on");
+        assert_eq!(walker.ride(out).await, Ok(OUTSIDE));
+        // Whoever comes back to the cleared dungeon and stays is led out.
+        assert_eq!(walker.ride(gate).await, Ok(GORGE));
+        walker.pass(301).await;
+        assert_eq!(walker.visit.location().0, OUTSIDE);
+
+        walker.pass(5).await;
+        assert_eq!(walker.ride(gate).await, Ok(GORGE));
+        walker.kill(kezzel).await.unwrap();
+        walker.simulate(3, |_| false).await;
+        assert_eq!(walker.visit.purse.coins.amount, coins - 2 * price);
+        assert_eq!(walker.ride(out).await, Ok(OUTSIDE));
+        assert_eq!(walker.blocks, [""; 0]);
+        walker.walked(GORGE);
+    });
+}

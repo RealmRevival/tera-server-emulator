@@ -62,7 +62,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] The trade broker on desktop: all four tabs with two characters, the fee in the question, the mail of an offer that ended.
 - [ ] Item lifetimes on desktop: the time in the tooltip, an item that ends while worn, combining two, a riding skill for some days. Then end dates for the 759 event items, a permanent book over a timed skill, and the second check of the hours when a trade completes.
 - [ ] Masterwork gear: the state per item exists, but nothing fills, sends or grants it.
-- [ ] Ways into the dungeons outside the story: 31 Vanguard requests wait for them.
+- [ ] Ways into the dungeons outside the story: 25 Vanguard requests wait for them.
 - [ ] Adventure coins on desktop: lobby, profile, a run, and the window for too few. The higher maximum of accounts with a benefit.
 - [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
 - [ ] The 16 glyphs that do nothing yet (`docs/STATUS.md`): overcharge damage, thralls and totems, the HP of held charges, a perfect evasion.

@@ -2913,9 +2913,9 @@ chances	repeat	tasks[]	trigger	trigger.eliminate	trigger.eliminateAll	trigger.el
 	true	4											"부하소환2"																								9052
 	true	10																452	501	0.0																	9052
 	true	2																453	999	99.0																	9053
-	true	2																			453	999															9053
+	true	3																			453	999															9053
 	true	2												1																							9053
-	true	1																453	999	0.0																	9053
+	true	3																453	999	0.0																	9053
 		1							45300040																												9053
 		1							45300041																												9053
 		6	"initialize"																																		9054

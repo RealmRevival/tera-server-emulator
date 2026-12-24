@@ -689,7 +689,8 @@ fn gf_bosses_of_the_story_and_of_dungeons_have_their_own_patterns() {
         .map(|npc| (npc.hunting_zone_id, npc.template_id))
         .collect();
     // The skills Harnovog (783, 983, 3018) and Massive Ghilliedhu (451) would choose from are not in
-    // the data, and the two of 3012 are stones.
+    // the data, the two of 3012 are stones, and Hellen (3109, 3209) shares her attacks with no monster
+    // that has a pattern.
     let known = [
         (451, 501),
         (783, 3000),
@@ -697,6 +698,8 @@ fn gf_bosses_of_the_story_and_of_dungeons_have_their_own_patterns() {
         (3012, 6001),
         (3012, 6002),
         (3018, 3000),
+        (3109, 2000),
+        (3209, 2000),
     ];
     assert_eq!(without, BTreeSet::from(known));
 }
