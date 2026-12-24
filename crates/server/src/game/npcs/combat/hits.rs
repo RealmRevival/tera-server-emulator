@@ -165,6 +165,7 @@ pub(super) fn resolve_attack_hit(
         let defence = crate::passive_conditions::Defence {
             direction,
             attacker_size: Some(npc.template.size),
+            attacker_species: npc.template.species,
             own_hp: target.hp as f64 / target.max_hp.max(1) as f64,
             attacker_enraged: npc.is_enraged(impact.at),
             attacker_has_aggro_on_self: npc.aggro_target == Some(target.id),
@@ -174,13 +175,18 @@ pub(super) fn resolve_attack_hit(
         };
         let mut critical = false;
         let damage = if power > 0.0 {
-            let defender = crate::damage::Defender::player(
+            let mut defender = crate::damage::Defender::player(
                 target.class,
                 target.level,
                 target.incoming_stats.gear_defense,
                 target.incoming_stats.endurance_bonus(),
             )
             .with_stats(&sheet);
+            crate::passive_conditions::guard_against_species(
+                &target.incoming_stats.guards,
+                &defence,
+                &mut defender,
+            );
             let hit = crate::damage::Hit {
                 power,
                 physical_factor: f64::from(attack.type_factors.physical),
@@ -259,6 +265,7 @@ pub(super) fn resolve_attack_hit(
                 ),
             )
             .then_some(npc_gid),
+            npc: Some(npc.template.key),
         };
         let damage = if blocks {
             let blocked = target.block_hit(block::Hit {

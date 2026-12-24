@@ -411,13 +411,26 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     send_queued(&mut session.out, active).await?;
                                     crate::handlers::matching::battlegrounds::answer(&ctx, active, call).await?
                                 }
-                                online::WorkEvent::Answers { triggers, perfect, strike_back } => {
+                                online::WorkEvent::Answers { triggers, perfect, strike_back, from } => {
                                     // The frames of the hit were queued first here too.
                                     send_queued(&mut session.out, active).await?;
                                     if let Some(back) = strike_back {
                                         combat::strike_back(&ctx.catalog, active, back);
                                     }
-                                    active.answer_blow(triggers, perfect)?
+                                    let marks: Vec<u32> = triggers.iter().map(|it| it.abnormality).collect();
+                                    let frames = active.answer_blow(triggers, perfect)?;
+                                    session.out.send_all(frames).await?;
+                                    for mark in marks {
+                                        if !active.held_abnormalities().contains(&mark) {
+                                            continue;
+                                        }
+                                        let credited = crate::quests::abnormality_from(ctx.db.clone(), ctx.catalog.clone(), active, from, mark).await?;
+                                        if !credited.is_empty() {
+                                            session.out.send_all(credited).await?;
+                                            after_world_change(&ctx, &mut session.out, active, Change::Quests).await?;
+                                        }
+                                    }
+                                    Vec::new()
                                 }
                                 online::WorkEvent::EndAbnormality(id) => {
                                     active.end_abnormalities(|carried| carried == id)?

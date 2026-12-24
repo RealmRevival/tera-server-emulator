@@ -98,6 +98,15 @@ pub(super) async fn run(
             }
             Ok(Handled)
         }
+        Handler::Cards => {
+            let Some(active) = entered(&mut session.visit) else {
+                return Ok(Handled);
+            };
+            let seen = &session.out.seen;
+            let frames = crate::handlers::cards::dispatch(ctx, active, seen, code, packet).await?;
+            session.out.send_all(frames).await?;
+            Ok(Handled)
+        }
         Handler::Trade => trade(session, ctx, code, packet).await,
         Handler::Companions => {
             // The client asks for the list while it still loads its first map.
@@ -495,6 +504,9 @@ async fn world_visit(
             let waiting = crate::handlers::broker::sales::waiting(db.clone(), v.character().Id);
             replies.extend(waiting.await?);
             replies.extend(crate::combat::show_cooldowns(catalog, v)?);
+            if !catalog.cards.cards.is_empty() {
+                replies.push(crate::handlers::cards::enter(catalog, v)?);
+            }
         }
     }
     if code == opcode::C_RETURN_TO_LOBBY {

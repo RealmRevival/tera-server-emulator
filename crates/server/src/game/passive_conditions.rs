@@ -12,7 +12,7 @@ use tera_assets::constant;
 use tera_datacenter::{ConditionalPassive, HitCondition, NpcSize, RuntimeCatalog};
 
 use crate::{
-    damage::{Direction, Roll},
+    damage::{Attacker, Defender, Direction, Roll},
     game::landing::Shift,
 };
 
@@ -24,6 +24,8 @@ pub struct Attack<'a> {
     pub direction: Direction,
     /// `None` for a player target.
     pub target_size: Option<NpcSize>,
+    /// 0 for a player target and for monsters of no species.
+    pub target_species: i32,
     pub target_hp: f64,
     pub own_hp: f64,
     pub target_enraged: bool,
@@ -45,6 +47,7 @@ impl<'a> Attack<'a> {
             categories,
             direction: Direction::Front,
             target_size: None,
+            target_species: 0,
             target_hp: 1.0,
             own_hp: 1.0,
             target_enraged: false,
@@ -137,6 +140,7 @@ pub struct Defence {
     pub direction: Direction,
     /// `None` for a player attacker.
     pub attacker_size: Option<NpcSize>,
+    pub attacker_species: i32,
     pub own_hp: f64,
     pub attacker_enraged: bool,
     pub attacker_has_aggro_on_self: bool,
@@ -176,6 +180,35 @@ pub fn outgoing(passives: &[ConditionalPassive], attack: &Attack, taken: f64) ->
         0.0
     };
     (1.0 + share(152) + airborne + taken).max(0.0) * (1.0 + share(161)).max(0.0)
+}
+
+/// What the attacker is stronger by against the species of the target.
+pub fn against_species(passives: &[ConditionalPassive], attack: &Attack, attacker: &mut Attacker) {
+    let more = |kind| {
+        flat(passives, |p| {
+            p.kind == kind && p.species > 0 && attack_holds(p, attack)
+        })
+    };
+    attacker.physical_attack += more(1101);
+    attacker.magical_attack += more(1102);
+    attacker.physical_critical_power += more(1005);
+    attacker.magical_critical_power += more(1006);
+}
+
+/// What the struck player is harder by against the species of the attacker.
+pub fn guard_against_species(
+    passives: &[ConditionalPassive],
+    defence: &Defence,
+    defender: &mut Defender,
+) {
+    let more = |kind| flat(passives, |p| p.kind == kind && defence_holds(p, defence));
+    defender.physical_defence += more(116);
+    defender.magical_defence += more(117);
+}
+
+fn flat(passives: &[ConditionalPassive], works: impl Fn(&ConditionalPassive) -> bool) -> f64 {
+    let held = passives.iter().filter(|passive| works(passive));
+    held.map(|passive| f64::from(passive.value)).sum()
 }
 
 /// Attack that EP perks add to a hit (181), as a share of [`tera_assets::ep_attack`].
@@ -361,6 +394,7 @@ fn attack_holds(passive: &ConditionalPassive, attack: &Attack) -> bool {
         .flatten()
         .all(|category| category == 0 || attack.categories.contains(&category))
         && size_matches(passive, attack.target_size)
+        && [0, attack.target_species].contains(&passive.species)
         && hit_holds(passive.condition, passive.condition_value, attack)
 }
 
@@ -405,6 +439,7 @@ fn hit_holds(condition: i32, value: f64, attack: &Attack) -> bool {
 fn defence_holds(passive: &ConditionalPassive, defence: &Defence) -> bool {
     passive.skill_category.is_none_or(|category| category == 0)
         && size_matches(passive, defence.attacker_size)
+        && [0, defence.attacker_species].contains(&passive.species)
         && struck_holds(passive.condition, passive.condition_value, defence)
 }
 
@@ -437,6 +472,7 @@ mod tests {
             condition,
             condition_value,
             mob_size: None,
+            species: 0,
             skill_category: None,
             also_category: None,
             prob: 1.0,
@@ -464,6 +500,7 @@ mod tests {
         categories: &[1004],
         direction: Direction::Back,
         target_size: Some(NpcSize::Medium),
+        target_species: 0,
         target_hp: 0.25,
         own_hp: 1.0,
         target_enraged: false,
@@ -474,6 +511,50 @@ mod tests {
         critical: false,
         weak_side: false,
     };
+
+    #[test]
+    fn some_bonuses_work_against_one_species_alone() {
+        let of = |kind, value, condition| ConditionalPassive {
+            method: 2,
+            species: 8,
+            ..passive(kind, value, condition, 0.0)
+        };
+        let held = [of(1101, 100.0, 25), of(1102, 40.0, 25), of(1005, 0.5, 25)];
+        let share = ConditionalPassive {
+            species: 8,
+            ..passive(152, 1.5, 25, 0.0)
+        };
+        let guards = [of(116, 30.0, 15), of(117, 20.0, 15)];
+        for (species, times) in [(8, 1.0), (7, 0.0), (0, 0.0)] {
+            let attack = Attack {
+                target_species: species,
+                ..ATTACK
+            };
+            let plain = Attacker::player(0, 60, 1, 2, 0);
+            let mut strong = plain;
+            against_species(&held, &attack, &mut strong);
+            assert_eq!(strong.physical_attack, 100.0 * times);
+            assert_eq!(strong.magical_attack, 40.0 * times);
+            let more = strong.physical_critical_power - plain.physical_critical_power;
+            assert_eq!(more, 0.5 * times);
+            assert_eq!(outgoing(&[share], &attack, 0.0), 1.0 + 0.5 * times);
+            let defence = Defence {
+                direction: Direction::Front,
+                attacker_size: Some(NpcSize::Medium),
+                attacker_species: species,
+                own_hp: 1.0,
+                attacker_enraged: false,
+                attacker_has_aggro_on_self: false,
+                self_in_reaction: false,
+                self_down: false,
+                critical: false,
+            };
+            let mut hard = Defender::player(0, 60, 10, 0);
+            guard_against_species(&guards, &defence, &mut hard);
+            let gained = [hard.physical_defence, hard.magical_defence];
+            assert_eq!(gained, [30.0 * times, 20.0 * times]);
+        }
+    }
 
     #[test]
     fn shares_add_up_per_kind_and_kinds_multiply() {
@@ -510,6 +591,7 @@ mod tests {
         let front = Defence {
             direction: Direction::Front,
             attacker_size: Some(NpcSize::Medium),
+            attacker_species: 0,
             own_hp: 0.9,
             attacker_enraged: false,
             attacker_has_aggro_on_self: false,
@@ -549,6 +631,7 @@ mod tests {
         let def = Defence {
             direction: Direction::Front,
             attacker_size: Some(NpcSize::Large),
+            attacker_species: 0,
             own_hp: 1.0,
             attacker_enraged: true,
             attacker_has_aggro_on_self: true,
@@ -594,6 +677,7 @@ mod tests {
         let defence = Defence {
             direction: Direction::Front,
             attacker_size: Some(NpcSize::Medium),
+            attacker_species: 0,
             own_hp: 0.5,
             attacker_enraged: false,
             attacker_has_aggro_on_self: false,
@@ -641,11 +725,13 @@ mod tests {
         };
         let attack = Attack {
             target_size: None,
+            target_species: 0,
             ..ATTACK
         };
         let defence = Defence {
             direction: Direction::Front,
             attacker_size: None,
+            attacker_species: 0,
             own_hp: 1.0,
             attacker_enraged: false,
             attacker_has_aggro_on_self: false,
@@ -679,11 +765,13 @@ mod tests {
         };
         let player = Attack {
             target_size: None,
+            target_species: 0,
             ..ATTACK
         };
         for size in [NpcSize::Small, NpcSize::Medium, NpcSize::Large] {
             let monster = Attack {
                 target_size: Some(size),
+                target_species: 0,
                 ..ATTACK
             };
             assert!(attack_holds(&on(PassiveTarget::Monster), &monster));

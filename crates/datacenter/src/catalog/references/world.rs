@@ -50,11 +50,13 @@ pub(super) fn check(
             obstacle,
             body,
             elite,
+            species,
         ]| {
             let zone = number::<u16>("hunting zone", zone)?;
             let template = number::<u32>("NPC template", template)?;
             number::<i32>("shape", shape)?;
             number::<i32>("level", level)?;
+            number::<i32>("species", species)?;
             number::<i64>("HP", hp)?;
             if !number::<f32>("attack", attack)?.is_finite()
                 || !number::<f32>("defence", defence)?.is_finite()

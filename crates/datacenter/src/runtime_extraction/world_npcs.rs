@@ -44,6 +44,7 @@ struct Template {
     /// `basicActionId`: whose reactions it plays.
     body: u32,
     elite: bool,
+    species: i32,
 }
 
 impl Template {
@@ -152,7 +153,7 @@ impl WorldNpcs {
             let name = npc.name.replace(['\t', '\r', '\n'], " ");
             writeln!(
                 npcs,
-                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                "{zone}\t{template_id}\t{}\t{}\t{}\t{:.3}\t{}\t{name}\t{}\t{}\t{}\t{}\t{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 npc.shape_id,
                 npc.level,
                 npc.max_hp,
@@ -176,6 +177,7 @@ impl WorldNpcs {
                 u8::from(npc.obstacle),
                 npc.body,
                 u8::from(npc.elite),
+                npc.species,
             )?;
         }
         npcs.flush()?;
@@ -323,6 +325,7 @@ fn read_templates(doc: &Document) -> io::Result<BTreeMap<NpcKey, Template>> {
                     body: attrs.number("basicActionId"),
                     villager: matches!(attrs.value("villager"), Some(Value::Bool(true))),
                     elite: matches!(attrs.value("elite"), Some(Value::Bool(true))),
+                    species: attrs.integer("speciesId", 0),
                     level: stat.integer("level", 1).max(1),
                     max_hp: max_hp(&stat),
                     exp: stat.decimal("exp").unwrap_or_default().max(0.0) as i32,

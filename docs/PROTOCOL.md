@@ -156,6 +156,16 @@ Sale type 0 is the web shop with price and discount, 2 is for points: then the c
 
 The point shops of merchants work as token shops do: `S_ACCEPT_CONTRACT` ends the contract after a purchase, and the client asks for the next one with the menu in the data. The points left come with `S_UPDATE_NPCGUILD`.
 
+## Cards, contract type 103 (2026-12-24)
+
+Layouts are in `schemas/cards.prot`, read in the client.
+
+- `C_USE_ITEM` of a fragment registers it; the amount is what the player typed, at most what the card lacks. `S_REGISTER_CARD` has the new total and the points of the book.
+- The client asks for its sets after every `S_CARD_DATA` of its own (`C_REQUEST_MY_ACTIVATE_CARD_COMBINE_LIST_DATA`), and for those of another player after the book of that one. The server sends the own book once, when a character enters the world.
+- `C_RECEIVE_COLLECTION_BOOK_REWARD` names the book by a number of the client; the answer has to repeat it.
+- Fusion: modes 1 (random), 2 (many of one card) and 3 (season). A slot holds the fragment and the amount for one fusion. For a series the client sends `C_RQ_EXECUTE_CARD_COMPOSE_CONTRACT` once for each, after the motion of the one before. `S_RP_EXECUTE_CARD_COMPOSE_CONTRACT` empties the window with anything but 0 at 16. `S_CARD_COMPOSE_REWARDS` has success at 8, item at 9, amount at 13 and jackpot at 21.
+- `S_CARD_COMPOSE_SEASON_INFO`: number of the season and the Unix time of its end.
+
 ## Skill polishing, contract types 97 and 98 (2026-12-22)
 
 Read from the client's own packet writers and handlers; no desktop run has confirmed it. "Prefix" is the 8-byte send counter and checksum. A polishing is a row of `SkillPolishingList`, an effect one of `SkillPolishingEffectList`.

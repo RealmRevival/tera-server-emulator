@@ -351,6 +351,40 @@ CREATE TABLE IF NOT EXISTS character_ep_perks (
     level INTEGER NOT NULL CHECK(level > 0),
     PRIMARY KEY (character_id, page, perk_id)
 );
+-- Cards. An account shares its collection, the number of presets, the points of failed fusions, the
+-- chosen sets and the rewards it took; each character fills the presets for itself.
+CREATE TABLE IF NOT EXISTS account_cards (
+    account_name TEXT NOT NULL,
+    card_id INTEGER NOT NULL,
+    copies INTEGER NOT NULL CHECK(copies >= 0),
+    PRIMARY KEY (account_name, card_id)
+);
+CREATE TABLE IF NOT EXISTS account_card_book (
+    account_name TEXT PRIMARY KEY,
+    presets INTEGER NOT NULL CHECK(presets > 0),
+    mileage INTEGER NOT NULL CHECK(mileage >= 0)
+);
+CREATE TABLE IF NOT EXISTS account_card_sets (
+    account_name TEXT NOT NULL,
+    set_id INTEGER NOT NULL,
+    PRIMARY KEY (account_name, set_id)
+);
+CREATE TABLE IF NOT EXISTS account_card_rewards (
+    account_name TEXT NOT NULL,
+    reward_id INTEGER NOT NULL,
+    PRIMARY KEY (account_name, reward_id)
+);
+CREATE TABLE IF NOT EXISTS character_card_book (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    preset INTEGER NOT NULL CHECK(preset >= 0)
+);
+CREATE TABLE IF NOT EXISTS character_card_presets (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    preset INTEGER NOT NULL,
+    place INTEGER NOT NULL,
+    card_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, preset, card_id)
+);
 -- Tutorial tips a character asked not to see again (C_SIMPLE_TIP_DONT_REPEAT).
 CREATE TABLE IF NOT EXISTS character_hidden_tips (
     character_id INTEGER NOT NULL,

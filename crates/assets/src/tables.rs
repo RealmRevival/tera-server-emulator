@@ -204,6 +204,7 @@ tables! {
     EP_ENCHANT => "progression/ep_enchant.tsv",
     EP_MONSTERS => "progression/ep_monsters.tsv",
     EP_ITEMS => "progression/ep_items.tsv",
+    CARD_FUSION => "progression/card_fusion.tsv",
     SKILL_POLISHING_EXP => "progression/skill_polishing_exp.tsv",
     SKILL_POLISHING_ITEMS => "progression/skill_polishing_items.tsv",
     COMBINING_STARTS => "progression/combining_starts.tsv",

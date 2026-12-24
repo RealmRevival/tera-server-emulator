@@ -416,7 +416,7 @@ fn tokens_open_the_shop_that_takes_them() {
             assert_eq!(*prices.entry(item).or_insert(price), price);
         }
     }
-    assert_eq!((shops, rows), (256, 5_068));
+    assert_eq!((shops, rows), (257, 5_375));
     // Costumes from the free store are dismantled into these; what they bought sells for gold.
     assert_eq!(token_shop(202452), None);
 
@@ -475,7 +475,7 @@ fn merchants_take_points() {
             held += 1;
         }
     }
-    assert_eq!((sold, held), (66, 41));
+    assert_eq!((sold, held), (74, 33));
     let place = reputation_merchants_place();
     assert_eq!((place.min_level, place.zone_id), (65, 7031));
 }

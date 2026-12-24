@@ -929,6 +929,7 @@ impl Visit {
             categories: &skill.categories,
             direction: crate::damage::Direction::Front,
             target_size: None,
+            target_species: 0,
             target_hp: 1.0,
             own_hp: vitals.hp as f64 / vitals.max_hp.max(1) as f64,
             target_enraged: false,

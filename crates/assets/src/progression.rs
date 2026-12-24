@@ -217,6 +217,39 @@ pub fn skill_polishing_progress(exp: i64) -> PolishingProgress {
     }
 }
 
+/// How a fusion of card fragments turns out (`progression/card_fusion.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CardOdds {
+    /// How often it gives fragments of the next rank.
+    pub chance: f64,
+    /// How many of them.
+    pub amount: u32,
+    /// How often a success is a jackpot, and what that gives.
+    pub jackpot_chance: f64,
+    pub jackpot_amount: u32,
+    /// How often a success of a season is one of its favoured cards.
+    pub favoured: f64,
+}
+
+pub fn card_odds(fusion: i32) -> Option<&'static CardOdds> {
+    static TABLE: OnceLock<HashMap<i32, CardOdds>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::CARD_FUSION)
+            .map(|row| {
+                let odds = CardOdds {
+                    chance: row.get(1),
+                    amount: row.get(2),
+                    jackpot_chance: row.get(3),
+                    jackpot_amount: row.get(4),
+                    favoured: row.get(5),
+                };
+                (row.get(0), odds)
+            })
+            .collect()
+    });
+    table.get(&fusion)
+}
+
 /// What an item does to enhancement points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EpItem {

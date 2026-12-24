@@ -652,6 +652,7 @@ pub(super) async fn resolve_skill_hits(
                 categories: skill_categories,
                 direction: ctx.direction,
                 target_size: Some(ctx.size),
+                target_species: ctx.species,
                 target_hp: ctx.hp_ratio,
                 own_hp: vitals.hp as f64 / vitals.max_hp.max(1) as f64,
                 target_enraged: ctx.enraged,
@@ -702,6 +703,9 @@ pub(super) async fn resolve_skill_hits(
             }
             attacker.critical_power *=
                 catalog.passive_crit_power_scale(&active_passivities, skill_categories);
+            if let Some(ref attack) = attack_ctx {
+                crate::passive_conditions::against_species(&passives, attack, &mut attacker);
+            }
             let hit = crate::damage::Hit {
                 power: strong.power * marked.share * by_hp,
                 physical_factor: f64::from(spec.physical_factor),
@@ -808,6 +812,7 @@ pub(super) async fn resolve_skill_hits(
             blows.push(LandedHit {
                 attack: attack_ctx.unwrap_or(Attack {
                     target_size: Some(outcome.template.size),
+                    target_species: outcome.template.species,
                     critical: is_crit,
                     ..Attack::of(skill_categories)
                 }),

@@ -77,7 +77,7 @@ impl<'a> Node<'a> {
         Ok(rows)
     }
 
-    fn name(self) -> io::Result<String> {
+    pub(super) fn name(self) -> io::Result<String> {
         self.element
             .map(|element| self.doc.name(element))
             .transpose()

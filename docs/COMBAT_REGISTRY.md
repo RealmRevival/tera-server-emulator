@@ -9,7 +9,7 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
 | Abnormality effects | 102/213 | 13412/15151 effect rows | `█████████████████░░░` 88% |
-| Passivity effects | 121/154 | 23968/24263 passivities | `███████████████████░` 98% |
+| Passivity effects | 128/154 | 24161/24263 passivities | `███████████████████░` 99% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
@@ -128,7 +128,7 @@ Implemented: **104** / 213 total authored types (107 catalogued in `AbnormalityE
 
 ## Passivity effect types
 
-Implemented: **122** / 154 total authored types (124 catalogued in `PassivityEffectType`).
+Implemented: **129** / 154 total authored types (131 catalogued in `PassivityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -154,6 +154,7 @@ Implemented: **122** / 154 total authored types (124 catalogued in `PassivityEff
 | `21` | `MpRegen` | Implemented |
 | `25` | `AttackSpeed` | Implemented |
 | `26` | `MaxStamina` | Implemented |
+| `47` | `PolishingExpGain` | Implemented |
 | `51` | `HpRegeneration` | Implemented |
 | `52` | `MpRegeneration` | Implemented |
 | `65` | `GatheringTalent` | Implemented |
@@ -176,6 +177,8 @@ Implemented: **122** / 154 total authored types (124 catalogued in `PassivityEff
 | `111` | `CritPowerTaken` | Implemented |
 | `113` | `PvpDamage` | Implemented |
 | `115` | `CooldownCutWhenHit` | Implemented |
+| `116` | `SpeciesPhysicalDefence` | Implemented |
+| `117` | `SpeciesMagicalDefence` | Implemented |
 | `152` | `DamageBonus` | Implemented |
 | `153` | `ReactionChance` | Implemented |
 | `154` | `AbnormalityChance` | Implemented |
@@ -244,6 +247,8 @@ Implemented: **122** / 154 total authored types (124 catalogued in `PassivityEff
 | `248` | `AbnormalityWhileCharging` | Implemented |
 | `252` | `AbnormalityOnPerfectBlock` | Implemented |
 | `255` | `AbnormalityByResource` | Implemented |
+| `257` | `AutomaticFishingTime` | Implemented |
+| `258` | `BiteTime` | Implemented |
 | `261` | `PerfectBlockTime` | Implemented |
 | `262` | `AbnormalityOnKill` | Implemented |
 | `1001` | `PhysicalAttack` | Implemented |
@@ -256,6 +261,8 @@ Implemented: **122** / 154 total authored types (124 catalogued in `PassivityEff
 | `1008` | `MagicalPiercing` | Implemented |
 | `1009` | `PhysicalIgnoreDefence` | Implemented |
 | `1010` | `MagicalIgnoreDefence` | Implemented |
+| `1101` | `SpeciesPhysicalAttack` | Implemented |
+| `1102` | `SpeciesMagicalAttack` | Implemented |
 
 ## Class skills & passives checklist
 

@@ -39,6 +39,10 @@ pub use cache::{
     VILLAGER_SERVICE_BROKER, VanguardRequest, VanguardRules, VillageArrival, WeeklyBonus,
     WorkNpcSpawn, WorkOutcome, WornItem, current_ranks, skill_rank_key,
 };
+pub use cache::{
+    BookLevel, BookReward, Card, CardRefusal, CardSet, CardSystem, Fusion, FusionKind, Mileage,
+    Season,
+};
 pub use cache::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recipients};
 pub use cache::{Material, Recipe};
 

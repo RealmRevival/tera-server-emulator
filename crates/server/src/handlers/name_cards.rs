@@ -68,7 +68,7 @@ impl SeenPlayers {
         }
     }
 
-    fn contains(&self, id: i32) -> bool {
+    pub(crate) fn contains(&self, id: i32) -> bool {
         self.0.contains(&id)
     }
 }

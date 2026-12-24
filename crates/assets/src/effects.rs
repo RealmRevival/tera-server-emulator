@@ -711,6 +711,8 @@ pub enum PassivityEffectType {
     AttackSpeed = 25,
     /// Added to the maximum of the class resource.
     MaxStamina = 26,
+    /// Skill polishing experience.
+    PolishingExpGain = 47,
     /// HP recovered every few seconds.
     HpRegeneration = 51,
     /// MP recovered every few seconds.
@@ -748,6 +750,9 @@ pub enum PassivityEffectType {
     PvpDamage = 113,
     /// A hit on the holder shortens another skill's cooldown.
     CooldownCutWhenHit = 115,
+    /// Defence against monsters of one species.
+    SpeciesPhysicalDefence = 116,
+    SpeciesMagicalDefence = 117,
     /// Multiplies damage dealt to the targets the condition names.
     DamageBonus = 152,
     /// Changes the chance of staggers and knockdowns the skill causes.
@@ -812,7 +817,7 @@ pub enum PassivityEffectType {
     AbnormalityOnReaction = 201,
     /// Share of the damage taken that goes back to the attacker.
     ReflectDamage = 203,
-    /// Multiplies the crafting time of the profession in its condition value.
+    /// Multiplies the crafting time of the profession in its condition value, or of all.
     CraftingTime = 204,
     /// Abnormality on the holder that gets up from the dead.
     AbnormalityOnRevival = 206,
@@ -866,6 +871,10 @@ pub enum PassivityEffectType {
     AbnormalityOnPerfectBlock = 252,
     /// Brings an abnormality while enough of the class resource is left.
     AbnormalityByResource = 255,
+    /// Time until a fish is caught without the minigame.
+    AutomaticFishingTime = 257,
+    /// Time until a fish bites.
+    BiteTime = 258,
     /// Lengthens the time in which a block is perfect.
     PerfectBlockTime = 261,
     /// Abnormality on the holder whose hit kills.
@@ -880,6 +889,9 @@ pub enum PassivityEffectType {
     MagicalPiercing = 1008,
     PhysicalIgnoreDefence = 1009,
     MagicalIgnoreDefence = 1010,
+    /// Attack on monsters of one species.
+    SpeciesPhysicalAttack = 1101,
+    SpeciesMagicalAttack = 1102,
 }
 
 impl PassivityEffectType {
@@ -907,6 +919,7 @@ impl PassivityEffectType {
         Self::MpRegen,
         Self::AttackSpeed,
         Self::MaxStamina,
+        Self::PolishingExpGain,
         Self::HpRegeneration,
         Self::MpRegeneration,
         Self::GatheringTalent,
@@ -929,6 +942,8 @@ impl PassivityEffectType {
         Self::CritPowerTaken,
         Self::PvpDamage,
         Self::CooldownCutWhenHit,
+        Self::SpeciesPhysicalDefence,
+        Self::SpeciesMagicalDefence,
         Self::DamageBonus,
         Self::ReactionChance,
         Self::AbnormalityChance,
@@ -997,6 +1012,8 @@ impl PassivityEffectType {
         Self::AbnormalityWhileCharging,
         Self::AbnormalityOnPerfectBlock,
         Self::AbnormalityByResource,
+        Self::AutomaticFishingTime,
+        Self::BiteTime,
         Self::PerfectBlockTime,
         Self::AbnormalityOnKill,
         Self::PhysicalAttack,
@@ -1009,6 +1026,8 @@ impl PassivityEffectType {
         Self::MagicalPiercing,
         Self::PhysicalIgnoreDefence,
         Self::MagicalIgnoreDefence,
+        Self::SpeciesPhysicalAttack,
+        Self::SpeciesMagicalAttack,
     ];
 
     pub const fn from_id(id: i32) -> Option<Self> {
@@ -1065,6 +1084,13 @@ impl PassivityEffectType {
             157 => Some(Self::ApplyAbnormalityOnHit),
             158 => Some(Self::HpOnHit),
             159 => Some(Self::MpOnHit),
+            47 => Some(Self::PolishingExpGain),
+            116 => Some(Self::SpeciesPhysicalDefence),
+            117 => Some(Self::SpeciesMagicalDefence),
+            257 => Some(Self::AutomaticFishingTime),
+            258 => Some(Self::BiteTime),
+            1101 => Some(Self::SpeciesPhysicalAttack),
+            1102 => Some(Self::SpeciesMagicalAttack),
             161 => Some(Self::SkillPower),
             162 => Some(Self::AppliedStrength),
             163 => Some(Self::AppliedDuration),
@@ -1199,6 +1225,13 @@ impl PassivityEffectType {
             Self::ApplyAbnormalityOnHit => "ApplyAbnormalityOnHit",
             Self::HpOnHit => "HpOnHit",
             Self::MpOnHit => "MpOnHit",
+            Self::PolishingExpGain => "PolishingExpGain",
+            Self::SpeciesPhysicalDefence => "SpeciesPhysicalDefence",
+            Self::SpeciesMagicalDefence => "SpeciesMagicalDefence",
+            Self::AutomaticFishingTime => "AutomaticFishingTime",
+            Self::BiteTime => "BiteTime",
+            Self::SpeciesPhysicalAttack => "SpeciesPhysicalAttack",
+            Self::SpeciesMagicalAttack => "SpeciesMagicalAttack",
             Self::SkillPower => "SkillPower",
             Self::AppliedStrength => "AppliedStrength",
             Self::AppliedDuration => "AppliedDuration",
@@ -1279,6 +1312,13 @@ impl PassivityEffectType {
         matches!(
             self,
             Self::MaxHp
+                | Self::PolishingExpGain
+                | Self::SpeciesPhysicalDefence
+                | Self::SpeciesMagicalDefence
+                | Self::AutomaticFishingTime
+                | Self::BiteTime
+                | Self::SpeciesPhysicalAttack
+                | Self::SpeciesMagicalAttack
                 | Self::MaxMp
                 | Self::Power
                 | Self::Endurance

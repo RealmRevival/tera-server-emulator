@@ -53,6 +53,8 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Owners of a private chat channel change its password (/password) and throw players out (/chatkick).
 - Champions' Skyring opens from level 70: queue alone or with your party in the battleground window, fight up to three rounds, and win Bellicarium credits and boxes. When few players are on, smaller teams of the same size fight after a minute, down to one against one.
 - Vanguard requests for victories in Champions' Skyring are handed out.
+- Cards: register fragments in the collection book, equip completed cards for their bonuses, choose sets, and take the rewards of the book. The fusion window makes better fragments from others, and its mileage points pay in a shop of their own. The quest "Collecting Cards" at level 11 shows how it works.
+- Card fragments come from more plants, essences and fish, and from the reputation shops in Highwatch and Exodor.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

@@ -33,6 +33,7 @@ mod blocks;
 mod boosts;
 mod boxes;
 mod broker;
+mod cards;
 mod chat_channels;
 mod class_chains;
 mod class_mechanics;

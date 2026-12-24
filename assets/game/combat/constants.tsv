@@ -13,6 +13,7 @@ attack_stat_rate	0.01
 battleground_patience_sec	60
 battleground_small_matches_a_day	3
 block_ally_damage_share	0.3
+card_season_weeks	1
 combat_timeout_pve_ms	15000
 combat_timeout_pvp_ms	20000
 companion_abilities	6

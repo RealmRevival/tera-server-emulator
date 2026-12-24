@@ -212,7 +212,12 @@ pub(super) async fn enchanting(
                 .await?;
     }
     if answer.is_none() {
-        answer = crate::handlers::ep::dispatch(db, catalog, active, code, packet).await?;
+        answer = crate::handlers::ep::dispatch(db.clone(), catalog.clone(), active, code, packet)
+            .await?;
+    }
+    if answer.is_none() {
+        answer =
+            crate::handlers::cards::fusion::dispatch(db, catalog, active, code, packet).await?;
     }
     match answer {
         Some(frames) => {

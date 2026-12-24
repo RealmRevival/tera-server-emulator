@@ -444,6 +444,7 @@ impl Visit {
                 .chain(self.stat_inputs.polishing_passives.iter().copied())
                 .chain(self.ep_passives().iter().copied())
                 .chain(self.stat_inputs.guild_passives.iter().copied())
+                .chain(self.card_passives().iter().copied())
                 .chain(self.combat.gm_passivities.iter().copied()),
         )
     }
@@ -504,6 +505,22 @@ impl Visit {
             return &[];
         }
         &self.stat_inputs.ep_passives
+    }
+
+    /// [`RuntimeCatalog::passive_share`] of the character.
+    pub(crate) fn passive_share(&self, kind: tera_assets::effects::PassivityEffectType) -> f64 {
+        let held = self.active_passivity_ids();
+        self.catalog.passive_share(&held, kind)
+    }
+
+    /// The cards of its account and the presets of the character.
+    pub(crate) fn cards(&self) -> &tera_database::CardState {
+        &self.stat_inputs.cards
+    }
+
+    /// Passivities of the cards in the preset in use and of the chosen sets.
+    pub(crate) fn card_passives(&self) -> &[i32] {
+        &self.stat_inputs.card_passives
     }
 
     /// Skill polishing experience, levels and options.
@@ -605,7 +622,7 @@ impl Visit {
             guards: passivities
                 .iter()
                 .filter_map(|&id| self.catalog.conditional_passive(id))
-                .filter(|passive| matches!(passive.kind, 102 | 103 | 105 | 111 | 113))
+                .filter(|passive| matches!(passive.kind, 102 | 103 | 105 | 111 | 113 | 116 | 117))
                 .collect(),
             received: self
                 .catalog

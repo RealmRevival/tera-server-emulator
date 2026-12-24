@@ -271,6 +271,7 @@ pub struct Contracts {
     pub(crate) polishing: Option<(i32, i32)>,
     pub(crate) ep: Option<i32>,
     pub(crate) ep_reset: Option<crate::handlers::ep::EpReset>,
+    pub(crate) fusion: Option<crate::handlers::cards::fusion::FusionWindow>,
     pub(crate) parcel: Option<crate::handlers::mail::Draft>,
     pub(crate) travel: Option<crate::handlers::travel::TravelContract>,
     /// The Pegasus menu whose map the client is opening, and where it was chosen.
@@ -327,6 +328,7 @@ impl Contracts {
             || self.polishing.is_some()
             || self.ep.is_some()
             || self.ep_reset.is_some()
+            || self.fusion.is_some()
             || self.parcel.is_some()
             || self.travel.is_some()
             || self.ingame_store.is_some()
@@ -358,6 +360,7 @@ impl Contracts {
             || self.boxes.is_some_and(|window| window.takes(stack))
             || self.ep_reset.is_some_and(|open| open.holds(stack))
             || self.raising.as_ref().is_some_and(|open| open.lists(stack))
+            || (self.fusion.as_ref()).is_some_and(|open| open.holds(stack))
             || self
                 .dismantling
                 .as_ref()
