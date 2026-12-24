@@ -87,6 +87,7 @@ mod merchant;
 mod monster_projectiles;
 mod monster_stats;
 mod motes;
+mod noctenium;
 mod npc_ai;
 mod options;
 mod party;

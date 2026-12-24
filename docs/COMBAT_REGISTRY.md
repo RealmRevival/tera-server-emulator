@@ -8,13 +8,13 @@ Coverage weighted by how often each kind appears in the game data: a common abno
 
 | System | Kinds | Authored | Coverage |
 | :--- | ---: | ---: | :--- |
-| Abnormality effects | 102/213 | 13412/15151 effect rows | `█████████████████░░░` 88% |
+| Abnormality effects | 105/213 | 13434/15151 effect rows | `█████████████████░░░` 88% |
 | Passivity effects | 128/154 | 24161/24263 passivities | `███████████████████░` 99% |
 | Quest tasks | 24/38 | 6768/6919 tasks | `███████████████████░` 97% |
 
 ## Abnormality effect types
 
-Implemented: **104** / 213 total authored types (107 catalogued in `AbnormalityEffectType`).
+Implemented: **107** / 213 total authored types (110 catalogued in `AbnormalityEffectType`).
 
 | ID | Variant | Status |
 | ---: | :--- | :--- |
@@ -67,6 +67,7 @@ Implemented: **104** / 213 total authored types (107 catalogued in `AbnormalityE
 | `169` | `LinkedCooldownReset` | Implemented |
 | `181` | `StaminaAtOnce` | Implemented |
 | `202` | `RecoveryBlock` | Implemented |
+| `203` | `Noctenium` | Implemented |
 | `208` | `SkillCooldown` | Implemented |
 | `209` | `SkillUnlock` | Implemented |
 | `210` | `Restraint` | Implemented |
@@ -98,10 +99,12 @@ Implemented: **104** / 213 total authored types (107 catalogued in `AbnormalityE
 | `262` | `StaminaOnEnd` | Implemented |
 | `264` | `Companion` | Implemented |
 | `280` | `StaminaGain` | Implemented |
+| `282` | `FreeNoctenium` | Implemented |
 | `283` | `BlocksWithSkills` | Implemented |
 | `289` | `EpExp` | Implemented |
 | `290` | `Cleanse` | Implemented |
 | `316` | `StrikeFromBehind` | Implemented |
+| `317` | `NocteniumVariation` | Implemented |
 | `340` | `HeavyStun` | Implemented |
 | `351` | `ThreeElements` | Implemented |
 | `352` | `ForCaster` | Implemented |

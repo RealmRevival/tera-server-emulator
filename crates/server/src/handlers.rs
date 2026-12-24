@@ -43,6 +43,7 @@ pub(crate) mod mail;
 pub(crate) mod matching;
 pub(crate) mod merchant;
 pub(crate) mod name_cards;
+pub(crate) mod noctenium;
 pub(crate) mod options;
 pub(crate) mod paperdoll;
 pub(crate) mod party;

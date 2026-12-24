@@ -244,6 +244,7 @@ pub(super) fn strike(
         other: None,
     };
     let active_passivities = visit.active_passivity_ids();
+    let infused = visit.infused(blow.cast);
     let fallback = visit.fallback_usage.clone();
     let triggers = catalog.passive_triggers(
         &active_passivities,
@@ -404,7 +405,8 @@ pub(super) fn strike(
         let both = crate::skill_effects::damage_dealt(&skill_effects, contact, &mut roll)
             * target.damage_while_casting()
             * pvp
-            * blow.share;
+            * blow.share
+            * infused.damage;
         let dealt = both * crate::passive_conditions::outgoing(&passives, &struck, taken);
         (
             crate::stats::scaled(
@@ -541,7 +543,8 @@ pub(super) fn strike(
                 landing::Verdict::Lands(time) => {
                     held |= landing::holds(catalog, id);
                     let scale = time
-                        * catalog.passive_applied_duration(&active_passivities, categories, id);
+                        * catalog.passive_applied_duration(&active_passivities, categories, id)
+                        * infused.duration;
                     let ms = crate::abnormality_rules::stretched(duration_ms, scale);
                     let strength =
                         catalog.passive_applied_strength(&active_passivities, categories, id);

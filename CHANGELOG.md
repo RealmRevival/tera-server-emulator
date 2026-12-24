@@ -74,6 +74,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The battleground window sells gear for fights between players, enchanting materials, skill scrolls and boosters for Bellicarium credits.
 - In a battleground the dead watch their team until the next round, and every battleground keeps a rating.
 - Jump gears stand on the floating islands and throw you from island to island, and a campfire heals who rests there, halves cooldowns and stops the time of some effects.
+- Noctenium infusions strengthen the skills they are made for, one infusion or two at a time, and elixirs do so for their whole time.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

@@ -12,6 +12,7 @@ mod crafting;
 pub mod effects;
 mod enchanting;
 mod gathering;
+mod noctenium;
 
 mod fishing;
 pub mod gm;
@@ -29,6 +30,7 @@ pub use combat::*;
 pub use crafting::*;
 pub use enchanting::*;
 pub use gathering::*;
+pub use noctenium::*;
 
 pub use fishing::*;
 pub use progression::*;

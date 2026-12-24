@@ -99,6 +99,8 @@ pub enum AbnormalityEffectType {
     StaminaAtOnce = 181,
     /// No recovery of HP (method 1) or MP (method 2).
     RecoveryBlock = 202,
+    /// An infusion of noctenium strengthens skills and takes its item for it.
+    Noctenium = 203,
     /// Multiplies the cooldown of the skills in the abnormality's `bySkillCategory`.
     SkillCooldown = 208,
     /// Unlocks the locked skill categories the abnormality names.
@@ -164,6 +166,8 @@ pub enum AbnormalityEffectType {
     Companion = 264,
     /// Class resource the holder gets when it begins.
     StaminaGain = 280,
+    /// Noctenium strengthens the skills of its holder and takes nothing.
+    FreeNoctenium = 282,
     /// Its holder blocks with every skill of the categories it names.
     BlocksWithSkills = 283,
     /// Experience for enhancement points.
@@ -173,6 +177,8 @@ pub enum AbnormalityEffectType {
     /// Hits of the holder count as hits from behind: on everyone (`method` 0), monsters (1) or
     /// players (2).
     StrikeFromBehind = 316,
+    /// The bonuses of noctenium are those of the variation `value`.
+    NocteniumVariation = 317,
     /// A stun that also stops what runs by itself.
     HeavyStun = 340,
     /// Lets a Sorcerer hold all three elements at once.
@@ -272,6 +278,7 @@ impl AbnormalityEffectType {
         Self::LinkedCooldownReset,
         Self::StaminaAtOnce,
         Self::RecoveryBlock,
+        Self::Noctenium,
         Self::SkillCooldown,
         Self::SkillUnlock,
         Self::Restraint,
@@ -303,10 +310,12 @@ impl AbnormalityEffectType {
         Self::StaminaOnEnd,
         Self::Companion,
         Self::StaminaGain,
+        Self::FreeNoctenium,
         Self::BlocksWithSkills,
         Self::EpExp,
         Self::Cleanse,
         Self::StrikeFromBehind,
+        Self::NocteniumVariation,
         Self::HeavyStun,
         Self::ThreeElements,
         Self::ForCaster,
@@ -383,6 +392,7 @@ impl AbnormalityEffectType {
             169 => Some(Self::LinkedCooldownReset),
             181 => Some(Self::StaminaAtOnce),
             202 => Some(Self::RecoveryBlock),
+            203 => Some(Self::Noctenium),
             208 => Some(Self::SkillCooldown),
             209 => Some(Self::SkillUnlock),
             210 => Some(Self::Restraint),
@@ -414,10 +424,12 @@ impl AbnormalityEffectType {
             262 => Some(Self::StaminaOnEnd),
             264 => Some(Self::Companion),
             280 => Some(Self::StaminaGain),
+            282 => Some(Self::FreeNoctenium),
             283 => Some(Self::BlocksWithSkills),
             289 => Some(Self::EpExp),
             290 => Some(Self::Cleanse),
             316 => Some(Self::StrikeFromBehind),
+            317 => Some(Self::NocteniumVariation),
             340 => Some(Self::HeavyStun),
             351 => Some(Self::ThreeElements),
             352 => Some(Self::ForCaster),
@@ -500,6 +512,7 @@ impl AbnormalityEffectType {
             Self::LinkedCooldownReset => "LinkedCooldownReset",
             Self::StaminaAtOnce => "StaminaAtOnce",
             Self::RecoveryBlock => "RecoveryBlock",
+            Self::Noctenium => "Noctenium",
             Self::SkillCooldown => "SkillCooldown",
             Self::SkillUnlock => "SkillUnlock",
             Self::Restraint => "Restraint",
@@ -531,10 +544,12 @@ impl AbnormalityEffectType {
             Self::StaminaOnEnd => "StaminaOnEnd",
             Self::Companion => "Companion",
             Self::StaminaGain => "StaminaGain",
+            Self::FreeNoctenium => "FreeNoctenium",
             Self::BlocksWithSkills => "BlocksWithSkills",
             Self::EpExp => "EpExp",
             Self::Cleanse => "Cleanse",
             Self::StrikeFromBehind => "StrikeFromBehind",
+            Self::NocteniumVariation => "NocteniumVariation",
             Self::HeavyStun => "HeavyStun",
             Self::ThreeElements => "ThreeElements",
             Self::ForCaster => "ForCaster",
@@ -669,6 +684,9 @@ impl AbnormalityEffectType {
                 | Self::GatheringTime
                 | Self::GatheringTool
                 | Self::DamageShared
+                | Self::Noctenium
+                | Self::FreeNoctenium
+                | Self::NocteniumVariation
         )
     }
 }

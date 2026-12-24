@@ -425,6 +425,14 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - **Inferred:** the fire looks weak for its second half. **Emulator choice:** the group counts only as far as it is on the same map. **Open:** that companions cool down faster as well, and where GF placed campfires of the kinds that work.
 - Encrypted scenarios cover a jump with the movement checks on, a landing that comes too early or never, leaving in the air, and a campfire with its healing, cooldowns, effects, both ends of its time and a second one beside it. Unseen on desktop.
 
+## Noctenium (2026-12-24)
+
+- An infusion is switched on from the bag and off again the same way, and stays there; every skill it knows takes some of it when it starts (`combat/skills/noctenium.tsv`, `state/world/noctenium.rs`). **Confirmed** by GF's data and texts: 2,900 skills with their cost and bonus, one table for all kinds of infusions; elixirs take nothing, act at 150% and do not go together with an infusion.
+- Damage and aggro, healing, the time of effects and the speed of the skill grow by the rate of the table. The cast decides: a shot in flight keeps its bonus when the last infusion is gone. The effect ends with the last one (**Inferred**), and the skill window shows how many are left.
+- **Inferred:** that an elixir's own 4% to 12% take the place of the damage bonus, which its variation takes away, and that the rates multiply. **Open:** the bonus for charging beyond the full charge (27 skills), which costs nothing as long as it does nothing.
+- Of the effects beside it, 108 and 168 are PvP defence and attack; an infusion gives none of either. They do nothing yet (`ROADMAP.md`).
+- Encrypted scenarios measure an infusion shot by shot until it is used up, and the speed and the end of an elixir. Unseen on desktop: the look of the damage numbers and the count in the skill window.
+
 ## Abnormality stats and immunities (2026-12-22)
 
 - Catalog format 65 separates effects on hits and skills (`SkillEffects`: 104, 105, 162, 167, 230, with target kind and bounds) from stats and keeps the immunity mask of type 245. Percent buffs use the character's own stat as their base. Unit tests cover the formulas; encrypted scenarios cover the stat packet with a percent buff on top of a passivity, MP costs, a locked skill, and immunities to control, damage and attacks. Desktop values are unverified. Landing chances, 338, 103 and 287 are open.

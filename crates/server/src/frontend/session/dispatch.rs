@@ -285,6 +285,10 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
 
                     // Or past what ends fishing.
                     session.out.send_all(crate::fishing::settle(active)?).await?;
+                    if active.entered() {
+                        let news = crate::handlers::noctenium::settle(ctx.db.clone(), active).await?;
+                        session.out.send_all(news).await?;
+                    }
                     let abnormality_deadline = active.abnormality_deadline();
                     let revival_deadline = active.revival_deadline();
                     let flight_deadline = active.flight_deadline();

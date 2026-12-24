@@ -92,7 +92,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 
 Ranked by what players would notice, with who carries them ([registry](docs/COMBAT_REGISTRY.md)). Counted are abnormalities or passivities that somebody can get.
 
-- [ ] Noctenium infusion (abnormality effects 108, 168, 203, 282, 317; quest and Vanguard rewards, elixirs): its bonus for single skills. The elixir's own 4% to 12% work.
+- [ ] Noctenium: its bonus for charging beyond the full charge. PvP attack and defence as abnormality effects (168 and 108; Exarch's PvP Bolster, Battle Will).
 - [ ] Frightened players (232): three debuffs of bosses, Fearsome Shout in duels. Reversed movement keys (213) and freezing (340) are left to the client, the server checks neither.
 - [ ] Pledge of Protection of the Lancer (233): damage over time and duels, which are not shared yet.
 - [ ] More damage from whoever gave the debuff (231): Mana Burst and the Curse of Kaprima, 16 debuffs of bosses. It needs the giver of a debuff on the player.

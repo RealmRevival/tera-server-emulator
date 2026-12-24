@@ -747,3 +747,14 @@ packet S_CHANGE_EP_POINT {
     int32 Points;
     int32 Gained;
 }
+
+# How many infusions of noctenium are left in the bag. The skill window shows it.
+packet S_PLAYER_CHANGE_NOCTAN_COUNT {
+    int32 Count;
+}
+
+# Variation: a NocTanVariation ID, which decides how damage numbers look.
+packet S_NOCTAN_VARIATION_INFO {
+    bool Active;
+    int32 Variation;
+}

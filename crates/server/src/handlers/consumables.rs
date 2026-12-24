@@ -333,6 +333,9 @@ async fn use_configured_item(
     {
         return Ok(Some(frames));
     }
+    if let Some(frames) = super::noctenium::use_item(db.clone(), &catalog, visit, item).await? {
+        return Ok(Some(frames));
+    }
     if let Some(frames) = super::fishing::use_rod(db.clone(), &catalog, visit, item, id).await? {
         return Ok(Some(frames));
     }

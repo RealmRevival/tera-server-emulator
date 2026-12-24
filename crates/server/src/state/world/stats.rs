@@ -43,6 +43,11 @@ impl Visit {
         (multiplier * skill).max(0.25) as f32
     }
 
+    /// How fast the skill plays that the character casts, which has `categories`.
+    pub(crate) fn cast_speed(&self, categories: &[i32]) -> f32 {
+        self.attack_speed_multiplier(categories) * self.infused_now().speed as f32
+    }
+
     /// Multiplier on the damage the character takes while it plays `skill`.
     pub(crate) fn damage_while_casting(&self, skill: u32) -> f64 {
         let skill = self.catalog.combat.player_skill(self.template_id(), skill);

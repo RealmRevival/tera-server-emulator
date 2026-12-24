@@ -43,6 +43,7 @@ mod boosts;
 mod flight;
 mod jump;
 mod movement;
+mod noctenium;
 mod rest;
 pub(crate) mod wings;
 pub(crate) use movement::FALL_SPEED;
@@ -59,6 +60,7 @@ pub(crate) use stats::{USER_AT_PEACE, USER_FLYING};
 mod tests;
 
 pub(crate) use flight::Flight;
+pub(crate) use noctenium::{Infused, Source};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ItemCooldown {
@@ -187,6 +189,7 @@ pub struct Visit {
     pub(crate) flight: Option<Flight>,
     /// The jump off a jump gear the player is in.
     jump: Option<jump::Jump>,
+    noctenium: noctenium::Noctenium,
     /// The campfire the player rests at.
     rest: Option<rest::Rest>,
     /// It has heard that its group fights, which keeps it from resting.
@@ -834,6 +837,7 @@ impl Visit {
                 teleport_offer: None,
                 flight: None,
                 jump: None,
+                noctenium: Default::default(),
                 rest: None,
                 kept_from_fire: false,
                 landed: false,
@@ -1166,6 +1170,7 @@ impl Visit {
                     && !std::mem::take(&mut self.reviving_here);
                 self.phase = VisitPhase::Present;
                 self.way.begin(Instant::now());
+                self.forget_noctenium_news();
                 self.publish()?;
                 let [x, y, z] = self.state.xyz;
                 let mut frames = vec![

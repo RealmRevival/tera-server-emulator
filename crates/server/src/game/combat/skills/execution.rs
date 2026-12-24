@@ -1163,7 +1163,12 @@ pub(in crate::game::combat) async fn play_skill(
         enter_combat_stance(visit, &mut frames)?;
     }
 
-    let mut speed = visit.attack_speed_multiplier(
+    let (infused, paid) =
+        crate::handlers::noctenium::infuse(db.clone(), visit, player_skill_id).await?;
+    frames.extend(paid);
+    let starts = visit.combat.next_action_id.wrapping_add(1).max(1);
+    visit.infuse_cast(starts, infused);
+    let mut speed = visit.cast_speed(
         skill_info
             .as_ref()
             .map_or(&[], |skill| skill.categories.as_slice()),
