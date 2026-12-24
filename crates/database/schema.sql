@@ -120,6 +120,11 @@ CREATE TABLE IF NOT EXISTS companion_switches (
     ability INTEGER NOT NULL,
     PRIMARY KEY (companion_id, ability)
 );
+-- What a companion wears. The item stays with its owner, in a container of its own.
+CREATE TABLE IF NOT EXISTS companion_clothes (
+    companion_id INTEGER PRIMARY KEY REFERENCES owned_companions(id) ON DELETE CASCADE,
+    instance INTEGER NOT NULL UNIQUE REFERENCES inventory_items(db_id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS character_dungeon_entries (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     continent_id INTEGER NOT NULL,

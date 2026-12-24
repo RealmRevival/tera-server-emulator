@@ -163,6 +163,36 @@ packet S_DELETE_SERVANT {
     bool Success = true;
 }
 
+# Dresses the partner that is out in an item of the bag. The sender names itself. An item that is
+# not bound yet comes through contract 32 instead.
+packet C_EQUIP_SERVANT_ITEM {
+    stamp Stamp;
+    uint64 GameId;
+    int32 Pocket;
+    uint32 Slot;
+    int32 Unk = 0;
+}
+
+# Everybody near hears it. The client dresses the actor, and the entry of its own list.
+packet S_EQUIP_SERVANT_ITEM {
+    bool Success = true;
+    uint64 GameId;
+    int32 Item;
+    int64 DbId;
+}
+
+packet C_UNEQUIP_SERVANT_ITEM {
+    stamp Stamp;
+    uint64 CompanionId;
+    int32 Item;
+}
+
+# GameId is the actor, 0 for a companion that is not out.
+packet S_UNEQUIP_SERVANT_ITEM {
+    uint64 GameId = 0;
+    uint64 CompanionId;
+}
+
 # The windows for automatic food and automatic potions. The first place is food for pets or a
 # potion for HP, the second a present for partners or a potion for MP; each with the percentage
 # below which it is used. 0 is an empty place. The settings belong to the character.

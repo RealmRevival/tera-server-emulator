@@ -33,6 +33,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Parties of three or more vote before they kick a member or end, and any member can ask for a kick.
 - Guild masters upload an emblem that everybody sees, also in the character list. A server can switch uploads off, and /@remove_guildlogo takes an emblem away.
 - Guilds rise in level when their members do, and the guild master spends the points on skills that strengthen every member, speed up mounts or make room for more members.
+- Partners wear the clothes that are made for them, and everybody sees it.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

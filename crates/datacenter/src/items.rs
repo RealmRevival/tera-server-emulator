@@ -61,6 +61,8 @@ struct ItemUse {
     companion_id: i32,
     #[serde(default)]
     companion_days: i32,
+    #[serde(default)]
+    companion_style: i32,
     #[serde(flatten)]
     effect: ItemUseEffect,
 }
@@ -474,6 +476,8 @@ pub struct ItemCatalog {
     vehicle_skills: HashMap<u32, u32>,
     #[serde(skip)]
     companions: HashMap<u32, CompanionItem>,
+    #[serde(skip)]
+    companion_styles: HashMap<u32, i32>,
 }
 
 /// `ItemData@combatItemType` of drops applied on pickup instead of entering the inventory.
@@ -548,6 +552,11 @@ impl ItemCatalog {
                 (row.template_id, companion)
             })
             .collect();
+        let companion_styles: HashMap<u32, i32> = uses
+            .iter()
+            .filter(|row| row.companion_style > 0)
+            .map(|row| (row.template_id, row.companion_style))
+            .collect();
         if let Some(mut items) = read_json::<Option<Self>>(&directory.join(ITEM_METADATA_FILE))? {
             items.combat_stats = combat_stats;
             items.use_effects = use_effects;
@@ -558,6 +567,7 @@ impl ItemCatalog {
             items.skillbooks = skillbooks;
             items.vehicle_skills = vehicle_skills;
             items.companions = companions;
+            items.companion_styles = companion_styles;
             items.bag_slot_tickets = bag_slot_tickets;
             items.pocket_slot_tickets = pocket_slot_tickets;
             items.tokens = tokens;
@@ -572,6 +582,7 @@ impl ItemCatalog {
             skillbooks,
             vehicle_skills,
             companions,
+            companion_styles,
             bag_slot_tickets,
             pocket_slot_tickets,
             tokens,
@@ -903,6 +914,11 @@ impl ItemCatalog {
     /// The companion using `template` gives.
     pub fn companion(&self, template: u32) -> Option<CompanionItem> {
         self.companions.get(&template).copied()
+    }
+
+    /// The kind of clothes for partners `template` is, which decides who can wear it.
+    pub fn companion_style(&self, template: u32) -> Option<i32> {
+        self.companion_styles.get(&template).copied()
     }
 
     /// Whether using `template` is meant to open a shop that takes it as payment.

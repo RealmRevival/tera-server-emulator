@@ -37,6 +37,7 @@ mod class_passives;
 mod coins;
 mod combat;
 mod combining;
+mod companion_clothes;
 mod companions;
 mod crafting;
 mod crystals;

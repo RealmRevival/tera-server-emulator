@@ -171,6 +171,9 @@ pub struct CompanionTemplate {
     pub max_energy: i32,
     #[serde(default)]
     pub max_level: i32,
+    /// The kinds of clothes it can wear (`wearableStyleId`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub styles: Vec<i32>,
     /// `defaultName`, a reference the client resolves (`@servant:1`).
     pub name: String,
 }

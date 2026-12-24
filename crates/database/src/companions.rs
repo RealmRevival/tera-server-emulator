@@ -2,9 +2,13 @@
 //! Pets and partners a character owns. Each has its own ID, so a character can own two of the
 //! same kind. A time-limited companion counts as gone from its end time on.
 
-use rusqlite::{OptionalExtension, Result, Row, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, Result, Row, Transaction, TransactionBehavior, params};
 
-use crate::{Store, inventory::changes::consume_inventory_item};
+use crate::{
+    Container, NewParcel, Store,
+    inventory::changes::{Arrival, consume_inventory_item, put_in_bag},
+    parcels::mail_items,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Companion {
@@ -23,6 +27,41 @@ pub struct Companion {
     pub slot_order: i32,
     /// Its abilities that are turned on.
     pub switches: Vec<i32>,
+    /// What it wears.
+    pub clothes: Option<Clothes>,
+}
+
+/// A piece of clothing on a companion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Clothes {
+    pub db_id: i64,
+    pub template: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DressOutcome {
+    Dressed,
+    /// What the companion wore before finds no room in the bag.
+    BagFull,
+    /// The companion or the item are not there.
+    Nothing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UndressOutcome {
+    Undressed,
+    BagFull,
+    /// The owner has no such companion, or it wears nothing.
+    Nothing,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReleaseOutcome {
+    Released,
+    /// It wears something, which would be lost.
+    Dressed,
+    /// The owner has no such companion.
+    Nothing,
 }
 
 /// What one meal of a companion is made of.
@@ -80,7 +119,10 @@ pub enum RenameOutcome {
 pub type CompanionCare = [(u32, i32); 2];
 
 const COLUMNS: &str = "id,template,name,level,exp,energy,fellowship,expires_at,slot_order,
-    (SELECT group_concat(ability) FROM companion_switches WHERE companion_id=id)";
+    (SELECT group_concat(ability) FROM companion_switches WHERE companion_id=id),
+    (SELECT instance FROM companion_clothes WHERE companion_id=id),
+    (SELECT item_id FROM companion_clothes JOIN inventory_items ON db_id=instance
+     WHERE companion_id=id)";
 
 fn read(row: &Row<'_>) -> Result<Companion> {
     Ok(Companion {
@@ -99,7 +141,62 @@ fn read(row: &Row<'_>) -> Result<Companion> {
             .flat_map(|list| list.split(','))
             .filter_map(|ability| ability.parse().ok())
             .collect(),
+        clothes: match (row.get(10)?, row.get(11)?) {
+            (Some(db_id), Some(template)) => Some(Clothes { db_id, template }),
+            _ => None,
+        },
     })
+}
+
+/// Lets the companions of `owner` go whose time is over. What they wore goes back by mail, as it
+/// is: the bag may be full. Returns whether something was mailed.
+fn let_expired_go(tx: &Transaction<'_>, owner: i32, now: i64) -> Result<bool> {
+    let clothes = tx
+        .prepare_cached(
+            "SELECT instance FROM companion_clothes JOIN owned_companions ON id=companion_id
+             WHERE character_id=?1 AND expires_at>0 AND expires_at<=?2 ORDER BY id",
+        )?
+        .query_map(params![owner, now], |row| row.get(0))?
+        .collect::<Result<Vec<i64>>>()?;
+    let letter = NewParcel {
+        sender: "TERA System",
+        title: "Clothes of a companion",
+        body: "Your companion has left. This is what it wore.",
+        money: 0,
+        item_id: 0,
+        item_amount: 0,
+    };
+    mail_items(tx, owner, &clothes, &letter, owner)?;
+    tx.execute(
+        "DELETE FROM owned_companions WHERE character_id=?1 AND expires_at>0 AND expires_at<=?2",
+        params![owner, now],
+    )?;
+    Ok(!clothes.is_empty())
+}
+
+/// Takes off what `companion` wears and puts it into the bag. `None` when it wears nothing,
+/// `false` without room.
+fn undress(tx: &Transaction<'_>, owner: i32, companion: i64) -> Result<Option<bool>> {
+    let worn: Option<i64> = tx
+        .query_row(
+            "SELECT instance FROM companion_clothes JOIN owned_companions ON id=companion_id
+             WHERE companion_id=?1 AND character_id=?2",
+            params![companion, owner],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(worn) = worn else {
+        return Ok(None);
+    };
+    let from = (owner, Container::Companion);
+    if put_in_bag(tx, owner, worn, from, Arrival::Back)? != Some(true) {
+        return Ok(Some(false));
+    }
+    tx.execute(
+        "DELETE FROM companion_clothes WHERE companion_id=?1",
+        [companion],
+    )?;
+    Ok(Some(true))
 }
 
 impl Store {
@@ -129,11 +226,7 @@ impl Store {
         if !consume_inventory_item(&tx, owner, item, db_id)? {
             return Ok(AdoptOutcome::NoItem);
         }
-        tx.execute(
-            "DELETE FROM owned_companions
-             WHERE character_id=?1 AND expires_at>0 AND expires_at<=?2",
-            params![owner, now],
-        )?;
+        let_expired_go(&tx, owner, now)?;
         let owned: u32 = tx.query_row(
             "SELECT COUNT(*) FROM owned_companions WHERE character_id=?1",
             [owner],
@@ -299,13 +392,108 @@ impl Store {
         Ok(RenameOutcome::Renamed { paid })
     }
 
-    /// Lets `companion` go; `false` when `owner` has no such one.
-    pub fn release_companion(&self, owner: i32, companion: i64) -> Result<bool> {
-        let gone = self.connection.execute(
-            "DELETE FROM owned_companions WHERE id=?1 AND character_id=?2",
-            params![companion, owner],
+    /// Lets `companion` go, unless it wears something.
+    pub fn release_companion(&mut self, owner: i32, companion: i64) -> Result<ReleaseOutcome> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let dressed: Option<bool> = tx
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM companion_clothes WHERE companion_id=id)
+                 FROM owned_companions WHERE id=?1 AND character_id=?2",
+                params![companion, owner],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match dressed {
+            None => return Ok(ReleaseOutcome::Nothing),
+            Some(true) => return Ok(ReleaseOutcome::Dressed),
+            Some(false) => {}
+        }
+        tx.execute("DELETE FROM owned_companions WHERE id=?1", [companion])?;
+        tx.commit()?;
+        Ok(ReleaseOutcome::Released)
+    }
+
+    /// Lets the companions of `owner` go whose time is over at Unix time `now`. Returns whether
+    /// they wore something, which went back by mail.
+    pub fn release_expired_companions(&mut self, owner: i32, now: i64) -> Result<bool> {
+        let expired: bool = self
+            .connection
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM owned_companions
+                 WHERE character_id=?1 AND expires_at>0 AND expires_at<=?2)",
+            )?
+            .query_row(params![owner, now], |row| row.get(0))?;
+        if !expired {
+            return Ok(false);
+        }
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mailed = let_expired_go(&tx, owner, now)?;
+        tx.commit()?;
+        Ok(mailed)
+    }
+
+    /// Puts the item `clothes` from a bag of `owner` on `companion`, and binds it. What the
+    /// companion wore before goes into the bag.
+    pub fn dress_companion(
+        &mut self,
+        owner: i32,
+        companion: i64,
+        clothes: i64,
+        now: i64,
+    ) -> Result<DressOutcome> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let there: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM owned_companions
+             WHERE id=?1 AND character_id=?2 AND (expires_at=0 OR expires_at>?3))",
+            params![companion, owner, now],
+            |row| row.get(0),
         )?;
-        Ok(gone == 1)
+        // It leaves the bag first, so that what was worn finds its place.
+        let taken = there
+            && tx.execute(
+                "UPDATE inventory_items SET container=?3,slot=0,soulbound=1
+                 WHERE db_id=?1 AND character_id=?2 AND container IN (?4,?5) AND amount=1",
+                params![
+                    clothes,
+                    owner,
+                    Container::Companion as u32,
+                    Container::Inventory as u32,
+                    Container::Pocket as u32
+                ],
+            )? == 1;
+        if !taken {
+            return Ok(DressOutcome::Nothing);
+        }
+        if undress(&tx, owner, companion)? == Some(false) {
+            return Ok(DressOutcome::BagFull);
+        }
+        tx.execute(
+            "INSERT INTO companion_clothes (companion_id,instance) VALUES (?1,?2)",
+            [companion, clothes],
+        )?;
+        tx.commit()?;
+        Ok(DressOutcome::Dressed)
+    }
+
+    /// Takes off what `companion` wears.
+    pub fn undress_companion(&mut self, owner: i32, companion: i64) -> Result<UndressOutcome> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Ok(match undress(&tx, owner, companion)? {
+            None => UndressOutcome::Nothing,
+            Some(false) => UndressOutcome::BagFull,
+            Some(true) => {
+                tx.commit()?;
+                UndressOutcome::Undressed
+            }
+        })
     }
 
     /// What companions of `owner` use by themselves, as items and percentages.
@@ -436,9 +624,10 @@ mod tests {
         assert_eq!(late.unwrap(), RenameOutcome::Nothing);
 
         db.set_companion_switches(1, id, &[31]).unwrap();
-        assert!(!db.release_companion(2, id).unwrap());
-        assert!(db.release_companion(1, id).unwrap());
-        assert!(!db.release_companion(1, id).unwrap());
+        let release = |db: &mut Store, owner| db.release_companion(owner, id).unwrap();
+        assert_eq!(release(&mut db, 2), ReleaseOutcome::Nothing);
+        assert_eq!(release(&mut db, 1), ReleaseOutcome::Released);
+        assert_eq!(release(&mut db, 1), ReleaseOutcome::Nothing);
         assert!(db.companions(1, 0).unwrap().is_empty());
     }
 
@@ -521,6 +710,80 @@ mod tests {
             .adopt_companion(1, 100, None, pet(0), 1, 3 * DAY)
             .unwrap();
         assert!(matches!(next, AdoptOutcome::Adopted(_)));
+    }
+
+    #[test]
+    fn clothes_move_between_bag_and_companion_and_are_never_lost() {
+        let mut db = store();
+        db.limit_stacks(|item| if item < 500 { 10 } else { 1 })
+            .unwrap();
+        let mut adopt = |ends| match db.adopt_companion(1, 100, None, pet(ends), 10, 0).unwrap() {
+            AdoptOutcome::Adopted(id) => id,
+            other => panic!("{other:?}"),
+        };
+        let (stays, leaves) = (adopt(0), adopt(DAY));
+        db.connection
+            .execute_batch(
+                "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
+                 VALUES (1,500,0,10,1),(1,501,0,11,1),(2,500,0,0,1),(1,502,0,12,2);",
+            )
+            .unwrap();
+        let item = |db: &Store, owner, template: u32| {
+            let bag = db.items(owner, Container::Inventory).unwrap();
+            bag.into_iter().find(|item| item.template == template)
+        };
+        let worn = |db: &Store, id| {
+            let all = db.companions(1, 0).unwrap();
+            let one = all.into_iter().find(|companion| companion.id == id);
+            one.unwrap().clothes.map(|clothes| clothes.template)
+        };
+        let id = |db: &Store, owner, template| item(db, owner, template).unwrap().db_id;
+        let (first, second) = (id(&db, 1, 500), id(&db, 1, 501));
+        let (foreign, stack) = (id(&db, 2, 500), id(&db, 1, 502));
+        for (owner, clothes) in [(1, foreign), (1, stack), (2, first), (2, foreign)] {
+            let outcome = db.dress_companion(owner, stays, clothes, 0).unwrap();
+            assert_eq!(outcome, DressOutcome::Nothing);
+        }
+        let dress = |db: &mut Store, id, clothes| db.dress_companion(1, id, clothes, 0).unwrap();
+        assert_eq!(dress(&mut db, stays, first), DressOutcome::Dressed);
+        assert_eq!((worn(&db, stays), item(&db, 1, 500)), (Some(500), None));
+        // One piece dresses one companion, and nobody lets a dressed one go.
+        assert_eq!(dress(&mut db, leaves, first), DressOutcome::Nothing);
+        let kept = db.release_companion(1, stays).unwrap();
+        assert_eq!(kept, ReleaseOutcome::Dressed);
+
+        // Another piece sends the first one back, bound, also into a full bag.
+        db.connection
+            .execute_batch(
+                "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<119)
+                 INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
+                 SELECT 1,900,0,i,1 FROM n WHERE i NOT IN
+                 (SELECT slot FROM inventory_items WHERE character_id=1 AND container=0);",
+            )
+            .unwrap();
+        assert_eq!(dress(&mut db, stays, second), DressOutcome::Dressed);
+        assert_eq!(worn(&db, stays), Some(501));
+        let back = item(&db, 1, 500).unwrap();
+        let stands = (back.db_id, back.soulbound, back.position.slot);
+        assert_eq!(stands, (first, true, 11));
+        // Now there is no room, and everything stays as it is.
+        let undress = |db: &mut Store, owner| db.undress_companion(owner, stays).unwrap();
+        assert_eq!(undress(&mut db, 1), UndressOutcome::BagFull);
+        assert_eq!(worn(&db, stays), Some(501));
+        assert_eq!(dress(&mut db, leaves, first), DressOutcome::Dressed);
+        assert_eq!(undress(&mut db, 2), UndressOutcome::Nothing);
+        assert_eq!(undress(&mut db, 1), UndressOutcome::Undressed);
+        assert_eq!(undress(&mut db, 1), UndressOutcome::Nothing);
+        assert_eq!(item(&db, 1, 501).unwrap().db_id, second);
+
+        // What a companion wears whose time is over comes by mail.
+        assert!(!db.release_expired_companions(1, DAY - 1).unwrap());
+        assert!(db.release_expired_companions(1, DAY).unwrap());
+        assert!(!db.release_expired_companions(1, DAY).unwrap());
+        let mail = db.items(1, Container::Mail).unwrap();
+        assert_eq!(mail.len(), 1);
+        assert_eq!((mail[0].db_id, mail[0].soulbound), (first, true));
+        assert_eq!(db.companions(1, 0).unwrap().len(), 1);
     }
 
     #[test]

@@ -46,6 +46,8 @@ pub enum Container {
     Ended = 103,
     /// Items in offers of the trade broker. They have no owner either.
     Broker = 104,
+    /// What companions wear (`companion_clothes`). It belongs to the owner of the companion.
+    Companion = 105,
     Equipment = 14,
 }
 
@@ -72,7 +74,7 @@ impl Container {
             Self::Pocket => 80,
             Self::Equipment => 24,
             Self::Vault => 100,
-            Self::Mail | Self::Ended | Self::Broker => 0,
+            Self::Mail | Self::Ended | Self::Broker | Self::Companion => 0,
         }
     }
 
@@ -146,6 +148,7 @@ fn row_item(row: &Row<'_>) -> Result<Item> {
         102 => Container::Mail,
         103 => Container::Ended,
         104 => Container::Broker,
+        105 => Container::Companion,
         id => Container::from_wire(id).ok_or(rusqlite::Error::InvalidQuery)?,
     };
     Ok(Item {

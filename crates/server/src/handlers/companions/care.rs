@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What an owner does with a companion besides feeding it: giving it a name and letting it go.
 
-use tera_database::RenameOutcome;
+use tera_database::{ReleaseOutcome, RenameOutcome};
 
 use super::*;
 
@@ -64,7 +64,7 @@ pub(super) async fn rename(
     Ok(frames)
 }
 
-/// Lets a companion go for good. One that is out stays.
+/// Lets a companion go for good. One that is out or wears something stays.
 pub(super) async fn release(
     db: Database,
     visit: &Visit,
@@ -74,12 +74,16 @@ pub(super) async fn release(
         return system_message("SMT_CANNOT_SERVANT_DELETE_SPAWNED", &[]);
     }
     let (owner, id) = (visit.character().Id, request.CompanionId as i64);
-    let gone = with_database(db, move |store| {
+    let outcome = with_database(db, move |store| {
         store.release_companion(owner, id).map_err(io::Error::other)
     })
     .await?;
-    if !gone {
-        return Ok(Vec::new());
+    match outcome {
+        ReleaseOutcome::Released => {}
+        ReleaseOutcome::Dressed => {
+            return system_message("SMT_CANNOT_SERVANT_DELETE_EQUIPSTYLE", &[]);
+        }
+        ReleaseOutcome::Nothing => return Ok(Vec::new()),
     }
     let farewell = S_DELETE_SERVANT {
         CompanionId: request.CompanionId,

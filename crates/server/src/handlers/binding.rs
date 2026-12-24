@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Binding an item (contract 32): gear that binds when it is worn, and crystals that bind to
-//! their gear. The client asks for the contract instead of moving such an item as long as it is
+//! Binding an item (contract 32): gear and clothes of partners that bind when they are worn, and
+//! crystals that bind to their gear. The client asks for the contract instead of moving such an item as long as it is
 //! not bound, shows its own question once the server agrees, and a bar of five seconds after the
 //! answer. Then the item is worn or sits in the gear, and is bound.
 
@@ -12,6 +12,7 @@ use std::{
     },
 };
 
+use tera_database::{Clothes, Container};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{
     opcode,
@@ -21,6 +22,7 @@ use tera_protocol::{
 
 use super::enchanting::{cancelled, may_work};
 use crate::{
+    companions,
     inventory::{self, Consent},
     persistence::{Database, with_database},
     social::system_message,
@@ -39,7 +41,16 @@ pub(crate) struct Binding {
     item: i64,
     /// The same item as other contracts name it.
     stack: StackRef,
-    consent: Consent,
+    consent: Agreed,
+}
+
+/// What the player agrees to.
+#[derive(Clone, Copy, Debug)]
+enum Agreed {
+    /// The character uses the item itself.
+    Own(Consent),
+    /// The partner with this ID puts it on.
+    Dress(u64, Clothes),
 }
 
 impl Binding {
@@ -90,10 +101,14 @@ pub async fn dispatch(
                 return Ok(Some(Vec::new()));
             };
             visit.contracts.binding = None;
-            let mut frames = if may_work(visit) {
-                inventory::bind(db, catalog, visit, contract.item, contract.consent).await?
-            } else {
-                system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[])?
+            let mut frames = match contract.consent {
+                _ if !may_work(visit) => system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[])?,
+                Agreed::Own(consent) => {
+                    inventory::bind(db, catalog, visit, contract.item, consent).await?
+                }
+                Agreed::Dress(partner, clothes) => {
+                    companions::dress(db, catalog, visit, clothes, Some(partner)).await?
+                }
             };
             frames.push(cancelled(visit, CONTRACT, contract.id)?);
             Ok(Some(frames))
@@ -138,10 +153,25 @@ async fn request_binding(
     if used {
         return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
     }
-    let consent = match inventory::may_bind(db, catalog, visit, item, slot).await? {
-        Some(Ok(consent)) => consent,
-        Some(Err(refused)) => return Ok(refused.frames),
-        None => return Ok(Vec::new()),
+    let consent = if catalog.items.companion_style(found.template).is_some() {
+        let bag = [Container::Inventory, Container::Pocket];
+        if found.soulbound || !bag.contains(&found.position.container) {
+            return Ok(Vec::new());
+        }
+        let clothes = Clothes {
+            db_id: item,
+            template: found.template,
+        };
+        match companions::may_dress(&catalog, visit, found.template)? {
+            Ok(partner) => Agreed::Dress(partner, clothes),
+            Err(refused) => return Ok(refused),
+        }
+    } else {
+        match inventory::may_bind(db, catalog, visit, item, slot).await? {
+            Some(Ok(consent)) => Agreed::Own(consent),
+            Some(Err(refused)) => return Ok(refused.frames),
+            None => return Ok(Vec::new()),
+        }
     };
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     visit.contracts.binding = Some(Binding {

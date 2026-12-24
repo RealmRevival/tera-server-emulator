@@ -564,6 +564,9 @@ pub(crate) struct ItemUse {
     companion_id: i32,
     #[serde(skip_serializing_if = "is_zero")]
     companion_days: i32,
+    /// The kind of clothes for partners an `EQUIP_STYLE_PARTNER` item is (`combatItemArg1`).
+    #[serde(skip_serializing_if = "is_zero")]
+    companion_style: i32,
     #[serde(flatten)]
     effect: LinkSkillEffect,
 }
@@ -758,8 +761,8 @@ fn item_use_row(
                 .split(';')
                 .any(|status| status.eq_ignore_ascii_case("COMBAT"));
     }
-    let companion_arg = |name: &str| {
-        if combat_item_type.eq_ignore_ascii_case("GET_SERVANT") {
+    let companion_arg = |kind: &str, name: &str| {
+        if combat_item_type.eq_ignore_ascii_case(kind) {
             row.integer(name, 0).max(0)
         } else {
             0
@@ -772,8 +775,9 @@ fn item_use_row(
         combat_item_type: combat_item_type.to_owned(),
         link_skill_id,
         vehicle_id: mount_vehicles.get(&link_skill_id).copied().unwrap_or(0),
-        companion_id: companion_arg("combatItemArg1"),
-        companion_days: companion_arg("combatItemArg3"),
+        companion_id: companion_arg("GET_SERVANT", "combatItemArg1"),
+        companion_days: companion_arg("GET_SERVANT", "combatItemArg3"),
+        companion_style: companion_arg("EQUIP_STYLE_PARTNER", "combatItemArg1"),
         effect,
     })
 }
