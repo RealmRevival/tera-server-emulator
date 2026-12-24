@@ -125,3 +125,37 @@ async fn encrypted_client_observes_catalogued_npc_timing_and_range_fallbacks() {
         ]
     );
 }
+
+/// A monster steps aside in 300 ms: that is no attack without a hit, and it ends in time.
+#[tokio::test]
+async fn a_quick_step_of_a_monster_ends_in_time_and_lacks_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("fallback_usage.json");
+    let world = Setup::new()
+        .file(
+            "gameplay.json",
+            r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":502},"Name":"Dancer","Level":1,
+                "MaxHp":100,"Behavior":{"Aggressive":true,"AggroRadius":300,"AttackRange":250,
+                    "AttackPriority":[1201]},
+                "Spawns":[{"ZoneId":5,"X":16280,"Y":1253,"Z":-4410}]}]}"#,
+        )
+        .file(
+            "npc_skills.json",
+            r#"[{"HuntingZoneId":9,"TemplateId":502,"Skills":[{"SkillId":1201,"DurationMs":700,
+                "HitDelayMs":385,"AttackRange":130,"MotionOnly":true,"StageDurationsMs":[300],
+                "StageAnimSeqs":[[]],"Fallbacks":{"HitDelay":true,"Range":true}}]}]"#,
+        );
+    let world = world.host_reporting(1, path.clone()).await;
+    let mut alice = world.alice().await;
+    let step = alice.receive_next::<S_ACTION_STAGE>().await;
+    assert_eq!(step.SkillId & 0xFFFF, 1201);
+    let begun = tokio::time::Instant::now();
+    let end = alice.receive_next::<S_ACTION_END>().await;
+    assert_eq!(end.ActionId, step.ActionId);
+    // It ends with a tick of the simulation, 200 ms at most after its time.
+    let lasted = begun.elapsed().as_millis();
+    assert!((100..=500).contains(&lasted), "{lasted} ms");
+    drop(alice);
+    world.end().await;
+    assert!(report(&path).is_empty());
+}

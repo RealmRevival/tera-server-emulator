@@ -15,7 +15,7 @@ use tera_datacenter::{RuntimeCatalog, Storefront};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    handlers::{broker, currency_shop, training},
+    handlers::{broker, currency_shop, interactions::has_walked_away, training},
     inventory,
     persistence::{Database, with_database},
     social::{system_chat, system_message},
@@ -44,6 +44,7 @@ pub struct Merchant {
     cost: i64,
     profit: i64,
     storefront: Storefront,
+    opened_at: (i32, [f32; 3]),
     purchases: Vec<BasketLine>,
     sales: Vec<(BasketLine, SaleStack)>,
 }
@@ -353,13 +354,8 @@ pub(crate) fn cancel(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
 
 /// Ends a trade, with an NPC or in a token shop, that the player walked away from.
 pub fn close_if_outside(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    let (zone, xyz) = visit.location();
-    if visit
-        .contracts
-        .merchant
-        .as_ref()
-        .is_some_and(|merchant| !merchant.storefront.in_range(zone, xyz))
-    {
+    let merchant = visit.contracts.merchant.as_ref();
+    if merchant.is_some_and(|merchant| has_walked_away(visit, merchant.opened_at)) {
         return cancel(visit);
     }
     let mut frames = currency_shop::close_if_outside(visit)?;
@@ -384,6 +380,7 @@ pub fn open(storefront: &Storefront, visit: &mut Visit) -> io::Result<Vec<Vec<u8
         cost: 0,
         profit: 0,
         storefront: storefront.clone(),
+        opened_at: visit.location(),
         purchases: Vec::new(),
         sales: Vec::new(),
     };
@@ -450,13 +447,13 @@ pub async fn dispatch(
         };
     }
     let game_id = visit.game_id();
-    let (zone, xyz) = visit.location();
+    let opened = visit.contracts.merchant.as_ref().map(|it| it.opened_at);
+    if opened.is_some_and(|opened| has_walked_away(visit, opened)) {
+        return cancel(visit).map(Some);
+    }
     let Some(merchant) = &mut visit.contracts.merchant else {
         return Ok(Some(Vec::new()));
     };
-    if !merchant.storefront.in_range(zone, xyz) {
-        return cancel(visit).map(Some);
-    }
     let replies = match code {
         opcode::C_STORE_BUY_ADD_BASKET => {
             let request = C_STORE_BUY_ADD_BASKET::decode(packet)?;
@@ -563,6 +560,7 @@ mod tests {
             cost: 0,
             profit: 0,
             storefront: storefront.unwrap(),
+            opened_at: (5, [0.0; 3]),
             purchases: Vec::new(),
             sales: Vec::new(),
         }

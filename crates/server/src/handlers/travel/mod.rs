@@ -23,7 +23,7 @@ use tokio::time::Instant;
 use crate::{
     handlers::{
         binding, consumables, dismantling, enchanting, evolution, expansion, ingame_store,
-        inventory::warehouse, mail, merchant, repair,
+        interactions::has_walked_away, inventory::warehouse, mail, merchant, repair,
     },
     persistence::Database,
     world::{Contracts, Visit},
@@ -269,11 +269,10 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
 }
 
 fn is_away(visit: &Visit, from: [f32; 3]) -> bool {
-    const REACH: f32 = 350.0;
-    tera_datacenter::distance_squared(from, visit.location().1) > REACH * REACH
+    has_walked_away(visit, (visit.location().0, from))
 }
 
-/// Ends the contract with an NPC once the player walks away, as far as from a conversation.
+/// Ends the contract with an NPC once the player walks away.
 pub(crate) fn close_if_away(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     match visit.contracts.travel {
         Some(open)

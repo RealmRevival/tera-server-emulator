@@ -139,6 +139,11 @@ impl WorldSpace {
         }
     }
 
+    /// Whether it is a dungeon, where a party shares its kills at any distance.
+    pub(crate) fn is_dungeon(self) -> bool {
+        matches!(self, Self::Party(..)) || tera_assets::dungeon_rule(self.zone_id()).is_some()
+    }
+
     pub(crate) fn contains_player(self, player: &Player) -> bool {
         player.zone == self.zone_id()
             && match self {

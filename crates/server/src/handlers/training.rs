@@ -10,11 +10,9 @@ use std::{
 
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
-use crate::{merchant, world::Visit};
+use crate::{handlers::interactions::has_walked_away, merchant, world::Visit};
 
 pub(super) const CONTRACT: i32 = 27;
-/// Moving this far from where the window was opened closes it, as with a shop.
-const MAX_DISTANCE: f32 = 200.0;
 static NEXT_ID: AtomicI32 = AtomicI32::new(110_000);
 
 /// The open window of a player.
@@ -62,11 +60,8 @@ pub(crate) fn cancel(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
 
 /// Closes the window once the player has moved away from where it was opened.
 pub(crate) fn close_if_outside(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    let (zone, xyz) = visit.location();
-    let outside = visit.contracts.training.as_ref().is_some_and(|window| {
-        let (opened_in, from) = window.opened_at;
-        zone != opened_in || (xyz[0] - from[0]).hypot(xyz[1] - from[1]) >= MAX_DISTANCE
-    });
+    let window = visit.contracts.training.as_ref();
+    let outside = window.is_some_and(|window| has_walked_away(visit, window.opened_at));
     if outside {
         cancel(visit)
     } else {

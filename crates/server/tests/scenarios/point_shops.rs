@@ -385,12 +385,70 @@ async fn a_point_shop_gives_nothing_to_forged_requests() {
 }
 
 #[tokio::test]
-async fn a_point_shop_stays_with_its_merchant() {
+async fn whoever_talks_stands_near() {
+    let world = World::new(1_000).await;
+    let (mut alice, merchant) = world.alice().await;
+    let place = 16_290.0;
+    // Over the ground, and up or down.
+    for (away, above, answers) in [
+        (185.0, 0.0, false),
+        (178.0, 0.0, true),
+        (100.0, 155.0, false),
+        (100.0, 145.0, true),
+        (100.0, -155.0, false),
+    ] {
+        let mut step = walk(place - away);
+        (step.Z, step.DestZ) = (step.Z + above, step.DestZ + above);
+        ask(&mut alice, step).await;
+        let frames = ask(&mut alice, C_NPC_CONTACT { GameId: merchant }).await;
+        let talks = !all::<S_DIALOG>(&frames).is_empty();
+        assert_eq!(talks, answers, "{away} away and {above} above");
+    }
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+/// Saleron stands far below the platform where players meet him.
+#[tokio::test]
+async fn a_giant_talks_to_whoever_stands_before_its_face() {
+    let world = Setup::new()
+        .file(
+            "gameplay.json",
+            r#"{"Npcs":[{"Npc":{"HuntingZoneId":237,"TemplateId":1102},"Name":"Saleron",
+                "Level":1,"MaxHp":5000,"Exp":0,"IsVillager":true,
+                "Spawns":[{"ZoneId":5,"X":16290.0,"Y":1253.0,"Z":-4410.0}]}]}"#,
+        )
+        .host(1)
+        .await;
+    let mut alice = world.alice().await;
+    let giant = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let platform = [16_290.0 + 633.0, 1_253.0 - 478.0, -4_410.0 + 1_241.0];
+    for (place, answers) in [(platform, true), (DOOR, false)] {
+        let [x, y, z] = place;
+        let step = C_PLAYER_LOCATION {
+            X: x,
+            Y: y,
+            Z: z,
+            DestX: x,
+            DestY: y,
+            DestZ: z,
+            ..Default::default()
+        };
+        ask(&mut alice, step).await;
+        let frames = ask(&mut alice, C_NPC_CONTACT { GameId: giant }).await;
+        assert_eq!(!all::<S_DIALOG>(&frames).is_empty(), answers, "{place:?}");
+    }
+    drop(alice);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn a_point_shop_stays_where_it_was_opened() {
     let world = World::new(1_000).await;
     let (mut alice, merchant) = world.alice().await;
     let (contract, _) = open(&mut alice, merchant).await;
     // Bought from the edge of its range, the next contract is still there and not here.
-    let edge = 16_290.0 - 340.0;
+    let edge = DOOR[0] - 190.0;
     alice.send(walk(edge)).await;
     alice.send(add(contract, NIVEOTS, 1)).await;
     alice.send(commit(contract)).await;

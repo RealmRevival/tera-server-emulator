@@ -364,18 +364,90 @@ pub fn collection_exp(grade: i32, user_level: i32) -> i64 {
     EXP_TABLE[effective - 1]
 }
 
-/// Base kill XP. Both level and shape must still match the GF template.
+/// Base kill XP of a monster, which has to look as it did when its value was recorded. GF moved
+/// some of them, bosses above all, to another level: they keep the value of the nearest one.
 /// A recorded zero is distinct from an absent reward.
 pub fn monster_exp(zone: u16, template: u32, shape: u32, level: i32) -> Option<i64> {
-    type Key = (u16, u32, u32, i32);
-    static XP: OnceLock<HashMap<Key, i64>> = OnceLock::new();
-    XP.get_or_init(|| {
-        rows(crate::tables::MONSTER_EXP)
-            .map(|r| ((r.get(0), r.get(1), r.get(2), r.get(3)), r.get(4)))
+    type Key = (u16, u32, u32);
+    static XP: OnceLock<HashMap<Key, Vec<(i32, i64)>>> = OnceLock::new();
+    let table = XP.get_or_init(|| {
+        let mut table = HashMap::<Key, Vec<_>>::new();
+        for r in rows(crate::tables::MONSTER_EXP) {
+            let key = (r.get(0), r.get(1), r.get(2));
+            table.entry(key).or_default().push((r.get(3), r.get(4)));
+        }
+        table
+    });
+    let recorded = table.get(&(zone, template, shape))?.iter();
+    let nearest = recorded.min_by_key(|(at, _)| (at - level).abs());
+    nearest.map(|&(_, exp)| exp)
+}
+
+/// What a monster still gives somebody of a higher level, as shares of the whole.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LevelGap {
+    pub exp: f64,
+    /// On the chance of each bag with gold, and of each one with items.
+    pub gold: f64,
+    pub items: f64,
+}
+
+/// The row of a table by level gap, which begins at one level. Wider gaps count as the last one.
+fn at_gap<T: Copy>(table: &[T], gap: i32) -> Option<T> {
+    let row = usize::try_from(gap).ok()?.checked_sub(1)?;
+    table.get(row).or(table.last()).copied()
+}
+
+/// What a monster of `monster` level gives at `player` level (`progression/exp_level_gap.tsv`):
+/// everything unless it is lower.
+pub fn level_gap(player: i32, monster: i32) -> LevelGap {
+    static TABLE: OnceLock<Vec<LevelGap>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::EXP_LEVEL_GAP)
+            .enumerate()
+            .map(|(index, row)| {
+                assert_eq!(row.get::<usize>(0), index + 1, "nonconsecutive level gap");
+                let left = |column| 1.0 - row.get::<f64>(column);
+                LevelGap {
+                    exp: left(1),
+                    gold: left(2),
+                    items: left(3),
+                }
+            })
             .collect()
+    });
+    at_gap(table, player - monster).unwrap_or(LevelGap {
+        exp: 1.0,
+        gold: 1.0,
+        items: 1.0,
     })
-    .get(&(zone, template, shape, level))
-    .copied()
+}
+
+/// The share of its experience a party member of level `own` keeps beside one of level `highest`
+/// (`progression/party_level_gap.tsv`).
+pub fn party_level_gap(highest: i32, own: i32) -> f64 {
+    static TABLE: OnceLock<Vec<f64>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::PARTY_LEVEL_GAP)
+            .enumerate()
+            .map(|(index, row)| {
+                assert_eq!(row.get::<usize>(0), index + 1, "nonconsecutive level gap");
+                1.0 - row.get::<f64>(1)
+            })
+            .collect()
+    });
+    at_gap(table, highest - own).unwrap_or(1.0)
+}
+
+/// What each of `members` who share a kill gets on top of its part, as a share of that part
+/// (`progression/party_exp_bonus.tsv`).
+pub fn party_exp_bonus(members: usize) -> f64 {
+    static TABLE: OnceLock<HashMap<usize, f64>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::PARTY_EXP_BONUS);
+        rows.map(|row| (row.get(0), row.get(1))).collect()
+    });
+    table.get(&members).copied().unwrap_or(0.0)
 }
 
 /// Whether an achievement is accomplished by any one of its conditions

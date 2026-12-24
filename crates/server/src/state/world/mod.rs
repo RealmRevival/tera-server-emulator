@@ -44,7 +44,7 @@ mod movement;
 pub(crate) use movement::FALL_SPEED;
 mod passivities;
 mod presence;
-pub(crate) use presence::KillScene;
+pub(crate) use presence::{KillScene, Teammate};
 mod progression;
 mod settings;
 mod speed_check;

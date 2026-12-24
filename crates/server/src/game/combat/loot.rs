@@ -2,10 +2,13 @@
 //! Loot pickup, kill rewards and kill objectives.
 
 use super::*;
-use tera_assets::COMMON_TEMPLATE;
+use tera_assets::{COMMON_TEMPLATE, effects::AbnormalityEffectType};
 
-use crate::{online::KillShare, party::Pickup, world::KillScene};
-use tera_assets::effects::AbnormalityEffectType;
+use crate::{
+    online::KillShare,
+    party::Pickup,
+    world::{KillScene, Teammate},
+};
 
 /// The popup for a new item that no monster dropped.
 pub(crate) fn loot_item_popup(
@@ -223,11 +226,12 @@ pub(crate) async fn take_drop(
 /// - The kill counts for the quests and requests of the killer and of each member that took HP
 ///   from the monster itself, however far away it is by now, and also when it died meanwhile. A
 ///   member that did not strike gets nothing for them.
-/// - The living members in the same world space share the experience (an emulator choice).
-/// - Experience for enhancement points goes undivided to those of them that struck or are as near
-///   as a member has to be for its share of the loot (an emulator choice).
+/// - The living members within reach share the experience, whether they struck or not: in a
+///   dungeon all of them, elsewhere those near the monster. See [`shared_exp`].
+/// - Experience for enhancement points goes undivided to the same members.
 ///
-/// Without a party the last hit decides (an emulator choice).
+/// Who is above the level of the monster gets less of everything; for a party the highest level
+/// that shares the kill decides. Without a party the last hit decides (an emulator choice).
 #[expect(clippy::too_many_arguments)]
 pub(crate) async fn on_monster_killed(
     db: Database,
@@ -241,25 +245,29 @@ pub(crate) async fn on_monster_killed(
     scene: &KillScene,
 ) -> io::Result<Vec<Vec<u8>>> {
     let base_exp = npc_key_exp(template);
-    let party_count = 1 + scene.teammates.iter().filter(|member| member.alive).count();
-    let gained_exp = if party_count <= 1 || base_exp <= 0 {
-        base_exp
-    } else {
-        let bonus = 1.0 + 0.2 * (party_count.min(5) - 1) as f64;
-        ((base_exp as f64 * bonus) / party_count as f64)
-            .round()
-            .max(1.0) as i64
-    };
     let reach = tera_assets::constant("loot_distribution_distance") as f32;
+    let anywhere = scene.space.is_dungeon();
+    let shares = |member: &Teammate| {
+        let distance = tera_datacenter::distance_squared(member.at, xyz);
+        member.alive && (anywhere || distance <= reach * reach)
+    };
+    let own_level = visit.character().Level;
+    let others = || scene.teammates.iter().filter(|member| shares(member));
+    let members = 1 + others().count();
+    let highest = others()
+        .map(|member| member.level)
+        .fold(own_level, i32::max);
+    let gap = tera_assets::level_gap(highest, template.level);
+    let ep = (crate::game::ep::hunt(template.key, template.size) as f64 * gap.exp) as i64;
+    let exp = |level| shared_exp(base_exp as f64 * gap.exp, (highest, level), members);
     for member in &scene.teammates {
-        let struck = hitters.contains(&member.id);
-        let near = tera_datacenter::distance_squared(member.at, xyz) <= reach * reach;
+        let part = shares(member);
         let share = KillShare {
-            exp: member.alive.then_some(gained_exp),
-            counts: struck,
-            ep: member.alive && (struck || near),
+            exp: if part { exp(member.level) } else { 0 },
+            counts: hitters.contains(&member.id),
+            ep: if part { ep } else { 0 },
         };
-        if share.exp.is_none() && !share.counts {
+        if share.exp <= 0 && share.ep <= 0 && !share.counts {
             continue;
         }
         let _ = member
@@ -278,9 +286,9 @@ pub(crate) async fn on_monster_killed(
         npc_id,
         template,
         KillShare {
-            exp: Some(gained_exp),
+            exp: exp(own_level),
             counts: true,
-            ep: true,
+            ep,
         },
     )
     .await?;
@@ -291,7 +299,7 @@ pub(crate) async fn on_monster_killed(
     let killer_name = visit.character().Name.clone();
     let drop_frames = npcs
         .lock()
-        .spawn_loot(npc_id, xyz, scene, &killer_name, template)?;
+        .spawn_loot(npc_id, xyz, scene, &killer_name, (template, gap))?;
     for drop_frame in drop_frames {
         visit.broadcast_in(space, &drop_frame);
         if visit.entered() && visit.world_space() == space {
@@ -300,6 +308,14 @@ pub(crate) async fn on_monster_killed(
     }
 
     Ok(frames)
+}
+
+/// What one of `members` gets of the experience `exp`, whose own level is the second of `levels`
+/// and the highest among them the first: an equal part, less for who is far below the highest,
+/// and the bonus of the party on top.
+fn shared_exp(exp: f64, (highest, own): (i32, i32), members: usize) -> i64 {
+    let part = (exp * tera_assets::party_level_gap(highest, own) / members as f64) as i64;
+    part + (part as f64 * tera_assets::party_exp_bonus(members)) as i64
 }
 
 pub(crate) async fn on_party_monster_killed(
@@ -329,12 +345,12 @@ async fn award_kill_credit(
     if !counts {
         return Ok(frames);
     }
-    if let Some(exp) = share.exp {
+    if share.exp > 0 {
+        let exp = share.exp;
         frames.extend(gain_exp(db.clone(), catalog.clone(), visit, npc_id, template, exp).await?);
     }
-    if share.ep {
-        let offer =
-            crate::game::ep::Offer::Limited(crate::game::ep::hunt(template.key, template.size));
+    if share.ep > 0 {
+        let offer = crate::game::ep::Offer::Limited(share.ep);
         frames.extend(crate::handlers::ep::gain(db.clone(), &catalog, visit, offer).await?);
     }
 

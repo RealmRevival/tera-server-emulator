@@ -10,7 +10,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `area/camps.tsv`, `services/camp_menus.tsv` | Where the camps lie that NPCs send players to, and the camps and fees of each menu |
 | `area/item_sections.tsv` | Area sections with item rules: fence, height bounds and the enabled, disabled and sellable item lists. The server sends them on entering and leaving a section so territory-only items (such as Stepstone's Flare Gun) can be used. |
 | `quest/fixed_poses.tsv` | Hand-checked scene overrides. Keep the model pose by suppressing ambient movement and social animations for the matching template and shape. |
-| `progression/monster_exp.tsv` | Base kill XP rounded to whole points. Used for matching zone, template, shape and level when the client catalog has no positive XP. |
+| `progression/monster_exp.tsv` | Base kill XP rounded to whole points. Used for matching zone, template and shape when the client catalog has no positive XP; the level tells for which one the value was recorded. |
 | `combat/classes/stats.tsv` | Class power, endurance, attack speed, critical factor, resist and power, and directional critical adjustment |
 | `combat/constants.tsv` | Named combat, recovery, loot, aggro, party and interaction constants |
 | `combat/level_adjust.tsv` | Damage and critical adjustment per level gap |
@@ -124,6 +124,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `fishing/experience.tsv` | What the experience of a catch is multiplied by at each level. Inferred |
 | `services/box_chances.tsv` | Chances of the goods of which one comes out of a box, in the order of the client data (`Gacha`, `RandomReward`), per class, race and gender where it has lists of their own. GF ships the goods, not the chances. Inferred: only boxes whose goods and amounts agree with GF one by one are listed. The accessory chests 90187 and 90188 have equal chances, an emulator choice |
 | `services/box_goods.tsv` | Goods of boxes that open without a window and of which GF ships no goods (`ItemConversion`): one draw comes, with all of its rows. Draw 0 tells the amount of a fixed good. Inferred; where GF tells how many sets there are and how large, they agree |
+| `services/talk_reach.tsv` | NPCs that GF lets players talk to from another distance or height than the usual, or beside their place (0: the usual) |
 | `services/dungeon_loot.tsv` | What bosses of dungeons drop besides `assets/world/npc/loot`: how often each item is drawn, the chance of a draw and the amount. The items follow from the texts of the client, amounts and chances are an emulator choice |
 | `services/adventure_coin_items.tsv` | Adventure coins of the item skills, with their certainty: known, or read from the name of the item |
 | `services/dungeons_paid_on_entry.tsv` | Dungeons whose runs are paid on entry instead of when the first fight begins |
@@ -148,7 +149,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/reputation_merchants_place.tsv` | Where the button of the request window leads, and from which level on |
 | `services/trade_broker.tsv` | Fees and limits of the trade broker, each with its certainty. The client data names the fees and the limit of offers without their values; a text of the client names the three days of the average price |
 | `progression/levels.tsv` | Cumulative XP threshold to leave each level (`StatByLevel.expNeeded`) |
-| `progression/exp_level_gap.tsv` | Experience, gold and item penalties by level gap |
+| `progression/exp_level_gap.tsv` | What a monster keeps back from players above its level, by the gap: experience, and the chance of its gold and item bags |
+| `progression/party_level_gap.tsv` | What a party member loses of its experience, by the gap to the highest level that shares the kill |
+| `progression/party_exp_bonus.tsv` | What each member gets on top of its part of the experience, by the number who share a kill |
 | `quest/hunt_credit.tsv` | Quest item chance below 100 % per monster of hunt-and-deliver objectives |
 | `crafting/results.tsv` | Chance of exceptional work and experience by recipe, for the recipes where they are known. The jewels (28604 to 28607) have a chance of 0: with their critical results they would bring more gold than they cost |
 | `crafting/professions.tsv` | The five professions: name, motion of the work, and the most proficiency by grade |

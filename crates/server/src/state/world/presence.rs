@@ -7,6 +7,7 @@ use super::*;
 #[derive(Clone)]
 pub struct Teammate {
     pub id: i32,
+    pub level: i32,
     pub alive: bool,
     pub at: [f32; 3],
     pub mailbox: tokio::sync::mpsc::Sender<crate::online::WorkEvent>,
@@ -244,6 +245,7 @@ impl Visit {
             .filter(|player| space.contains_player(player))
             .map(|player| Teammate {
                 id: player.id,
+                level: player.level,
                 alive: player.hp > 0,
                 at: [player.x, player.y, player.z],
                 mailbox: player.work_mailbox.clone(),

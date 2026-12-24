@@ -35,7 +35,7 @@ impl NpcRegistry {
         xyz: [f32; 3],
         scene: &crate::world::KillScene,
         killer_name: &str,
-        template: &NpcTemplate,
+        (template, gap): (&NpcTemplate, tera_assets::LevelGap),
     ) -> io::Result<Vec<Vec<u8>>> {
         let crate::world::KillScene {
             space,
@@ -68,7 +68,7 @@ impl NpcRegistry {
                 to_spawn.push((rule.item_id, amount, [xyz[0] + 20.0, xyz[1], xyz[2]]));
             }
         } else {
-            let rolled = roll_loot_bags(&template.loot_bags, chance, || self.next_rand());
+            let rolled = roll_loot_bags(&template.loot_bags, (gap, chance), || self.next_rand());
             for (index, (item_id, amount)) in rolled.into_iter().enumerate() {
                 // Spread the drops around the corpse so they do not stack on one spot.
                 let angle = index as f32 * 1.8;

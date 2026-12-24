@@ -69,6 +69,15 @@ impl Setup {
 
     /// Runs the world until `connections` clients have come and gone.
     pub async fn host(self, connections: usize) -> World {
+        self.host_with(connections, None).await
+    }
+
+    /// The same, and at its end it writes down in `report` which fallbacks it used.
+    pub async fn host_reporting(self, connections: usize, report: PathBuf) -> World {
+        self.host_with(connections, Some(report)).await
+    }
+
+    async fn host_with(self, connections: usize, report: Option<PathBuf>) -> World {
         let mut catalog = RuntimeCatalog::from_cache(self.temp.path()).unwrap();
         let rules = self.temp.path().join("gameplay.json");
         if rules.exists() {
@@ -76,7 +85,8 @@ impl Setup {
         }
         let catalog = Arc::new(catalog);
         let (address, server) =
-            host_test_world(self.db.clone(), catalog.clone(), None, connections).await;
+            host_test_world_reporting(self.db.clone(), catalog.clone(), None, connections, report)
+                .await;
         World {
             address,
             catalog,

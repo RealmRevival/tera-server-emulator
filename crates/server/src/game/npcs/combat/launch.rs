@@ -121,10 +121,7 @@ impl SpawnedNpc {
                 reason,
             })
         };
-        if skill.hit_delay_ms == 0 || skill.fallbacks.hit_delay {
-            record_fallback(NpcReason::MissingHitDelay);
-        }
-        if skill.attack_range <= 0.0 || skill.fallbacks.range {
+        if skill.fallbacks.range && !skill.motion_only {
             record_fallback(NpcReason::MissingAttackRange);
         }
         // The pace is fixed here: a later debuff slows the next skill.
@@ -137,7 +134,6 @@ impl SpawnedNpc {
             self.effects.attack_speed
         };
         let paced = |ms: u64| (ms as f32 / speed).round() as u64;
-        let duration_ms = paced(skill.duration_ms.clamp(600, 10_000));
         let attacker = crate::damage::Attacker::npc(
             self.template.key.hunting_zone_id,
             self.template.key.template_id,
@@ -194,7 +190,13 @@ impl SpawnedNpc {
         if stages.is_empty() {
             stages.push((Duration::ZERO, [0.0; 3], Vec::new()));
         }
-        let duration_ms = duration_ms.max(stage_offset.as_millis() as u64);
+        // An attack lasts as long as its stages, however short; only one without any has the
+        // length of the gameplay rules.
+        let lasts = if stage_offset.is_zero() {
+            Duration::from_millis(paced(skill.duration_ms))
+        } else {
+            stage_offset
+        };
         let end_xyz = stage_xyz;
         // Damage the gameplay rules set for this NPC, for hits without an authored power.
         let damage = self.template.behavior.attack_damage.max(0);
@@ -202,6 +204,9 @@ impl SpawnedNpc {
         let clock = |delay_ms: i32| now + Duration::from_millis(paced(delay_ms.max(0) as u64));
         let mut impacts = self.impacts_of(skill, damage, &clock, &|_, until_ms| until_ms);
         if skill.impacts.is_empty() && skill.launches.is_empty() && damage > 0 {
+            if skill.fallbacks.hit_delay {
+                record_fallback(NpcReason::MissingHitDelay);
+            }
             impacts.push(NpcImpact {
                 damage,
                 abnormalities: skill.target_abnormalities.clone(),
@@ -222,7 +227,7 @@ impl SpawnedNpc {
         let own = self.template.key;
         let calls = super::super::summons::DueCall::of(own, raw_skill_id, now, paced);
         let last_call = calls.first().map_or(now, |due| due.at);
-        let ends_at = (now + Duration::from_millis(duration_ms).max(last_call - now))
+        let ends_at = (now + lasts.max(last_call - now))
             .max(impacts.iter().map(NpcImpact::last_at).max().unwrap_or(now));
         let cooldown =
             Duration::from_millis(self.template.behavior.attack_cooldown_ms).max(ends_at - now);

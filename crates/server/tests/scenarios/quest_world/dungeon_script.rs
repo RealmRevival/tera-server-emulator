@@ -204,6 +204,7 @@ async fn a_player_stuck_in_a_dungeon_comes_back_and_plays_its_script_to_the_end(
         .await;
     reach(&mut alice, 7).await;
     let stone = meet(&mut alice, (599, 907)).await.GameId;
+    go(&mut alice, [33_800.0, 8_660.0, -1_421.0]).await;
     talk(&mut alice, stone).await;
     assert_eq!(load(&mut alice).await.Zone, DUNGEON);
     let dougal = meet(&mut alice, (829, 104)).await.GameId;

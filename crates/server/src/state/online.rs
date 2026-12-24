@@ -330,12 +330,13 @@ pub struct GmReply {
 /// What a party member gets for a kill.
 #[derive(Clone, Copy)]
 pub struct KillShare {
-    /// Its experience; `None` for the dead, who gain none.
-    pub exp: Option<i64>,
+    /// Its experience; 0 for the dead, for who is too far away and for who is far above the
+    /// monster.
+    pub exp: i64,
     /// The kill counts for its quests and requests.
     pub counts: bool,
-    /// The kill gives it experience for enhancement points.
-    pub ep: bool,
+    /// The experience for enhancement points it gets.
+    pub ep: i64,
 }
 
 pub enum WorkEvent {
