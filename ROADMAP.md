@@ -244,7 +244,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Monster areas for everybody (`all`, `allExceptMe`) that strike the monster's own side without naming NPCs.
 - [ ] Projectiles of 12 placed monster skills whose behaviour is unknown (`unknown` in `combat/npc/projectiles.tsv`), the strikes of stages that play several times (GF does not ship which), and the size of projectile areas of enlarged monsters.
 - [ ] Pushes of about 430 skills of newer monsters whose direction is unknown.
-- [ ] Attacks that still hurt nobody: the Gunner's Bombardment (a place picked on the ground), the bounces of Arc Bomb, and projectiles that follow others (`followed`, `condition_hit`).
+- [x] Skills aimed at a place on the ground (Bombardment, Divine Wrath).
+- [ ] Attacks that still hurt nobody: the bounces of Arc Bomb, and projectiles that follow others (`followed`, `condition_hit`).
 - [ ] Charged shots start on the client's own request after `S_GRANT_SKILL`; the server still lets them go itself, without a crosshair.
 - [ ] Walls that shelter from ordinary monster areas, and heights counted from the ground (GF ships neither flag; only the areas in `combat/npc/wide_areas.tsv` have them).
 - [ ] PvP landing rates and `AbnormalityOnPvp` rows, once the PvP settings are modelled; shove immunity (287) and the equipment lock (338).

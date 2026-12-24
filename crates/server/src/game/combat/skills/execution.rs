@@ -1029,6 +1029,34 @@ fn schedule_user_slug(
     Ok(())
 }
 
+/// How far above or below its caster a place may lie that a client picks: what a volley of the
+/// Gunner looks for targets in.
+const PICKED_HEIGHT: f32 = 250.0;
+
+/// The place on the ground that the client has picked for `cast` (Bombardment, Divine Wrath): the
+/// one end of its request, while the skill still runs that lets it choose. That skill also says
+/// how far away it may be; a place farther off is drawn nearer.
+fn picked_place(catalog: &RuntimeCatalog, visit: &Visit, cast: &SkillCast) -> Option<[f32; 3]> {
+    let running = visit.combat.active_skill.as_ref()?;
+    let choosing = catalog
+        .combat
+        .player_skill(visit.template_id(), skill_template(running.skill_id))?;
+    let &[place] = &cast.shot_at.as_ref()?.ends[..] else {
+        return None;
+    };
+    if choosing.next_skill_id != skill_template(cast.skill_id) {
+        return None;
+    }
+    let (_, from) = visit.location();
+    let (dx, dy) = (place[0] - from[0], place[1] - from[1]);
+    let share = (choosing.attack_range / dx.hypot(dy).max(0.01)).min(1.0);
+    Some([
+        from[0] + dx * share,
+        from[1] + dy * share,
+        place[2].clamp(from[2] - PICKED_HEIGHT, from[2] + PICKED_HEIGHT),
+    ])
+}
+
 pub(in crate::game::combat) async fn play_skill(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -1046,6 +1074,8 @@ pub(in crate::game::combat) async fn play_skill(
         frames.push(refused.encode()?);
         return Ok(frames);
     }
+    // Asked first: the skill that let the client pick a place ends with this one.
+    let picked = picked_place(&catalog, visit, &cast);
     let is_shot = catalog
         .combat
         .is_lock_on_shot(visit.template_id(), skill_template(cast.skill_id));
@@ -1162,13 +1192,23 @@ pub(in crate::game::combat) async fn play_skill(
         // A dash already names its end; the clip adds nothing to it.
         motion = Motion::dash(xyz, rush.end, rush.duration_ms);
     }
+    let leap = picked
+        .filter(|_| tera_assets::leaps_to_its_place(template_id, player_skill_id))
+        .map(|place| {
+            let zone = visit.location().0;
+            crate::game::terrain::walk_reachable(zone, xyz, place, false).end
+        });
+    if let Some(end) = leap {
+        let lasts = stage_delay_ms(&stage_durations, 0);
+        motion = Motion::dash(xyz, end, lasts);
+    }
     if cast.held_input {
         motion.wait_at(stage_durations.first().copied().unwrap_or(0).max(0) as f32);
     }
     // What the skill sends out flies to the crosshair, wherever the skill carries its caster.
     let crosshair = dest;
     let first_move = stage_moves.first().cloned().unwrap_or_default();
-    let dest = first_move.dest.unwrap_or(dest);
+    let dest = leap.or(first_move.dest).unwrap_or(dest);
     let cast_facts = Cast {
         template_id,
         player_skill_id,
@@ -1423,6 +1463,18 @@ pub(in crate::game::combat) async fn play_skill(
                     .of_cast(action_id)
                 }),
         );
+    }
+    if let Some((place, skill)) = picked.zip(skill_info.as_ref()) {
+        // What such a skill leaves lands at the time of its first strike.
+        let strikes = skill.impacts.iter().filter(|impact| !impact.second_hit);
+        let delay = strikes.map(|impact| impact.delay_ms).min().unwrap_or(0);
+        let at = now_stage + Duration::from_millis(scale_ms(delay, speed).max(0) as u64);
+        let left = skill.placements.iter().filter(|left| left.at_end);
+        let left = left.map(|left| {
+            let place = Place::Fixed(place, cast.heading);
+            Placement::new(left.skill_id, at, place, Some((action_id, at))).of_cast(action_id)
+        });
+        visit.combat.placements.extend(left);
     }
     if skill_info.as_ref().is_some_and(|skill| skill.sets_off) {
         visit.combat.set_off(now_stage);

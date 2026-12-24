@@ -160,6 +160,8 @@ fn a_skill_that_a_button_turns_into_has_the_rows_of_the_button() {
         SKILL_REACTION_GUARDS,
         SKILL_TARGET_CONDITIONS,
         SKILL_CAPTURES,
+        SKILL_AIMING,
+        SKILL_LEAPS,
         TARGETING_CRITICAL_RATES,
     ] {
         let mut header = table.text.lines().next().unwrap().split('\t');

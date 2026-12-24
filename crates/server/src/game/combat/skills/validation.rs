@@ -324,6 +324,12 @@ pub(super) fn prepare_cast(
     if hp_rate > 0.0 {
         visit.combat.sacrificed_hp = sacrifice;
     }
+    // Whoever aims has to have the price, and pays it with the strike.
+    let mp_cost = if tera_assets::only_aims(template_id, player_skill_id) {
+        0
+    } else {
+        mp_cost
+    };
     if hp_cost > 0 || mp_cost > 0 {
         let updated = Vitals {
             hp: vitals.hp - hp_cost,

@@ -127,6 +127,8 @@ tables! {
     SKILL_CREST_CONNECTIONS => "combat/skills/crest_connections.tsv",
     SKILL_COOLDOWN_ON_HIT => "combat/skills/cooldown_on_hit.tsv",
     SKILL_TARGET_CONDITIONS => "combat/skills/target_conditions.tsv",
+    SKILL_AIMING => "combat/skills/aiming.tsv",
+    SKILL_LEAPS => "combat/skills/leaps.tsv",
     SKILL_CAPTURES => "combat/skills/captures.tsv",
     VANISHING_PROJECTILES => "combat/skills/vanishing_projectiles.tsv",
     PLAYER_SUMMONS => "combat/skills/player_summons.tsv",

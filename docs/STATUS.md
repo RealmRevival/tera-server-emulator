@@ -451,6 +451,14 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 - **Open:** frightened players. The server tells their client nothing, so only the abnormality shows.
 - Encrypted scenarios cover three kinds of lost control, a debuff that takes none, and a flight from its first run to its end. Unverified on desktop.
 
+## Skills aimed at the ground (2026-12-24)
+
+- Bombardment (Gunner) and Divine Wrath (Brawler) are cast in two steps. **Confirmed** in the GF client: the second comes as `C_START_INSTANCE_SKILL` without a target and with one endpoint, the place on the ground. The projectile that this skill leaves lands there at the time of its first targeting; the eleven shells of Bombardment then strike around it one after the other.
+- The server takes the place only while the first skill runs. **Confirmed**: how far away it may be (`RangeLockOn`, 625 and 600 units) is what the first skill says. Emulator choices: a place farther off is drawn nearer, and it may lie 250 units higher or lower.
+- **Divine Wrath leaps** (**Confirmed**, GF's `MoveToDest`): its caster is at the place when the first stage ends, and strikes there. That it moves evenly and that walls stop it are emulator choices.
+- **Aiming is free** (**Inferred** from its data, which names a price that is not taken): the Rage for Divine Wrath was taken twice, 2,000 of at most 1,300, so nobody could cast it. Its cooldown still starts with the aiming.
+- Scenarios aim at a monster, beside it and too far away, and leap onto one. Unverified on desktop.
+
 ## Pushes and pulls (2026-12-23)
 
 - Unit tests cover the way of every kind of push, a wall, large monsters, how long a push takes, how far a slow one gets, which reports of a pulled client count and at which height, fixed objects, the leash, and a player who moved, fell or died before the end. Scenarios stop a pulled player and a pushed duelist at a gate, let a player pull a monster into its next strike and fail with a boss, a monster pull a player whose client stays silent, and a duelist push another. All headless.

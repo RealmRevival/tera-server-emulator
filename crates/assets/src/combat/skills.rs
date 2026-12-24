@@ -317,6 +317,24 @@ pub fn skill_target_condition(
         .copied()
 }
 
+/// Whether `skill_id` only lets its caster aim, so the skill that follows takes the price of both
+/// (`combat/skills/aiming.tsv`).
+pub fn only_aims(template_id: u32, skill_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| class_skills(crate::tables::SKILL_AIMING))
+        .contains(&key_of(template_id, skill_id))
+}
+
+/// Whether `skill_id` carries its caster to the place it has picked, in its first stage
+/// (`combat/skills/leaps.tsv`).
+pub fn leaps_to_its_place(template_id: u32, skill_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| class_skills(crate::tables::SKILL_LEAPS))
+        .contains(&key_of(template_id, skill_id))
+}
+
 /// A projectile that chains whom it strikes and pulls them to itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Capture {
