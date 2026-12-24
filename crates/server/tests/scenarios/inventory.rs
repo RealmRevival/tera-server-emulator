@@ -20,11 +20,11 @@ async fn inventory_mutations_persist_and_publish_equipment_to_peers() {
             )
             .unwrap();
     }
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    put(
+        &temp,
+        "item_metadata.json",
         r#"{"equipment":{"299001":50},"categories":{"299001":"staff"},"cooldowns":{}}"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 3).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -260,20 +260,20 @@ async fn potions_consume_owned_stacks_persist_vitals_and_enforce_session_cooldow
     }
     // Minor Recovery Potable heals through its linked skill's HpDiff; the Minor Replenishment
     // Potable restores MpDiff plus a caster-only bonus that a Warrior does not receive.
-    std::fs::write(
-        temp.path().join("item_use.json"),
+    put(
+        &temp,
+        "item_use.json",
         r#"[{"TemplateId":6550,"Category":"combat","HpDiff":2500},
             {"TemplateId":6552,"Category":"combat","HpDiff":2500},
             {"TemplateId":6560,"Category":"combat","MpDiff":205,"MpBonus":164,"MpBonusClasses":[4]}]"#,
-    )
-    .unwrap();
-    std::fs::write(temp.path().join("equipment_stats.json"), "[]").unwrap();
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    );
+    put(&temp, "equipment_stats.json", "[]");
+    put(
+        &temp,
+        "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{"6550":10,"6552":10,"6560":10},
             "cooldown_groups":{"6550":66,"6552":66,"6560":67}}"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -359,23 +359,23 @@ async fn catalog_consumable_restores_both_pools_and_uses_configured_cooldown() {
             )
             .unwrap();
     }
-    std::fs::write(
-        temp.path().join("item_use.json"),
+    put(
+        &temp,
+        "item_use.json",
         r#"[{"TemplateId":7000,"Category":"cooking","HpDiff":300,"MpDiff":50}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("equipment_stats.json"),
+    );
+    put(
+        &temp,
+        "equipment_stats.json",
         r#"[{"ItemId":7000,"ItemLevel":0,"CoolTimeSec":25}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    );
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":4014,"IsMission":false,"Tasks":[
             {"Id":1,"Kind":14,"Objectives":[{"ItemId":7000,"RequiredCount":2}]}
         ]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -426,7 +426,7 @@ async fn enchanting_and_wearing_sets_change_the_stat_update() {
              VALUES (100,1,299001,14,1,1,2),(101,1,299002,0,0,1,0),(102,1,94101,0,1,16,0);",
         )
         .unwrap();
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     // The staff has 3 power of its own, 20 more from +3 and 40 from +4; staff and ring are
     // two pieces of a set that adds 5 endurance, and 50 for a third piece.
     write(
@@ -501,7 +501,7 @@ async fn gear_reaches_the_stat_update_and_damage_by_its_authored_rates() {
              VALUES (100,1,299001,14,1,1,2),(101,1,299002,14,3,1,0),(102,1,94101,0,1,8,0);",
         )
         .unwrap();
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write(
         "equipment_stats.json",
         r#"[{"ItemId":299001,"MinAtk":899,"MaxAtk":999,"Impact":500,"PhysicalAttack":20003,"ItemLevel":50},
@@ -604,16 +604,16 @@ async fn only_fitting_items_come_onto_the_paperdoll() {
                     (109,1,299009,0,8,1),(110,1,299010,0,9,2);",
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    put(
+        &temp,
+        "item_metadata.json",
         r#"{"equipment":{},"cooldowns":{},
             "categories":{"299001":"dual","299002":"custom","299003":"combat","299004":"lance",
                 "299005":"bodyLeather","299006":"style_body","299007":"dual","299008":"ring",
                 "299009":"dual","299010":"dual"},
             "wearers":{"299001":[1,0,0,0],"299004":[2,0,0,0],"299005":[1,2,0,0],
                 "299006":[0,1,2,0],"299007":[1,0,0,2],"299009":[1,1,1,1]}}"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -704,19 +704,19 @@ async fn unique_rings_full_bags_and_odd_categories() {
         .unwrap()
         .execute_batch(&rows)
         .unwrap();
-    std::fs::write(
-        temp.path().join("equipment_stats.json"),
+    put(
+        &temp,
+        "equipment_stats.json",
         r#"[{"ItemId":299003,"MinAtk":100,"MaxAtk":100,"Defense":0,"Impact":0,"Balance":0,"ItemLevel":50}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    );
+    put(
+        &temp,
+        "item_metadata.json",
         r#"{"equipment":{},"cooldowns":{},"slots":{"299001":15},"unique":[299002],
             "categories":{"299001":"magical","299002":"ring","299003":"dual","299004":"dual",
                 "299005":"combat"},
             "wearers":{"299004":[0,0,0,50]}}"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -812,17 +812,17 @@ async fn an_item_keeps_its_state_and_refuses_ways_that_would_lose_it() {
     for id in [100, 101] {
         assert!(db.lock().set_item_state(1, id, &state).unwrap());
     }
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    put(
+        &temp,
+        "item_metadata.json",
         r#"{"equipment":{},"cooldowns":{},"categories":{"299001":"dual"}}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("gameplay.json"),
+    );
+    put(
+        &temp,
+        "gameplay.json",
         r#"{"Storefronts":[{"Name":"Supplies","ZoneId":5,"Position":[16260.0,1253.0,-4410.0],
             "Radius":250.0,"Offers":[{"ItemId":299001,"SellPrice":40}]}]}"#,
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog
         .load_gameplay_rules(&temp.path().join("gameplay.json"))
@@ -964,13 +964,13 @@ async fn accessories_have_the_client_slots_and_swapped_belts_are_corrected() {
              VALUES (1,1,20,101),(1,1,19,102);",
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    put(
+        &temp,
+        "item_metadata.json",
         r#"{"equipment":{"1":50,"2":50,"3":50,"4":50,"5":50,"6":50},"cooldowns":{},
             "categories":{"1":"belt","2":"brooch","3":"accessoryHair","4":"accessoryFace",
                           "5":"holyThing","6":"relic"}}"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -1280,11 +1280,11 @@ async fn a_dead_character_cannot_use_a_potion() {
              VALUES (100,1,6550,0,2);",
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("item_use.json"),
+    put(
+        &temp,
+        "item_use.json",
         r#"[{"TemplateId":6550,"Category":"combat","HpDiff":2500}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;

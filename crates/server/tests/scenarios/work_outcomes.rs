@@ -16,35 +16,35 @@ async fn run_work_outcome(solo: bool) {
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{
         "QuestId":4012,"IsMission":true,"AutoComplete":true,
         "Tasks":[{"Id":1,"Kind":3,"Objectives":[{"WorkObjectId":8100,"RequiredCount":2}]}]
     }]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("work_objects.json"),
+    );
+    put(
+        &temp,
+        "work_objects.json",
         r#"[{
         "TemplateId":8100,"QuestId":4012,"FirstTask":1,"LastTask":1,"PrepareMs":50,
         "Locations":[{"ZoneId":5,"X":16270,"Y":1253,"Z":-4410}]
     }]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    );
+    put(
+        &temp,
+        "npcs.tsv",
         concat!(
             "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n",
             "77\t24\t101\t1\t1000\t1\t0\tTest NPC\n",
         ),
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":888,"DurationMs":4000}]"#,
-    )
-    .unwrap();
+    );
     let overlay = temp.path().join("world-content.json");
     std::fs::write(&overlay, r#"{"workEffects":[{
         "templateId":8100,"questId":4012,"firstTask":1,"lastTask":1,

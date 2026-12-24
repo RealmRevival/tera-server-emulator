@@ -16,14 +16,18 @@ async fn reaching_movie_task_plays_it_and_recovers_the_quest_starting_item() {
             },
         )
         .unwrap();
-    std::fs::write(temp.path().join("quests.json"), r#"[{
+    put(
+        &temp,
+        "quests.json",
+        r#"[{
         "QuestId":59912,"IsMission":true,"StartingItems":[{"ItemId":81258,"Amount":1}],
         "Tasks":[{"Id":1,"NextId":2,"Kind":8,"Objectives":[{"TerritoryId":8,"RequiredCount":1}],
           "Area":{"ZoneId":5,"TerritoryId":8,"MinZ":-4500,"MaxZ":-4300,
           "Fence":[{"X":16400,"Y":1200},{"X":16600,"Y":1200},{"X":16600,"Y":1300},{"X":16400,"Y":1300}]}},
          {"Id":2,"NextId":3,"Kind":9,"MovieId":3003},
          {"Id":3,"Kind":6,"Objectives":[{"ItemId":81258,"RequiredCount":1}]}]
-    }]"#).unwrap();
+    }]"#,
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -91,7 +95,7 @@ async fn territory_quests_start_on_entry_and_credit_only_new_crossings() {
         "Tasks":[{{"Id":1,"Kind":8,"Objectives":[{{"TerritoryId":1,"RequiredCount":1}}],"Area":{start}}}]
     }}]"#
     );
-    std::fs::write(temp.path().join("quests.json"), quests).unwrap();
+    put(&temp, "quests.json", quests);
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 2).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -180,7 +184,7 @@ async fn single_entry_territory_task_advances_when_already_inside() {
         ]
     }}]"#
     );
-    std::fs::write(temp.path().join("quests.json"), quests).unwrap();
+    put(&temp, "quests.json", quests);
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     // Character connects at (16250, 1250, -4400) before the territory task is active,
@@ -222,20 +226,24 @@ async fn an_escort_follows_the_player_and_ends_in_its_goal_territory() {
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "header
 5	900	77	1	100	1	1	Serabi	0	0	0	0	0	0	0	0	0	0	0	0	[]
 ",
-    )
-    .unwrap();
-    std::fs::write(temp.path().join("quests.json"), r#"[{
+    );
+    put(
+        &temp,
+        "quests.json",
+        r#"[{
         "QuestId":7001,"IsMission":true,"AutoComplete":true,
         "Tasks":[{"Id":1,"Kind":22,"Objectives":[{"Targets":[{"HuntingZoneId":5,"TemplateId":900}],
             "TerritoryId":8,"RequiredCount":1}],
           "Area":{"ZoneId":5,"TerritoryId":8,"MinZ":-4500,"MaxZ":-4300,
           "Fence":[{"X":16400,"Y":1200},{"X":16600,"Y":1200},{"X":16600,"Y":1300},{"X":16400,"Y":1300}]}}]
-    }]"#).unwrap();
+    }]"#,
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -271,18 +279,18 @@ async fn an_escort_returns_after_a_map_change_without_getting_its_time_back() {
         target_count: 1,
     };
     db.lock().accept_quest(1, quest).unwrap();
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "header\n5\t900\t77\t1\t100\t1\t1\tSerabi\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t[]\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    );
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":7001,"IsMission":true,"Tasks":[{"Id":1,"Kind":22,"TimeLimitS":12,
             "Objectives":[{"Targets":[{"HuntingZoneId":5,"TemplateId":900}],
             "TerritoryId":8,"RequiredCount":1}]}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -331,13 +339,13 @@ async fn a_defence_completes_when_its_time_runs_out() {
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":7002,"IsMission":true,"AutoComplete":true,
         "Tasks":[{"Id":1,"Kind":24,"TimeLimitS":1,
             "Objectives":[{"Targets":[{"HuntingZoneId":5,"TemplateId":901}],"RequiredCount":1}]}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let started = tokio::time::Instant::now();
@@ -371,12 +379,12 @@ async fn a_timed_task_loses_its_progress_when_the_time_runs_out() {
             .unwrap()
             .unwrap();
     }
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":7001,"IsMission":true,"Tasks":[{"Id":1,"Kind":2,"TimeLimitS":2,
             "Objectives":[{"Targets":[{"HuntingZoneId":5,"TemplateId":900}],"RequiredCount":5}]}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;

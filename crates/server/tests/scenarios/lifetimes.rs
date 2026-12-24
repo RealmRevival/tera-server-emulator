@@ -73,20 +73,20 @@ impl World {
             [time],
         )
         .unwrap();
-        std::fs::write(temp.path().join("item_metadata.json"), ITEMS).unwrap();
-        std::fs::write(
-            temp.path().join("item_use.json"),
+        put(&temp, "item_metadata.json", ITEMS);
+        put(
+            &temp,
+            "item_use.json",
             format!(
                 r#"[{{"TemplateId":{BOOK},"Name":"","Category":"skillbook",
                     "CombatItemType":"SKILLBOOK","LinkSkillId":{RIDING},"VehicleId":0}}]"#
             ),
-        )
-        .unwrap();
-        std::fs::write(
-            temp.path().join("player_skills.json"),
+        );
+        put(
+            &temp,
+            "player_skills.json",
             r#"[{"TemplateId":10101,"SkillId":10100,"StageDurationsMs":[100]}]"#,
-        )
-        .unwrap();
+        );
         let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
         let (address, server) =
             host_test_world(db.clone(), Arc::new(catalog), None, connections).await;
@@ -129,21 +129,6 @@ fn expired(item: u32) -> String {
     about("SMT_PERIOD_ITEM_EXPIRE", "ItemName", item)
 }
 
-async fn message(client: &mut TestClient) -> String {
-    client.receive_next::<S_SYSTEM_MESSAGE>().await.Message
-}
-
-fn gm(line: &str) -> C_CHAT {
-    C_CHAT {
-        Message: line.into(),
-        Channel: 0,
-    }
-}
-
-fn number(bytes: &[u8], offset: usize) -> i64 {
-    i64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
-}
-
 #[tokio::test]
 async fn items_end_while_the_player_is_away_and_while_he_plays() {
     let rows = [
@@ -160,13 +145,13 @@ async fn items_end_while_the_player_is_away_and_while_he_plays() {
     // The dress went before Alice came in, and the potions in the bank with it.
     assert_eq!(world.ids(Container::Equipment), [102]);
     assert_eq!(world.ids(Container::Vault), [103]);
-    let mut gone = [message(&mut alice).await, message(&mut alice).await];
+    let mut gone = [heard(&mut alice).await, heard(&mut alice).await];
     gone.sort();
     let mut expected = [expired(DRESS), expired(POTION)];
     expected.sort();
     assert_eq!(gone, expected);
     let warning = about("SMT_WARNING_DELETE_PERIOD_ITEM", "item", SWORD);
-    assert_eq!(message(&mut alice).await, warning);
+    assert_eq!(heard(&mut alice).await, warning);
 
     // The offsets the client reads: 160 bytes for each item, the end in the last eight.
     alice
@@ -183,7 +168,7 @@ async fn items_end_while_the_player_is_away_and_while_he_plays() {
     let mut ends = Vec::new();
     while entry != 0 {
         assert_eq!(field_u16(&list, entry).unwrap() as usize, entry);
-        ends.push(number(&list, entry + 0x98));
+        ends.push(i64_at(&list, entry + 0x98));
         entry = field_u16(&list, entry + 2).unwrap() as usize;
     }
     let of = |id| world.end_of(id).unwrap_or(0);
@@ -197,7 +182,7 @@ async fn items_end_while_the_player_is_away_and_while_he_plays() {
             })
             .await;
         let tooltip = alice.expect(opcode::S_SHOW_ITEM_TOOLTIP).await;
-        let shown = number(&tooltip, 0xF8);
+        let shown = i64_at(&tooltip, 0xF8);
         assert!((left - 30..=left).contains(&shown), "{id}: {shown}");
     }
 
@@ -207,7 +192,7 @@ async fn items_end_while_the_player_is_away_and_while_he_plays() {
     assert_eq!((look.Weapon, look.StyleBody), (0, 0));
     let mut gone = Vec::new();
     for _ in 0..3 {
-        gone.push(message(&mut alice).await);
+        gone.push(heard(&mut alice).await);
     }
     assert_eq!(gone, [SWORD, GOWN, POTION].map(expired));
     assert!(world.ids(Container::Equipment).is_empty() && world.ids(Container::Vault).is_empty());
@@ -218,7 +203,7 @@ async fn items_end_while_the_player_is_away_and_while_he_plays() {
     let end = world.end_of(104);
     let mut alice = world.alice().await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    alice.send(gm("/@whereis")).await;
+    alice.send(chat("/@whereis")).await;
     loop {
         let frame = alice.read().await;
         let code = field_u16(&frame, 2).unwrap();
@@ -239,7 +224,7 @@ async fn new_items_start_their_time_and_a_fight_puts_the_end_off() {
     let mut alice = world.alice().await;
     let mut made = Vec::new();
     for item in [DRESS, PRIZE, POTION] {
-        alice.send(gm(&format!("/@makeitem {item} 1"))).await;
+        alice.send(chat(&format!("/@makeitem {item} 1"))).await;
         // The bag comes first, then what is worn.
         let entry = loop {
             let list = alice.receive_next::<S_ITEMLIST>().await.Items;
@@ -320,7 +305,7 @@ async fn dropping_an_item_on_another_of_its_kind_adds_the_time() {
         .unwrap();
     let mut alice = world.alice().await;
     let warning = about("SMT_WARNING_DELETE_PERIOD_ITEM", "item", SWORD);
-    assert_eq!(message(&mut alice).await, warning);
+    assert_eq!(heard(&mut alice).await, warning);
     // The request as the client writes it: two places, each a pocket and a slot.
     let drop_between = |places: [i32; 4]| {
         let mut request = Vec::from(28_u16.to_le_bytes());
@@ -337,7 +322,7 @@ async fn dropping_an_item_on_another_of_its_kind_adds_the_time() {
         (0, 7, "SMT_PERIOD_ITEM_CANT_MERGE_ITEM"),
     ] {
         alice.write(drop_on(from, to)).await;
-        assert_eq!(message(&mut alice).await, sysmsg::format(refusal, &[]));
+        assert_eq!(heard(&mut alice).await, sysmsg::format(refusal, &[]));
     }
     // An item without an end, an empty place and the item itself.
     for (from, to) in [(0, 8), (8, 0), (0, 10), (0, 0), (-1, 0)] {
@@ -352,7 +337,7 @@ async fn dropping_an_item_on_another_of_its_kind_adds_the_time() {
     assert_eq!(mail.Unread, 1);
     let parcel = world.db.lock().list_parcels(1).unwrap().remove(0);
     assert_eq!((parcel.items.len(), parcel.items[0].item), (1, 20));
-    let text = message(&mut alice).await;
+    let text = heard(&mut alice).await;
     assert!(text.contains(&format!("@item:{GOWN}")), "{text}");
     let days = ["Day\u{b}8\u{b}Hour\u{b}0", "Day\u{b}7\u{b}Hour\u{b}23"];
     assert!(days.iter().any(|left| text.contains(left)), "{text}");
@@ -365,7 +350,7 @@ async fn dropping_an_item_on_another_of_its_kind_adds_the_time() {
     // Into the extra pocket, and out of it nothing that is not there.
     alice.write(drop_between([0, 6, 1, 3])).await;
     alice.write(drop_between([0, 6, 1, 2])).await;
-    let text = message(&mut alice).await;
+    let text = heard(&mut alice).await;
     assert!(text.contains(&format!("@item:{HAT}")), "{text}");
     assert_eq!(world.ids(Container::Pocket), [107]);
     let left = world.end_of(107).unwrap() - unix_now();
@@ -398,18 +383,18 @@ async fn a_year_on_the_clock_ends_nothing_until_the_operator_says_so() {
         })
         .await;
     let tooltip = alice.expect(opcode::S_SHOW_ITEM_TOOLTIP).await;
-    assert!(near(number(&tooltip, 0xF8), 30 * DAY));
+    assert!(near(i64_at(&tooltip, 0xF8), 30 * DAY));
     assert_eq!(world.ids(Container::Equipment), [100]);
     drop(alice);
     let mut alice = world.alice().await;
     assert_eq!(world.ids(Container::Equipment), [100]);
 
-    alice.send(gm("/@trust_clock")).await;
+    alice.send(chat("/@trust_clock")).await;
     let time = alice.receive_next::<S_SERVER_TIME>().await.Time;
     assert!(near(time, unix_now()), "{time}");
     tokio::time::sleep(Duration::from_secs(9)).await;
     loop {
-        if message(&mut alice).await == expired(SWORD) {
+        if heard(&mut alice).await == expired(SWORD) {
             break;
         }
     }
@@ -417,10 +402,10 @@ async fn a_year_on_the_clock_ends_nothing_until_the_operator_says_so() {
     assert_eq!(world.ids(Container::Inventory), [101]);
 
     // Nothing is lost: it can be listed and given back.
-    alice.send(gm("/@list_ended")).await;
+    alice.send(chat("/@list_ended")).await;
     let text = alice.receive_next::<S_CHAT>().await.Message;
     assert!(text.contains(&format!("100: item #{SWORD}x1")), "{text}");
-    alice.send(gm("/@return_ended 100 alice")).await;
+    alice.send(chat("/@return_ended 100 alice")).await;
     let mail = alice.receive_next::<S_PARCEL_READ_RECV_STATUS>().await;
     assert_eq!(mail.Unread, 1);
     {
@@ -456,14 +441,14 @@ async fn a_skill_for_some_days_is_shown_extended_and_forgotten() {
     assert_eq!(field_u16(&periods, 4).unwrap(), 1);
     assert_eq!(field_u16(&periods, 6).unwrap(), 8);
     assert_eq!(periods[12..16], RIDING.to_le_bytes());
-    let first = number(&periods, 16);
+    let first = i64_at(&periods, 16);
     assert!((first - unix_now() - 7 * DAY).abs() < 30);
     assert_eq!(periods[24..28], [0; 4]);
 
     alice.send(read(101)).await;
     let name = format!("@skill:{RIDING}");
     let extended = sysmsg::format("SMT_EXTEND_SKILL_PERIOD", &[("SkillName", &name)]);
-    assert_eq!(message(&mut alice).await, extended);
+    assert_eq!(heard(&mut alice).await, extended);
     let periods = alice.receive_next::<S_SKILL_PERIOD>().await.Skills;
     assert_eq!(periods[0].EndsAt, first + 7 * DAY);
     assert!(world.ids(Container::Inventory).is_empty());

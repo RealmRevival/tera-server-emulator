@@ -22,16 +22,16 @@ fn cast(skill: u32) -> C_START_SKILL {
 
 /// A monster of level 1 with 100 defence, 20 units ahead of the first character.
 fn dummy(dir: &std::path::Path) {
-    std::fs::write(
-        dir.join("npcs.tsv"),
+    put(
+        dir,
+        "npcs.tsv",
         "header\n9\t92\t31\t1\t100000000\t1\t0\tDummy\t0\t0\t0\t0\t0\t0\t0\t100\t0\t0\t0\t0\t\t0\t0\t0\t0\t0\t0\n",
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join("spawns.tsv"),
+    );
+    put(
+        dir,
+        "spawns.tsv",
         "header\n5\t9\t92\t16280.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
+    );
 }
 
 /// A Slayer whose skill 280101 hits critically 100 times as often, which is always.
@@ -46,13 +46,13 @@ async fn slayer(
         .execute("UPDATE characters SET class=2", [])
         .unwrap();
     dummy(temp.path());
-    std::fs::write(temp.path().join("abnormalities.json"), abnormalities).unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(&temp, "abnormalities.json", abnormalities);
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10103,"SkillId":280101,"StageDurationsMs":[100],"AttackRange":300.0,
              "Impacts":[{"DelayMs":0,"Power":1000.0,"Areas":[{"Radius":300.0,"Atk":1.0}]}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -130,7 +130,7 @@ async fn levels_above_the_learn_level_strengthen_a_skill_and_its_chain() {
                 .to_owned(),
         ),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(&temp, name, text);
     }
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;

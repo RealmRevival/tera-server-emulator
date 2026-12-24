@@ -16,50 +16,38 @@ const ENIGMATIC: u32 = 299_054;
 
 /// Alice wears armor (100) and has another one (101), low armor (102), a ring (103), unidentified
 /// armor (104) and etchings in the bag (105 to 107).
-async fn world(
-    temp: &Path,
-    connections: usize,
-) -> (Database, std::net::SocketAddr, tokio::task::JoinHandle<()>) {
-    let path = temp.join("test.db");
-    let db = empty_inventory_fixture(&path);
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute_batch(&format!(
+async fn world(connections: usize) -> World {
+    // The armor is worn at level 60.
+    Setup::new()
+        .level(60)
+        .sql(&format!(
             "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount)
              VALUES (100,1,{ARMOR},14,3,1),(101,1,{ARMOR},0,0,1),(102,1,{LOW_ARMOR},0,1,1),
                     (103,1,{RING},0,2,1),(104,1,{ENIGMATIC},0,3,1),(105,1,{LASTING},0,4,5),
                     (106,1,{SHORT},0,5,5),(107,1,{UNKNOWN},0,6,1),(200,2,{ARMOR},0,0,1);
              INSERT INTO item_traits(instance,unidentified) VALUES (104,2);"
         ))
-        .unwrap();
-    let file = |name: &str, text: &str| std::fs::write(temp.join(name), text).unwrap();
-    file(
-        "item_metadata.json",
-        r#"{"equipment":{},"cooldowns":{},
+        .file(
+            "item_metadata.json",
+            r#"{"equipment":{},"cooldowns":{},
             "categories":{"299051":"bodymail","299052":"bodymail","299053":"ring",
                 "299054":"bodymail"},"unidentified":{"299054":2},
             "option_pools":{"299054":[1]},
             "max_stacks":{"20801":10,"6343":10},"etchings":{"20801":3,"6343":3,"299050":3},
             "wearers":{"20801":[0,0,0,60],"6343":[0,0,0,60],"299051":[0,0,0,60],
                 "299052":[0,0,0,59],"299053":[0,0,0,65],"299054":[0,0,0,60]}}"#,
-    );
-    file(
-        "passivity_pools.json",
-        r#"[{"Id":1,"Passivities":[4010002,4010240]}]"#,
-    );
-    file(
-        "passivities.json",
-        r#"[{"Id":4010240,"Type":1,"Method":2,"Value":6200.0,"Condition":0},
+        )
+        .file(
+            "passivity_pools.json",
+            r#"[{"Id":1,"Passivities":[4010002,4010240]}]"#,
+        )
+        .file(
+            "passivities.json",
+            r#"[{"Id":4010240,"Type":1,"Method":2,"Value":6200.0,"Condition":0},
             {"Id":4010002,"Type":1,"Method":2,"Value":1300.0,"Condition":0,"LastsS":3}]"#,
-    );
-    // The armor is worn at level 60.
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute("UPDATE characters SET level=60", [])
-        .unwrap();
-    let catalog = Arc::new(RuntimeCatalog::from_cache(temp).unwrap());
-    let (address, server) = host_test_world(db.clone(), catalog, None, connections).await;
-    (db, address, server)
+        )
+        .host(connections)
+        .await
 }
 
 fn etch(item: u32, gear: u64) -> C_USE_ITEM {
@@ -69,11 +57,6 @@ fn etch(item: u32, gear: u64) -> C_USE_ITEM {
         Target: gear,
         ..Default::default()
     }
-}
-
-async fn told(client: &mut TestClient, message: &str) {
-    let text = client.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
-    assert_eq!(text, tera_protocol::sysmsg::format(message, &[]));
 }
 
 async fn tooltip(client: &mut TestClient, id: u64) -> S_SHOW_ITEM_TOOLTIP {
@@ -94,9 +77,9 @@ fn left(db: &Database, item: u32) -> u64 {
 
 #[tokio::test]
 async fn an_etching_works_on_worn_gear_and_outlasts_a_logout() {
-    let temp = tempfile::tempdir().unwrap();
-    let (db, address, server) = world(temp.path(), 2).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let world = world(2).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     async fn hp(client: &mut TestClient) -> i64 {
         client.receive_next::<S_PLAYER_STAT_UPDATE>().await.MaxHp
     }
@@ -134,18 +117,18 @@ async fn an_etching_works_on_worn_gear_and_outlasts_a_logout() {
     assert_eq!((left(&db, LASTING), left(&db, SHORT)), (2, 3));
     drop(alice);
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut alice = world.alice().await;
     let shown = tooltip(&mut alice, 100).await;
     assert_eq!(shown.Etching1, 4010240);
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn an_etching_that_does_not_fit_is_not_used_up() {
-    let temp = tempfile::tempdir().unwrap();
-    let (db, address, server) = world(temp.path(), 1).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let world = world(1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     for (gear, message) in [
         (102, "SMT_CANNOT_USE_ENCHANTSCROLL_EQUIP_LEVEL"),
         (103, "SMT_CANNOT_USE_ENCHANTSCROLL"),
@@ -196,5 +179,5 @@ async fn an_etching_that_does_not_fit_is_not_used_up() {
         assert_eq!(item.state.etching, None, "{id}");
     }
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }

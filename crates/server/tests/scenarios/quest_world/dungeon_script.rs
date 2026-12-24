@@ -9,7 +9,7 @@ const PREDATOR: (u16, u32) = (829, 5001);
 
 /// The people of the quest where they stand, the client's tasks of it, and a quick strike.
 fn world(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
-    let write = |file: &str, text: &str| std::fs::write(temp.path().join(file), text).unwrap();
+    let write = |file: &str, text: &str| put(temp, file, text);
     write(
         "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
@@ -291,11 +291,7 @@ async fn quests_go_back_outside_their_dungeons_but_not_from_the_way_out() {
         quest(904, vec![task(4, ""), task(8, "")]),
         quest(50531, vec![task(3, gives), task(6, took), task(7, "")]),
     ];
-    std::fs::write(
-        temp.path().join("quests.json"),
-        format!("[{}]", quests.join(",")),
-    )
-    .unwrap();
+    put(&temp, "quests.json", format!("[{}]", quests.join(",")));
     for (id, step) in [(604, 5), (904, 8), (50531, 7)] {
         let start = tera_database::QuestStart {
             id,
@@ -326,7 +322,7 @@ async fn quests_go_back_outside_their_dungeons_but_not_from_the_way_out() {
 #[tokio::test]
 async fn an_event_gives_a_boss_another_ai_and_its_skill_ends_the_task() {
     let temp = tempfile::tempdir().unwrap();
-    let write = |file: &str, text: &str| std::fs::write(temp.path().join(file), text).unwrap();
+    let write = |file: &str, text: &str| put(&temp, file, text);
     write(
         "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
@@ -425,7 +421,7 @@ const BOETHIA: (u16, u32) = (402, 1003);
 const RIVAL: (u16, u32) = (402, 3000);
 
 fn shared_world(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
-    let write = |file: &str, text: &str| std::fs::write(temp.path().join(file), text).unwrap();
+    let write = |file: &str, text: &str| put(temp, file, text);
     write(
         "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
@@ -524,7 +520,7 @@ async fn who_enters_a_new_run_goes_on_with_the_first_task_inside() {
             {"Targets":[{"HuntingZoneId":438,"TemplateId":1}],"RequiredCount":3}]},
         {"Id":19,"Kind":2,"Objectives":[
             {"Targets":[{"HuntingZoneId":438,"TemplateId":3}],"RequiredCount":4}]}]}]"#;
-    std::fs::write(temp.path().join("quests.json"), quests).unwrap();
+    put(&temp, "quests.json", quests);
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_embedded_world_content().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
@@ -547,10 +543,4 @@ async fn who_enters_a_new_run_goes_on_with_the_first_task_inside() {
     assert_eq!(steps(), (18, 0));
     drop(alice);
     server.await.unwrap();
-}
-
-async fn arrive(client: &mut TestClient) {
-    client
-        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
-        .await;
 }

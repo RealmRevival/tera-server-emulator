@@ -37,20 +37,20 @@ impl Market {
                  {extra}"
             ))
             .unwrap();
-        std::fs::write(
-            temp.path().join("item_metadata.json"),
+        put(
+            &temp,
+            "item_metadata.json",
             format!(
                 r#"{{"equipment":{{}},"categories":{{"{SWORD}":"dual"}},"cooldowns":{{}},
                     "untradable":[{KEEPSAKE}],"option_pools":{{"{SWORD}":[1]}},
                     "trade_hours":{{"0":12,"{ORE}":1}}}}"#
             ),
-        )
-        .unwrap();
-        std::fs::write(
-            temp.path().join("boxes.json"),
+        );
+        put(
+            &temp,
+            "boxes.json",
             format!(r#"[{{"Id":{CRATE},"Kind":"Window","Fixed":[[[0,0,0],[[{ORE},1]]]]}}]"#),
-        )
-        .unwrap();
+        );
         let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
         let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 2).await;
         Self {
@@ -246,7 +246,7 @@ async fn a_trade_swaps_items_and_money_once_both_confirm() {
     assert_eq!((shown.RequesterReady, shown.TargetReady), (1, 0));
     market.alice.send(pay(id, 5)).await;
     market.alice.send(done(id, 1)).await;
-    ping_later(&mut market.alice).await;
+    ping_through(&mut market.alice).await;
     market.boris.send(add(id, 0, 5)).await;
     let shown = market.boxes().await;
     assert_eq!((shown.RequesterReady, shown.RequesterMoney), (0, 0));
@@ -419,7 +419,7 @@ async fn trades_can_be_refused_withdrawn_and_closed() {
     }
     // A confirmation that comes too late settles nothing.
     market.boris.send(done(id, 2)).await;
-    ping_later(&mut market.boris).await;
+    ping_through(&mut market.boris).await;
     assert_eq!((market.owned(1), market.owned(2)), before);
 
     // Someone at a service window is busy.
@@ -431,18 +431,10 @@ async fn trades_can_be_refused_withdrawn_and_closed() {
         })
         .await;
     market.boris.receive_next::<S_REQUEST_CONTRACT>().await;
-    ping_later(&mut market.boris).await;
+    ping_through(&mut market.boris).await;
     market.alice.send(ask("Boris")).await;
     told(&mut market.alice, "SMT_OPPONENT_IS_BUSY", &[]).await;
     market.close().await;
-}
-
-/// Waits until the server has handled everything `client` sent.
-async fn ping_later(client: &mut TestClient) {
-    client
-        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-        .await;
-    while field_u16(&client.read().await, 2).unwrap() != opcode::S_RESPONSE_GAMESTAT_PONG {}
 }
 
 #[tokio::test]
@@ -532,9 +524,9 @@ async fn leaving_before_the_exchange_ends_the_trade() {
         .alice
         .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
         .await;
-    ping_later(&mut market.alice).await;
+    ping_through(&mut market.alice).await;
     market.alice.send(done(id, 1)).await;
-    ping_later(&mut market.alice).await;
+    ping_through(&mut market.alice).await;
     assert_eq!((market.owned(1), market.owned(2)), before);
     market.close().await;
 
@@ -556,7 +548,7 @@ async fn leaving_before_the_exchange_ends_the_trade() {
     drop(boris);
     assert_eq!(alice.receive_next::<S_CANCEL_CONTRACT>().await.Id, id);
     alice.send(done(id, 1)).await;
-    ping_later(&mut alice).await;
+    ping_through(&mut alice).await;
     let holdings = |owner| {
         let store = db.lock();
         let items = store.items(owner, Container::Inventory).unwrap();

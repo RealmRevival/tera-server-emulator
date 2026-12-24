@@ -24,36 +24,20 @@ const ITEMS: &str = r#"{"equipment":{},"cooldowns":{},"unique":[299204],
     "bind_on_pickup":[299207]}"#;
 
 /// A world with the rows `items` (instance, owner, template, container, slot).
-async fn world(
-    temp: &tempfile::TempDir,
-    items: &[(i64, i32, u32, u32, u32)],
-    connections: usize,
-) -> (Database, std::net::SocketAddr, tokio::task::JoinHandle<()>) {
-    let path = temp.path().join("test.db");
-    let db = empty_inventory_fixture(&path);
-    let sql = rusqlite::Connection::open(&path).unwrap();
-    for &(id, owner, item, container, slot) in items {
-        sql.execute(
-            "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount)
-             VALUES (?1,?2,?3,?4,?5,1)",
-            rusqlite::params![id, owner, item, container, slot],
-        )
-        .unwrap();
-    }
-    std::fs::write(temp.path().join("item_metadata.json"), ITEMS).unwrap();
-    std::fs::write(
-        temp.path().join("gameplay.json"),
-        r#"{"Storefronts":[{"Name":"Supplies","ZoneId":5,"Position":[16260.0,1253.0,-4410.0],
-            "Radius":250.0,"Offers":[{"ItemId":299207,"BuyPrice":10},
-                {"ItemId":299201,"SellPrice":40}]}]}"#,
-    )
-    .unwrap();
-    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    catalog
-        .load_gameplay_rules(&temp.path().join("gameplay.json"))
-        .unwrap();
-    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, connections).await;
-    (db, address, server)
+async fn world(items: &[(i64, i32, u32, u32, u32)], connections: usize) -> World {
+    let rows = items.iter();
+    let rows: Vec<_> = rows
+        .map(|&(id, owner, item, container, slot)| (id, owner, item, container, slot, 1))
+        .collect();
+    let shop = r#"{"Storefronts":[{"Name":"Supplies","ZoneId":5,"Position":[16260.0,1253.0,-4410.0],
+        "Radius":250.0,"Offers":[{"ItemId":299207,"BuyPrice":10},
+            {"ItemId":299201,"SellPrice":40}]}]}"#;
+    Setup::new()
+        .items(&rows)
+        .file("item_metadata.json", ITEMS)
+        .file("gameplay.json", shop)
+        .host(connections)
+        .await
 }
 
 /// What the client asks with for the item `id` in bag slot `from`.
@@ -69,28 +53,10 @@ fn ask(id: u64, from: i32, to: i32) -> C_REQUEST_CONTRACT {
     }
 }
 
-fn wear(from: u32, to: u32) -> C_MOVE_ITEM {
-    C_MOVE_ITEM {
-        GameId: player_game_id(1),
-        FromSlot: from,
-        ToContainer: 14,
-        ToSlot: to,
-        ..Default::default()
-    }
-}
-
 fn agree(contract: i32) -> C_BIND_ITEM_EXECUTE {
     C_BIND_ITEM_EXECUTE {
         ContractId: contract,
     }
-}
-
-fn text(name: &str) -> String {
-    sysmsg::format(name, &[])
-}
-
-async fn message(client: &mut TestClient) -> String {
-    client.receive_next::<S_SYSTEM_MESSAGE>().await.Message
 }
 
 fn item(db: &Database, id: i64) -> Item {
@@ -121,13 +87,12 @@ async fn bind(client: &mut TestClient, id: u64, from: i32, to: i32) {
 
 #[tokio::test]
 async fn the_clients_own_bytes_wear_and_bind_a_sword() {
-    let temp = tempfile::tempdir().unwrap();
-    let (db, address, server) =
-        world(&temp, &[(0x0102, 1, SWORD, 0, 3), (100, 1, FREE, 14, 1)], 2).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let world = world(&[(0x0102, 1, SWORD, 0, 3), (100, 1, FREE, 14, 1)], 2).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     // Without the question nothing is worn.
     alice.send(wear(3, 1)).await;
-    assert_eq!(message(&mut alice).await, text("SMT_CANT_UNBIND_NOT_BOUND"));
+    assert_eq!(heard(&mut alice).await, text("SMT_CANT_UNBIND_NOT_BOUND"));
     alice
         .send(C_USE_ITEM {
             ItemId: SWORD,
@@ -135,7 +100,7 @@ async fn the_clients_own_bytes_wear_and_bind_a_sword() {
             ..Default::default()
         })
         .await;
-    assert_eq!(message(&mut alice).await, text("SMT_CANT_UNBIND_NOT_BOUND"));
+    assert_eq!(heard(&mut alice).await, text("SMT_CANT_UNBIND_NOT_BOUND"));
     assert_eq!(place(&db, 0x0102), (0, 3, false));
 
     // The request as the client writes it: stamp, offsets of the empty name and of the 24
@@ -194,7 +159,7 @@ async fn the_clients_own_bytes_wear_and_bind_a_sword() {
     // Bound gear comes off and on again without a question, also after a new login.
     drop(alice);
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut alice = world.alice().await;
     alice.send(wear(3, 1)).await;
     alice.receive_next::<S_EQUIP_ITEM>().await;
     assert_eq!(place(&db, 0x0102), (0, 3, true));
@@ -207,14 +172,12 @@ async fn the_clients_own_bytes_wear_and_bind_a_sword() {
     alice.expect(opcode::S_REPLY_REQUEST_CONTRACT).await;
     ping(&mut alice).await;
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn refusals_come_before_the_question() {
-    let temp = tempfile::tempdir().unwrap();
-    let (db, address, server) = world(
-        &temp,
+    let world = world(
         &[
             (100, 1, LATER, 0, 0),
             (101, 1, LANCE, 0, 1),
@@ -231,7 +194,8 @@ async fn refusals_come_before_the_question() {
         1,
     )
     .await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     for (id, item, refusal) in [
         (100, LATER, "SMT_BATTLE_WEAR_ITEM_DISABLE_LEVEL"),
         (101, LANCE, "SMT_BATTLE_USE_ITEM_DISABLE_CLASS"),
@@ -239,12 +203,12 @@ async fn refusals_come_before_the_question() {
     ] {
         alice.send(ask(id, 0, 0)).await;
         let refusal = sysmsg::format(refusal, &[("ItemName", &format!("@item:{item}"))]);
-        assert_eq!(message(&mut alice).await, refusal);
+        assert_eq!(heard(&mut alice).await, refusal);
     }
     // In the extra pocket.
     alice.send(ask(108, 0, 1)).await;
     assert_eq!(
-        message(&mut alice).await,
+        heard(&mut alice).await,
         text("SMT_CANNOT_CONTINUE_CONTRACT")
     );
     // Items that do not bind this way, one in the bank, worn or of somebody else, and none.
@@ -263,17 +227,16 @@ async fn refusals_come_before_the_question() {
     alice.receive_next::<S_SHOW_DEAD_UI>().await;
     alice.send(ask(107, 5, 1)).await;
     assert_eq!(
-        message(&mut alice).await,
+        heard(&mut alice).await,
         text("SMT_CANNOT_CONTINUE_CONTRACT")
     );
     assert_eq!(place(&db, 107), (0, 5, false));
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn rings_take_both_slots_and_what_was_worn_unbound_stays_usable() {
-    let temp = tempfile::tempdir().unwrap();
     let mut items = vec![
         (100, 1, RING, 0, 0),
         (101, 1, RING, 0, 1),
@@ -285,8 +248,9 @@ async fn rings_take_both_slots_and_what_was_worn_unbound_stays_usable() {
     ];
     // The bag is full.
     items.extend((4..72).map(|slot| (200 + i64::from(slot), 1, POTION, 0, slot)));
-    let (db, address, server) = world(&temp, &items, 1).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let world = world(&items, 1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     // Unbound gear moves between its slots without a question, and stays unbound.
     alice
         .send(C_MOVE_ITEM {
@@ -306,7 +270,7 @@ async fn rings_take_both_slots_and_what_was_worn_unbound_stays_usable() {
     // worn one goes there. With no free slot it stays on.
     alice.send(wear(0, 0)).await;
     {
-        let sql = rusqlite::Connection::open(temp.path().join("test.db")).unwrap();
+        let sql = &world.sql;
         sql.execute(
             "INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
              VALUES (1,?1,0,0,1)",
@@ -323,21 +287,19 @@ async fn rings_take_both_slots_and_what_was_worn_unbound_stays_usable() {
             ..wear(0, 0)
         })
         .await;
-    assert_eq!(message(&mut alice).await, text("SMT_INVEN_FULL"));
+    assert_eq!(heard(&mut alice).await, text("SMT_INVEN_FULL"));
     assert_eq!(place(&db, 103), (14, 1, false));
     // With the contract the two change places although the bag is full.
     bind(&mut alice, 105, 3, 1).await;
     assert_eq!(place(&db, 105), (14, 1, true));
     assert_eq!(place(&db, 103), (0, 3, false));
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn a_question_without_a_yes_changes_nothing() {
-    let temp = tempfile::tempdir().unwrap();
-    let (db, address, server) = world(
-        &temp,
+    let world = world(
         &[
             (100, 1, SWORD, 0, 0),
             (101, 1, BLADE, 0, 1),
@@ -346,7 +308,8 @@ async fn a_question_without_a_yes_changes_nothing() {
         2,
     )
     .await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     let refused = text("SMT_CANNOT_CONTINUE_CONTRACT");
     // Cancelled.
     alice.send(ask(100, 0, 1)).await;
@@ -391,7 +354,7 @@ async fn a_question_without_a_yes_changes_nothing() {
         })
         .await;
     alice.send(agree(gone)).await;
-    assert_eq!(message(&mut alice).await, refused);
+    assert_eq!(heard(&mut alice).await, refused);
     alice.receive_next::<S_CANCEL_CONTRACT>().await;
     // Death takes the question back.
     alice.send(ask(100, 1, 1)).await;
@@ -407,20 +370,18 @@ async fn a_question_without_a_yes_changes_nothing() {
     // Nor does a player who leaves in front of the question find anything changed.
     drop(alice);
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut alice = world.alice().await;
     alice.send(ask(100, 1, 1)).await;
     let open = alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
     assert_ne!(open, last);
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
     assert_eq!(place(&db, 100), (0, 1, false));
 }
 
 #[tokio::test]
 async fn loot_gear_is_bound_at_once_and_bound_gear_can_be_sold() {
-    let temp = tempfile::tempdir().unwrap();
-    let (db, address, server) = world(
-        &temp,
+    let world = world(
         &[
             // From before items were bound on pickup.
             (100, 1, LOOT, 0, 0),
@@ -429,7 +390,8 @@ async fn loot_gear_is_bound_at_once_and_bound_gear_can_be_sold() {
         1,
     )
     .await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     // The client does not ask about it: wearing it binds it.
     alice.send(wear(0, 1)).await;
     alice.receive_next::<S_EQUIP_ITEM>().await;
@@ -486,5 +448,5 @@ async fn loot_gear_is_bound_at_once_and_bound_gear_can_be_sold() {
     );
     assert_eq!(db.lock().money(1).unwrap(), 100_000 - 10 + 40);
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }

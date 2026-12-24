@@ -43,8 +43,9 @@ async fn duelists_in(
                 "DamageMultiplier": {multiplier:.1}, "StageDurationsMs": [100]}}"#
         )
     };
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         format!(
             r#"[{}, {}, {{"TemplateId": 10101, "SkillId": {BLOCK}, "Defence": {{}}}},
                 {{"TemplateId": 10101, "SkillId": {LUNGE}, "IsNonDamaging": true,
@@ -72,31 +73,30 @@ async fn duelists_in(
             skill(JAB, 0.1),
             skill(FINISHER, 1000.0)
         ),
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("reactions.json"),
+    );
+    put(
+        &temp,
+        "reactions.json",
         r#"[{"Body":10101,"Motion":2,"ReactionId":1010102,"DurationMs":5000,"FrontMs":200},{"Body":10101,"Motion":1,"ReactionId":1010101,"DurationMs":850}]"#,
-    )
-    .unwrap();
+    );
     blocks::grant_block_value(&temp, 1000);
     // Reflecting passivities a GM may put on.
-    std::fs::write(
-        temp.path().join("passivities.json"),
+    put(
+        &temp,
+        "passivities.json",
         r#"[{"Id":1,"Type":109,"Method":2,"Value":1000.0,"Condition":16},
             {"Id":2,"Type":203,"Method":3,"Value":0.5,"Condition":0,"MobSize":"Player"},
             {"Id":3,"Type":203,"Method":3,"Value":1000.0,"Condition":0},
             {"Id":4,"Type":156,"Method":4,"Value":18806,"Condition":25,"MobSize":"Player"},
             {"Id":5,"Type":156,"Method":4,"Value":18807,"Condition":25,"MobSize":"Monster"}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":18806,"DurationMs":60000,"Kind":1},{"Id":18807,"DurationMs":60000,"Kind":2},
             {"Id":500800,"DurationMs":60000,"Kind":3},
             {"Id":98000097,"DurationMs":60000,"Kind":4,"IsBuff":true,"Immunity":1}]"#,
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
     let alice = TestClient::connect(address, "first", 1).await;
@@ -511,18 +511,18 @@ async fn a_duelists_linked_debuff_takes_a_share_of_the_attackers_resistance() {
 async fn a_duelists_glyph_strengthens_the_value_of_a_linked_debuff_not_the_link() {
     let temp = tempfile::tempdir().unwrap();
     let db = abnormality_stats::strong_gear(&temp, 60_000);
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":200302,"DurationMs":60000,"Kind":22409,"StatEffects":[
             {"Type":1003,"Method":2,"Value":-1000.0,"StatLink":{"SourceType":1003,"Ratio":-0.2}},
             {"Type":1004,"Method":2,"Value":-1000.0}]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("passivities.json"),
+    );
+    put(
+        &temp,
+        "passivities.json",
         r#"[{"Id":1,"Type":162,"Method":3,"Value":1.5,"Condition":25,"AbnormalityKind":22409}]"#,
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;

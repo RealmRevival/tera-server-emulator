@@ -19,20 +19,6 @@ fn cast(id: u32) -> C_START_SKILL {
     }
 }
 
-fn action(id: u32) -> u64 {
-    (1u64 << 28) | u64::from(id)
-}
-
-/// Collects the frames that arrive within `window`.
-async fn frames_within(client: &mut TestClient, window: Duration) -> Vec<Vec<u8>> {
-    let mut frames = Vec::new();
-    let deadline = tokio::time::Instant::now() + window;
-    while let Ok(frame) = tokio::time::timeout_at(deadline, client.read()).await {
-        frames.push(frame);
-    }
-    frames
-}
-
 fn has(frames: &[Vec<u8>], opcode: u16) -> bool {
     frames
         .iter()
@@ -47,8 +33,9 @@ async fn cancel_windows_gate_movement_and_new_casts() {
     // 21000 and 21100 never yield to movement; the one locks other skills all the time, the
     // other for 600 ms. 22000 yields to movement at once. 23000 is an evasive roll and 24000 an
     // ordinary skill.
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[
             {"TemplateId":10101,"SkillId":21000,"IsNonDamaging":true,"StageDurationsMs":[30000],"RearCancelMs":30000},
             {"TemplateId":10101,"SkillId":21100,"IsNonDamaging":true,"StageDurationsMs":[30000],"RearCancelMs":600},
@@ -56,8 +43,7 @@ async fn cancel_windows_gate_movement_and_new_casts() {
             {"TemplateId":10101,"SkillId":23000,"IsNonDamaging":true,"MovesCaster":true,"RootMotionDistance":150.0,"StageDurationsMs":[300]},
             {"TemplateId":10101,"SkillId":24000,"IsNonDamaging":true,"StageDurationsMs":[300]}
         ]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -112,11 +98,11 @@ async fn move_invincibility_does_not_lengthen_the_action() {
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
     // Leaping Strike and Rising Fury author a long `MoveInvincible` collision window.
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":25000,"IsNonDamaging":true,"StageDurationsMs":[400],"InvincibleMs":25000}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -140,25 +126,25 @@ async fn authored_zero_power_targetings_deal_no_damage() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          827\t5017\t300930\t2\t5000\t1.0\t0\tGhilliedhu\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t827\t5017\t16360.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
+    );
     // Like Charging Slash (template skill 160100), the targeting authors `Effect@atk` 0.
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":26000,"StageDurationsMs":[300],"AttackRange":300.0,
              "Impacts":[{"DelayMs":50,"Power":0.0,"Areas":[{"Radius":300.0,"Atk":0.0}]}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -179,33 +165,33 @@ async fn landed_combo_hits_restore_mp_and_stack_their_buff() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t827\t5017\t16360.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
+    );
     // Warrior Combo Attack 10100 restores 19 MP per landed targeting
     // (`combat/skills/on_hit_gains.tsv`); Traverse Cut's buff 101300 stacks up to 13
     // (`combat/abnormality_rules.tsv`).
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"MpCost":100,"StageDurationsMs":[300],"AttackRange":300.0,
              "Impacts":[{"DelayMs":50,"Power":1.0,"Areas":[{"Radius":300.0,"Atk":1.0}]}],
              "SelfAbnormalities":[{"DelayMs":50,"AbnormalityId":101300,"OnHit":true}]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":101300,"DurationMs":27000,"IsBuff":true}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -246,25 +232,25 @@ async fn brawler_punches_build_rage_that_decays_once_hits_stop() {
         .unwrap()
         .execute("UPDATE characters SET class=10, level=20", [])
         .unwrap();
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t827\t5017\t16360.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
+    );
     // Punch 10100 gives 30 rage per landed targeting (`combat/skills/on_hit_gains.tsv`).
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10111,"SkillId":10100,"StageDurationsMs":[300],"AttackRange":300.0,
              "Impacts":[{"DelayMs":50,"Power":1.0,"Areas":[{"Radius":300.0,"Atk":1.0}]}]}]"#,
-    )
-    .unwrap();
+    );
     // Every landed hit applies the passive's abnormality, which stops the decay while it lasts.
     for (name, data) in [
         (
@@ -280,7 +266,7 @@ async fn brawler_punches_build_rage_that_decays_once_hits_stop() {
             r#"[{"Id":10153052,"DurationMs":3000,"TooltipValues":[{"EffectType":33,"Value":0}]}]"#,
         ),
     ] {
-        std::fs::write(temp.path().join(name), data).unwrap();
+        put(&temp, name, data);
     }
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;

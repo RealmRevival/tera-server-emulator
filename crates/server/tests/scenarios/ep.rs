@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Enhancement points: their beginning, experience, perks, pages and items.
 use super::*;
-use tera_protocol::sysmsg;
 
 const RESET_ITEM: u32 = 201_106;
 /// One point for good, 500 experience, and the limit of the day anew.
@@ -172,7 +171,7 @@ async fn world_with(level: i32, hp: i64, connections: usize) -> World {
             ),
         ),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(&temp, name, text);
     }
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog
@@ -220,21 +219,8 @@ impl World {
     }
 }
 
-fn all<P: Packet>(frames: &[Vec<u8>]) -> Vec<P> {
-    let kind = |frame: &&Vec<u8>| field_u16(frame, 2).unwrap() == P::OPCODE;
-    let packets = frames.iter().filter(kind);
-    packets.map(|frame| P::decode(frame).unwrap()).collect()
-}
-
 fn last<P: Packet>(frames: &[Vec<u8>]) -> P {
     all(frames).pop().expect("the packet")
-}
-
-fn says(frames: &[Vec<u8>], message: &str) -> bool {
-    let wanted = format!("@{}", sysmsg::id(message).unwrap());
-    all::<S_SYSTEM_MESSAGE>(frames)
-        .iter()
-        .any(|said| said.Message.split('\x0b').next() == Some(wanted.as_str()))
 }
 
 fn perks(list: &[EpPerkEntry]) -> Vec<(i32, i32)> {
@@ -244,11 +230,6 @@ fn perks(list: &[EpPerkEntry]) -> Vec<(i32, i32)> {
 fn power(frames: &[Vec<u8>]) -> i32 {
     let stats: S_PLAYER_STAT_UPDATE = last(frames);
     stats.Power + stats.PowerBonus
-}
-
-async fn ask(client: &mut TestClient, request: impl Packet) -> Vec<Vec<u8>> {
-    client.send(request).await;
-    client.frames_so_far().await
 }
 
 async fn console(client: &mut TestClient, line: &str) -> Vec<Vec<u8>> {

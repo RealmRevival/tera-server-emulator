@@ -46,56 +46,23 @@ const PASSIVITIES: &str = r#"[{"Id":1,"Type":3,"Method":2,"Value":10.0,"Conditio
 /// A world with the characters at level 65 and the rows `items` (instance, owner, template,
 /// container, slot, amount), whose catalog also holds `files`.
 async fn world(
-    temp: &tempfile::TempDir,
     items: &[(i64, i32, u32, u32, u32, u32)],
     files: &[(&str, &str)],
     connections: usize,
-) -> (Database, std::net::SocketAddr, tokio::task::JoinHandle<()>) {
-    let path = temp.path().join("test.db");
-    let db = empty_inventory_fixture(&path);
-    let sql = rusqlite::Connection::open(&path).unwrap();
-    sql.execute_batch("UPDATE characters SET level=65").unwrap();
-    for &(id, owner, item, container, slot, amount) in items {
-        sql.execute(
-            "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount)
-             VALUES (?1,?2,?3,?4,?5,?6)",
-            rusqlite::params![id, owner, item, container, slot, amount],
-        )
-        .unwrap();
+) -> World {
+    let mut setup = Setup::new()
+        .level(65)
+        .items(items)
+        .file("item_metadata.json", ITEMS)
+        .file("passivities.json", PASSIVITIES);
+    for (name, text) in files {
+        setup = setup.file(name, text);
     }
-    let base = [
-        ("item_metadata.json", ITEMS),
-        ("passivities.json", PASSIVITIES),
-    ];
-    for (name, text) in base.iter().chain(files) {
-        std::fs::write(temp.path().join(name), text).unwrap();
-    }
-    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    let rules = temp.path().join("gameplay.json");
-    if rules.exists() {
-        catalog.load_gameplay_rules(&rules).unwrap();
-    }
-    let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, connections).await;
-    (db, address, server)
-}
-
-fn text(name: &str) -> String {
-    sysmsg::format(name, &[])
+    setup.host(connections).await
 }
 
 fn named(name: &str, item: u32) -> String {
     sysmsg::format(name, &[("ItemName", &format!("@item:{item}"))])
-}
-
-/// The request that moves the item in bag slot `from` to the paperdoll slot `to`.
-fn attach(from: u32, to: u32) -> C_MOVE_ITEM {
-    C_MOVE_ITEM {
-        GameId: player_game_id(1),
-        FromSlot: from,
-        ToContainer: 14,
-        ToSlot: to,
-        ..Default::default()
-    }
 }
 
 fn detach(slot: u32, crystal: u32) -> C_UNEQUIP_ITEM {
@@ -105,10 +72,6 @@ fn detach(slot: u32, crystal: u32) -> C_UNEQUIP_ITEM {
         ItemId: crystal,
         ..Default::default()
     }
-}
-
-async fn message(client: &mut TestClient) -> String {
-    client.receive_next::<S_SYSTEM_MESSAGE>().await.Message
 }
 
 async fn stats(client: &mut TestClient) -> S_PLAYER_STAT_UPDATE {
@@ -129,26 +92,16 @@ fn crystals(db: &Database, id: i64) -> Vec<u32> {
     state.crystals.iter().map(|crystal| crystal.item).collect()
 }
 
-async fn command(client: &mut TestClient, line: &str) {
-    client
-        .send(C_CHAT {
-            Message: line.into(),
-            ..Default::default()
-        })
-        .await;
-}
-
 #[tokio::test]
 async fn the_level_command_fills_hp_with_what_a_crystal_gives() {
-    let temp = tempfile::tempdir().unwrap();
     let items = [(104, 1, ARMOUR, 14, 3, 1), (105, 1, HEALTH, 0, 3, 1)];
-    let (_, address, server) = world(&temp, &items, &[], 1).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    alice.send(attach(3, 1)).await;
+    let world = world(&items, &[], 1).await;
+    let mut alice = world.alice().await;
+    alice.send(wear(3, 1)).await;
     assert_eq!(stats(&mut alice).await.MaxHp, alice.stats.MaxHp + 1_000);
     {
         let level = 20;
-        command(&mut alice, &format!("/@level {level}")).await;
+        console(&mut alice, &format!("/@level {level}")).await;
         // Its answer comes last.
         let (mut hp, mut max) = (0, 1);
         loop {
@@ -165,14 +118,12 @@ async fn the_level_command_fills_hp_with_what_a_crystal_gives() {
         assert_eq!(hp, max, "level {level}");
     }
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn crystals_fill_the_sockets_of_worn_gear_and_count_by_kind() {
-    let temp = tempfile::tempdir().unwrap();
-    let (db, address, server) = world(
-        &temp,
+    let world = world(
         &[
             (100, 1, SWORD, 14, 1, 1),
             (101, 1, POWER, 0, 0, 9),
@@ -185,19 +136,20 @@ async fn crystals_fill_the_sockets_of_worn_gear_and_count_by_kind() {
         3,
     )
     .await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    let mut boris = TestClient::connect(address, "second", 2).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
+    let mut boris = world.boris().await;
     let bare = power(&alice.stats);
 
     // Onto the weapon, but it belongs into armour.
-    alice.send(attach(3, 1)).await;
+    alice.send(wear(3, 1)).await;
     let healthy = stats(&mut alice).await.MaxHp;
     assert_eq!(healthy, alice.stats.MaxHp + 1_000);
     assert_eq!(crystals(&db, 104), [HEALTH]);
 
     // Kind 0 adds up; of kind 50 only the first counts. The slot the request names is ignored.
     for (from, to, gained) in [(0, 0, 10), (0, 9, 20), (1, 1, 120), (1, 3, 120)] {
-        alice.send(attach(from, to)).await;
+        alice.send(wear(from, to)).await;
         let bag = alice.receive_next::<S_ITEMLIST>().await;
         assert_eq!(bag.Container, 0);
         assert_eq!(power(&stats(&mut alice).await) - bare, gained);
@@ -207,9 +159,9 @@ async fn crystals_fill_the_sockets_of_worn_gear_and_count_by_kind() {
         [POWER, POWER, FIRST_ONLY, FIRST_ONLY],
         "in the order they came"
     );
-    alice.send(attach(0, 1)).await;
+    alice.send(wear(0, 1)).await;
     assert_eq!(
-        message(&mut alice).await,
+        heard(&mut alice).await,
         text("SMT_CUSTOMIZING_NOT_ENOUGH_CUSTOMIZING_SLOT")
     );
     assert_eq!(item(&db, 101).unwrap().amount, 7);
@@ -259,12 +211,12 @@ async fn crystals_fill_the_sockets_of_worn_gear_and_count_by_kind() {
     assert_eq!(power(&stats(&mut alice).await) - bare, 110);
     alice.send(detach(1, HEALTH)).await;
     assert_eq!(
-        message(&mut alice).await,
+        heard(&mut alice).await,
         text("SMT_CUSTOMIZING_NOT_EXIST_DETACH_ITEM")
     );
 
     // They stay in the sword when it comes off, and give nothing in the bag.
-    alice.send(attach(2, 1)).await;
+    alice.send(wear(2, 1)).await;
     assert_eq!(power(&stats(&mut alice).await), bare);
     assert_eq!(crystals(&db, 100), [POWER, FIRST_ONLY]);
     // The bank shows them too.
@@ -296,23 +248,21 @@ async fn crystals_fill_the_sockets_of_worn_gear_and_count_by_kind() {
         })
         .await;
     alice.receive_next::<S_VIEW_WARE_EX>().await;
-    alice.send(attach(2, 1)).await;
+    alice.send(wear(2, 1)).await;
     assert_eq!(power(&stats(&mut alice).await) - bare, 110);
 
     drop(alice);
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let alice = TestClient::connect(address, "first", 1).await;
+    let alice = world.alice().await;
     assert_eq!(power(&alice.stats) - bare, 110, "after a new login");
     drop(alice);
     drop(boris);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn crystals_refuse_what_does_not_fit_and_forged_requests() {
-    let temp = tempfile::tempdir().unwrap();
-    let (db, address, server) = world(
-        &temp,
+    let world = world(
         &[
             (100, 1, LOW_SWORD, 14, 1, 1),
             (101, 1, LEVEL_60, 0, 0, 1),
@@ -330,31 +280,32 @@ async fn crystals_refuse_what_does_not_fit_and_forged_requests() {
         1,
     )
     .await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     for (from, refusal) in [
         (0, text("SMT_CUSTOMIZING_NOT_THIS_ITEM")),
         (1, named("SMT_BATTLE_USE_ITEM_DISABLE_LEVEL", LEVEL_70)),
         (2, text("SMT_CUSTOMIZING_INVALID_CUSTOMIZING_ITEM")),
         (5, text("SMT_CANT_UNBIND_NOT_BOUND")),
     ] {
-        alice.send(attach(from, 1)).await;
-        assert_eq!(message(&mut alice).await, refusal, "from slot {from}");
+        alice.send(wear(from, 1)).await;
+        assert_eq!(heard(&mut alice).await, refusal, "from slot {from}");
     }
     // No armour is worn, slot 8 is empty, slot 7 holds nothing of Alice's, and these places do
     // not exist or belong to somebody else.
     for (from, to) in [(3, 3), (3, 1), (4, 8), (7, 1), (900, 1), (u32::MAX, 1)] {
-        alice.send(attach(from, to)).await;
+        alice.send(wear(from, to)).await;
     }
     alice
         .send(C_MOVE_ITEM {
             GameId: player_game_id(2),
-            ..attach(6, 1)
+            ..wear(6, 1)
         })
         .await;
     alice
         .send(C_MOVE_ITEM {
             FromContainer: 100,
-            ..attach(6, 1)
+            ..wear(6, 1)
         })
         .await;
     // Crystals named where none is asked for take nothing off, nor does another gear's name.
@@ -370,18 +321,18 @@ async fn crystals_refuse_what_does_not_fit_and_forged_requests() {
     for (slot, item) in [(1, POWER), (14, POWER), (u32::MAX, POWER)] {
         alice.send(detach(slot, item)).await;
         assert_eq!(
-            message(&mut alice).await,
+            heard(&mut alice).await,
             text("SMT_CUSTOMIZING_NOT_EXIST_DETACH_ITEM")
         );
     }
     // Without a named slot the ring with room is found; then there is none.
-    alice.send(attach(4, 0)).await;
+    alice.send(wear(4, 0)).await;
     stats(&mut alice).await;
     assert_eq!(crystals(&db, 108), [FRAGILE]);
     for to in [0, 9] {
-        alice.send(attach(4, to)).await;
+        alice.send(wear(4, to)).await;
         assert_eq!(
-            message(&mut alice).await,
+            heard(&mut alice).await,
             text("SMT_CUSTOMIZING_NOT_ENOUGH_CUSTOMIZING_SLOT")
         );
     }
@@ -402,23 +353,23 @@ async fn crystals_refuse_what_does_not_fit_and_forged_requests() {
     stats(&mut alice).await;
     for _ in 0..2 {
         assert_eq!(
-            message(&mut alice).await,
+            heard(&mut alice).await,
             text("SMT_CUSTOMIZING_NOT_EXIST_DETACH_ITEM")
         );
     }
     assert_eq!(item(&db, 105).unwrap().amount, 4);
     for _ in 0..3 {
-        alice.send(attach(4, 9)).await;
+        alice.send(wear(4, 9)).await;
     }
     stats(&mut alice).await;
     for _ in 0..2 {
-        message(&mut alice).await;
+        heard(&mut alice).await;
     }
     assert_eq!(item(&db, 105).unwrap().amount, 3);
 
     // With a full bag the crystal stays where it is.
     {
-        let sql = rusqlite::Connection::open(temp.path().join("test.db")).unwrap();
+        let sql = &world.sql;
         sql.execute("DELETE FROM inventory_items WHERE db_id=105", [])
             .unwrap();
         for slot in (0..72).filter(|slot| ![0, 1, 2, 3, 5, 6].contains(slot)) {
@@ -431,10 +382,10 @@ async fn crystals_refuse_what_does_not_fit_and_forged_requests() {
         }
     }
     alice.send(detach(9, FRAGILE)).await;
-    assert_eq!(message(&mut alice).await, text("SMT_INVEN_FULL"));
+    assert_eq!(heard(&mut alice).await, text("SMT_INVEN_FULL"));
     assert_eq!(crystals(&db, 108), [FRAGILE]);
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
 
 /// The data the client sends with contract 32 for the item `id`, with junk in the unset bytes.
@@ -452,9 +403,7 @@ fn binding(id: u64, slot: i32) -> C_REQUEST_CONTRACT {
 
 #[tokio::test]
 async fn a_crystal_that_binds_belongs_to_the_gear_it_went_into() {
-    let temp = tempfile::tempdir().unwrap();
-    let (db, address, server) = world(
-        &temp,
+    let world = world(
         &[
             (100, 1, SWORD, 14, 1, 1),
             (101, 1, OTHER_SWORD, 0, 0, 1),
@@ -467,7 +416,8 @@ async fn a_crystal_that_binds_belongs_to_the_gear_it_went_into() {
         1,
     )
     .await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     let bare = power(&alice.stats);
     // Another player's crystal, one that is not there, a sword, and data of a wrong length.
     for id in [200, 999, 101, u64::MAX] {
@@ -482,7 +432,7 @@ async fn a_crystal_that_binds_belongs_to_the_gear_it_went_into() {
     // No armour is worn.
     alice.send(binding(103, 3)).await;
     assert_eq!(
-        message(&mut alice).await,
+        heard(&mut alice).await,
         text("SMT_SEAL_PROGRESS_CANCEL_MESSAGE")
     );
 
@@ -538,15 +488,15 @@ async fn a_crystal_that_binds_belongs_to_the_gear_it_went_into() {
         (NIVEOT, 1, SWORD as i32)
     );
     stats(&mut alice).await;
-    alice.send(attach(0, 1)).await;
+    alice.send(wear(0, 1)).await;
     stats(&mut alice).await;
-    alice.send(attach(1, 1)).await;
-    assert_eq!(message(&mut alice).await, text("SMT_BOUND_ITEM"));
+    alice.send(wear(1, 1)).await;
+    assert_eq!(heard(&mut alice).await, text("SMT_BOUND_ITEM"));
     alice.send(binding(bound.DbId, 1)).await;
-    assert_eq!(message(&mut alice).await, text("SMT_BOUND_ITEM"));
-    alice.send(attach(0, 1)).await;
+    assert_eq!(heard(&mut alice).await, text("SMT_BOUND_ITEM"));
+    alice.send(wear(0, 1)).await;
     stats(&mut alice).await;
-    alice.send(attach(1, 0)).await;
+    alice.send(wear(1, 0)).await;
     assert_eq!(power(&stats(&mut alice).await) - bare, 10);
     assert_eq!(crystals(&db, 100), [NIVEOT]);
 
@@ -554,7 +504,7 @@ async fn a_crystal_that_binds_belongs_to_the_gear_it_went_into() {
     alice.send(detach(1, NIVEOT)).await;
     stats(&mut alice).await;
     for change in [
-        attach(0, 1).encode().unwrap(),
+        wear(0, 1).encode().unwrap(),
         detach(1, OTHER_SWORD).encode().unwrap(),
     ] {
         alice.send(binding(104, 1)).await;
@@ -567,14 +517,14 @@ async fn a_crystal_that_binds_belongs_to_the_gear_it_went_into() {
             })
             .await;
         assert_eq!(
-            message(&mut alice).await,
+            heard(&mut alice).await,
             text("SMT_CANNOT_CONTINUE_CONTRACT")
         );
         alice.expect(opcode::S_CANCEL_CONTRACT).await;
     }
     assert!(crystals(&db, 100).is_empty() && crystals(&db, 101).is_empty());
     let place = item(&db, 100).unwrap().position.slot;
-    alice.send(attach(place, 1)).await;
+    alice.send(wear(place, 1)).await;
     stats(&mut alice).await;
     let place = db
         .lock()
@@ -585,13 +535,13 @@ async fn a_crystal_that_binds_belongs_to_the_gear_it_went_into() {
         .unwrap()
         .position
         .slot;
-    alice.send(attach(place, 1)).await;
+    alice.send(wear(place, 1)).await;
     stats(&mut alice).await;
 
     // Death closes an open contract.
     alice.send(binding(104, 1)).await;
     let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
-    command(&mut alice, "/@killme").await;
+    console(&mut alice, "/@killme").await;
     let closed = alice.receive_next::<S_CANCEL_CONTRACT>().await;
     assert_eq!(closed.Id, contract.Id);
     alice
@@ -603,7 +553,7 @@ async fn a_crystal_that_binds_belongs_to_the_gear_it_went_into() {
     ping(&mut alice).await;
     assert_eq!(crystals(&db, 100), [NIVEOT]);
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
 
 /// Two rings with a crystal that always breaks, one with crystalbind in two stacks.
@@ -611,9 +561,7 @@ async fn a_crystal_that_binds_belongs_to_the_gear_it_went_into() {
 async fn a_death_breaks_one_crystal_unless_crystalbind_or_a_fall() {
     const BIND: u32 = 4600;
     const GUARD: u32 = 4610;
-    let temp = tempfile::tempdir().unwrap();
-    let (db, address, server) = world(
-        &temp,
+    let world = world(
         &[
             (100, 1, RING, 14, 8, 1),
             (101, 1, RING, 14, 9, 1),
@@ -631,10 +579,11 @@ async fn a_death_breaks_one_crystal_unless_crystalbind_or_a_fall() {
         2,
     )
     .await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     let bare = alice.stats.MaxHp;
     for (from, to) in [(0, 8), (0, 9), (1, 1)] {
-        alice.send(attach(from, to)).await;
+        alice.send(wear(from, to)).await;
         stats(&mut alice).await;
     }
     let held = |db: &Database| {
@@ -646,20 +595,20 @@ async fn a_death_breaks_one_crystal_unless_crystalbind_or_a_fall() {
     let bind = |id| format!("/@abnormality {id} 600000");
 
     // One that protects everything is not used up.
-    command(&mut alice, &bind(GUARD)).await;
+    console(&mut alice, &bind(GUARD)).await;
     alice.receive_next::<S_ABNORMALITY_BEGIN>().await;
     // Two stacks of the other: each death takes one, although the first would do.
     for _ in 0..2 {
-        command(&mut alice, &bind(BIND)).await;
-        ping_after_chat(&mut alice).await;
+        console(&mut alice, &bind(BIND)).await;
+        ping_through(&mut alice).await;
     }
     for (stacks, shown) in [
         (1, "SMT_SUBTRACTION_CRYSTAL_PROTECTION"),
         (0, "SMT_DISAPPEAR_CRYSTAL_PROTECTION"),
     ] {
-        command(&mut alice, "/@killme").await;
+        console(&mut alice, "/@killme").await;
         alice.receive_next::<S_SHOW_DEAD_UI>().await;
-        assert_eq!(message(&mut alice).await, text(shown));
+        assert_eq!(heard(&mut alice).await, text(shown));
         if stacks > 0 {
             let left = alice.receive_next::<S_ABNORMALITY_REFRESH>().await;
             assert_eq!((left.Id, left.Stacks), (BIND, stacks));
@@ -669,13 +618,13 @@ async fn a_death_breaks_one_crystal_unless_crystalbind_or_a_fall() {
         revive(&mut alice).await;
         assert_eq!(held(&db), 2);
     }
-    command(&mut alice, "/@killme").await;
+    console(&mut alice, "/@killme").await;
     alice.receive_next::<S_SHOW_DEAD_UI>().await;
     no_message(&mut alice).await;
     revive(&mut alice).await;
     assert_eq!(held(&db), 2, "protected");
-    command(&mut alice, "/@clearbuff").await;
-    ping_after_chat(&mut alice).await;
+    console(&mut alice, "/@clearbuff").await;
+    ping_through(&mut alice).await;
 
     // A deadly fall costs none.
     let report = |z: f32, kind: i32| C_PLAYER_LOCATION {
@@ -697,10 +646,10 @@ async fn a_death_breaks_one_crystal_unless_crystalbind_or_a_fall() {
 
     // Any other death breaks one, never the weapon's, and only once.
     for left in [1, 0] {
-        command(&mut alice, "/@killme").await;
+        console(&mut alice, "/@killme").await;
         alice.receive_next::<S_SHOW_DEAD_UI>().await;
         assert_eq!(
-            message(&mut alice).await,
+            heard(&mut alice).await,
             named("SMT_CUSTOMIZING_ONDEAD_DESTROYED", FRAGILE)
         );
         assert_eq!(stats(&mut alice).await.MaxHp, bare + 1000 * left);
@@ -710,7 +659,7 @@ async fn a_death_breaks_one_crystal_unless_crystalbind_or_a_fall() {
             // Nor does the next login, which finds the character alive.
             drop(alice);
             tokio::time::sleep(Duration::from_millis(300)).await;
-            alice = TestClient::connect(address, "first", 1).await;
+            alice = world.alice().await;
             no_message(&mut alice).await;
             assert_eq!(held(&db), 1);
         }
@@ -718,7 +667,7 @@ async fn a_death_breaks_one_crystal_unless_crystalbind_or_a_fall() {
     assert_eq!(crystals(&db, 103), [POWER]);
     assert!(item(&db, 102).is_none(), "nothing came back");
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
 
 /// Nothing sent until now tells the player anything.
@@ -736,14 +685,6 @@ async fn no_message(client: &mut TestClient) {
     }
 }
 
-/// Waits until the server has worked off what was sent.
-async fn ping_after_chat(client: &mut TestClient) {
-    client
-        .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())
-        .await;
-    while field_u16(&client.read().await, 2).unwrap() != opcode::S_RESPONSE_GAMESTAT_PONG {}
-}
-
 async fn revive(client: &mut TestClient) {
     client.send(C_REVIVE_NOW::default()).await;
     assert!(client.receive_next::<S_CREATURE_LIFE>().await.Alive);
@@ -752,14 +693,12 @@ async fn revive(client: &mut TestClient) {
     client
         .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
         .await;
-    ping_after_chat(client).await;
+    ping_through(client).await;
 }
 
 #[tokio::test]
 async fn crystals_stay_put_in_battle_and_a_monster_breaks_them() {
-    let temp = tempfile::tempdir().unwrap();
-    let (db, address, server) = world(
-        &temp,
+    let world = world(
         &[
             (100, 1, RING, 14, 8, 1),
             (101, 1, FRAGILE, 0, 0, 2),
@@ -783,19 +722,20 @@ async fn crystals_stay_put_in_battle_and_a_monster_breaks_them() {
         1,
     )
     .await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    alice.send(attach(0, 8)).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
+    alice.send(wear(0, 8)).await;
     stats(&mut alice).await;
     move_to(&mut alice, 16980.0).await;
     alice.receive_next::<S_EACH_SKILL_RESULT>().await;
-    alice.send(attach(0, 9)).await;
+    alice.send(wear(0, 9)).await;
     assert_eq!(
-        message(&mut alice).await,
+        heard(&mut alice).await,
         text("SMT_BATTLE_CANNOT_CUSTOMIZING_ITEM_USE")
     );
     alice.send(detach(8, FRAGILE)).await;
     assert_eq!(
-        message(&mut alice).await,
+        heard(&mut alice).await,
         text("SMT_BATTLE_CANNOT_CUSTOMIZING_ITEM_CANCEL")
     );
     assert_eq!(crystals(&db, 100), [FRAGILE]);
@@ -808,10 +748,10 @@ async fn crystals_stay_put_in_battle_and_a_monster_breaks_them() {
         }
     }
     assert_eq!(
-        message(&mut alice).await,
+        heard(&mut alice).await,
         named("SMT_CUSTOMIZING_ONDEAD_DESTROYED", FRAGILE)
     );
     assert!(crystals(&db, 100).is_empty());
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }

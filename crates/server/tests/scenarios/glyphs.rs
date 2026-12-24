@@ -3,7 +3,6 @@
 //! Glyphs: how a character comes by them, what it may switch on, and what never works.
 
 use super::*;
-use tera_protocol::sysmsg;
 
 /// Of the Warrior: two that come with levels 20 and 22, and one with 21 that costs too much for
 /// anybody.
@@ -55,7 +54,7 @@ async fn world(level: i32, active: &[i32], connections: usize) -> World {
         )
         .unwrap();
     }
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     let glyph = |id: i32, class: i32, level: i32, cost: i32, more: &str| {
         format!(
             r#"{{"Id":{id},"CharacterClass":{class},"RequiredLevel":{level},"CostPoints":{cost},
@@ -141,22 +140,9 @@ impl World {
     }
 }
 
-fn all<P: Packet>(frames: &[Vec<u8>]) -> Vec<P> {
-    let kind = |frame: &&Vec<u8>| field_u16(frame, 2).unwrap() == P::OPCODE;
-    let packets = frames.iter().filter(kind);
-    packets.map(|frame| P::decode(frame).unwrap()).collect()
-}
-
 fn chats(frames: &[Vec<u8>]) -> Vec<String> {
     let said: Vec<S_CHAT> = all(frames);
     said.into_iter().map(|chat| chat.Message).collect()
-}
-
-fn says(frames: &[Vec<u8>], message: &str) -> bool {
-    let wanted = format!("@{}", sysmsg::id(message).unwrap());
-    all::<S_SYSTEM_MESSAGE>(frames)
-        .iter()
-        .any(|said| said.Message.split('\x0b').next() == Some(wanted.as_str()))
 }
 
 /// The last list of glyphs in `frames`, each with whether it is on, and the points: how many
@@ -170,11 +156,6 @@ fn listed(frames: &[Vec<u8>]) -> (Vec<(i32, bool)>, i32, i32) {
 
 fn quiet(frames: &[Vec<u8>]) -> bool {
     all::<S_CREST_INFO>(frames).is_empty() && all::<S_CREST_APPLY>(frames).is_empty()
-}
-
-async fn ask(client: &mut TestClient, request: impl Packet) -> Vec<Vec<u8>> {
-    client.send(request).await;
-    client.frames_so_far().await
 }
 
 async fn switch(client: &mut TestClient, glyph: i32, on: bool) -> Vec<Vec<u8>> {
@@ -475,7 +456,7 @@ async fn a_glyph_ends_the_cooldown_of_another_skill() {
                  "CooldownMs":60000,"StageDurationsMs":[50]}]"#,
         ),
     ] {
-        std::fs::write(temp.path().join(name), data).unwrap();
+        put(&temp, name, data);
     }
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
@@ -519,7 +500,7 @@ async fn with_glyph(
     if on {
         db.lock().activate_crests(1, &[7]).unwrap();
     }
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write(
         "crests.json",
         r#"[{"Id":7,"CharacterClass":0,"RequiredLevel":1,"CostPoints":1,"PassivityId":7}]"#,
@@ -614,7 +595,7 @@ async fn berserker(
     if on {
         db.lock().activate_crests(1, &[7]).unwrap();
     }
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write("player_skills.json", THUNDER_STRIKE);
     write(
         "crests.json",
@@ -701,7 +682,7 @@ async fn struck_while_casting(skill: u32, category: i32) -> (i64, i64) {
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
     db.lock().activate_crests(1, &[7]).unwrap();
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write(
         "crests.json",
         r#"[{"Id":7,"CharacterClass":0,"RequiredLevel":1,"CostPoints":1,"PassivityId":7}]"#,
@@ -830,7 +811,7 @@ async fn a_glyph_gives_hp_for_the_strike_that_follows() {
              5\t827\t5017\t16230.0\t1253.0\t-4410.0\n",
         ),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(&temp, name, text);
     }
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
@@ -963,7 +944,7 @@ async fn glyphs_of_a_party_buff_help_its_caster_and_everybody_it_reaches() {
                      "Area":{"Radius":450.0,"Angle":360.0,"MaxTargets":4},"Abnormalities":[800300]}]}]"#,
         ),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(&temp, name, text);
     }
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 2).await;
@@ -1041,7 +1022,7 @@ async fn a_shout_without_power_brings_the_debuff_of_its_glyph() {
                     .to_string(),
             ),
         ] {
-            std::fs::write(temp.path().join(name), text).unwrap();
+            put(&temp, name, text);
         }
         let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
         let (address, server) = host_test_world(db, catalog, None, 1).await;

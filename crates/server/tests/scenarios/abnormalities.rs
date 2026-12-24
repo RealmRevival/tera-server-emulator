@@ -8,21 +8,21 @@ use super::*;
 async fn restraint_abnormalities_forbid_the_skills_they_name() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[100],
              "SelfAbnormalities":[{"DelayMs":0,"AbnormalityId":65000}]},
             {"TemplateId":10101,"SkillId":10200,"IsNonDamaging":true,"StageDurationsMs":[100],
              "Categories":[1013]},
             {"TemplateId":10101,"SkillId":10300,"IsNonDamaging":true,"StageDurationsMs":[100],
              "Categories":[2001]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":65000,"DurationMs":60000,"BySkillCategory":[1013],"BlocksSkills":true}]"#,
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -54,21 +54,21 @@ async fn restraint_abnormalities_forbid_the_skills_they_name() {
 async fn cooldown_abnormalities_scale_the_skills_they_cover() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[100],
              "SelfAbnormalities":[{"DelayMs":0,"AbnormalityId":64000}]},
             {"TemplateId":10101,"SkillId":10200,"IsNonDamaging":true,"StageDurationsMs":[100],
              "Categories":[1013],"CooldownMs":1000},
             {"TemplateId":10101,"SkillId":10300,"IsNonDamaging":true,"StageDurationsMs":[100],
              "Categories":[2001],"CooldownMs":1000}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":64000,"DurationMs":60000,"BySkillCategory":[1013],"CooldownScale":0.5}]"#,
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -107,17 +107,17 @@ async fn cooldown_abnormalities_scale_the_skills_they_cover() {
 async fn an_expired_buff_applies_its_follow_up() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[150],
              "SelfAbnormalities":[{"DelayMs":0,"AbnormalityId":63000}]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":63000,"DurationMs":200,"FollowUps":[{"AbnormalityId":63001}]},{"Id":63001,"DurationMs":5000}]"#,
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -141,31 +141,31 @@ async fn an_expired_buff_applies_its_follow_up() {
 async fn skill_debuffs_land_on_the_enemies_they_strike() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":150,"AttackAngle":90,
              "TargetAbnormalities":[{"DelayMs":0,"AbnormalityId":62000}]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":62000,"DurationMs":10000,"SkillEffects":[{"Type":104,"Method":3,"Value":1.5}]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    );
+    put(
+        &temp,
+        "npcs.tsv",
         concat!(
             "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
             r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
             "\n"
         ),
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "header\n5\t9\t92\t16300\t1253\t-4410\n",
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -197,20 +197,20 @@ async fn skill_debuffs_land_on_the_enemies_they_strike() {
 async fn periodic_stamina_tick_and_player_hp_on_end_kill_work() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":100,"AttackAngle":90,
              "SelfAbnormalities":[{"DelayMs":0,"AbnormalityId":64000},{"DelayMs":0,"AbnormalityId":64001}]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[
             {"Id":64000,"DurationMs":1500,"Ticks":[{"Resource":"Stamina","IntervalMs":0,"Value":-200,"Percent":false}]},
             {"Id":64001,"DurationMs":1200,"HpOnEnd":{"Method":2,"Value":-100000000}}
         ]"#,
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -259,7 +259,7 @@ async fn marks_of_a_critical_hit(client: &mut TestClient, cast: C_START_SKILL) -
 async fn passivities_heed_their_target_kind_and_the_stance_they_need() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write(
         "player_skills.json",
         r#"[
@@ -327,41 +327,41 @@ async fn passivities_heed_their_target_kind_and_the_stance_they_need() {
 async fn npc_enrages_when_its_anger_gauge_fills_and_linked_passivity_debuffs_target() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"Categories":[1001],"AttackRange":150,"AttackAngle":90}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("class_skills.json"),
+    );
+    put(
+        &temp,
+        "class_skills.json",
         r#"{"0":[{"SkillId":21039,"RequiredLevel":1,"Race":-1,"Gender":-1,"IsActive":false,"AutoLearn":true}]}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("passivities.json"),
+    );
+    put(
+        &temp,
+        "passivities.json",
         r#"[{"Id":21039,"Type":156,"Method":4,"Value":21120.0,"Condition":25,"SkillCategory":1001}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":21120,"DurationMs":5000,"SkillEffects":[{"Type":104,"Method":3,"Value":1.2}]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    );
+    put(
+        &temp,
+        "npcs.tsv",
         concat!(
             "header\n9\t92\t31\t1\t500\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
             r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
             // `Anger@gaugeSize`: the first hit fills it.
             "\t1\n"
         ),
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "header\n5\t9\t92\t16300\t1253\t-4410\n",
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;

@@ -29,15 +29,15 @@ impl GuildWorld {
                 },
             )
             .unwrap();
-        std::fs::write(
-            temp.path().join("guild_rules.json"),
+        put(
+            &temp,
+            "guild_rules.json",
             format!(
                 r#"[{{"Id":1,"Rule":"FounderLevel","Step":0,"Value":8}},
                     {{"Id":2,"Rule":"FounderMoney","Step":0,"Value":{PRICE}}},
                     {{"Id":3,"Rule":"LevelExp","Step":2,"Value":100}}]"#
             ),
-        )
-        .unwrap();
+        );
         let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
         let world = Self::with(db, catalog, connections, temp).await;
         world.sql(&format!("UPDATE characters SET level = 8, money = {PURSE}"));
@@ -156,10 +156,6 @@ async fn hears_nothing(client: &mut TestClient, other: &mut TestClient) {
             "{heard}"
         );
     }
-}
-
-async fn send_empty(client: &mut TestClient, code: u16) {
-    client.write(frame(code, &[]).unwrap()).await;
 }
 
 /// The guild name shown over the character `id`.
@@ -683,18 +679,18 @@ async fn a_guild_ends_when_its_last_member_deletes_the_character() {
 async fn a_guild_manager_opens_the_founding_window() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          63\t1058\t100\t1\t5000\t1.0\t1\tManager\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t63\t1058\t16290.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let world = GuildWorld::with(db, catalog, 1, temp).await;
     let mut alice = world.alice().await;

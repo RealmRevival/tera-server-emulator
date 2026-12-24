@@ -17,8 +17,9 @@ async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":4016,"IsMission":false,
             "Rewards":[{"Exp":0,"Money":0,"Items":[{"ItemId":500,"Amount":1}]},
                        {"Exp":0,"Money":0,"Items":[{"ItemId":501,"Amount":2}]}],
@@ -32,8 +33,7 @@ async fn quest_branches_persist_the_chosen_path_and_ignore_stale_dialogs() {
             {"Id":5,"Kind":1,"NextId":6,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]},
             {"Id":6,"Kind":1,"RewardGroup":2,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}
         ]}]"#,
-    )
-    .unwrap();
+    );
     let rules = temp.path().join("gameplay.json");
     std::fs::write(
         &rules,

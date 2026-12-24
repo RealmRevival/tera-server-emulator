@@ -49,7 +49,7 @@ Use ServerConfig and spawn_server for in-process tests with isolated stores and 
 - **No hardcoded integer opcodes in server handlers**: always register opcodes by canonical name in `crates/server/src/handlers.rs` (`C_CHECK_VERSION`, `C_LOGIN_ARBITER`, etc.) and use the schema-generated packet types.
 - **Databases of published releases must keep working**: a schema change that an older release's database cannot take needs a step in `crates/database/src/upgrade.rs`, with a test. The server saves a copy of the file before it changes anything. Schemas that no release had may change freely.
 - **Headless tests first**: run `cargo test --workspace --locked` to verify crypto, serialization, opcode maps, and protocol flows before requesting a live client test.
-- **Scenarios run on simulated time**: what a rule waits for goes by `tokio::time::Instant` or the clock of the store (`Clock::now`, `Clock::now_ms`), never by `std::time::Instant` or `SystemTime`. A test may then wait an hour at no cost.
+- **Scenarios run on simulated time**: what a rule waits for goes by `tokio::time::Instant` or the clock of the store (`Clock::now`, `Clock::now_ms`), never by `std::time::Instant` or `SystemTime`. A test may then wait an hour at no cost. New scenarios build their world with `Setup` and the helpers of `crates/server/tests/scenarios/kit.rs`.
 - **Never launch GUI executables (`TERA.exe` / `tera-launcher`) from agent background sessions**: processes started in the agent's non-interactive session do not display their window on the user's desktop. Start only headless servers (`tera-server`, `tera-portal`) and let the user run `tera-launcher` from their desktop PowerShell.
 
 ## Mandatory Agent Collaboration & Synchronization Rule

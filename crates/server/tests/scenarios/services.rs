@@ -190,8 +190,9 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    std::fs::write(
-        temp.path().join("achievements.json"),
+    put(
+        &temp,
+        "achievements.json",
         r#"[
             {"Id":52,"Classes":"common","Active":true,"Points":10,
              "Conditions":[{"Id":0,"Template":4002,"Param":2,"Value":2}]},
@@ -207,8 +208,7 @@ async fn achievements_count_events_check_states_and_pay_rewards() {
             {"Id":6,"Classes":"common","Active":true,"Points":10,"Title":77,
              "Conditions":[{"Id":0,"Template":4032,"Param":429017,"Value":429017}]}
         ]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let money_before = db.lock().money(1).unwrap();
     let (address, server) = host_test_world(db, catalog, None, 1).await;
@@ -425,7 +425,7 @@ async fn inventory_slots_are_bought_with_gold_or_tickets_and_earned_by_level() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let file = |name: &str, text: &str| put(&temp, name, text);
     file(
         "inventory_expansion.json",
         r#"[{"Id":1,"Container":0,"Tickets":false,"Cost":15000},

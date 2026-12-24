@@ -26,15 +26,15 @@ async fn party_quest_offer_requires_a_matching_reply_from_a_current_member() {
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{
             "QuestId":825201,"IsMission":false,"Title":"Shared patrol",
             "Tasks":[{"Id":1,"Kind":2,"Objectives":[{}]}],
             "StartingItems":[{"ItemId":81258,"Amount":1}]
         }]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 3).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -156,8 +156,9 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
             )
             .unwrap();
     }
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[
             {"QuestId":825001,"IsMission":false,"Tasks":[{"Id":2,"Kind":2,"Objectives":[{},{}]}]},
             {"QuestId":825002,"IsMission":true,"Tasks":[]},
@@ -166,10 +167,10 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
                  {"Id":5,"Kind":1,"Objectives":[{}]}
             ]}
         ]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("class_skills.json"),
+    );
+    put(
+        &temp,
+        "class_skills.json",
         r#"{
           "0":[
             {"SkillId":10100,"RequiredLevel":1,"IsActive":true,"Race":-1,"Gender":-1},
@@ -181,8 +182,7 @@ async fn journal_and_passives_restore_saved_state_and_abandon_only_active_owned_
             {"SkillId":20200,"RequiredLevel":1,"IsActive":false,"Race":1,"Gender":-1}
           ]
         }"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 4).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -363,12 +363,12 @@ async fn verify_onboarding(npc_count: usize) {
     for id in 1..=npc_count {
         npcs_tsv.push_str(&format!("599\t{id}\t0\t1\t1000\t0\t1\tNpc{id}\n"));
     }
-    std::fs::write(temp.path().join("npcs.tsv"), npcs_tsv).unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(&temp, "npcs.tsv", npcs_tsv);
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":59901,"IsMission":true,"Tasks":[{"Id":1,"NextId":2,"Kind":1,"Objectives":[{"RequiredCount":1}]}]}]"#,
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_embedded_world_content().unwrap();
     let catalog = Arc::new(catalog);
@@ -578,12 +578,12 @@ async fn complete_quest_query_answers_whether_the_quest_is_completed() {
             .complete_quest_at_step(1, 7001, 1, &Default::default(), &[])
             .unwrap()
     );
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":7001,"IsMission":false,"Tasks":[{"Id":1,"Kind":1}]},
             {"QuestId":7002,"IsMission":false,"Tasks":[{"Id":1,"Kind":1}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -600,7 +600,7 @@ async fn complete_quest_query_answers_whether_the_quest_is_completed() {
 async fn leader_party_markers_reach_every_member_and_others_are_ignored() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(temp.path().join("quests.json"), "[]").unwrap();
+    put(&temp, "quests.json", "[]");
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 2).await;
     let (mut alice, mut boris) = connect_party(address).await;
@@ -646,7 +646,7 @@ async fn leader_party_markers_reach_every_member_and_others_are_ignored() {
 async fn tutorial_tips_stay_hidden_once_the_character_declines_them() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(temp.path().join("quests.json"), "[]").unwrap();
+    put(&temp, "quests.json", "[]");
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -700,8 +700,9 @@ async fn skipping_the_opening_quests_completes_their_group_and_pays_the_rewards(
             );
         }
     }
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":59901,"IsMission":false,"Tasks":[{"Id":1,"Kind":1}],
              "Rewards":[{"Exp":0,"Money":1000,"Items":[]}]},
             {"QuestId":59902,"IsMission":false,"Tasks":[{"Id":1,"Kind":1}],
@@ -711,8 +712,7 @@ async fn skipping_the_opening_quests_completes_their_group_and_pays_the_rewards(
              "Rewards":[{"Exp":0,"Money":3,"Items":[{"ItemId":143,"Amount":1}]}]},
             {"QuestId":59999,"IsMission":false,"RequiredQuestId":59911,
              "Tasks":[{"Id":1,"Kind":1,"Objectives":[{}]}]}]"#,
-    )
-    .unwrap();
+    );
     let completed = |db: &Database| {
         db.lock()
             .quest_journal(1)
@@ -851,11 +851,11 @@ async fn a_recovered_item_players_could_trade_is_bound_and_cannot_be_mailed() {
         };
         db.lock().accept_quest(1, start).unwrap();
     }
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    put(
+        &temp,
+        "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},"untradable":[5062]}"#,
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;

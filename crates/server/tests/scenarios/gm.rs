@@ -28,15 +28,15 @@ async fn gm_commands_change_level_quests_vitals_and_guards_over_encrypted_transp
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":59901,"IsMission":false,"Tasks":[
             {"Id":1,"NextId":2,"Kind":15,"Objectives":[{"SkillId":220100,"RequiredCount":1}]},
             {"Id":2,"NextId":3,"Kind":15,"Objectives":[{"SkillId":220100,"RequiredCount":1}]},
             {"Id":3,"Kind":15,"Objectives":[{"SkillId":220100,"RequiredCount":1}]}
         ]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -398,14 +398,14 @@ async fn dungeons_turn_away_characters_below_their_level_or_item_level() {
 async fn perfect_level_learns_the_skills_of_the_level_with_one_list() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("class_skills.json"),
+    put(
+        &temp,
+        "class_skills.json",
         r#"{"0":[
             {"SkillId":40100,"IsActive":true,"RequiredLevel":10,"Race":-1,"Gender":-1,"AutoLearn":false},
             {"SkillId":40200,"IsActive":true,"RequiredLevel":20,"Race":-1,"Gender":-1,"AutoLearn":false,"PrevSkillId":40100},
             {"SkillId":50100,"IsActive":true,"RequiredLevel":60,"Race":-1,"Gender":-1,"AutoLearn":false}]}"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -420,11 +420,11 @@ async fn perfect_level_learns_the_skills_of_the_level_with_one_list() {
 async fn gm_npc_commands_spawn_enrage_kill_and_remove_npcs() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "header\n9\t92\t31\t1\t1000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t[]\n",
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -476,11 +476,11 @@ async fn gm_item_commands_list_delete_and_expand_the_inventory() {
 async fn gm_party_and_location_commands_form_parties_and_move_the_gm() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "header\n9\t92\t31\t1\t1000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t[]\n",
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -519,11 +519,11 @@ async fn gm_party_and_location_commands_form_parties_and_move_the_gm() {
 async fn gm_damage_glyph_parcel_and_quest_failure_commands() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "header\n9\t92\t31\t1\t1000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t[]\n",
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -557,11 +557,11 @@ async fn gm_damage_glyph_parcel_and_quest_failure_commands() {
 async fn gm_character_bank_npc_and_dungeon_commands() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "header\n9\t92\t31\t1\t1000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t[]\n",
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -603,8 +603,9 @@ async fn gm_character_bank_npc_and_dungeon_commands() {
 async fn gm_achievement_commands_accomplish_reset_and_set_conditions() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("achievements.json"),
+    put(
+        &temp,
+        "achievements.json",
         r#"[
             {"Id":10,"Classes":"common","Active":true,"Points":10,
              "Conditions":[{"Id":0,"Count":true,"Template":1009,"Value":5}]},
@@ -615,8 +616,7 @@ async fn gm_achievement_commands_accomplish_reset_and_set_conditions() {
             {"Id":13,"Classes":"common","Active":true,"Points":10,
              "Conditions":[{"Id":0,"Count":true,"Template":1018,"Value":3}]}
         ]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -723,11 +723,11 @@ async fn gm_revival_action_drop_and_passivity_commands() {
 async fn a_parcel_nobody_could_empty_is_not_sent() {
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    put(
+        &temp,
+        "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},"max_stacks":{"1":100}}"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;

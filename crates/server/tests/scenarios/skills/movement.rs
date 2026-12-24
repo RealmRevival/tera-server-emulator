@@ -6,10 +6,6 @@ const X: f32 = 16260.0;
 const Y: f32 = 1253.0;
 const Z: f32 = -4410.0;
 
-fn action(id: u32) -> u64 {
-    (1u64 << 28) | u64::from(id)
-}
-
 /// A world with one monster 100 units ahead of the player and the given skills.
 async fn world_with_mob(
     skills: &str,
@@ -22,34 +18,24 @@ async fn world_with_mob(
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t827\t5017\t16360.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
-    std::fs::write(temp.path().join("player_skills.json"), skills).unwrap();
+    );
+    put(&temp, "player_skills.json", skills);
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
     let mob = client.receive_next::<S_SPAWN_NPC>().await.GameId;
     (temp, client, server, mob)
-}
-
-/// Collects the frames that arrive within `window`.
-async fn frames_within(client: &mut TestClient, window: Duration) -> Vec<Vec<u8>> {
-    let mut frames = Vec::new();
-    let deadline = tokio::time::Instant::now() + window;
-    while let Ok(frame) = tokio::time::timeout_at(deadline, client.read()).await {
-        frames.push(frame);
-    }
-    frames
 }
 
 fn cast(id: u32, target: u64) -> C_START_SKILL {
@@ -125,22 +111,22 @@ async fn summon_skills_call_an_owned_npc_and_replace_it_on_recast() {
     let db = empty_inventory_fixture(&path);
     // Smoke Aggressor 240100 calls shadow 1023:1010100 (`combat/skills/player_summons.tsv`)
     // and gives its owner abnormality 102600 for the shadow's 20 s.
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          1023\t1010100\t701000\t18\t1\t1.0\t1\tShadow\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    );
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":240100,"IsNonDamaging":true,"HpCostRate":0.2,"StageDurationsMs":[300]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":102600,"DurationMs":20000,"IsBuff":true}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -206,7 +192,7 @@ async fn a_single_far_movement_report_is_only_logged() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    std::fs::write(temp.path().join("player_skills.json"), "[]").unwrap();
+    put(&temp, "player_skills.json", "[]");
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let mut config = ServerConfig::new(db, catalog).unwrap();
     config.name = "Test".into();
@@ -311,11 +297,11 @@ async fn a_body_in_the_way_stops_the_caster_where_the_client_says() {
 async fn every_lunge_of_a_chained_flurry_stacks_its_buff() {
     // Poison Blade opens Traverse Cut's chain; each lunge that lands adds a stack.
     let temp = tempfile::tempdir().unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":101300,"DurationMs":27000,"IsBuff":true}]"#,
-    )
-    .unwrap();
+    );
     let lunge = |id: i32, ms: i32| {
         format!(
             r#"{{"DelayMs":{ms},"Power":5.0,"TargetingId":{id},"Areas":[
@@ -341,19 +327,19 @@ async fn every_lunge_of_a_chained_flurry_stacks_its_buff() {
         on_hit(500),
     );
     let (mut client, server) = {
-        std::fs::write(
-            temp.path().join("npcs.tsv"),
+        put(
+            &temp,
+            "npcs.tsv",
             "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
              827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
-        )
-        .unwrap();
-        std::fs::write(
-            temp.path().join("spawns.tsv"),
+        );
+        put(
+            &temp,
+            "spawns.tsv",
             "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
              5\t827\t5017\t16360.0\t1253.0\t-4410.0\n",
-        )
-        .unwrap();
-        std::fs::write(temp.path().join("player_skills.json"), skills).unwrap();
+        );
+        put(&temp, "player_skills.json", skills);
         let db = empty_inventory_fixture(&temp.path().join("test.db"));
         let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
         let (address, server) = host_test_world(db, catalog, None, 1).await;

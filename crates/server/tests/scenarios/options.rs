@@ -75,17 +75,13 @@ async fn host(
                 "DurationMs":300,"AttackRange":250.0}]}]"#,
         ),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(temp, name, text);
     }
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog
         .load_gameplay_rules(&temp.path().join("gameplay.json"))
         .unwrap();
     host_test_world(db, Arc::new(catalog), None, connections).await
-}
-
-fn number(bytes: &[u8], at: usize) -> i32 {
-    i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
 }
 
 /// The next entry of a list, 0 after the last: every entry begins with its own offset and that
@@ -109,10 +105,10 @@ fn sets(list: &[u8]) -> Vec<Vec<i32>> {
     let item = entries(list, 4)[0];
     let sets = entries(list, item + 8);
     for (index, &set) in sets.iter().enumerate() {
-        assert_eq!(number(list, set + 8), index as i32);
+        assert_eq!(i32_at(list, set + 8), index as i32);
     }
     // The working set and the number of opened ones.
-    assert_eq!((number(list, item + 62), number(list, item + 66)), (0, 0));
+    assert_eq!((i32_at(list, item + 62), i32_at(list, item + 66)), (0, 0));
     if let [first, second] = sets[..] {
         let lines = field_u16(list, first + 4).unwrap();
         let lines_at = usize::from(field_u16(list, first + 6).unwrap());
@@ -121,7 +117,7 @@ fn sets(list: &[u8]) -> Vec<Vec<i32>> {
     }
     let lines = |&set: &usize| {
         let lines = entries(list, set + 4).into_iter();
-        lines.map(|line| number(list, line + 4)).collect()
+        lines.map(|line| i32_at(list, line + 4)).collect()
     };
     sets.iter().map(lines).collect()
 }
@@ -241,7 +237,7 @@ async fn an_unidentified_sword_is_worn_after_its_first_free_choice() {
     // No sets, and the grade where the client reads it.
     let list = opened_bag(&mut alice).await;
     assert!(sets(&list).is_empty());
-    assert_eq!(number(&list, entries(&list, 4)[0] + 99), 1);
+    assert_eq!(i32_at(&list, entries(&list, 4)[0] + 99), 1);
 
     // Nobody wears or enchants it.
     alice.send(wear(SWORD, sword)).await;
@@ -286,10 +282,10 @@ async fn an_unidentified_sword_is_worn_after_its_first_free_choice() {
     let answer = raw(&mut alice, opcode::S_CHANGE_ITEM_PASSIVE_LIST).await;
     closed(&mut alice, contract).await;
     assert_eq!(sets(&list)[0], [2, 3, 6, 7]);
-    assert_eq!(number(&list, entries(&list, 4)[0] + 99), 0);
+    assert_eq!(i32_at(&list, entries(&list, 4)[0] + 99), 0);
     let lines: Vec<_> = entries(&answer, 4)
         .into_iter()
-        .map(|line| (number(&answer, line + 4), number(&answer, line + 8)))
+        .map(|line| (i32_at(&answer, line + 4), i32_at(&answer, line + 8)))
         .collect();
     assert_eq!((answer[8], lines), (1, vec![(0, 2), (1, 3), (2, 6)]));
     let chosen = state(sword);
@@ -467,7 +463,7 @@ async fn an_item_is_in_the_window_or_in_a_trade_or_a_mail() {
     // Offered: no window. The box tells the grade, at 22 of its record of 30 bytes.
     alice.send(offer(1)).await;
     let shown = alice.receive_next::<S_TRADE_BOX>().await;
-    assert_eq!(number(&shown.RequesterItems, 22), 1);
+    assert_eq!(i32_at(&shown.RequesterItems, 22), 1);
     alice.send(choose(second)).await;
     says(&mut alice, "SMT_CANNOT_USE_ITEM_WHILE_CONTRACT").await;
     // In the window: no offer and no attachment.
@@ -737,11 +733,11 @@ async fn tokens_draw_the_sword_and_its_options_and_pay_for_locks() {
     }
     assert_eq!(sets(&list), [first.clone(), second.clone()]);
     // Success at 8, the new sword at 9 and the instance at 13, as the client reads them.
-    assert_eq!((answer[8], number(&answer, 9)), (1, NEXT as i32));
+    assert_eq!((answer[8], i32_at(&answer, 9)), (1, NEXT as i32));
     assert_eq!(answer[13..21], sword.to_le_bytes());
     let lines: Vec<_> = entries(&answer, 4)
         .into_iter()
-        .map(|line| number(&answer, line + 4))
+        .map(|line| i32_at(&answer, line + 4))
         .collect();
     assert_eq!(lines, *first);
     says(&mut alice, "SMT_ITEM_RESET_CANT").await;

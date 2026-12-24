@@ -41,10 +41,6 @@ const BURST_BUFF: u32 = 801_400;
 const HOLY_BURST: u32 = 420_100;
 const BOOMERANG: u32 = 420_100;
 
-fn action(id: u32) -> u64 {
-    (1u64 << 28) | u64::from(id)
-}
-
 /// The areas of the skills above, as the client has them.
 fn skills(class: i32) -> String {
     let template = 10_101 + class;
@@ -257,7 +253,7 @@ async fn healer_and_warrior(
             hp[0]
         ))
         .unwrap();
-    std::fs::write(temp.path().join("player_skills.json"), skills(class)).unwrap();
+    put(&temp, "player_skills.json", skills(class));
     let learned = [
         CIRCLE,
         PARTY,
@@ -276,18 +272,18 @@ async fn healer_and_warrior(
     .map(|id| {
         format!(r#"{{"SkillId":{id},"RequiredLevel":1,"IsActive":true,"Race":-1,"Gender":-1}}"#)
     });
-    std::fs::write(
-        temp.path().join("class_skills.json"),
+    put(
+        &temp,
+        "class_skills.json",
         format!(r#"{{"{class}":[{}]}}"#, learned.join(",")),
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":801500,"DurationMs":20000,"IsBuff":true},{"Id":801650,"DurationMs":3000,"IsBuff":true},
             {"Id":801400,"DurationMs":5000,"IsBuff":true,
              "Ticks":[{"Resource":"Hp","IntervalMs":1000,"Value":575.0,"Percent":false}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
     let alice = TestClient::connect(address, "first", 1).await;

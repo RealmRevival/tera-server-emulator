@@ -25,11 +25,11 @@ async fn encrypted_actions_report_defaults_and_count_a_blocked_teleport_once_per
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":4002,"IsMission":true,"Tasks":[{"Id":1,"Kind":10}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let path = temp.path().join("fallback_usage.json");
     let (address, server) =
@@ -97,10 +97,11 @@ async fn encrypted_client_observes_catalogued_npc_timing_and_range_fallbacks() {
     }]}"#,
     )
     .unwrap();
-    std::fs::write(
-        temp.path().join("npc_skills.json"),
+    put(
+        &temp,
+        "npc_skills.json",
         r#"[{"HuntingZoneId":9,"TemplateId":502,"Skills":[{"SkillId":1106,"DurationMs":1400,"HitDelayMs":770,"AttackRange":250,"Fallbacks":{"HitDelay":true,"Range":true}}]}]"#,
-    ).unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules).unwrap();
     let path = temp.path().join("fallback_usage.json");

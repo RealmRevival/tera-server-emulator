@@ -31,8 +31,9 @@ fn bag(path: &Path) -> Database {
 }
 
 fn scrolls(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
-    std::fs::write(
-        temp.path().join("item_use.json"),
+    put(
+        temp,
+        "item_use.json",
         r#"[{"TemplateId":143,"Name":"","Category":"magical","CombatItemType":"DISPOSAL",
              "LinkSkillId":60130111,"Recall":{"CastMs":400,"Target":{"Place":
              {"Continent":7005,"Xyz":[-2496.0,9380.0,2765.0],"Region":63001}}}},
@@ -44,37 +45,37 @@ fn scrolls(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
              {"Continent":7005,"Xyz":[-2496.0,9380.0,2765.0],"Region":63001}}}},
             {"TemplateId":160,"Name":"","Category":"magical","CombatItemType":"DISPOSAL",
              "LinkSkillId":60130100,"Recall":{"CastMs":400,"Target":"Haven"}}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("pegasus_routes.json"),
+    );
+    put(
+        temp,
+        "pegasus_routes.json",
         r#"[{"DestinationRegionId":63001,"PegasusId":1,"PathId":9,"ContinentId":7005},
             {"DestinationRegionId":105,"PegasusId":2000,"PathId":2000,"ContinentId":5}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    );
+    put(
+        temp,
+        "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{"143":30}}"#,
-    )
-    .unwrap();
+    );
     // A strike that starts a fight, and an abnormality that hurts all the time and kills.
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
              "DamageMultiplier":1000.0,"StageDurationsMs":[100]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        temp,
+        "abnormalities.json",
         r#"[{"Id":70005,"DurationMs":1000,"HpOnEnd":{"Method":2,"Value":-10000000},
              "Ticks":[{"Resource":"Hp","IntervalMs":200,"Value":-10,"Percent":false}]},
             {"Id":201809,"DurationMs":60000}]"#,
-    )
-    .unwrap();
+    );
     // The first flights of the Pegasus of Velika: to the Island of Dawn, and to Lumbertown
     // with a change of continents on the way (here from Stepstone Isle).
-    std::fs::write(
-        temp.path().join("flight_paths.json"),
+    put(
+        temp,
+        "flight_paths.json",
         r#"[{"Id":1,"Stages":[{"Continent":13,"Heading":16384,"Steps":[
               {"TimeMs":0,"Xyz":[0.0,9000.0,2800.0]},
               {"TimeMs":1500,"Xyz":[93957.0,-89037.0,-4554.0]}]}]},
@@ -95,8 +96,7 @@ fn scrolls(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
             {"Id":2000,"Stages":[{"Continent":5,"Heading":-5,"Steps":[
               {"TimeMs":0,"Xyz":[16290.0,1253.0,-4400.0]},
               {"TimeMs":5000,"Xyz":[17290.0,1253.0,-4400.0]}]}]}]"#,
-    )
-    .unwrap();
+    );
     Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap())
 }
 
@@ -120,10 +120,6 @@ fn use_item(item: u32) -> C_USE_ITEM {
         ItemId: item,
         ..Default::default()
     }
-}
-
-fn message(name: &str) -> String {
-    format!("@{}", tera_protocol::sysmsg::id(name).unwrap())
 }
 
 fn amount(db: &Database, item: u32) -> Option<u32> {
@@ -151,7 +147,7 @@ async fn a_scroll_names_its_town_and_is_used_up_only_by_the_teleport() {
         })
         .await;
     let refusal = alice.receive::<S_SYSTEM_MESSAGE>().await.Message;
-    assert_eq!(refusal, message("SMT_NO_ITEM"));
+    assert_eq!(refusal, message_id("SMT_NO_ITEM"));
 
     // Moving breaks the cast off: the player stays and keeps the scroll.
     alice.send(use_item(SCROLL)).await;
@@ -207,13 +203,13 @@ async fn a_scroll_counts_for_the_task_that_asks_for_its_use() {
         target_count: 1,
     };
     assert!(db.lock().accept_quest(1, start).unwrap());
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":2501,"IsMission":true,"Tasks":[
             {"Id":21,"NextId":22,"Kind":14,"Objectives":[{"ItemId":143,"RequiredCount":1}]},
             {"Id":22,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]}]"#,
-    )
-    .unwrap();
+    );
     let (address, server) = host_test_world(db.clone(), scrolls(&temp), None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     alice.send(use_item(SCROLL)).await;
@@ -246,7 +242,7 @@ async fn a_safe_haven_scroll_leads_to_the_town_of_the_section_but_not_from_there
     assert!(!ask(&mut alice, HAVEN_SCROLL, 1).await.Allowed);
     alice.send(use_item(HAVEN_SCROLL)).await;
     let refusal = alice.receive::<S_SYSTEM_MESSAGE>().await.Message;
-    assert_eq!(refusal, message("SMT_TOWN_TELEPORT_CANT_USE"));
+    assert_eq!(refusal, message_id("SMT_TOWN_TELEPORT_CANT_USE"));
 
     move_to(&mut alice, 16_510.0).await;
     let reply = ask(&mut alice, HAVEN_SCROLL, 1).await;
@@ -379,7 +375,7 @@ async fn a_fight_ends_the_countdown_and_the_village_list() {
     let db = bag(&path);
     let (address, server) = host_test_world(db.clone(), scrolls(&temp), None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
-    let busy = message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT");
+    let busy = message_id("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT");
 
     // Unstuck, opened at peace: the first blow closes it.
     let contract = count_down(&mut alice).await;
@@ -397,7 +393,7 @@ async fn a_fight_ends_the_countdown_and_the_village_list() {
         })
         .await;
     let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
-    assert_eq!(refusal, message("SMT_ESCAPE_FAILED_BUSY"));
+    assert_eq!(refusal, message_id("SMT_ESCAPE_FAILED_BUSY"));
 
     // Neither the atlas nor a scroll for peace opens in the fight; an ordinary one can be read.
     alice.send(use_item(ATLAS)).await;
@@ -405,7 +401,7 @@ async fn a_fight_ends_the_countdown_and_the_village_list() {
     alice.send(use_item(PEACE_SCROLL)).await;
     assert_eq!(
         alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
-        message("SMT_BATTLE_CANT_USE_ITEM_THIS_STATUS")
+        message_id("SMT_BATTLE_CANT_USE_ITEM_THIS_STATUS")
     );
 
     // A list opened at peace closes with the first blow, so its choice comes too late.
@@ -443,9 +439,9 @@ fn villagers(
         templates += &format!("{zone}\t{template}\t100\t1\t5000\t1.0\t1\tGuide\n");
         spawns += &format!("5\t{zone}\t{template}\t16290.0\t1253.0\t-4410.0\n");
     }
-    std::fs::write(temp.path().join("npcs.tsv"), templates).unwrap();
-    std::fs::write(temp.path().join("spawns.tsv"), spawns).unwrap();
-    std::fs::write(temp.path().join("teleport_destinations.json"), destinations).unwrap();
+    put(temp, "npcs.tsv", templates);
+    put(temp, "spawns.tsv", spawns);
+    put(temp, "teleport_destinations.json", destinations);
     scrolls(temp)
 }
 
@@ -509,7 +505,7 @@ async fn an_npc_teleports_for_a_fare_and_offers_what_it_can() {
     alice.send(destination(&page, 0)).await;
     alice.receive::<S_DIALOG_CLOSE>().await;
     let refusal = alice.receive::<S_SYSTEM_MESSAGE>().await.Message;
-    assert_eq!(refusal, message("SMT_INVEN_NOT_ENOUGH_MONEY"));
+    assert_eq!(refusal, message_id("SMT_INVEN_NOT_ENOUGH_MONEY"));
     assert_eq!(db.lock().money(1).unwrap(), 50_000);
 
     db.lock().exchange(1, &[], 20_000).unwrap();
@@ -558,7 +554,7 @@ async fn an_npc_teleports_nobody_out_of_a_fight() {
     alice.send(answer).await;
     alice.receive_next::<S_DIALOG_CLOSE>().await;
     let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
-    assert_eq!(refusal, message("SMT_CANNOT_TELEPORT_DURING_BATTLE"));
+    assert_eq!(refusal, message_id("SMT_CANNOT_TELEPORT_DURING_BATTLE"));
     drop(alice);
     server.await.unwrap();
 }
@@ -601,7 +597,7 @@ async fn a_camp_is_paid_on_departure_and_its_list_closes_behind_the_player() {
     alice.receive::<S_DIALOG_CLOSE>().await;
     alice.send(choice(13_032)).await;
     let refusal = alice.receive::<S_SYSTEM_MESSAGE>().await.Message;
-    assert_eq!(refusal, message("SMT_INVEN_NOT_ENOUGH_MONEY"));
+    assert_eq!(refusal, message_id("SMT_INVEN_NOT_ENOUGH_MONEY"));
     db.lock().exchange(1, &[], 30_000).unwrap();
     alice.send(choice(13_032)).await;
     alice.receive::<S_DONE_TEL_CAMP>().await;
@@ -1030,12 +1026,12 @@ async fn a_reaper_leaves_the_first_map_when_the_story_says_so() {
     assert!(!ask(&mut alice, SCROLL, 1).await.Allowed);
     alice.send(use_item(SCROLL)).await;
     let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
-    assert_eq!(refusal, message("SMT_TOWN_TELEPORT_CANT_USE"));
+    assert_eq!(refusal, message_id("SMT_TOWN_TELEPORT_CANT_USE"));
     assert_eq!(amount(&db, SCROLL), Some(2));
     // Nor does the matching window take it away.
     alice.send(C_MATCH_ADD::default()).await;
     let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
-    let busy = message("SMT_CANT_DUNGEONMATCHING_CURRENT_SITUATION");
+    let busy = message_id("SMT_CANT_DUNGEONMATCHING_CURRENT_SITUATION");
     assert_eq!(refusal, busy);
 
     rusqlite::Connection::open(&path)

@@ -4,7 +4,6 @@
 
 use super::*;
 use tera_database::Container;
-use tera_protocol::sysmsg;
 
 /// Bastion of Lok, where its list of an NPC leads to, and its last monster.
 const LOK: i32 = 9087;
@@ -90,7 +89,7 @@ impl World {
             .unwrap();
         }
         let write = |name: &str, text: &str| {
-            std::fs::write(temp.path().join(name), text).unwrap();
+            put(&temp, name, text);
         };
         write(
             "adventure_coins.json",
@@ -242,21 +241,6 @@ impl World {
     }
 }
 
-async fn console(client: &mut TestClient, line: &str) {
-    client
-        .send(C_CHAT {
-            Message: line.into(),
-            Channel: 0,
-        })
-        .await;
-}
-
-async fn arrive(client: &mut TestClient) {
-    client
-        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
-        .await;
-}
-
 /// Goes to a place by console and loads it.
 async fn go(client: &mut TestClient, zone: i32, [x, y, z]: [f32; 3]) {
     console(client, &format!("/@teleport {zone} {x} {y} {z}")).await;
@@ -288,19 +272,6 @@ async fn swing(client: &mut TestClient) {
             ..Default::default()
         })
         .await;
-}
-
-fn all<P: Packet>(frames: &[Vec<u8>]) -> Vec<P> {
-    let kind = |frame: &&Vec<u8>| field_u16(frame, 2).unwrap() == P::OPCODE;
-    let packets = frames.iter().filter(kind);
-    packets.map(|frame| P::decode(frame).unwrap()).collect()
-}
-
-fn says(frames: &[Vec<u8>], message: &str) -> bool {
-    let wanted = format!("@{}", sysmsg::id(message).unwrap());
-    all::<S_SYSTEM_MESSAGE>(frames)
-        .iter()
-        .any(|said| said.Message.split('\x0b').next() == Some(wanted.as_str()))
 }
 
 /// What the client is told about coins, as `(current, maximum)`.

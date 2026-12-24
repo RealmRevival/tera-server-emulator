@@ -19,7 +19,7 @@ fn swing() -> C_START_SKILL {
 /// Gives a Warrior the `passivities` (rows of `passivities.json`) as class passives and the
 /// catalog minute-long abnormalities: `buffs` and `debuffs`.
 fn grant(temp: &tempfile::TempDir, passivities: &[(i32, &str)], buffs: &[u32], debuffs: &[u32]) {
-    let write = |name: &str, text: String| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: String| put(temp, name, text);
     let list = |rows: Vec<String>| format!("[{}]", rows.join(","));
     write(
         "class_skills.json",
@@ -169,7 +169,7 @@ async fn beside_a_wolf(
     reaction: &str,
 ) -> (TestClient, tokio::task::JoinHandle<()>) {
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(temp, name, text);
     write(
         "gameplay.json",
         &format!(
@@ -266,14 +266,14 @@ async fn gear_gives_hp_and_mp_back_at_its_own_pace() {
         &[],
         &[],
     );
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         format!(
             r#"[{{"TemplateId":10101,"SkillId":{SWING},"IsNonDamaging":true,"HpCost":400,"MpCost":50,
                 "StageDurationsMs":[50]}}]"#
         ),
-    )
-    .unwrap();
+    );
     let (mut client, server) = enter(&temp).await;
     client.send(swing()).await;
     // Both are full until the skill has its price; then each gain comes at its own beat.
@@ -376,7 +376,7 @@ async fn passivities_strengthen_healing_skills_but_not_other_healing() {
         &[],
         &[],
     );
-    let write = |name: &str, text: String| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: String| put(&temp, name, text);
     write(
         "abnormalities.json",
         r#"[{"Id":900,"DurationMs":60000,"IsBuff":true,"Kind":900,
@@ -432,7 +432,7 @@ async fn glyphs_strengthen_and_stretch_what_a_skill_applies() {
         &[],
         &[],
     );
-    let write = |name: &str, text: String| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: String| put(&temp, name, text);
     write(
         "abnormalities.json",
         r#"[{"Id":900,"DurationMs":20000,"IsBuff":true,"Kind":9,

@@ -30,10 +30,6 @@ async fn message(client: &mut TestClient) -> String {
     text.replace('\x0b', " ")
 }
 
-fn named(name: &str) -> String {
-    format!("@{}", tera_protocol::sysmsg::id(name).unwrap())
-}
-
 #[tokio::test]
 async fn a_friend_request_is_accepted_and_noted_on_both_sides() {
     let (mut alice, mut boris, server) = pair().await;
@@ -57,7 +53,10 @@ async fn a_friend_request_is_accepted_and_noted_on_both_sides() {
     assert_eq!(states.Friends[0].Status, 2);
     alice.send(accept("Boris")).await;
     boris.send(ask("Alice", "")).await;
-    assert_eq!(message(&mut boris).await, named("SMT_FRIEND_ALREADY_EXIST"));
+    assert_eq!(
+        message(&mut boris).await,
+        message_id("SMT_FRIEND_ALREADY_EXIST")
+    );
 
     // The client's own bytes: the offset of the name, then the name.
     let mut wire = vec![18, 0, 0, 0, 6, 0];
@@ -66,7 +65,7 @@ async fn a_friend_request_is_accepted_and_noted_on_both_sides() {
     boris.write(wire).await;
     assert_eq!(
         message(&mut boris).await,
-        format!("{} UserName Alice", named("SMT_FRIEND_ADD_SUCCESS"))
+        format!("{} UserName Alice", message_id("SMT_FRIEND_ADD_SUCCESS"))
     );
     assert_eq!(friends(&mut boris).await[0].Type, FRIENDS);
     // Friends see each other online; before the answer neither did.
@@ -74,7 +73,10 @@ async fn a_friend_request_is_accepted_and_noted_on_both_sides() {
     assert_eq!(states.Friends[0].Status, 0);
     assert_eq!(
         message(&mut alice).await,
-        format!("{} UserName Boris", named("SMT_FRIEND_SOMEONE_ADDED_ME"))
+        format!(
+            "{} UserName Boris",
+            message_id("SMT_FRIEND_SOMEONE_ADDED_ME")
+        )
     );
     assert_eq!(friends(&mut alice).await[0].Type, FRIENDS);
 
@@ -104,7 +106,7 @@ async fn a_friend_request_is_accepted_and_noted_on_both_sides() {
     assert!(friends(&mut boris).await.is_empty());
     assert_eq!(
         message(&mut boris).await,
-        format!("{} UserName Alice", named("SMT_FRIEND_DELETE_SUCCESS"))
+        format!("{} UserName Alice", message_id("SMT_FRIEND_DELETE_SUCCESS"))
     );
     assert_eq!(alice.receive_next::<S_DELETE_FRIEND>().await.Id, mine.Id);
     assert!(friends(&mut alice).await.is_empty());
@@ -147,12 +149,12 @@ async fn blocks_beat_requests_and_repeated_requests_stop() {
     alice.send(ask("Nobody", "")).await;
     assert_eq!(
         message(&mut alice).await,
-        named("SMT_FRIEND_NOT_EXIST_USER")
+        message_id("SMT_FRIEND_NOT_EXIST_USER")
     );
     alice.send(ask("Alice", "")).await;
     assert_eq!(
         message(&mut alice).await,
-        named("SMT_FRIEND_INVALID_TARGET")
+        message_id("SMT_FRIEND_INVALID_TARGET")
     );
 
     // Boris refuses once and blocks once; both take the request away from Alice.
@@ -175,17 +177,20 @@ async fn blocks_beat_requests_and_repeated_requests_stop() {
     alice.send(ask("Boris", "")).await;
     assert_eq!(
         message(&mut alice).await,
-        format!("{} UserName Boris", named("SMT_FRIEND_BLOCKED_USER"))
+        format!("{} UserName Boris", message_id("SMT_FRIEND_BLOCKED_USER"))
     );
     // Three requests to one player are the most of a day.
     alice.send(ask("Boris", "")).await;
-    assert_eq!(message(&mut alice).await, named("SMT_FRIEND_OVER_TRIED"));
+    assert_eq!(
+        message(&mut alice).await,
+        message_id("SMT_FRIEND_OVER_TRIED")
+    );
     boris.send(ask("Alice", "")).await;
     assert_eq!(
         message(&mut boris).await,
         format!(
             "{} UserName Alice",
-            named("SMT_FRIEND_CANT_INVITE_IS_BAN_USER")
+            message_id("SMT_FRIEND_CANT_INVITE_IS_BAN_USER")
         )
     );
     drop((alice, boris));

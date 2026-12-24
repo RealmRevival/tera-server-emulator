@@ -6,34 +6,38 @@ use super::*;
 async fn hp_cost_and_stacked_on_hit_effects_follow_the_catalog() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[
         {"TemplateId":10101,"SkillId":10100,"AttackRange":150,"AttackAngle":90,
          "SelfAbnormalities":[{"AbnormalityId":101700,"DelayMs":0,"OnHit":true}]},
         {"TemplateId":10101,"SkillId":180100,"AttackRange":150,"AttackAngle":90,"HpCost":74}
     ]"#,
-    )
-    .unwrap();
-    std::fs::write(temp.path().join("abnormalities.json"), r#"[
+    );
+    put(
+        &temp,
+        "abnormalities.json",
+        r#"[
         {"Id":101700,"DurationMs":10000,"StackTriggers":[{"AbnormalityId":61001,"Threshold":14,"Method":1}]},
         {"Id":61001,"DurationMs":10000,"AttackSpeedBonus":20}
-    ]"#).unwrap();
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    ]"#,
+    );
+    put(
+        &temp,
+        "npcs.tsv",
         concat!(
             "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
             r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
             "\n"
         ),
-    )
-    .unwrap();
+    );
     // At 180 units the NPC's centre is out of the attack's 150-unit range.
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    put(
+        &temp,
+        "spawns.tsv",
         "header\n5\t9\t92\t16440\t1253\t-4410\n",
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -120,20 +124,20 @@ async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
         .unwrap()
         .execute("UPDATE characters SET race = 3 WHERE id = 1", [])
         .unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[
             {"TemplateId":10701,"SkillId":9020100,"CooldownMs":1800000,"StageDurationsMs":[500],"IsNonDamaging":true,"SelfAbnormalities":[{"DelayMs":300,"AbnormalityId":90300}]},
             {"TemplateId":10701,"SkillId":20100,"StaminaCost":500,"IsNonDamaging":true,"StageDurationsMs":[20]},
             {"TemplateId":10701,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[150]}
         ]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":90300,"DurationMs":180000,"StatEffects":[{"Type":25,"Method":2,"Value":30}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -263,7 +267,7 @@ async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
             "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t9\t501\t16280\t1253\t-4410\n",
         ),
     ] {
-        std::fs::write(temp.path().join(name), data).unwrap();
+        put(&temp, name, data);
     }
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
@@ -317,7 +321,7 @@ async fn equipped_stats_passive_and_eligible_glyphs_apply_to_combat() {
 async fn glyphs_waive_costs_speed_up_a_skill_and_stretch_its_debuff() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write(
         "player_skills.json",
         r#"[
@@ -433,7 +437,7 @@ async fn combo_hits_speed_up_the_next_shield_barrage_only() {
         ),
         ("spawns.tsv", "header\n5\t9\t92\t16340\t1253\t-4410\n"),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(&temp, name, text);
     }
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -468,15 +472,15 @@ async fn combo_hits_speed_up_the_next_shield_barrage_only() {
 #[test]
 fn shield_barrage_speed_is_local_to_its_skill_category() {
     let temp = tempfile::tempdir().unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[
  {"Id":201550,"DurationMs":10000,"AttackSpeedBonus":20,"BySkillCategory":[2018]},
  {"Id":20,"AttackSpeedBonus":10,"BySkillCategory":[11,12]},
  {"Id":30,"AttackSpeedBonus":5}
  ]"#,
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     assert_eq!(catalog.attack_speed_for(201550, &[]), 0);
     assert_eq!(catalog.attack_speed_for(201550, &[2001, 11]), 0);

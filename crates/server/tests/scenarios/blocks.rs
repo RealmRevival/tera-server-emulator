@@ -10,20 +10,20 @@ const BITE: u32 = 1106;
 /// Gives every Warrior and Lancer of the world a passivity with this block value.
 pub(super) fn grant_block_value(temp: &tempfile::TempDir, value: u32) {
     let grant = r#"[{"SkillId":1,"RequiredLevel":1,"Race":-1,"Gender":-1,"IsActive":false,"AutoLearn":true}]"#;
-    std::fs::write(
-        temp.path().join("class_skills.json"),
+    put(
+        temp,
+        "class_skills.json",
         format!(r#"{{"0":{grant},"1":{grant}}}"#),
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("passivities.json"),
+    );
+    put(
+        temp,
+        "passivities.json",
         format!(
             r#"[{{"Id":1,"Type":109,"Method":2,"Value":{value}.0,"Condition":16}},
                 {{"Id":2,"Type":210,"Method":2,"Value":0.03,"Condition":0,"SkillCategory":9999}},
                 {{"Id":3,"Type":210,"Method":4,"Value":201811.0,"Condition":0,"SkillCategory":9999}}]"#
         ),
-    )
-    .unwrap();
+    );
 }
 
 /// A wolf beside two characters of `class`. Its bite strikes everyone around it, pushes them and
@@ -55,7 +55,7 @@ async fn pack_with(
     clients: usize,
     files: &[(&str, String)],
 ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(temp, name, text);
     let db: Database = Arc::new(Mutex::new(
         Store::open(&temp.path().join("test.db")).unwrap(),
     ));
@@ -334,12 +334,12 @@ async fn what_leaks_through_a_block_neither_pushes_nor_debuffs() {
 #[tokio::test]
 async fn glyphs_give_mp_and_a_buff_for_a_blocked_attack() {
     let temp = tempfile::tempdir().unwrap();
-    std::fs::write(
-        temp.path().join("crests.json"),
+    put(
+        &temp,
+        "crests.json",
         r#"[{"Id":12,"CharacterClass":0,"RequiredLevel":1,"CostPoints":2,"PassivityId":2},
             {"Id":13,"CharacterClass":0,"RequiredLevel":1,"CostPoints":2,"PassivityId":3}]"#,
-    )
-    .unwrap();
+    );
     let (address, server) = pack(&temp, 0, (100, ""), 1_000_000, 1).await;
     rusqlite::Connection::open(temp.path().join("test.db"))
         .unwrap()

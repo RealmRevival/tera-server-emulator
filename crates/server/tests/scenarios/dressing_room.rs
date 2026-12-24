@@ -21,7 +21,7 @@ const PRICE: i32 = 1_200;
 fn fixture(directory: &Path, points: i32) -> (Database, Arc<RuntimeCatalog>) {
     let db = empty_inventory_fixture(&directory.join("test.db"));
     db.lock().set_reputation(1, VANGUARD, points).unwrap();
-    let write = |name: &str, text: &str| std::fs::write(directory.join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(directory, name, text);
     write(
         "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},
@@ -53,12 +53,6 @@ fn state(db: &Database) -> (i32, Vec<u32>) {
     (points, items.iter().map(|row| row.template).collect())
 }
 
-fn all<P: Packet>(frames: &[Vec<u8>]) -> Vec<P> {
-    let kind = |frame: &&Vec<u8>| field_u16(frame, 2).unwrap() == P::OPCODE;
-    let packets = frames.iter().filter(kind);
-    packets.map(|frame| P::decode(frame).unwrap()).collect()
-}
-
 fn says(frames: &[Vec<u8>], name: &str) -> bool {
     let wanted = tera_protocol::sysmsg::format(name, &[]);
     let said = all::<S_SYSTEM_MESSAGE>(frames);
@@ -70,10 +64,6 @@ async fn buy(alice: &mut TestClient, item: u32) -> Vec<Vec<u8>> {
         .send(C_STYLE_SHOP_BUY_REPUTATION_ITEM { ItemId: item })
         .await;
     alice.frames_so_far().await
-}
-
-fn at(bytes: &[u8], offset: usize) -> i32 {
-    i32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
 
 #[tokio::test]
@@ -108,10 +98,10 @@ async fn the_dressing_room_sells_costumes_for_vanguard_points() {
     // 36 bytes and the end of an empty text.
     assert_eq!((next, list.len()), (8 + 38, 8 + 3 * 38));
     assert_eq!(
-        (at(list, 8 + 10), at(list, next + 10)),
+        (i32_at(list, 8 + 10), i32_at(list, next + 10)),
         (ROBE as i32, HIGH_RANK as i32)
     );
-    assert_eq!((at(list, 8 + 31), list[8 + 26]), (2, 0));
+    assert_eq!((i32_at(list, 8 + 31), list[8 + 26]), (2, 0));
 
     for item in [HIDDEN, EVENT, 98_309, 0, u32::MAX] {
         assert!(refused(&buy(&mut alice, item).await), "{item}");

@@ -13,7 +13,7 @@ async fn a_design_is_learned_and_its_goods_are_made() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let file = |name: &str, text: &str| put(&temp, name, text);
     file(
         "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},
@@ -118,7 +118,7 @@ async fn santias_workshop(knows: bool) {
     const INGOT: u32 = 206_814;
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
-    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let file = |name: &str, text: &str| put(&temp, name, text);
     file(
         "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},
@@ -249,7 +249,7 @@ async fn a_proficiency_test_opens_the_next_grade_until_it_is_given_up() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let file = |name: &str, text: &str| put(&temp, name, text);
     let recipe = |id: i32, grade: i32| {
         format!(
             r#"{{"Id":{id},"CategoryId":5001,"ResultItemId":206010,"ResultCount":1,
@@ -405,7 +405,7 @@ async fn a_craft_shop_without_a_title_sells_its_designs() {
     let sql = rusqlite::Connection::open(&path).unwrap();
     sql.execute("UPDATE characters SET money=300020000", [])
         .unwrap();
-    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let file = |name: &str, text: &str| put(&temp, name, text);
     file(
         "crafting_recipes.json",
         r#"[{"Id":4811,"CategoryId":2001,"ResultItemId":4717,"ResultCount":1,
@@ -476,7 +476,7 @@ async fn a_merchant_without_a_title_sells_the_design_for_the_alchemy_test() {
     let sql = rusqlite::Connection::open(&path).unwrap();
     sql.execute("UPDATE characters SET money=1000000000", [])
         .unwrap();
-    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let file = |name: &str, text: &str| put(&temp, name, text);
     file(
         "crafting_recipes.json",
         r#"[{"Id":204150,"CategoryId":1003,"ResultItemId":5271,"ResultCount":1,

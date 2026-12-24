@@ -24,10 +24,6 @@ const BLESSING: u32 = 10_302;
 /// A debuff of low level that no skill takes off.
 const CURSE: u32 = 8_000_684;
 
-fn action(id: u32) -> u64 {
-    (1u64 << 28) | u64::from(id)
-}
-
 fn skill(template: i32, id: u32, friendly: &str) -> String {
     format!(
         r#"{{"TemplateId":{template},"SkillId":{id},"SparesEnemies":true,"StageDurationsMs":[250],
@@ -128,21 +124,12 @@ async fn world(
             ),
         ),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(&temp, name, text);
     }
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) =
         host_test_world(db.clone(), Arc::new(catalog), solo_zone, connections).await;
     (temp, db, address, server)
-}
-
-async fn console(client: &mut TestClient, line: &str) {
-    client
-        .send(C_CHAT {
-            Message: line.into(),
-            ..Default::default()
-        })
-        .await;
 }
 
 async fn die(client: &mut TestClient) {

@@ -78,7 +78,7 @@ const FILES: [(&str, &str); 7] = [
 /// A level 66 Warrior with 1,000 gold and the materials of two levels; Boris is a novice.
 fn world(temp: &tempfile::TempDir) -> (Database, Arc<RuntimeCatalog>) {
     for (name, data) in FILES {
-        std::fs::write(temp.path().join(name), data).unwrap();
+        put(temp, name, data);
     }
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
@@ -516,7 +516,7 @@ async fn experience_drops_work_on_pickup_and_may_be_for_the_party() {
 async fn a_buff_makes_every_hit_on_a_monster_one_from_behind() {
     let temp = tempfile::tempdir().unwrap();
     let (db, _) = world(&temp);
-    let write = |name: &str, data: String| std::fs::write(temp.path().join(name), data).unwrap();
+    let write = |name: &str, data: String| put(&temp, name, data);
     // A passivity for hits from behind, and a monster that looks at the Warrior.
     let passive =
         r#"{"0":[{"SkillId":1008,"IsActive":false,"RequiredLevel":1,"Race":-1,"Gender":-1},"#;
@@ -550,7 +550,7 @@ async fn party_with_an_aura(
     lasts: u32,
 ) -> (TestClient, TestClient, tokio::task::JoinHandle<()>) {
     let (db, _) = world(temp);
-    let write = |name: &str, data: String| std::fs::write(temp.path().join(name), data).unwrap();
+    let write = |name: &str, data: String| put(temp, name, data);
     // Like Titansbane: the skill brings its caster an aura that works on the others alone.
     let given =
         r#"[{"Id":1009,"Type":209,"Method":4,"Value":502,"Condition":0,"SkillCategory":1},"#;
@@ -578,15 +578,6 @@ async fn party_with_an_aura(
         .receive_next::<S_RP_SKILL_POLISHING_UNLOCK_OPTION>()
         .await;
     (alice, boris, server)
-}
-
-async fn console(client: &mut TestClient, command: &str) {
-    client
-        .send(C_CHAT {
-            Message: command.into(),
-            Channel: 0,
-        })
-        .await;
 }
 
 /// Waits until the effect begins (`true`) or ends for Boris; it never comes to anybody else.

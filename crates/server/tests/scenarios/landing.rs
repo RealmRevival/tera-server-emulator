@@ -20,7 +20,7 @@ async fn beside_a_target(
     players: usize,
 ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let db = test_store(&temp.path().join("test.db"));
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(temp, name, text);
     write(
         "player_skills.json",
         &format!(
@@ -134,7 +134,7 @@ async fn a_boss_is_immune_to_categories_of_debuffs() {
 async fn a_player_is_told_what_it_resisted() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write(
         "gameplay.json",
         r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":502},"Name":"Wolf","Level":1,"MaxHp":5000,
@@ -210,7 +210,7 @@ async fn debuffed_across_the_room(solo_zone: Option<i32>) -> [bool; 3] {
              UPDATE characters SET zone_id=6 WHERE id=3;",
         )
         .unwrap();
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write(
         "gameplay.json",
         r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":502},"Name":"Wolf","Level":1,"MaxHp":5000,

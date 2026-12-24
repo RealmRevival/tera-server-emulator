@@ -21,8 +21,9 @@ async fn hits(
         .unwrap()
         .execute("UPDATE characters SET class=?1 WHERE id=1", [class])
         .unwrap();
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         format!(
             "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\t\
              appear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\t\
@@ -32,15 +33,14 @@ async fn hits(
              0\t0\t[{{\"radius\":{radius:.1},\"angle\":0.0,\"distance\":0.0,\"z\":0.0,\
              \"height\":120.0}}]\t0\n"
         ),
-    )
-    .unwrap();
+    );
     let mut spawns = "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n".to_string();
     for (x, y) in at {
         let (x, y) = (16_260 + x, 1_253 + y);
         spawns += &format!("5\t38\t34\t{x}.0\t{y}.0\t-4410.0\n");
     }
-    std::fs::write(temp.path().join("spawns.tsv"), spawns).unwrap();
-    std::fs::write(temp.path().join("player_skills.json"), skills).unwrap();
+    put(&temp, "spawns.tsv", spawns);
+    put(&temp, "player_skills.json", skills);
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;

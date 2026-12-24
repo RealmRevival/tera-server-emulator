@@ -27,23 +27,7 @@ const COBSEED_RECIPE: u32 = 71403;
 type Rows<'a> = &'a [(i64, u32, u32, u32)];
 
 /// Alice with `rows` in the bag, as instance, item, slot and amount.
-async fn world(
-    temp: &Path,
-    rows: Rows<'_>,
-    connections: usize,
-) -> (Database, std::net::SocketAddr, tokio::task::JoinHandle<()>) {
-    let path = temp.join("test.db");
-    let db = empty_inventory_fixture(&path);
-    let sql = rusqlite::Connection::open(&path).unwrap();
-    for &(id, item, slot, amount) in rows {
-        sql.execute(
-            "INSERT INTO inventory_items(db_id,character_id,item_id,container,slot,amount)
-             VALUES (?1,1,?2,0,?3,?4)",
-            rusqlite::params![id, item, slot, amount],
-        )
-        .unwrap();
-    }
-    let file = |name: &str, text: &str| std::fs::write(temp.join(name), text).unwrap();
+async fn world(rows: Rows<'_>, connections: usize) -> World {
     let mix = |start: u32, chance: f64, materials: &str, result: u32, failure: &str| {
         format!(
             r#""{start}":{{"duration_ms":2000,"social":37,"chance":{chance},
@@ -67,26 +51,27 @@ async fn world(
         // The material has a recipe of its own.
         mix(FEEDSTOCK, 1.0, "[[706,50]]", IMPROVED, ""),
     ];
-    file(
-        "item_metadata.json",
-        &format!(
-            r#"{{"equipment":{{}},"categories":{{}},"cooldowns":{{}},
+    Setup::new()
+        .bag(1, rows)
+        .file(
+            "item_metadata.json",
+            format!(
+                r#"{{"equipment":{{}},"categories":{{}},"cooldowns":{{}},
                 "max_stacks":{{"700":10,"701":100,"703":100,"706":10}},"mixes":{{{}}}}}"#,
-            mixes.join(",")
-        ),
-    );
-    file(
-        "boxes.json",
-        r#"[{"Id":708,"Kind":"Window","Fixed":[[[0,0,0],[[706,1]]]]}]"#,
-    );
-    file(
-        "quests.json",
-        r#"[{"QuestId":825201,"IsMission":false,"Title":"","Tasks":[{"Id":1,"Kind":6,
+                mixes.join(",")
+            ),
+        )
+        .file(
+            "boxes.json",
+            r#"[{"Id":708,"Kind":"Window","Fixed":[[[0,0,0],[[706,1]]]]}]"#,
+        )
+        .file(
+            "quests.json",
+            r#"[{"QuestId":825201,"IsMission":false,"Title":"","Tasks":[{"Id":1,"Kind":6,
             "Objectives":[{"ItemId":707,"RequiredCount":1}]}]}]"#,
-    );
-    let catalog = Arc::new(RuntimeCatalog::from_cache(temp).unwrap());
-    let (address, server) = host_test_world(db.clone(), catalog, None, connections).await;
-    (db, address, server)
+        )
+        .host(connections)
+        .await
 }
 
 fn used(item: u32) -> C_USE_ITEM {
@@ -104,30 +89,17 @@ async fn begin(client: &mut TestClient, request: impl Packet) -> i32 {
     contract.Id
 }
 
-async fn told(client: &mut TestClient, message: &str) {
-    let text = client.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
-    assert_eq!(text, tera_protocol::sysmsg::format(message, &[]));
-}
-
-fn bag(db: &Database) -> Vec<(u32, u32)> {
-    let items = db.lock().items(1, Container::Inventory).unwrap();
-    items
-        .iter()
-        .map(|item| (item.template, item.amount))
-        .collect()
-}
-
 #[tokio::test]
 async fn materials_turn_into_the_result_once_the_time_is_up() {
-    let temp = tempfile::tempdir().unwrap();
     let rows = [
         (100, ARCANE, 0, 2),
         (101, FEEDSTOCK, 1, 25),
         (102, FRAGMENT, 2, 10),
     ];
-    let (db, address, server) = world(temp.path(), &rows, 1).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    let before = bag(&db);
+    let world = world(&rows, 1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
+    let before = bag(&db, 1);
 
     // Asked for at once, twice, and under a wrong number: it comes once, at the end of the time.
     let started = tokio::time::Instant::now();
@@ -136,7 +108,7 @@ async fn materials_turn_into_the_result_once_the_time_is_up() {
         alice.send(C_MERGE_ITEM_EXECUTE { ContractId: asked }).await;
     }
     ping_past(&mut alice).await;
-    assert_eq!(bag(&db), before);
+    assert_eq!(bag(&db, 1), before);
     let result = alice.receive_next::<S_MERGE_ITEM_EXECUTE_RESULT>().await;
     assert_eq!((result.ContractId, result.Success), (id, true));
     assert!(started.elapsed() >= Duration::from_millis(1_990));
@@ -145,7 +117,7 @@ async fn materials_turn_into_the_result_once_the_time_is_up() {
     assert_eq!((popup.Item, popup.Amount), (IMPROVED as _, 1));
     told(&mut alice, "SMT_ITEM_MIX_SUCCESS").await;
     let after = vec![(ARCANE, 1), (FEEDSTOCK, 5), (FRAGMENT, 10), (IMPROVED, 1)];
-    assert_eq!(bag(&db), after);
+    assert_eq!(bag(&db, 1), after);
     // Five are not enough for another.
     alice.send(used(ARCANE)).await;
     told(&mut alice, "SMT_ITEM_MIX_NEED_METERIAL").await;
@@ -162,23 +134,22 @@ async fn materials_turn_into_the_result_once_the_time_is_up() {
     assert!(!result.Success);
     alice.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
     ping_past(&mut alice).await;
-    assert_eq!(bag(&db), after);
+    assert_eq!(bag(&db, 1), after);
     let id = begin(&mut alice, used(FRAGMENT)).await;
     tokio::time::sleep(Duration::from_millis(2_000)).await;
     alice.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
     told(&mut alice, "SMT_ITEM_MIX_SUCCESS").await;
     let left = [(ARCANE, 1), (FEEDSTOCK, 5), (IMPROVED, 1), (ESSENCE, 1)];
-    let mut held = bag(&db);
+    let mut held = bag(&db, 1);
     held.sort_unstable();
     assert_eq!(held, left);
 
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn nothing_is_lost_or_told_when_it_cannot_be_done() {
-    let temp = tempfile::tempdir().unwrap();
     // The bag is full.
     let mut rows = vec![
         (100, BAD_LUCK, 0, 1),
@@ -191,9 +162,10 @@ async fn nothing_is_lost_or_told_when_it_cannot_be_done() {
     let slots = Store::open(Path::new(":memory:")).unwrap();
     let slots = slots.container_slots(1, Container::Inventory).unwrap();
     rows.extend((6..slots).map(|slot| (100 + i64::from(slot), 299_001, slot, 1)));
-    let (db, address, server) = world(temp.path(), &rows, 1).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    let before = bag(&db);
+    let world = world(&rows, 1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
+    let before = bag(&db, 1);
 
     alice.send(used(QUEST_STONE)).await;
     told(&mut alice, "SMT_CANT_ITEMMIX_NOW_QUEST_TASK").await;
@@ -275,7 +247,7 @@ async fn nothing_is_lost_or_told_when_it_cannot_be_done() {
     told(&mut alice, "SMT_CANNOT_USE_ITEM_WHILE_CONTRACT").await;
     alice.send(C_CANCEL_CONTRACT { Type: 8, Id: mail }).await;
     alice.receive_next::<S_CANCEL_CONTRACT>().await;
-    assert_eq!(bag(&db), before);
+    assert_eq!(bag(&db, 1), before);
 
     // A failure takes the materials and leaves its own item.
     let id = begin(&mut alice, used(BAD_LUCK)).await;
@@ -283,7 +255,7 @@ async fn nothing_is_lost_or_told_when_it_cannot_be_done() {
     let result = alice.receive_next::<S_MERGE_ITEM_EXECUTE_RESULT>().await;
     assert!(!result.Success);
     told(&mut alice, "SMT_ITEM_MIX_FAILED").await;
-    let after = bag(&db);
+    let after = bag(&db, 1);
     assert!(after.contains(&(SCRAP, 2)) && after.contains(&(FEEDSTOCK, 19)));
     assert!(
         !after
@@ -291,7 +263,7 @@ async fn nothing_is_lost_or_told_when_it_cannot_be_done() {
             .any(|held| [BAD_LUCK, IMPROVED].contains(&held.0))
     );
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
 
 /// Asks for the end of recipe `id`, which must fail with `message`.
@@ -304,10 +276,10 @@ async fn fails(client: &mut TestClient, id: i32, message: &str) {
 
 #[tokio::test]
 async fn a_recipe_stays_and_is_used_again() {
-    let temp = tempfile::tempdir().unwrap();
     let rows = [(100, RECIPE, 0, 1), (101, FEEDSTOCK, 1, 2)];
-    let (db, address, server) = world(temp.path(), &rows, 1).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let world = world(&rows, 1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     for left in [
         vec![(RECIPE, 1), (FEEDSTOCK, 1), (SCRAP, 1)],
         vec![(RECIPE, 1), (SCRAP, 2)],
@@ -315,22 +287,22 @@ async fn a_recipe_stays_and_is_used_again() {
         let id = begin(&mut alice, used(RECIPE)).await;
         alice.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
         told(&mut alice, "SMT_ITEM_MIX_SUCCESS").await;
-        let mut held = bag(&db);
+        let mut held = bag(&db, 1);
         held.sort_unstable_by_key(|&(item, _)| (item != RECIPE, item));
         assert_eq!(held, left);
     }
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn whatever_happens_while_the_bar_runs_nothing_is_lost() {
-    let temp = tempfile::tempdir().unwrap();
     let rows = [(100, ARCANE, 0, 1), (101, FEEDSTOCK, 1, 20)];
-    let (db, address, server) = world(temp.path(), &rows, 3).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    let mut boris = TestClient::connect(address, "second", 2).await;
-    let before = bag(&db);
+    let world = world(&rows, 3).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
+    let mut boris = world.boris().await;
+    let before = bag(&db, 1);
     let gm = |line: &str| C_CHAT {
         Message: line.into(),
         Channel: 0,
@@ -370,7 +342,7 @@ async fn whatever_happens_while_the_bar_runs_nothing_is_lost() {
     fails(&mut alice, id, "SMT_CANT_ITEMMIX_NOW_QUEST_TASK").await;
     alice.send(gm("/@resurrection")).await;
     alice.receive_next::<S_CREATURE_LIFE>().await;
-    assert_eq!(bag(&db), before);
+    assert_eq!(bag(&db, 1), before);
 
     // The start item goes to the bank and comes back.
     let id = begin(&mut alice, used(ARCANE)).await;
@@ -392,7 +364,7 @@ async fn whatever_happens_while_the_bar_runs_nothing_is_lost() {
         .await;
     alice.receive_next::<S_VIEW_WARE_EX>().await;
     fails(&mut alice, id, "SMT_ITEM_MIX_NEED_METERIAL").await;
-    assert_eq!(bag(&db), [(FEEDSTOCK, 20)]);
+    assert_eq!(bag(&db, 1), [(FEEDSTOCK, 20)]);
     alice
         .send(C_GET_WARE_ITEM {
             FromSlot: 0,
@@ -402,7 +374,7 @@ async fn whatever_happens_while_the_bar_runs_nothing_is_lost() {
         })
         .await;
     alice.receive_next::<S_VIEW_WARE_EX>().await;
-    assert_eq!(bag(&db), before);
+    assert_eq!(bag(&db, 1), before);
 
     // The player leaves for another map: the recipe ends there and then.
     let id = begin(&mut alice, used(ARCANE)).await;
@@ -415,7 +387,7 @@ async fn whatever_happens_while_the_bar_runs_nothing_is_lost() {
     alice.send(C_MERGE_ITEM_EXECUTE { ContractId: id }).await;
     tokio::time::sleep(Duration::from_millis(2_100)).await;
     ping_past(&mut alice).await;
-    assert_eq!(bag(&db), before);
+    assert_eq!(bag(&db, 1), before);
 
     // And logs out.
     let id = begin(&mut alice, used(ARCANE)).await;
@@ -423,15 +395,14 @@ async fn whatever_happens_while_the_bar_runs_nothing_is_lost() {
     ping_past(&mut alice).await;
     drop(alice);
     tokio::time::sleep(Duration::from_millis(2_300)).await;
-    let alice = TestClient::connect(address, "first", 1).await;
-    assert_eq!(bag(&db), before);
+    let alice = world.alice().await;
+    assert_eq!(bag(&db, 1), before);
     drop((alice, boris));
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn combining_all_pays_and_draws_for_each() {
-    let temp = tempfile::tempdir().unwrap();
     let mut rows = vec![
         (100, ARCANE, 0, 4),
         (101, FEEDSTOCK, 1, 65),
@@ -444,14 +415,15 @@ async fn combining_all_pays_and_draws_for_each() {
     let slots = slots.container_slots(1, Container::Inventory).unwrap();
     // Three slots are free, and results of the feedstock do not stack.
     rows.extend((6..slots - 3).map(|slot| (100 + i64::from(slot), 299_001, slot, 1)));
-    let (db, address, server) = world(temp.path(), &rows, 1).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let world = world(&rows, 1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     let all = |item: u32, times: i32| C_USE_ITEM {
         Amount: times,
         ..used(item)
     };
     let held = |db: &Database, item: u32| db.lock().amount_in_bag(1, item).unwrap();
-    let before = bag(&db);
+    let before = bag(&db, 1);
 
     // More than there is material for, also so much that it could not be counted.
     for times in [4, i32::MAX] {
@@ -469,7 +441,7 @@ async fn combining_all_pays_and_draws_for_each() {
         })
         .await;
     alice.receive_next::<S_CANCEL_CONTRACT>().await;
-    assert_eq!(bag(&db), before);
+    assert_eq!(bag(&db, 1), before);
 
     // Three times in one bar.
     let id = begin(&mut alice, all(ARCANE, 3)).await;
@@ -496,19 +468,19 @@ async fn combining_all_pays_and_draws_for_each() {
     told(&mut alice, "SMT_ITEM_MIX_SUCCESS").await;
     assert_eq!((held(&db, FRAGMENT), held(&db, ESSENCE)), (0, 10));
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn what_somebody_worked_on_is_no_material() {
-    let temp = tempfile::tempdir().unwrap();
     let rows = [
         (100, ARCANE, 0, 1),
         (101, FEEDSTOCK, 1, 1),
         (102, FEEDSTOCK, 2, 19),
     ];
-    let (db, address, server) = world(temp.path(), &rows, 1).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
+    let world = world(&rows, 1).await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
     let plain = db.lock().item(1, 101).unwrap().unwrap().state;
     let etched = tera_database::ItemState {
         etching: Some(tera_database::Etching {
@@ -534,5 +506,5 @@ async fn what_somebody_worked_on_is_no_material() {
     fails(&mut alice, id, "SMT_ITEM_MIX_NEED_METERIAL").await;
     assert_eq!(db.lock().item(1, 101).unwrap().unwrap().state, etched);
     drop(alice);
-    server.await.unwrap();
+    world.end().await;
 }

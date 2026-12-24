@@ -14,14 +14,6 @@ fn u16_at(frame: &[u8], at: usize) -> usize {
     usize::from(u16::from_le_bytes(frame[at..at + 2].try_into().unwrap()))
 }
 
-fn i32_at(frame: &[u8], at: usize) -> i32 {
-    i32::from_le_bytes(frame[at..at + 4].try_into().unwrap())
-}
-
-fn i64_at(frame: &[u8], at: usize) -> i64 {
-    i64::from_le_bytes(frame[at..at + 8].try_into().unwrap())
-}
-
 /// The text whose offset stands at `at`.
 fn text_at(frame: &[u8], at: usize) -> String {
     let start = u16_at(frame, at);
@@ -72,10 +64,6 @@ async fn open_mailbox(client: &mut TestClient) -> i32 {
     contract.Id
 }
 
-fn message(name: &str) -> String {
-    tera_protocol::sysmsg::format(name, &[])
-}
-
 fn gift(item_id: u32, item_amount: u32, money: i64) -> NewParcel<'static> {
     NewParcel {
         sender: "GM",
@@ -92,11 +80,11 @@ async fn mail_frames_have_the_layout_of_the_client() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    put(
+        &temp,
+        "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},"max_stacks":{"777":10}}"#,
-    )
-    .unwrap();
+    );
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute_batch(
@@ -240,7 +228,7 @@ async fn mail_frames_have_the_layout_of_the_client() {
     let deleted = client.expect(opcode::S_DELETE_PARCEL).await;
     assert_eq!((deleted.len(), deleted[4], deleted[5]), (6, 0, 0));
     let refused = client.receive::<S_SYSTEM_MESSAGE>().await.Message;
-    assert_eq!(refused, message("SMT_CANT_CHECK_BECAUSE_REG_ITEM"));
+    assert_eq!(refused, text("SMT_CANT_CHECK_BECAUSE_REG_ITEM"));
     client.expect(opcode::S_PARCEL_READ_RECV_STATUS).await;
     let left = db.lock().list_parcels(1).unwrap();
     let ids: Vec<_> = left.iter().map(|parcel| parcel.id).collect();
@@ -356,7 +344,7 @@ async fn mail_of_others_and_a_closed_mailbox_give_nothing() {
     assert_eq!((refused.Success, refused.Id), (false, secret));
     assert_eq!(
         alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
-        message("SMT_CANNOT_RECEIVE_ITEM")
+        text("SMT_CANNOT_RECEIVE_ITEM")
     );
     alice.expect(opcode::S_PARCEL_READ_RECV_STATUS).await;
     alice.send(delete(contract, secret)).await;
@@ -371,7 +359,7 @@ async fn mail_of_others_and_a_closed_mailbox_give_nothing() {
     assert!(!alice.receive_next::<S_RECV_PARCEL>().await.Success);
     assert_eq!(
         alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
-        message("SMT_PARCEL_PE_PAID")
+        text("SMT_PARCEL_PE_PAID")
     );
     assert_eq!(purse(&db, 1), 100_005);
     assert_eq!(db.lock().waiting_parcels(2).unwrap(), (1, 0));
@@ -388,12 +376,12 @@ fn purse(db: &Database, owner: i32) -> i64 {
 async fn draft_world(temp: &Path) -> (Database, std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let path = temp.join("test.db");
     let db = empty_inventory_fixture(&path);
-    std::fs::write(
-        temp.join("item_metadata.json"),
+    put(
+        temp,
+        "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},"untradable":[889],
             "max_stacks":{"777":10},"buy_prices":{"777":1000,"888":25050}}"#,
-    )
-    .unwrap();
+    );
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute_batch(
@@ -542,7 +530,7 @@ async fn draft_frames_have_the_layout_of_the_client() {
     assert_eq!((refused.len(), refused[4], i32_at(&refused, 5)), (9, 0, 7));
     assert_eq!(
         alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
-        message("SMT_PARCEL_CANT_SENDING_BACK")
+        text("SMT_PARCEL_CANT_SENDING_BACK")
     );
     drop((alice, boris));
     server.await.unwrap();
@@ -627,17 +615,17 @@ async fn a_parcel_carries_items_and_money_for_a_fee() {
 
     // A refused letter keeps its contents and costs nothing.
     alice.send(letter(contract, "Nobody")).await;
-    let text = message("SMT_CANNOT_SENDPARCEL_NO_RECEIVER");
-    assert_eq!(answer(&mut alice).await, (false, 1, text));
+    let refused = text("SMT_CANNOT_SENDPARCEL_NO_RECEIVER");
+    assert_eq!(answer(&mut alice).await, (false, 1, refused));
     alice.send(letter(contract, "alice")).await;
     assert_eq!(
         alice.receive::<S_SYSTEM_MESSAGE>().await.Message,
-        message("SMT_CANNOT_SENDPARCEL_MYSELF")
+        text("SMT_CANNOT_SENDPARCEL_MYSELF")
     );
     let money = purse(&db, 1);
     alice.send(letter(contract, "boris")).await;
-    let text = message("SMT_SENDPARCEL_OK");
-    assert_eq!(answer(&mut alice).await, (true, 0, text));
+    let sent = text("SMT_SENDPARCEL_OK");
+    assert_eq!(answer(&mut alice).await, (true, 0, sent));
     // The draft is empty again and the window stays open.
     assert_eq!(alice.receive::<S_SET_SEND_PARCEL_ITEM>().await.ItemId, 0);
     alice.expect(opcode::S_SET_SEND_PARCEL_MONEY).await;
@@ -706,7 +694,7 @@ async fn a_blocked_player_sees_a_full_mailbox() {
     fee(&mut alice).await;
     let before = (purse(&db, 1), bag(&db, 1));
     alice.send(letter(contract, "Boris")).await;
-    let text = message("SMT_CANNOT_SENDPARCEL_LIST_FULL");
+    let text = text("SMT_CANNOT_SENDPARCEL_LIST_FULL");
     assert_eq!(answer(&mut alice).await, (false, 2, text));
     assert_eq!((purse(&db, 1), bag(&db, 1)), before);
     assert!(db.lock().list_parcels(2).unwrap().is_empty());
@@ -743,7 +731,7 @@ async fn an_attachment_that_left_the_bag_stops_the_letter() {
         expected_id: Some(903),
     };
     exchange(-1);
-    let text = message("SMT_SENDPARCEL_FAIL");
+    let text = text("SMT_SENDPARCEL_FAIL");
     alice.send(letter(contract, "Boris")).await;
     assert_eq!(answer(&mut alice).await, (false, 0, text.clone()));
     exchange(1);
@@ -836,7 +824,7 @@ async fn taking_several_mails_stops_at_the_first_that_does_not_fit() {
         entries,
         [(ids[3], 1), (ids[2], 0), (ids[1], 0), (ids[0], 0)]
     );
-    let full = message("SMT_INVEN_FULL");
+    let full = text("SMT_INVEN_FULL");
     while boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message != full {}
     assert_eq!(purse(&db, 2), 100_040);
 
@@ -921,8 +909,7 @@ async fn open_window(client: &mut TestClient, kind: i32) -> i32 {
 
 /// Reads on until the refusal of an item that another window uses.
 async fn in_use(client: &mut TestClient) {
-    let text = client.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
-    assert_eq!(text, message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT"));
+    told(client, "SMT_CANNOT_USE_ITEM_WHILE_CONTRACT").await;
 }
 
 const WEAPON: u32 = 299012;
@@ -941,7 +928,7 @@ async fn windows_world(
 ) -> (Database, std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let path = temp.join("test.db");
     let db = empty_inventory_fixture(&path);
-    let file = |name: &str, text: &str| std::fs::write(temp.join(name), text).unwrap();
+    let file = |name: &str, text: &str| put(temp, name, text);
     file(
         "item_metadata.json",
         r#"{"equipment":{},"cooldowns":{},"categories":{"299011":"dual","299012":"dual"},

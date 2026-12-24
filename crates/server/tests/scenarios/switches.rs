@@ -17,10 +17,6 @@ fn off(on: u32) -> u32 {
     on + 50
 }
 
-fn action(id: u32) -> u64 {
-    (1u64 << 28) | u64::from(id)
-}
-
 fn notice(on: u32, active: bool) -> S_SWITCH_INFO {
     S_SWITCH_INFO {
         On: action(on),
@@ -118,7 +114,7 @@ async fn world(
             ),
         ),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(temp, name, text);
     }
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, sessions).await;
@@ -149,15 +145,6 @@ async fn until_action_end(client: &mut TestClient) -> Vec<S_SWITCH_INFO> {
             _ => {}
         }
     }
-}
-
-async fn console(client: &mut TestClient, line: &str) {
-    client
-        .send(C_CHAT {
-            Channel: 0,
-            Message: line.into(),
-        })
-        .await;
 }
 
 /// Loads the map that the server has just named.

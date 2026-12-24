@@ -113,7 +113,7 @@ async fn warrior(count: usize) -> (TestClient, tokio::task::JoinHandle<()>, temp
         ("spawns.tsv", format!("header\n{}", row.repeat(count))),
         ("player_skills.json", SKILLS.to_owned()),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(&temp, name, text);
     }
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;

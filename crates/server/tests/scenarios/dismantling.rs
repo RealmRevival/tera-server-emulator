@@ -23,7 +23,7 @@ const TOKEN: u32 = 801;
 const SHARD: u32 = 98675;
 
 fn rules(directory: &Path) -> Arc<RuntimeCatalog> {
-    let file = |name: &str, text: &str| std::fs::write(directory.join(name), text).unwrap();
+    let file = |name: &str, text: &str| put(directory, name, text);
     file(
         "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},
@@ -46,10 +46,6 @@ fn bag(db: &Database) -> Vec<(u64, u32, u32)> {
         .into_iter()
         .map(|item| (item.db_id as u64, item.template, item.amount))
         .collect()
-}
-
-fn message(name: &str) -> String {
-    tera_protocol::sysmsg::format(name, &[])
 }
 
 async fn open(client: &mut TestClient, kind: i32) -> i32 {
@@ -99,7 +95,7 @@ async fn added(client: &mut TestClient) -> Vec<(u64, i32)> {
 
 async fn refused(client: &mut TestClient, reason: &str) {
     let refusal = client.receive::<S_SYSTEM_MESSAGE>().await;
-    assert_eq!(refusal.Message, message(reason));
+    assert_eq!(refusal.Message, text(reason));
 }
 
 #[tokio::test]

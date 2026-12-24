@@ -4,7 +4,6 @@
 //! Black Core Nodules.
 
 use super::*;
-use tera_database::Container;
 
 const NODULE: u32 = 98_778;
 const ORE: u32 = 98_681;
@@ -22,7 +21,7 @@ fn fixture(directory: &Path, nodules: u32) -> (Database, Arc<RuntimeCatalog>) {
                    VALUES (1,?1,0,?2,?3)";
         connection.execute(sql, (item, slot, amount)).unwrap();
     }
-    let write = |name: &str, text: &str| std::fs::write(directory.join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(directory, name, text);
     write(
         "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},
@@ -54,11 +53,6 @@ fn fixture(directory: &Path, nodules: u32) -> (Database, Arc<RuntimeCatalog>) {
         .load_gameplay_rules(&directory.join("gameplay.json"))
         .unwrap();
     (db, Arc::new(catalog))
-}
-
-fn bag(db: &Database) -> Vec<(u32, u32)> {
-    let items = db.lock().items(1, Container::Inventory).unwrap();
-    items.iter().map(|row| (row.template, row.amount)).collect()
 }
 
 /// Chooses the shop in the menu of `merchant`.
@@ -154,7 +148,7 @@ async fn a_merchant_takes_tokens_and_the_token_names_the_merchant() {
         .iter()
         .filter(|&&kind| kind == opcode::S_ACCEPT_CONTRACT);
     assert_eq!(accepted.count(), 1);
-    assert_eq!(bag(&db), [(NODULE, 6), (FISH, 5), (ORE, 2)]);
+    assert_eq!(bag(&db, 1), [(NODULE, 6), (FISH, 5), (ORE, 2)]);
 
     alice
         .send(C_REQUEST_CONTRACT {
@@ -170,7 +164,7 @@ async fn a_merchant_takes_tokens_and_the_token_names_the_merchant() {
     alice.send(commit(list.ContractId)).await;
     let refusal = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
     assert!(refusal.contains("@item:98778"), "{refusal}");
-    assert_eq!(bag(&db), [(NODULE, 6), (FISH, 5), (ORE, 2)]);
+    assert_eq!(bag(&db, 1), [(NODULE, 6), (FISH, 5), (ORE, 2)]);
 
     drop(alice);
     server.await.unwrap();

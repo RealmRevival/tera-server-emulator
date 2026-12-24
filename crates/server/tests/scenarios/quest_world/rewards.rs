@@ -32,7 +32,7 @@ async fn emun_document_opens_owned_letter_again_without_double_credit() {
             r#"[{"QuestId":59909,"IsMission":true,"Tasks":[{"Id":2,"NextId":3,"Kind":6,"Objectives":[{"ItemId":81257,"RequiredCount":1}]},{"Id":3,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":101}],"RequiredCount":1}]}]}]"#,
         ),
     ] {
-        std::fs::write(temp.path().join(file), data).unwrap();
+        put(&temp, file, data);
     }
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
@@ -90,18 +90,22 @@ async fn tutorial_contacts_give_doll_and_sewing_kit_before_sticky_grass() {
             },
         )
         .unwrap();
-    std::fs::write(dir.path().join("quests.json"),r#"[{"QuestId":59902,"IsMission":true,"Tasks":[
+    put(
+        &dir,
+        "quests.json",
+        r#"[{"QuestId":59902,"IsMission":true,"Tasks":[
         {"Id":4,"NextId":5,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":201}],"RequiredCount":1}],"GrantedItems":[{"ItemId":81255,"Amount":1}]},
         {"Id":5,"NextId":6,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":119}],"RequiredCount":1}],"GrantedItems":[{"ItemId":81252,"Amount":1}]},
         {"Id":6,"NextId":7,"Kind":5,"Objectives":[{"CollectionId":402,"RequiredCount":1,"ItemId":81251}],"GrantedItems":[{"ItemId":81251,"Amount":1}],
          "RestoredItems":[{"ItemId":81252,"Amount":1},{"ItemId":81255,"Amount":1}]},
         {"Id":7,"Kind":6,"Objectives":[{"ItemId":81252,"RequiredCount":1}]}
-    ]}]"#).unwrap();
-    std::fs::write(
-        dir.path().join("quest_collections.json"),
+    ]}]"#,
+    );
+    put(
+        &dir,
+        "quest_collections.json",
         r#"[{"TemplateId":402,"Locations":[{"ZoneId":5,"X":16270,"Y":1253,"Z":-4410}]}]"#,
-    )
-    .unwrap();
+    );
     let rules = dir.path().join("gameplay.json");
     std::fs::write(&rules,r#"{"QuestActors":[
         {"Name":"Zo-Zo","Template":{"HuntingZoneId":599,"TemplateId":201},"Position":{"ZoneId":5,"X":16260,"Y":1253,"Z":-4410},"Radius":350},
@@ -171,11 +175,15 @@ async fn intermediate_talk_previews_and_pays_only_its_own_reward_once() {
             },
         )
         .unwrap();
-    std::fs::write(dir.path().join("quests.json"), r#"[{"QuestId":4016,"IsMission":true,
+    put(
+        &dir,
+        "quests.json",
+        r#"[{"QuestId":4016,"IsMission":true,
         "Rewards":[{"Exp":198,"Money":19}],"Tasks":[
         {"Id":1,"NextId":2,"Kind":1,"DialogTextId":1,"RewardGroup":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]},
         {"Id":2,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":94}],"RequiredCount":1}]}
-    ]}]"#).unwrap();
+    ]}]"#,
+    );
     let rules = dir.path().join("gameplay.json");
     std::fs::write(
         &rules,
@@ -240,19 +248,19 @@ async fn turn_in_names_a_full_bag_and_pays_once_there_is_room() {
         .unwrap()
         .unwrap();
     // Two copies of an item that does not stack.
-    std::fs::write(
-        dir.path().join("quests.json"),
+    put(
+        &dir,
+        "quests.json",
         r#"[{"QuestId":302,"IsMission":true,
         "Rewards":[{"Exp":0,"Money":7,"Items":[{"ItemId":20341,"Amount":2}]}],"Tasks":[
         {"Id":1,"Kind":1,"RewardGroup":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}
     ]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        dir.path().join("item_metadata.json"),
+    );
+    put(
+        &dir,
+        "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},"max_stacks":{"1":100}}"#,
-    )
-    .unwrap();
+    );
     let rules = dir.path().join("gameplay.json");
     std::fs::write(
         &rules,
@@ -309,29 +317,29 @@ async fn whoever_takes_a_quest_waits_until_its_reward_finds_room() {
         .record_objectives(1, 301, 1, &[(0, 1)], &Default::default())
         .unwrap()
         .unwrap();
-    std::fs::write(
-        dir.path().join("quests.json"),
+    put(
+        &dir,
+        "quests.json",
         r#"[{"QuestId":301,"IsMission":true,
         "Rewards":[{"Exp":0,"Money":7,"Items":[{"ItemId":20341,"Amount":2}]}],"Tasks":[
         {"Id":1,"Kind":1,"RewardGroup":1,"Objectives":[{"Targets":[{"HuntingZoneId":203,"TemplateId":1013}],"RequiredCount":1}]}
     ]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        dir.path().join("item_metadata.json"),
+    );
+    put(
+        &dir,
+        "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},"max_stacks":{"1":100}}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        dir.path().join("npcs.tsv"),
+    );
+    put(
+        &dir,
+        "npcs.tsv",
         "header\n203\t1013\t500183\t40\t1000\t1.0\t1\tChama\n",
-    )
-    .unwrap();
-    std::fs::write(
-        dir.path().join("spawns.tsv"),
+    );
+    put(
+        &dir,
+        "spawns.tsv",
         "header\n5\t203\t1013\t16260\t1253\t-4410\n",
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
     catalog.load_embedded_world_content().unwrap();
     let slots = db.lock().container_slots(1, Container::Inventory).unwrap();

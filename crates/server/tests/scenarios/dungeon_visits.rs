@@ -41,7 +41,7 @@ async fn a_login_inside_a_dungeon_that_started_over_begins_in_the_town_outside()
 #[tokio::test]
 async fn the_teleporter_in_a_dungeon_leads_out() {
     let temp = tempfile::tempdir().unwrap();
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write("quests.json", "[]");
     write(
         "teleport_destinations.json",

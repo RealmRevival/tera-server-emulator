@@ -17,19 +17,19 @@ async fn skill_learning_mounts_and_timed_abnormalities_work_over_encrypted_trans
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":4015,"IsMission":false,"Tasks":[
             {"Id":1,"Kind":15,"Objectives":[{"SkillId":220100,"RequiredCount":1}]}
         ]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":98270001,"DurationMs":300,
              "TooltipValues":[{"EffectType":3,"Value":1.125},{"EffectType":4,"Value":25.0}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -137,8 +137,9 @@ async fn manual_skills_require_learning_and_deduct_cost() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
-    std::fs::write(
-        temp.path().join("class_skills.json"),
+    put(
+        &temp,
+        "class_skills.json",
         r#"{
             "0": [
                 {"RequiredLevel": 1, "SkillId": 10100, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": true, "Cost": 0, "PrevSkillId": 0},
@@ -146,8 +147,7 @@ async fn manual_skills_require_learning_and_deduct_cost() {
                 {"RequiredLevel": 3, "SkillId": 20200, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": false, "Cost": 10, "PrevSkillId": 20100}
             ]
         }"#,
-    )
-    .unwrap();
+    );
     {
         let mut store = db.lock();
         let mut prog = store.progression(1).unwrap().unwrap();
@@ -284,7 +284,7 @@ async fn passive_cooldown_resets_show_the_native_crest_banner() {
             r#"[{"Id":10002,"Type":76,"Method":2,"Value":2000,"Condition":0,"SkillCategory":1013}]"#,
         ),
     ] {
-        std::fs::write(temp.path().join(name), data).unwrap();
+        put(&temp, name, data);
     }
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
@@ -321,8 +321,9 @@ async fn passive_cooldown_resets_show_the_native_crest_banner() {
 async fn level_up_announces_granted_skills_so_the_client_fills_the_hotbar() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("class_skills.json"),
+    put(
+        &temp,
+        "class_skills.json",
         r#"{
             "0": [
                 {"RequiredLevel": 1, "SkillId": 10100, "IsActive": true, "Race": -1, "Gender": -1, "AutoLearn": true, "Cost": 0, "PrevSkillId": 0},
@@ -332,8 +333,7 @@ async fn level_up_announces_granted_skills_so_the_client_fills_the_hotbar() {
                 {"RequiredLevel": 2, "SkillId": 150002, "IsActive": false, "Race": -1, "Gender": -1, "AutoLearn": true, "Cost": 0, "PrevSkillId": 0}
             ]
         }"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -397,7 +397,7 @@ async fn learned_passives_work_once_at_their_current_rank() {
         ),
         ("passivities.json", format!("[{}]", passives.join(","))),
     ] {
-        std::fs::write(temp.path().join(name), data).unwrap();
+        put(&temp, name, data);
     }
     // The granted one stands among the learned ones as well.
     rusqlite::Connection::open(&path)

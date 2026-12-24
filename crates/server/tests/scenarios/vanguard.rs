@@ -5,7 +5,6 @@
 
 use super::*;
 use tera_database::Container;
-use tera_protocol::sysmsg;
 
 /// The hunt with full pay, and the one that takes its place after the day's limit.
 const HUNT: i32 = 800030;
@@ -142,7 +141,7 @@ impl World {
             .unwrap();
         }
         let write = |name: &str, text: &str| {
-            std::fs::write(temp.path().join(name), text).unwrap();
+            put(&temp, name, text);
         };
         write("quests.json", QUESTS);
         write(
@@ -230,13 +229,6 @@ impl World {
     }
 }
 
-/// The packets of one kind among `frames`.
-fn all<P: Packet>(frames: &[Vec<u8>]) -> Vec<P> {
-    let kind = |frame: &&Vec<u8>| field_u16(frame, 2).unwrap() == P::OPCODE;
-    let packets = frames.iter().filter(kind);
-    packets.map(|frame| P::decode(frame).unwrap()).collect()
-}
-
 fn one<P: Packet>(frames: &[Vec<u8>]) -> P {
     let mut found = all(frames);
     assert_eq!(found.len(), 1, "{}", P::OPCODE);
@@ -254,13 +246,6 @@ fn silent(frames: &[Vec<u8>]) -> bool {
         eprintln!("not silent: opcodes {others:?}");
     }
     others.is_empty()
-}
-
-fn says(frames: &[Vec<u8>], message: &str) -> bool {
-    let wanted = format!("@{}", sysmsg::id(message).unwrap());
-    all::<S_SYSTEM_MESSAGE>(frames)
-        .iter()
-        .any(|said| said.Message.split('\x0b').next() == Some(wanted.as_str()))
 }
 
 fn ids(added: &S_ADD_NEW_EVENT_MATCHING_QUEST) -> Vec<i32> {

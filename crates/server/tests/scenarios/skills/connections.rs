@@ -9,8 +9,9 @@ async fn connected_skills_follow_category_and_abnormality_rules() {
     let db = empty_inventory_fixture(&path);
     // 11200 opens a category chain into 11230. 12100 shows its follow-up 12130 only while the
     // opener's on-shot abnormality 112 lasts, and 13100 is a change button that becomes 13110.
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[
             {"TemplateId":10101,"SkillId":11200,"IsNonDamaging":true,"StageDurationsMs":[1000],"Categories":[110],
              "ConnectionEffect":{"AbnormalityId":113,"DelayMs":0}},
@@ -25,13 +26,12 @@ async fn connected_skills_follow_category_and_abnormality_rules() {
             {"TemplateId":10101,"SkillId":13100,"RedirectSkillId":13110},
             {"TemplateId":10101,"SkillId":13110,"IsNonDamaging":true,"StageDurationsMs":[150]}
         ]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":112,"DurationMs":5000},{"Id":113,"DurationMs":5000}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -134,8 +134,9 @@ async fn redirect_button_advances_abnormality_combo_chain_and_wraps() {
     let db = empty_inventory_fixture(&path);
     // Models Valkyrie Slash: button 10199 redirects to 10100, which chains 10100 -> 10101 ->
     // 10102 -> 10103 via connection abnormalities 10155006..10155008, then restarts at 10100.
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[
             {"TemplateId":10101,"SkillId":10199,"RedirectSkillId":10100},
             {"TemplateId":10101,"SkillId":10100,"IsConnect":true,"IsNonDamaging":true,"StageDurationsMs":[1000],"RearCancelMs":30,"ConnectNextSkillId":10101,
@@ -151,17 +152,16 @@ async fn redirect_button_advances_abnormality_combo_chain_and_wraps() {
              "ConnectionEffect":{"AbnormalityId":10155008,"DelayMs":0}},
             {"TemplateId":10101,"SkillId":10103,"IsNonDamaging":true,"StageDurationsMs":[1000],"RearCancelMs":30}
         ]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    );
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[
             {"Id":10155006,"DurationMs":4000},
             {"Id":10155007,"DurationMs":4000},
             {"Id":10155008,"DurationMs":4000}
         ]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;

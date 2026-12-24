@@ -389,11 +389,11 @@ async fn middle_sale_can_be_readded_without_reopening_the_shop() {
 async fn granted_items_take_a_slot_per_full_stack_and_need_room_for_all() {
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    put(
+        &temp,
+        "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},"max_stacks":{"299010":10}}"#,
-    )
-    .unwrap();
+    );
     let rules = temp.path().join("rules.json");
     std::fs::write(
         &rules,
@@ -528,7 +528,7 @@ async fn market(
 ) -> (Database, std::net::SocketAddr, tokio::task::JoinHandle<()>) {
     let path = temp.join("test.db");
     let db = empty_inventory_fixture(&path);
-    let file = |name: &str, text: &str| std::fs::write(temp.join(name), text).unwrap();
+    let file = |name: &str, text: &str| put(temp, name, text);
     file(
         "item_metadata.json",
         r#"{"equipment":{},"cooldowns":{},"categories":{"299021":"dual"},
@@ -705,7 +705,7 @@ async fn every_merchant_buys_loot_and_gear_but_nothing_that_is_free() {
 async fn a_merchant_without_goods_talks_and_says_goodbye() {
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
-    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let file = |name: &str, text: &str| put(&temp, name, text);
     // Forsil has the title of a merchant and no goods; what the free store has is not hers.
     file(
         "villager_services.json",

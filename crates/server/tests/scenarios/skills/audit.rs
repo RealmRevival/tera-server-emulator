@@ -580,8 +580,9 @@ fn audit_catalog(directory: &Path) -> Arc<RuntimeCatalog> {
     }
     // A monster that hardly walks (`combat/npc/speeds.tsv`).
     let size = std::env::var("TERA_AUDIT_SIZE").unwrap_or_else(|_| "2".into());
-    std::fs::write(
-        directory.join("npcs.tsv"),
+    put(
+        directory,
+        "npcs.tsv",
         format!(
             "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\t\
              appear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\t\
@@ -592,14 +593,13 @@ fn audit_catalog(directory: &Path) -> Arc<RuntimeCatalog> {
              0\t0\t[{{\"radius\":35.0,\"angle\":0.0,\"distance\":0.0,\"z\":0.0,\"height\":120.0}}]\t0\t\
              0\t0\t0\t3009300\n"
         ),
-    )
-    .unwrap();
+    );
     let [x, y, z] = MONSTER_AT;
-    std::fs::write(
-        directory.join("spawns.tsv"),
+    put(
+        directory,
+        "spawns.tsv",
         format!("continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t38\t34\t{x}\t{y}\t{z}\n"),
-    )
-    .unwrap();
+    );
     Arc::new(RuntimeCatalog::from_cache(directory).unwrap())
 }
 

@@ -42,7 +42,7 @@ impl World {
         sql.busy_timeout(Duration::from_secs(5)).unwrap();
         db.lock().set_reputation(1, VANGUARD, points).unwrap();
         let write = |name: &str, text: &str| {
-            std::fs::write(temp.path().join(name), text).unwrap();
+            put(&temp, name, text);
         };
         write(
             "item_metadata.json",
@@ -101,12 +101,6 @@ impl World {
         let merchant = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
         (alice, merchant)
     }
-}
-
-fn all<P: Packet>(frames: &[Vec<u8>]) -> Vec<P> {
-    let kind = |frame: &&Vec<u8>| field_u16(frame, 2).unwrap() == P::OPCODE;
-    let packets = frames.iter().filter(kind);
-    packets.map(|frame| P::decode(frame).unwrap()).collect()
 }
 
 fn said(frames: &[Vec<u8>]) -> Vec<String> {
@@ -203,10 +197,6 @@ fn walk(x: f32) -> C_PLAYER_LOCATION {
     }
 }
 
-fn at(bytes: &[u8], offset: usize) -> i32 {
-    i32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
-}
-
 #[tokio::test]
 async fn a_merchant_takes_points_and_gives_the_goods_once() {
     let world = World::new(3_000).await;
@@ -222,13 +212,13 @@ async fn a_merchant_takes_points_and_gives_the_goods_once() {
         (field_u16(&list, 6).unwrap(), &list[8..16]),
         (37, &user[..])
     );
-    assert_eq!((at(&list, 16), at(&list, 20)), (contract.Id, MENU));
-    assert_eq!((at(&list, 24), at(&list, 28)), (3_000, 6));
-    assert_eq!((list[32], at(&list, 33)), (0, VANGUARD));
+    assert_eq!((i32_at(&list, 16), i32_at(&list, 20)), (contract.Id, MENU));
+    assert_eq!((i32_at(&list, 24), i32_at(&list, 28)), (3_000, 6));
+    assert_eq!((list[32], i32_at(&list, 33)), (0, VANGUARD));
     let first = field_u16(&list, 43).unwrap() as usize;
     assert_eq!(field_u16(&list, first).unwrap() as usize, first);
     assert_eq!(field_u16(&list, first + 2).unwrap() as usize, first + 30);
-    let offer = [4, 8, 12].map(|offset| at(&list, first + offset));
+    let offer = [4, 8, 12].map(|offset| i32_at(&list, first + offset));
     assert_eq!(offer, [NIVEOTS as i32, 300, 6]);
     let no_limits = [0, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0];
     assert_eq!(list[first + 16..first + 30], no_limits);
@@ -240,8 +230,11 @@ async fn a_merchant_takes_points_and_gives_the_goods_once() {
     alice.send(add(contract.Id, NIVEOTS, 3)).await;
     let basket = raw(&mut alice, opcode::S_POINT_STORE_BASKET).await;
     assert_eq!(basket.len(), 32 + 12);
-    assert_eq!((&basket[8..16], at(&basket, 16)), (&user[..], contract.Id));
-    let money = [20, 24, 28, 36, 40].map(|offset| at(&basket, offset));
+    assert_eq!(
+        (&basket[8..16], i32_at(&basket, 16)),
+        (&user[..], contract.Id)
+    );
+    let money = [20, 24, 28, 36, 40].map(|offset| i32_at(&basket, offset));
     assert_eq!(money, [3_000, 6, 900, NIVEOTS as i32, 3]);
     alice.send(add(contract.Id, ZYRK, 1)).await;
     raw(&mut alice, opcode::S_POINT_STORE_BASKET).await;

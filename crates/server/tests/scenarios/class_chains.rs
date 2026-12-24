@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Chains of skills whose abnormalities open the next step and start the cooldown.
 
-use super::class_mechanics::{action, before_a_target, blow, cast, learned, world_with_a_target};
+use super::class_mechanics::{before_a_target, blow, cast, learned, world_with_a_target};
 use super::*;
 
 /// Blade Waltz: the button, the skill it turns into, and the finisher of the chain.

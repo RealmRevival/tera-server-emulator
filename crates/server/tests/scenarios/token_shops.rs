@@ -32,33 +32,28 @@ fn fixture(
             )
             .unwrap();
     }
-    std::fs::write(
-        directory.join("item_metadata.json"),
+    put(
+        directory,
+        "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},
             "max_stacks":{"98309":10,"89897":10,"299010":10},
             "lifetimes":{"19740":1440},"event_items":[19741,201041]}"#,
-    )
-    .unwrap();
+    );
     let token = |id| {
         format!(
             r#"{{"TemplateId":{id},"Name":"","Category":"etc","CombatItemType":"MEDAL_USEABLE","LinkSkillId":0,"VehicleId":0}}"#
         )
     };
-    std::fs::write(
-        directory.join("item_use.json"),
+    put(
+        directory,
+        "item_use.json",
         format!(
             "[{}]",
             [XX, 4921, 89897, EVENT_TOKEN, 206854].map(token).join(",")
         ),
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(directory).unwrap();
     (db, Arc::new(catalog), path)
-}
-
-fn bag(db: &Database) -> Vec<(u32, u32)> {
-    let items = db.lock().items(1, Container::Inventory).unwrap();
-    items.iter().map(|row| (row.template, row.amount)).collect()
 }
 
 /// Sends a ping and returns the other frames that came before its answer.
@@ -129,10 +124,6 @@ async fn open(client: &mut TestClient) -> i32 {
     contract.Id
 }
 
-fn at(bytes: &[u8], offset: usize) -> i32 {
-    i32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
-}
-
 #[tokio::test]
 async fn a_token_opens_its_shop_and_pays_over_several_stacks() {
     let temp = tempfile::tempdir().unwrap();
@@ -155,18 +146,24 @@ async fn a_token_opens_its_shop_and_pays_over_several_stacks() {
         (field_u16(&list, 6).unwrap(), &list[8..16]),
         (37, &user[..])
     );
-    assert_eq!((at(&list, 16), at(&list, 20)), (contract.Id, 983090));
-    assert_eq!((at(&list, 24), at(&list, 28)), (7, 0));
-    assert_eq!((list[32], at(&list, 33)), (0, XX as i32));
+    assert_eq!(
+        (i32_at(&list, 16), i32_at(&list, 20)),
+        (contract.Id, 983090)
+    );
+    assert_eq!((i32_at(&list, 24), i32_at(&list, 28)), (7, 0));
+    assert_eq!((list[32], i32_at(&list, 33)), (0, XX as i32));
     assert_eq!(field_u16(&list, 37).unwrap(), 37);
     // One of the goods belongs to an event and is not on offer.
     let goods = shop.tabs[0].goods.len() - 1;
     assert_eq!(field_u16(&list, 41).unwrap() as usize, goods);
-    assert_eq!(at(&list, 45), 983091);
+    assert_eq!(i32_at(&list, 45), 983091);
     let first = field_u16(&list, 43).unwrap() as usize;
     assert_eq!(field_u16(&list, first).unwrap() as usize, first);
     assert_eq!(field_u16(&list, first + 2).unwrap() as usize, first + 26);
-    assert_eq!((at(&list, first + 4), at(&list, first + 8)), (19740, PRICE));
+    assert_eq!(
+        (i32_at(&list, first + 4), i32_at(&list, first + 8)),
+        (19740, PRICE)
+    );
     let no_limits = [0, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0];
     assert_eq!(list[first + 12..first + 26], no_limits);
 
@@ -188,13 +185,20 @@ async fn a_token_opens_its_shop_and_pays_over_several_stacks() {
         ),
         (1, 32)
     );
-    assert_eq!((&basket[8..16], at(&basket, 16)), (&user[..], contract.Id));
     assert_eq!(
-        (at(&basket, 20), at(&basket, 24), at(&basket, 28)),
+        (&basket[8..16], i32_at(&basket, 16)),
+        (&user[..], contract.Id)
+    );
+    assert_eq!(
+        (
+            i32_at(&basket, 20),
+            i32_at(&basket, 24),
+            i32_at(&basket, 28)
+        ),
         (7, 0, PRICE)
     );
-    assert_eq!((at(&basket, 36), at(&basket, 40)), (GEAR as i32, 1));
-    assert_eq!(bag(&db), [(XX, 3), (XX, 4)], "nothing is paid yet");
+    assert_eq!((i32_at(&basket, 36), i32_at(&basket, 40)), (GEAR as i32, 1));
+    assert_eq!(bag(&db, 1), [(XX, 3), (XX, 4)], "nothing is paid yet");
 
     // Two commits in a row buy once.
     alice.send(commit(contract.Id)).await;
@@ -212,7 +216,7 @@ async fn a_token_opens_its_shop_and_pays_over_several_stacks() {
     alice.expect(opcode::S_ITEMLIST).await;
     alice.expect(opcode::S_USER_ITEMLEVEL_INFO).await;
     assert!(until_pong(&mut alice).await.is_empty());
-    assert_eq!(bag(&db), [(GEAR, 1), (XX, 2)]);
+    assert_eq!(bag(&db, 1), [(GEAR, 1), (XX, 2)]);
 
     // The purchase ended the contract. The client asks for the next one on the same menu.
     alice.send(add(contract.Id, GEAR, 1)).await;
@@ -233,7 +237,7 @@ async fn a_token_opens_its_shop_and_pays_over_several_stacks() {
         &[("ItemName", "@item:98309")],
     );
     assert_eq!(alice.receive::<S_SYSTEM_MESSAGE>().await.Message, refusal);
-    assert_eq!(bag(&db), [(GEAR, 1), (XX, 2)]);
+    assert_eq!(bag(&db, 1), [(GEAR, 1), (XX, 2)]);
     alice.send(remove(next, GEAR, 1)).await;
     let basket = alice.receive::<S_MEDAL_STORE_BASKET>().await;
     assert_eq!((basket.Items.len(), basket.Cost), (0, 0));
@@ -254,7 +258,7 @@ async fn a_token_shop_takes_nothing_from_forged_requests() {
         (103, EVENT_TOKEN, 3, 1),
     ];
     let (db, catalog, _) = fixture(temp.path(), &stock);
-    let before = bag(&db);
+    let before = bag(&db, 1);
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
 
@@ -327,7 +331,7 @@ async fn a_token_shop_takes_nothing_from_forged_requests() {
     assert!(until_pong(&mut alice).await.is_empty());
     alice.send(commit(contract)).await;
     alice.expect(opcode::S_SYSTEM_MESSAGE).await;
-    assert_eq!(bag(&db), before);
+    assert_eq!(bag(&db, 1), before);
 
     // Closing the window ends the contract.
     let close = C_CANCEL_CONTRACT {
@@ -359,7 +363,7 @@ async fn a_full_bag_or_tokens_gone_meanwhile_refuse_the_purchase() {
             )
             .unwrap();
     }
-    let before = bag(&db);
+    let before = bag(&db, 1);
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let contract = open(&mut alice).await;
@@ -372,7 +376,7 @@ async fn a_full_bag_or_tokens_gone_meanwhile_refuse_the_purchase() {
     assert_eq!(alice.receive::<S_SYSTEM_MESSAGE>().await.Message, full);
     let basket = alice.receive::<S_MEDAL_STORE_BASKET>().await;
     assert_eq!((basket.Items.len(), basket.TokensOwned), (1, 10));
-    assert_eq!(bag(&db), before);
+    assert_eq!(bag(&db, 1), before);
 
     // One stack goes to the bank while the window is open.
     let store = |id: i64, container: u32| {
@@ -386,17 +390,17 @@ async fn a_full_bag_or_tokens_gone_meanwhile_refuse_the_purchase() {
     alice.send(add(contract, GEAR, 1)).await;
     assert_eq!(alice.receive::<S_MEDAL_STORE_BASKET>().await.Cost, 10);
     store(100, Container::Vault as u32);
-    let before = bag(&db);
+    let before = bag(&db, 1);
     alice.send(commit(contract)).await;
     let refusal = alice.receive::<S_SYSTEM_MESSAGE>().await.Message;
     assert!(refusal.contains("@item:98309"), "{refusal}");
-    assert_eq!(bag(&db), before);
+    assert_eq!(bag(&db, 1), before);
 
     // Back in the bag, ten tokens free the two slots that the goods need.
     store(100, Container::Inventory as u32);
     alice.send(commit(contract)).await;
     alice.expect(opcode::S_ACCEPT_CONTRACT).await;
-    let after = bag(&db);
+    let after = bag(&db, 1);
     assert_eq!(after[..2], [(GEAR, 1), (GEAR, 1)]);
     assert_eq!(after.len() as u32, slots);
     assert!(after.iter().all(|row| row.0 != XX));
@@ -409,7 +413,7 @@ async fn a_full_bag_or_tokens_gone_meanwhile_refuse_the_purchase() {
     alice.expect(opcode::S_MEDAL_STORE_BASKET).await;
     alice.send(commit(list.ContractId)).await;
     alice.expect(opcode::S_SYSTEM_MESSAGE).await;
-    assert_eq!(bag(&db), after);
+    assert_eq!(bag(&db, 1), after);
 
     drop(alice);
     server.await.unwrap();
@@ -480,13 +484,13 @@ async fn a_token_shop_closes_when_the_player_leaves_or_trades_elsewhere() {
 #[tokio::test]
 async fn a_token_shop_sells_nothing_to_the_dead_or_to_players_a_skill_took_away() {
     let temp = tempfile::tempdir().unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[100]}]"#,
-    )
-    .unwrap();
+    );
     let (db, catalog, _) = fixture(temp.path(), &[(100, XX, 0, 10)]);
-    let before = bag(&db);
+    let before = bag(&db, 1);
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
 
@@ -506,7 +510,7 @@ async fn a_token_shop_sells_nothing_to_the_dead_or_to_players_a_skill_took_away(
     alice.receive_next::<S_ACTION_STAGE>().await;
     alice.send(commit(contract)).await;
     assert_eq!(alice.receive_next::<S_CANCEL_CONTRACT>().await.Id, contract);
-    assert_eq!(bag(&db), before);
+    assert_eq!(bag(&db, 1), before);
 
     until_pong(&mut alice).await;
     alice.send(use_token(XX, 0)).await;
@@ -526,7 +530,7 @@ async fn a_token_shop_sells_nothing_to_the_dead_or_to_players_a_skill_took_away(
     let frames = until_pong(&mut alice).await;
     let opened = |frame: &Vec<u8>| field_u16(frame, 2).unwrap() == opcode::S_REQUEST_CONTRACT;
     assert!(!frames.iter().any(opened));
-    assert_eq!(bag(&db), before);
+    assert_eq!(bag(&db, 1), before);
 
     drop(alice);
     server.await.unwrap();
@@ -540,15 +544,15 @@ async fn the_free_store_hands_out_no_tokens() {
             r#"{{"TemplateId":{id},"Name":"{name}","ShopCategory":"Consumables","RawCategory":"magical","Source":"VIPShop","Price":695,"Amount":10}}"#
         )
     };
-    std::fs::write(
-        temp.path().join("shop_items.json"),
+    put(
+        &temp,
+        "shop_items.json",
         format!(
             "[{},{}]",
             product(206854, "Legacy Essence"),
             product(299010, "Potion")
         ),
-    )
-    .unwrap();
+    );
     let (db, catalog, _) = fixture(temp.path(), &[]);
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -582,7 +586,7 @@ async fn the_free_store_hands_out_no_tokens() {
         })
         .await;
     until_pong(&mut alice).await;
-    assert_eq!(bag(&db), [(299010, 1)]);
+    assert_eq!(bag(&db, 1), [(299010, 1)]);
 
     drop(alice);
     server.await.unwrap();

@@ -94,7 +94,7 @@ impl Market {
             ),
         ];
         for (name, text) in files {
-            std::fs::write(temp.path().join(name), text).unwrap();
+            put(&temp, name, text);
         }
         let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
         let (address, server) = host_test_world(db.clone(), catalog, None, connections).await;
@@ -657,10 +657,6 @@ async fn a_search_finds_sorts_and_pages_the_offers() {
     market.end(vec![alice]).await;
 }
 
-async fn ask(client: &mut TestClient, code: u16) {
-    client.write(frame(code, &[]).unwrap()).await;
-}
-
 fn buy(id: i32) -> C_TRADE_BROKER_BUY_IT_NOW {
     C_TRADE_BROKER_BUY_IT_NOW {
         TradeId: id,
@@ -717,7 +713,7 @@ async fn a_sale_reaches_both_sides_and_waits_until_they_collect_it() {
     assert!(market.bag(1).is_empty() && market.bag(2).is_empty());
 
     // What was bought, at the offsets the client reads: 0x62 bytes and the seller.
-    ask(&mut boris, opcode::C_TRADE_BROKER_BOUGHT_ITEM_LIST).await;
+    send_empty(&mut boris, opcode::C_TRADE_BROKER_BOUGHT_ITEM_LIST).await;
     let list = boris.expect(opcode::S_TRADE_BROKER_BOUGHT_ITEM_LIST).await;
     assert_eq!(field_u16(&list, 4).unwrap(), 1);
     let entry = &list[8..];
@@ -733,7 +729,7 @@ async fn a_sale_reaches_both_sides_and_waits_until_they_collect_it() {
     assert!((sold_at - market.db.lock().clock().now()).abs() < 30);
     assert_eq!(i64::from_le_bytes(number(entry, 0x44)), 11_508);
     // What was sold: 0x6A bytes, after the sum of all.
-    ask(&mut alice, opcode::C_TRADE_BROKER_SOLD_ITEM_LIST).await;
+    send_empty(&mut alice, opcode::C_TRADE_BROKER_SOLD_ITEM_LIST).await;
     let list = alice.expect(opcode::S_TRADE_BROKER_SOLD_ITEM_LIST).await;
     assert_eq!(i64::from_le_bytes(number(&list, 8)), 10_007);
     let entry = &list[0x18..];
@@ -761,7 +757,7 @@ async fn a_sale_reaches_both_sides_and_waits_until_they_collect_it() {
             Trades: trades(&[id]),
         })
         .await;
-    boris.send(gm("/@whereis")).await;
+    boris.send(chat("/@whereis")).await;
     boris.receive_next::<S_CHAT>().await;
     assert!(market.bag(2).is_empty());
     drop(boris);
@@ -905,13 +901,6 @@ async fn bought_goods_fill_the_bag_as_far_as_it_goes() {
     market.end(vec![alice]).await;
 }
 
-fn gm(line: &str) -> C_CHAT {
-    C_CHAT {
-        Message: line.into(),
-        Channel: 0,
-    }
-}
-
 #[tokio::test]
 async fn past_sales_are_listed_and_tell_the_price() {
     let market = Market::new(&[(100, 1, ORE, 0, 50, 0)], 2).await;
@@ -1002,7 +991,7 @@ async fn an_offer_ends_after_seven_days() {
     .await;
     // The server looks when it starts.
     let mut alice = market.enter(1).await;
-    ask(&mut alice, opcode::C_TRADE_BROKER_REGISTERED_ITEM_LIST).await;
+    send_empty(&mut alice, opcode::C_TRADE_BROKER_REGISTERED_ITEM_LIST).await;
     assert_eq!(offers(&mut alice).await[0].TradeId, 2);
     let parcel = market.db.lock().list_parcels(1).unwrap().remove(0);
     assert_eq!(parcel.items[0].enchant, 9);
@@ -1054,11 +1043,11 @@ async fn distance_and_death_close_the_window() {
 
     alice.send(walk(start)).await;
     let contract = open(&mut alice, npc).await;
-    alice.send(gm("/@killme")).await;
+    alice.send(chat("/@killme")).await;
     alice.send(offer(101, ORE, 5, 100)).await;
     closed(&mut alice, contract).await;
-    ask(&mut alice, opcode::C_TRADE_BROKER_REGISTERED_ITEM_LIST).await;
-    ask(&mut alice, opcode::C_TRADE_BROKER_HIGHEST_ITEM_LEVEL).await;
+    send_empty(&mut alice, opcode::C_TRADE_BROKER_REGISTERED_ITEM_LIST).await;
+    send_empty(&mut alice, opcode::C_TRADE_BROKER_HIGHEST_ITEM_LEVEL).await;
     loop {
         match field_u16(&alice.read().await, 2).unwrap() {
             opcode::S_TRADE_BROKER_HIGHEST_ITEM_LEVEL => break,
@@ -1238,7 +1227,7 @@ async fn a_player_looks_through_offers_four_times_a_second_at_most() {
     for (index, (request, answer)) in requests.into_iter().enumerate() {
         if index == 5 {
             // A new window does not shorten it.
-            ask(&mut alice, opcode::C_TRADE_BROKER_CLOSE).await;
+            send_empty(&mut alice, opcode::C_TRADE_BROKER_CLOSE).await;
             open(&mut alice, npc).await;
         }
         let before = sent.replace(tokio::time::Instant::now());

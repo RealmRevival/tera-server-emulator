@@ -16,6 +16,7 @@ use tera_protocol::{packets::*, wire::Packet};
 #[path = "../common/mod.rs"]
 mod common;
 use common::HeadlessClient as TestClient;
+use kit::*;
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{field_u16, frame, opcode};
 use tera_server::{Database, ServerConfig, spawn_server};
@@ -56,6 +57,7 @@ mod guilds;
 mod healing;
 mod inventory;
 mod journal;
+mod kit;
 mod landing;
 mod lifetimes;
 mod mail;

@@ -12,7 +12,7 @@ const ITEMS: &str = r#"{"equipment":{},"cooldowns":{},
     "repair_rows":{"299012":1117}}"#;
 
 fn catalog(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
-    std::fs::write(temp.path().join("item_metadata.json"), ITEMS).unwrap();
+    put(temp, "item_metadata.json", ITEMS);
     Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap())
 }
 
@@ -46,14 +46,6 @@ async fn attempt(client: &mut TestClient, contract: i32, db_id: u64, item: i32) 
             ItemId: item,
         })
         .await;
-}
-
-async fn message(client: &mut TestClient) -> String {
-    client.receive_next::<S_SYSTEM_MESSAGE>().await.Message
-}
-
-fn text(name: &str) -> String {
-    sysmsg::format(name, &[])
 }
 
 /// Takes the weapon `db_id` off, enchants it by one level and wears it again; returns the stats
@@ -122,7 +114,7 @@ async fn enchanting_refuses_unfit_items_and_takes_its_costs() {
         (112, 299017, "SMT_INVALID_MATERIAL_ENCHANT"),
     ] {
         register(&mut alice, id, db_id, item).await;
-        assert_eq!(message(&mut alice).await, text(refusal), "item {db_id}");
+        assert_eq!(heard(&mut alice).await, text(refusal), "item {db_id}");
     }
 
     register(&mut alice, id, 100, 299011).await;
@@ -143,7 +135,7 @@ async fn enchanting_refuses_unfit_items_and_takes_its_costs() {
         .collect();
     assert_eq!(chances, [(0, 1.0), (2, 0.0), (6, 1.0)]);
     register(&mut alice, id, 100, 299011).await;
-    assert_eq!(message(&mut alice).await, text("SMT_INVALID_ENCHANT_ITEM"));
+    assert_eq!(heard(&mut alice).await, text("SMT_INVALID_ENCHANT_ITEM"));
 
     // The start only shows the motion; the request is the attempt.
     alice.send(C_START_ENCHANT { ContractId: id }).await;
@@ -151,7 +143,7 @@ async fn enchanting_refuses_unfit_items_and_takes_its_costs() {
     assert_eq!(boris.receive_next::<S_SOCIAL>().await.Animation, 37);
     attempt(&mut alice, id, 100, 299011).await;
     assert_eq!(
-        message(&mut alice).await,
+        heard(&mut alice).await,
         sysmsg::format(
             "SMT_ENCHANT_SUCCEED",
             &[("ItemName", "@item:299011?dbid:100?enchantCount:1")]
@@ -171,7 +163,7 @@ async fn enchanting_refuses_unfit_items_and_takes_its_costs() {
     let shown = alice.receive_next::<S_REGISTER_ENCHANT_ITEM>().await;
     assert!(shown.DbId == 104 && shown.Damaged);
     attempt(&mut alice, id, 104, 299011).await;
-    assert_eq!(message(&mut alice).await, text("SMT_DAMAGE_CANT_ENCHANT"));
+    assert_eq!(heard(&mut alice).await, text("SMT_DAMAGE_CANT_ENCHANT"));
     assert_eq!(alice.receive_next::<S_CANCEL_CONTRACT>().await.Id, id);
 
     // So do a missing material, missing money, and an item put on in between.
@@ -198,7 +190,7 @@ async fn enchanting_refuses_unfit_items_and_takes_its_costs() {
                 .await;
         }
         attempt(&mut alice, contract.Id, db_id, item).await;
-        assert_eq!(message(&mut alice).await, refusal);
+        assert_eq!(heard(&mut alice).await, refusal);
         let closed = alice.receive_next::<S_CANCEL_CONTRACT>().await;
         assert_eq!((closed.Type, closed.Id), (88, contract.Id));
         attempt(&mut alice, contract.Id, db_id, item).await;
@@ -309,7 +301,7 @@ async fn failed_attempts_cost_levels_and_damage_items_until_a_repair() {
     };
     alice.send(register(101)).await;
     assert_eq!(
-        message(&mut alice).await,
+        heard(&mut alice).await,
         text("SMT_INVALID_ENCHANT_ITEM"),
         "not damaged"
     );
@@ -330,7 +322,7 @@ async fn failed_attempts_cost_levels_and_damage_items_until_a_repair() {
     let bag = alice.receive::<S_ITEMLIST>().await;
     assert!(!bag.Items[0].Damaged);
     assert_eq!(
-        message(&mut alice).await,
+        heard(&mut alice).await,
         sysmsg::format(
             "SMT_REPAIR_SUCCESS",
             &[("ItemName", "@item:299012?dbid:100")]
@@ -389,7 +381,7 @@ async fn windows_close_on_request_and_on_death_and_need_a_standing_player() {
             })
             .await;
         assert_eq!(
-            message(&mut alice).await,
+            heard(&mut alice).await,
             text("SMT_CANNOT_CONTINUE_CONTRACT")
         );
         alice
@@ -462,7 +454,7 @@ async fn windows_close_on_request_and_on_death_and_need_a_standing_player() {
             })
             .await;
         assert_eq!(
-            message(&mut alice).await,
+            heard(&mut alice).await,
             text("SMT_CANNOT_CONTINUE_CONTRACT")
         );
     }

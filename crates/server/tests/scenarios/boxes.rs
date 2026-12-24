@@ -26,7 +26,7 @@ const HELMET: u32 = 802;
 const CANDLE: u32 = 560;
 
 fn rules(directory: &Path) -> Arc<RuntimeCatalog> {
-    let file = |name: &str, text: &str| std::fs::write(directory.join(name), text).unwrap();
+    let file = |name: &str, text: &str| put(directory, name, text);
     file(
         "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{"97010":1800},

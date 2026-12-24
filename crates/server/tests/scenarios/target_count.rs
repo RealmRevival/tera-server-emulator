@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What a strike loses when it takes several targets.
 
-use super::class_mechanics::{action, blow, cast, learned, world_with_a_target};
+use super::class_mechanics::{blow, cast, learned, world_with_a_target};
 use super::*;
 
 const SLASH: u32 = 10_100;
@@ -104,7 +104,7 @@ async fn a_monster_strikes_two_players_weaker_than_one() {
         };
         db.lock().create(account, &new).unwrap();
     }
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     // This template has 900,000 magical attack and no physical attack.
     write(
         "gameplay.json",

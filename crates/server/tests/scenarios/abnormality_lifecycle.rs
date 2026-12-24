@@ -33,27 +33,19 @@ async fn changes(client: &mut TestClient, count: usize) -> Vec<Change> {
     seen
 }
 
-async fn console(client: &mut TestClient, line: &str) {
-    client
-        .send(C_CHAT {
-            Channel: 0,
-            Message: line.into(),
-        })
-        .await;
-}
-
 /// Applies `id` for `ms` through the console.
 async fn apply(client: &mut TestClient, id: u32, ms: u32) {
     console(client, &format!("/@abnormality {id} {ms}")).await;
 }
 
 /// Waits until the logout of a dropped client has saved `count` abnormalities.
-async fn saved(temp: &tempfile::TempDir, count: i32) {
-    let store = rusqlite::Connection::open(temp.path().join("test.db")).unwrap();
+async fn saved(world: &World, count: i32) {
     let rows = || {
-        store.query_row("SELECT COUNT(*) FROM character_abnormalities", [], |row| {
-            row.get::<_, i32>(0)
-        })
+        world
+            .sql
+            .query_row("SELECT COUNT(*) FROM character_abnormalities", [], |row| {
+                row.get::<_, i32>(0)
+            })
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     // The server may hold the database at that moment.
@@ -64,24 +56,24 @@ async fn saved(temp: &tempfile::TempDir, count: i32) {
 }
 
 /// A world with these abnormalities (JSON) for `connections` logins of one character.
-async fn world(
-    temp: &tempfile::TempDir,
-    abnormalities: &str,
-    connections: usize,
-) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
-    std::fs::write(temp.path().join("abnormalities.json"), abnormalities).unwrap();
-    let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    let db = test_store(&temp.path().join("test.db"));
-    host_test_world(db, Arc::new(catalog), None, connections).await
+async fn world(abnormalities: &str, connections: usize) -> World {
+    world_with(abnormalities, &[], connections).await
+}
+
+/// [`world`] with more files of the catalog.
+async fn world_with(abnormalities: &str, files: &[(&str, &str)], connections: usize) -> World {
+    let mut setup = Setup::new().file("abnormalities.json", abnormalities);
+    for (name, text) in files {
+        setup = setup.file(name, text);
+    }
+    setup.host(connections).await
 }
 
 #[tokio::test]
 async fn companions_come_with_their_owner_and_leave_with_it_or_on_their_own() {
-    let temp = tempfile::tempdir().unwrap();
     // Zenobia's Vortex brings a shorter immunity. A stance brings its bonus, and the next
     // stance, of the same kind and a higher level, replaces both; a weaker one is refused.
-    let (address, server) = world(
-        &temp,
+    let world = world(
         r#"[{"Id":801900,"DurationMs":700,"Companions":[{"AbnormalityId":801901}]},
             {"Id":801901,"DurationMs":300},
             {"Id":100100,"DurationMs":60000,"Kind":9,"Level":81,
@@ -91,7 +83,7 @@ async fn companions_come_with_their_owner_and_leave_with_it_or_on_their_own() {
         1,
     )
     .await;
-    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut client = world.alice().await;
     apply(&mut client, 801900, 700).await;
     assert_eq!(
         changes(&mut client, 4).await,
@@ -113,16 +105,14 @@ async fn companions_come_with_their_owner_and_leave_with_it_or_on_their_own() {
         ]
     );
     drop(client);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn a_visible_counter_triggers_at_its_threshold() {
-    let temp = tempfile::tempdir().unwrap();
     // 4873 loses its stacks one by one, so all but one go; 101700 has no such rule and ends
     // whole; 101300 keeps its stacks.
-    let (address, server) = world(
-        &temp,
+    let world = world(
         r#"[{"Id":4873,"DurationMs":60000,
              "StackTriggers":[{"AbnormalityId":7,"Threshold":3,"Method":1}]},
             {"Id":101700,"DurationMs":60000,
@@ -133,7 +123,7 @@ async fn a_visible_counter_triggers_at_its_threshold() {
         1,
     )
     .await;
-    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut client = world.alice().await;
     for _ in 0..4 {
         apply(&mut client, 4873, 60000).await;
     }
@@ -167,15 +157,13 @@ async fn a_visible_counter_triggers_at_its_threshold() {
         ]
     );
     drop(client);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn leaving_a_zone_cancels_what_it_should_and_shows_the_rest_again() {
-    let temp = tempfile::tempdir().unwrap();
     // Ragnarok ends with a teleport and leaves its follow-up however it ends.
-    let (address, server) = world(
-        &temp,
+    let world = world(
         r#"[{"Id":10155130,"DurationMs":25000,
              "FollowUps":[{"AbnormalityId":10155131,"After":"AnyEnd"},{"AbnormalityId":5}]},
             {"Id":10155131,"DurationMs":60000},{"Id":5,"DurationMs":60000},
@@ -183,7 +171,7 @@ async fn leaving_a_zone_cancels_what_it_should_and_shows_the_rest_again() {
         1,
     )
     .await;
-    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut client = world.alice().await;
     apply(&mut client, 10155130, 25000).await;
     apply(&mut client, 6, 3_600_000).await;
     assert_eq!(
@@ -205,23 +193,21 @@ async fn leaving_a_zone_cancels_what_it_should_and_shows_the_rest_again() {
     assert_eq!((first.Id, second.Id), (6, 10155131));
     assert!((55_000..60_000).contains(&second.Duration), "{second:?}");
     drop(client);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn timed_abnormalities_survive_a_logout_with_their_stacks() {
-    let temp = tempfile::tempdir().unwrap();
     // 902 ends with a teleport or logout, 70291 with the next login, and the unlimited one is
     // not kept.
-    let (address, server) = world(
-        &temp,
+    let world = world(
         r#"[{"Id":46750,"DurationMs":27000},{"Id":902,"DurationMs":60000},
             {"Id":70291,"DurationMs":60000},
             {"Id":6,"DurationMs":2147483647,"Infinite":true,"KeptOnDeath":true}]"#,
         2,
     )
     .await;
-    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut client = world.alice().await;
     for (id, ms) in [
         (46750, 27000),
         (46750, 27000),
@@ -233,8 +219,8 @@ async fn timed_abnormalities_survive_a_logout_with_their_stacks() {
     }
     assert_eq!(changes(&mut client, 5).await.last(), Some(&Begin(6, 1)));
     drop(client);
-    saved(&temp, 2).await;
-    let client = TestClient::connect(address, "first", 1).await;
+    saved(&world, 2).await;
+    let client = world.alice().await;
     let kept: Vec<_> = client
         .abnormalities
         .iter()
@@ -243,17 +229,15 @@ async fn timed_abnormalities_survive_a_logout_with_their_stacks() {
     assert_eq!(kept, [(46750, 2)]);
     assert!((20_000..27_000).contains(&client.abnormalities[0].Duration));
     drop(client);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn periodic_damage_drains_the_shield_first_and_can_kill() {
-    let temp = tempfile::tempdir().unwrap();
     // The poison ticks every second although no interval is authored. The first tick empties
     // the shield of 2060, which ends at once; the second kills. Death takes everything but
     // what is kept.
-    let (address, server) = world(
-        &temp,
+    let world = world(
         r#"[{"Id":2060,"DurationMs":60000,"Shield":10},
             {"Id":45000027,"DurationMs":10000,
              "Ticks":[{"Resource":"Hp","IntervalMs":0,"Value":-0.6,"Percent":true}]},
@@ -261,7 +245,7 @@ async fn periodic_damage_drains_the_shield_first_and_can_kill() {
         1,
     )
     .await;
-    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut client = world.alice().await;
     for id in [2060, 3, 4, 45000027] {
         apply(&mut client, id, 10000).await;
     }
@@ -283,29 +267,27 @@ async fn periodic_damage_drains_the_shield_first_and_can_kill() {
     assert!(!client.receive_next::<S_CREATURE_LIFE>().await.Alive);
     client.expect(opcode::S_SHOW_DEAD_UI).await;
     drop(client);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn skills_end_the_abnormalities_that_wait_for_them() {
-    let temp = tempfile::tempdir().unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    let skills = (
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"IsNonDamaging":true,"StageDurationsMs":[150],
              "Categories":[3003]},
             {"TemplateId":10101,"SkillId":10200,"IsNonDamaging":true,"StageDurationsMs":[150],
              "Categories":[13]}]"#,
-    )
-    .unwrap();
+    );
     // A Glyph of Keenness lasts until a skill of category 3003 ends, Evasive Smash until one of
     // category 13 starts.
-    let (address, server) = world(
-        &temp,
+    let world = world_with(
         r#"[{"Id":23160,"DurationMs":2147483647,"Infinite":true},{"Id":400900,"DurationMs":60000}]"#,
+        &[skills],
         1,
     )
     .await;
-    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut client = world.alice().await;
     apply(&mut client, 23160, 60000).await;
     apply(&mut client, 400900, 60000).await;
     changes(&mut client, 2).await;
@@ -323,7 +305,7 @@ async fn skills_end_the_abnormalities_that_wait_for_them() {
     client.receive_next::<S_ACTION_END>().await;
     assert_eq!(changes(&mut client, 1).await, [End(23160)]);
     drop(client);
-    server.await.unwrap();
+    world.end().await;
 }
 
 /// Applies `id` and travels to `zone` right after it with a client that needs `loading` for
@@ -372,15 +354,13 @@ async fn dies_and_revives(client: &mut TestClient) {
 
 #[tokio::test]
 async fn a_lethal_poison_waits_until_the_zone_is_loaded() {
-    let temp = tempfile::tempdir().unwrap();
-    let (address, server) = world(
-        &temp,
+    let world = world(
         r#"[{"Id":45000027,"DurationMs":60000,
              "Ticks":[{"Resource":"Hp","IntervalMs":2500,"Value":-1.0,"Percent":true}]}]"#,
         2,
     )
     .await;
-    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut client = world.alice().await;
     travel_slowly(&mut client, 45000027, 9017, Duration::from_millis(3000)).await;
     assert_eq!(changes(&mut client, 1).await, [Begin(45000027, 1)]);
     dies_and_revives(&mut client).await;
@@ -389,14 +369,14 @@ async fn a_lethal_poison_waits_until_the_zone_is_loaded() {
     apply(&mut client, 45000027, 60000).await;
     changes(&mut client, 1).await;
     drop(client);
-    saved(&temp, 1).await;
+    saved(&world, 1).await;
     let mut client =
-        TestClient::connect_slowly(address, "first", 1, Duration::from_millis(3000)).await;
+        TestClient::connect_slowly(world.address, "first", 1, Duration::from_millis(3000)).await;
     assert_eq!(client.abnormalities.len(), 1);
     assert!(client.stats.Hp > 0);
     // The rows of the last logout are used up.
-    let rows: i32 = rusqlite::Connection::open(temp.path().join("test.db"))
-        .unwrap()
+    let rows: i32 = world
+        .sql
         .query_row("SELECT COUNT(*) FROM character_abnormalities", [], |row| {
             row.get(0)
         })
@@ -404,14 +384,12 @@ async fn a_lethal_poison_waits_until_the_zone_is_loaded() {
     assert_eq!(rows, 0);
     dies_and_revives(&mut client).await;
     drop(client);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn loading_a_zone_keeps_mp_above_the_class_maximum() {
-    let temp = tempfile::tempdir().unwrap();
-    let (address, server) = world(
-        &temp,
+    let world = world(
         r#"[{"Id":5,"DurationMs":60000,"StatEffects":[{"Type":2,"Method":3,"Value":2.0}]},
             {"Id":6,"DurationMs":1000,
              "Ticks":[{"Resource":"Mp","IntervalMs":1000,"Value":1.0,"Percent":true}]},
@@ -420,7 +398,7 @@ async fn loading_a_zone_keeps_mp_above_the_class_maximum() {
         1,
     )
     .await;
-    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut client = world.alice().await;
     let class_mp = client.stats.MaxMp;
     // One raises the maximum, one fills the pool, and one drains it while the zone loads.
     apply(&mut client, 5, 60000).await;
@@ -440,14 +418,12 @@ async fn loading_a_zone_keeps_mp_above_the_class_maximum() {
     let entered = client.receive_next::<S_PLAYER_CHANGE_MP>().await;
     assert_eq!((entered.Current, entered.Max), (left, full.Max));
     drop(client);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn a_hit_the_npc_shield_absorbs_still_lands() {
-    let temp = tempfile::tempdir().unwrap();
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
-    write(
+    let skills = (
         "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":150,"AttackAngle":90,
              "TargetAbnormalities":[{"DelayMs":0,"AbnormalityId":2060}]},
@@ -455,7 +431,7 @@ async fn a_hit_the_npc_shield_absorbs_still_lands() {
              "TargetAbnormalities":[{"DelayMs":0,"AbnormalityId":62000}],
              "SelfAbnormalities":[{"DelayMs":0,"AbnormalityId":5,"OnHit":true}]}]"#,
     );
-    write(
+    let npcs = (
         "npcs.tsv",
         concat!(
             "header\n9\t92\t31\t1\t100000000\t1\t0\tTarget\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t",
@@ -463,15 +439,15 @@ async fn a_hit_the_npc_shield_absorbs_still_lands() {
             "\n"
         ),
     );
-    write("spawns.tsv", "header\n5\t9\t92\t16300\t1253\t-4410\n");
-    let (address, server) = world(
-        &temp,
+    let spawns = ("spawns.tsv", "header\n5\t9\t92\t16300\t1253\t-4410\n");
+    let world = world_with(
         r#"[{"Id":2060,"DurationMs":60000,"IsBuff":true,"Shield":100000000},
             {"Id":62000,"DurationMs":60000},{"Id":5,"DurationMs":60000,"IsBuff":true}]"#,
+        &[skills, npcs, spawns],
         1,
     )
     .await;
-    let mut client = TestClient::connect(address, "first", 1).await;
+    let mut client = world.alice().await;
     client.receive_next::<S_SPAWN_NPC>().await;
     let cast = |id| C_START_SKILL {
         SkillId: (1u64 << 28) | id,
@@ -490,20 +466,14 @@ async fn a_hit_the_npc_shield_absorbs_still_lands() {
         [Begin(62000, 1), Begin(5, 1)]
     );
     drop(client);
-    server.await.unwrap();
+    world.end().await;
 }
 
 #[tokio::test]
 async fn what_a_login_ends_outlasts_a_revival() {
-    let temp = tempfile::tempdir().unwrap();
     // Eternal Power outlasts death and ends at the next login.
-    let (address, server) = world(
-        &temp,
-        r#"[{"Id":13120,"DurationMs":60000,"KeptOnDeath":true}]"#,
-        2,
-    )
-    .await;
-    let mut client = TestClient::connect(address, "first", 1).await;
+    let world = world(r#"[{"Id":13120,"DurationMs":60000,"KeptOnDeath":true}]"#, 2).await;
+    let mut client = world.alice().await;
     apply(&mut client, 13120, 60000).await;
     assert_eq!(changes(&mut client, 1).await, [Begin(13120, 1)]);
     console(&mut client, "/@killme").await;
@@ -511,8 +481,8 @@ async fn what_a_login_ends_outlasts_a_revival() {
     assert_eq!(changes(&mut client, 1).await, [Begin(13120, 1)]);
     drop(client);
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let client = TestClient::connect(address, "first", 1).await;
+    let client = world.alice().await;
     assert!(client.abnormalities.is_empty());
     drop(client);
-    server.await.unwrap();
+    world.end().await;
 }

@@ -38,22 +38,22 @@ async fn trio_and(more: usize) -> Trio {
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    put(
+        &temp,
+        "item_metadata.json",
         format!(
             r#"{{"equipment":{{}},"categories":{{}},"cooldowns":{{}},
                 "rare_grades":{{"{LANCE}":3,"{BOUND}":1}},"bind_on_pickup":[{BOUND}],
                 "class_masks":{{"{LANCE}":{}}}}}"#,
             1 << LANCER
         ),
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    );
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId": 10101, "SkillId": 10100, "AttackRange": 300.0, "AttackAngle": 360.0,
              "DamageMultiplier": 0.1, "StageDurationsMs": [100]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 3 + more).await;
     let mut alice = TestClient::connect(address, "first", 1).await;

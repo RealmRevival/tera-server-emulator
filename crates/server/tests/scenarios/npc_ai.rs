@@ -20,11 +20,11 @@ async fn a_monster_hit_puts_a_peaceful_player_into_combat_stance() {
         }]}"#,
     )
     .unwrap();
-    std::fs::write(
-        temp.path().join("npc_skills.json"),
+    put(
+        &temp,
+        "npc_skills.json",
         r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -61,11 +61,11 @@ async fn a_hit_on_a_party_member_puts_the_whole_party_into_combat() {
         }]}"#,
     )
     .unwrap();
-    std::fs::write(
-        temp.path().join("npc_skills.json"),
+    put(
+        &temp,
+        "npc_skills.json",
         r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
@@ -147,11 +147,11 @@ async fn aggressive_npc_kills_player_and_revive_restores_vitals() {
         }]}"#,
     )
     .unwrap();
-    std::fs::write(
-        temp.path().join("npc_skills.json"),
+    put(
+        &temp,
+        "npc_skills.json",
         r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -245,26 +245,27 @@ async fn ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_w
     let db = test_store(&path);
 
     // 1 villager NPC (599:121) from spawns.tsv + 1 ambient critter (599:700) from ambient_npcs.json.
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          599\t121\t100\t1\t5000\t1.0\t1\tGuide\n\
          599\t700\t200\t1\t100\t1.0\t0\tMole\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t599\t121\t16290.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("ambient_npcs.json"),
+    );
+    put(
+        &temp,
+        "ambient_npcs.json",
         r#"[{"Spawn":{"ContinentId":5,"HuntingZoneId":599,"TemplateId":700,"X":16310.0,"Y":1253.0,"Z":-4410.0},"Heading":0,"PatrolPoints":[]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    );
+    put(
+        &temp,
+        "quests.json",
         r#"[{
             "QuestId": 4001,
             "IsMission": true,
@@ -272,10 +273,10 @@ async fn ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_w
             "StartNpc": {"HuntingZoneId": 599, "TemplateId": 121},
             "Tasks": [{"Id": 1, "Kind": 1, "Objectives": [{"Targets": [{"HuntingZoneId": 599, "TemplateId": 121}], "RequiredCount": 1}]}]
         }]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    );
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{
             "TemplateId": 10101,
             "SkillId": 20100,
@@ -284,8 +285,7 @@ async fn ambient_critters_world_npc_dialogs_held_skills_and_logout_ui_settings_w
             "HitOnRelease": true,
             "StageDurationsMs": [200]
         }]"#,
-    )
-    .unwrap();
+    );
 
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
@@ -394,20 +394,21 @@ async fn npc_perception_turns_to_watch_axe_block_deals_no_damage_and_melee_hits_
     let path = temp.path().join("test.db");
     let db = test_store(&path);
 
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          827\t5017\t300930\t2\t5000\t1.0\t0\tGhilliedhu\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t827\t5017\t16360.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    );
+    put(
+        &temp,
+        "player_skills.json",
         r#"[
             {
                 "TemplateId": 10101,
@@ -430,8 +431,7 @@ async fn npc_perception_turns_to_watch_axe_block_deals_no_damage_and_melee_hits_
                 ]
             }
         ]"#,
-    )
-    .unwrap();
+    );
     let world_content = temp.path().join("world_content.json");
     std::fs::write(
         &world_content,
@@ -597,18 +597,18 @@ async fn shield_abnormality_absorbs_npc_damage_before_hp() {
         }]}"#,
     )
     .unwrap();
-    std::fs::write(
-        temp.path().join("npc_skills.json"),
+    put(
+        &temp,
+        "npc_skills.json",
         r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
-    )
-    .unwrap();
+    );
     // Shields (`AbnormalityEffect` type 227): one far above a bite, one below it.
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id": 2060, "DurationMs": 60000, "Kind": 1, "IsBuff": true, "Shield": 1000000},
             {"Id": 2081, "DurationMs": 60000, "Kind": 1, "IsBuff": true, "Shield": 1}]"#,
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -685,12 +685,12 @@ async fn wolf_world_as(
             .replace("502", &template.to_string()),
     )
     .unwrap();
-    std::fs::write(
-        temp.path().join("npc_skills.json"),
+    put(
+        temp,
+        "npc_skills.json",
         format!(r#"[{{"HuntingZoneId": 9, "TemplateId": {template}, "Skills": [{npc_skill}]}}]"#),
-    )
-    .unwrap();
-    std::fs::write(temp.path().join("player_skills.json"), player_skills).unwrap();
+    );
+    put(temp, "player_skills.json", player_skills);
     blocks::grant_block_value(temp, 1_000_000);
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
@@ -919,13 +919,17 @@ async fn configured_push_accepts_only_the_active_path_and_sequence() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
-    std::fs::write(temp.path().join("npc_skills.json"),r#"[{"HuntingZoneId":9,"TemplateId":502,"Skills":[{"SkillId":1106,"DurationMs":1400,
-        "AttackRange":250.0,"Impacts":[{"DelayMs":0,"Areas":[{"Radius":250.0,"Reaction":{"BasicRate":1000000.0,"BasicMotion":2}}]}]}]}]"#).unwrap();
-    std::fs::write(
-        temp.path().join("reactions.json"),
+    put(
+        &temp,
+        "npc_skills.json",
+        r#"[{"HuntingZoneId":9,"TemplateId":502,"Skills":[{"SkillId":1106,"DurationMs":1400,
+        "AttackRange":250.0,"Impacts":[{"DelayMs":0,"Areas":[{"Radius":250.0,"Reaction":{"BasicRate":1000000.0,"BasicMotion":2}}]}]}]}]"#,
+    );
+    put(
+        &temp,
+        "reactions.json",
         r#"[{"Body":10101,"Motion":2,"ReactionId":1010102,"DurationMs":3000,"Distance":-100.0}]"#,
-    )
-    .unwrap();
+    );
     let rules_path = temp.path().join("gameplay.json");
     std::fs::write(&rules_path,
         r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":502},"Name":"Wolf","Level":1,"MaxHp":5000,
@@ -984,20 +988,26 @@ async fn configured_push_accepts_only_the_active_path_and_sequence() {
 async fn server_dialog_close_resumes_patrol_without_a_client_close_event() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(temp.path().join("npcs.tsv"),
-        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n207\t6006\t100\t1\t5000\t1.0\t1\tGuide\n").unwrap();
-    std::fs::write(
-        temp.path().join("ambient_npcs.json"),
+    put(
+        &temp,
+        "npcs.tsv",
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n207\t6006\t100\t1\t5000\t1.0\t1\tGuide\n",
+    );
+    put(
+        &temp,
+        "ambient_npcs.json",
         r#"[{
         "Spawn":{"ContinentId":5,"HuntingZoneId":207,"TemplateId":6006,"X":16290,"Y":1253,"Z":-4410},
         "PatrolPoints":[{"ZoneId":5,"X":16900,"Y":1253,"Z":-4410}]
     }]"#,
-    )
-    .unwrap();
-    std::fs::write(temp.path().join("quests.json"),
+    );
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":4001,"IsMission":true,"Title":"Meet Guide",
         "StartNpc":{"HuntingZoneId":207,"TemplateId":6006},
-        "Tasks":[{"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":207,"TemplateId":6006}],"RequiredCount":1}]}]}]"#).unwrap();
+        "Tasks":[{"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":207,"TemplateId":6006}],"RequiredCount":1}]}]}]"#,
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     // This one walks 20 units a second, so it stays in reach, 350 units, on a slow machine too.
@@ -1116,11 +1126,11 @@ async fn reviving_returns_the_player_to_the_point_of_the_section() {
 #[tokio::test]
 async fn a_monster_shields_itself_with_its_skill() {
     let temp = tempfile::tempdir().unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id":2060,"DurationMs":60000,"IsBuff":true,"Shield":25}]"#,
-    )
-    .unwrap();
+    );
     let (address, server) = wolf_world(
         &temp,
         r#"{"SkillId":1106,"DurationMs":1400,"AttackRange":250.0,
@@ -1218,23 +1228,23 @@ async fn a_new_target_cuts_the_attack_of_a_monster_for_everyone() {
         }]}"#,
     )
     .unwrap();
-    std::fs::write(
-        temp.path().join("npc_skills.json"),
+    put(
+        &temp,
+        "npc_skills.json",
         r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [
             {"SkillId": 1106, "DurationMs": 10000, "AttackRange": 250.0, "MotionOnly": true}]}]"#,
-    )
-    .unwrap();
+    );
     let skill = |id: u32, power: f32| {
         format!(
             r#"{{"TemplateId": 10101, "SkillId": {id}, "AttackRange": 300.0,
                 "AttackAngle": 360.0, "DamageMultiplier": {power}, "StageDurationsMs": [150]}}"#
         )
     };
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         format!("[{},{}]", skill(10100, 1.0), skill(10200, 500.0)),
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
     catalog
@@ -1348,11 +1358,11 @@ async fn a_monster_comes_around_a_wall_and_goes_home_around_it() {
         ),
     )
     .unwrap();
-    std::fs::write(
-        temp.path().join("npc_skills.json"),
+    put(
+        &temp,
+        "npc_skills.json",
         r#"[{"HuntingZoneId": 9, "TemplateId": 502, "Skills": [{"SkillId": 1106, "DurationMs": 1400, "AttackRange": 80.0}]}]"#,
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -1404,16 +1414,16 @@ async fn a_monster_comes_around_a_wall_and_goes_home_around_it() {
 async fn an_idle_npc_says_its_lines_in_a_speech_bubble() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "header\n777\t77723\t100\t1\t5000\t1.0\t1\tSpeaker\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "header\n5\t777\t77723\t16300\t1253\t-4410\n",
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_embedded_world_content().unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -1460,7 +1470,7 @@ async fn an_allied_guard_fights_the_monster_beside_it() {
                     "distanceRate":1.0,"cooldownMs":0,"conditions":[]}],"flee":null}]}"#,
         ),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(&temp, name, text);
     }
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog
@@ -1506,14 +1516,14 @@ async fn a_skill_calls_a_monster_that_strikes_the_same_player() {
         ]}"#,
     )
     .unwrap();
-    std::fs::write(
-        temp.path().join("npc_skills.json"),
+    put(
+        &temp,
+        "npc_skills.json",
         r#"[{"HuntingZoneId": 24, "TemplateId": 9979, "Skills": [{"SkillId": 1102,
                 "DurationMs": 1400, "AttackRange": 250.0}]},
             {"HuntingZoneId": 24, "TemplateId": 9978, "Skills": [{"SkillId": 1101,
                 "DurationMs": 1400, "AttackRange": 250.0}]}]"#,
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_gameplay_rules(&rules_path).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -1535,18 +1545,14 @@ async fn a_skill_calls_a_monster_that_strikes_the_same_player() {
 async fn monsters_of_a_pack_do_not_stand_in_each_other() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "header\n9\t92\t31\t1\t100\t1\t0\tPixie\n9\t93\t31\t1\t100\t1\t1\tElleon\n",
-    )
-    .unwrap();
+    );
     let pixies = "5\t9\t92\t16300\t1253\t-4410\n".repeat(10);
     let villagers = "5\t9\t93\t16300\t1253\t-4410\n".repeat(2);
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
-        format!("header\n{pixies}{villagers}"),
-    )
-    .unwrap();
+    put(&temp, "spawns.tsv", format!("header\n{pixies}{villagers}"));
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;

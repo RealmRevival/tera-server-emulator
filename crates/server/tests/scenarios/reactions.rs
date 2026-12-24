@@ -31,7 +31,7 @@ fn skill(id: u32) -> C_START_SKILL {
 
 /// An object nobody passes, 60 wide and `x` along the row the tests stand in.
 pub fn put_gate(temp: &tempfile::TempDir, x: f32) {
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(temp, name, text);
     write(
         "npcs.tsv",
         "header\n9\t300\t31\t1\t100000\t1\t0\tGate\t0\t0\t0\t0\t0\t0\t0\t10\t1\t0\t0\t0\t\
@@ -52,7 +52,7 @@ async fn beside_a_wolf(
     lasts: u32,
 ) -> (TestClient, tokio::task::JoinHandle<()>) {
     let db = test_store(&temp.path().join("test.db"));
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(temp, name, text);
     write(
         "gameplay.json",
         r#"{"Npcs":[{"Npc":{"HuntingZoneId":9,"TemplateId":502},"Name":"Wolf","Level":1,"MaxHp":5000,
@@ -389,7 +389,7 @@ pub(super) async fn beside_a_monster_with(
     categories: &str,
 ) -> (TestClient, u64, tokio::task::JoinHandle<()>) {
     let db = test_store(&temp.path().join("test.db"));
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(temp, name, text);
     write(
         "npcs.tsv",
         &format!(

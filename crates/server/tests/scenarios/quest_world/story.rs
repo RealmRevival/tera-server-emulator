@@ -10,7 +10,7 @@ const GUIDE: &str = r#"{"QuestActors":[{"Name":"Guide","Template":{"HuntingZoneI
 
 fn world(temp: &tempfile::TempDir, files: &[(&str, &str)]) -> Arc<RuntimeCatalog> {
     for (file, data) in files {
-        std::fs::write(temp.path().join(file), data).unwrap();
+        put(temp, file, data);
     }
     let rules = temp.path().join("gameplay.json");
     std::fs::write(&rules, GUIDE).unwrap();
@@ -370,14 +370,14 @@ async fn an_active_visit_shows_and_opens_whoever_it_names() {
 #[tokio::test]
 async fn a_new_reaper_enters_its_own_story_with_the_movie() {
     let temp = tempfile::tempdir().unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":8701,"IsMission":true,"MinLevel":50,"Classes":[8],"StartsItself":true,"Tasks":[
             {"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":87,"TemplateId":1004}],"RequiredCount":1}]}]},
            {"QuestId":59901,"IsMission":true,"MinLevel":1,"StartsItself":true,"Tasks":[
             {"Id":1,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]}]"#,
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_embedded_world_content().unwrap();
     let store = Store::open(&temp.path().join("test.db")).unwrap();

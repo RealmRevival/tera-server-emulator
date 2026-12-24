@@ -13,7 +13,7 @@ async fn beside_a_wolf(
     change: &str,
 ) -> (tempfile::TempDir, TestClient, tokio::task::JoinHandle<()>) {
     let temp = tempfile::tempdir().unwrap();
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     let db: Database = Arc::new(Mutex::new(
         Store::open(&temp.path().join("test.db")).unwrap(),
     ));

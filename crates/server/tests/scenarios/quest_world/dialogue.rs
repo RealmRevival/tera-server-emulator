@@ -80,7 +80,7 @@ async fn quest_dialogs_reconcile_markers_offer_visit_turn_in_and_chain_follow_up
             ]
         }
     ]"#;
-    std::fs::write(temp.path().join("quests.json"), quests).unwrap();
+    put(&temp, "quests.json", quests);
     let rules_path = temp.path().join("gameplay.json");
     std::fs::write(
         &rules_path,
@@ -413,14 +413,14 @@ async fn a_round_of_visits_ends_the_quest_at_the_last_npc() {
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":2030,"IsMission":false,"Rewards":[{"Exp":0,"Money":70}],
         "Tasks":[{"Id":1,"Kind":1,"RewardGroup":1,"DialogTextId":2,"Objectives":[
         {"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1,"DialogTextId":3},
         {"Targets":[{"HuntingZoneId":9,"TemplateId":94}],"RequiredCount":1,"DialogTextId":4}]}]}]"#,
-    )
-    .unwrap();
+    );
     let rules = temp.path().join("gameplay.json");
     std::fs::write(
         &rules,

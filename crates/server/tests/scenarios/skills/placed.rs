@@ -21,17 +21,17 @@ pub(super) async fn with_mob<F: Future<Output = ()>>(
         .unwrap()
         .execute("UPDATE characters SET class=?1 WHERE id=1", [class])
         .unwrap();
-    std::fs::write(temp.path().join("npcs.tsv"), MOB).unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    put(&temp, "npcs.tsv", MOB);
+    put(
+        &temp,
+        "spawns.tsv",
         format!(
             "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n5\t827\t5017\t{}\t1253.0\t-4410.0\n",
             16_260.0 + distance
         ),
-    )
-    .unwrap();
-    std::fs::write(temp.path().join("player_skills.json"), skills).unwrap();
-    std::fs::write(temp.path().join("abnormalities.json"), abnormalities).unwrap();
+    );
+    put(&temp, "player_skills.json", skills);
+    put(&temp, "abnormalities.json", abnormalities);
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -315,19 +315,19 @@ async fn a_glyph_turns_a_skill_into_another_one() {
         if applied {
             db.lock().activate_crests(1, &[32_065]).unwrap();
         }
-        std::fs::write(
-            temp.path().join("player_skills.json"),
+        put(
+            &temp,
+            "player_skills.json",
             r#"[
             {"TemplateId":10101,"SkillId":90100,"IsNonDamaging":true,"StageDurationsMs":[150],
              "IsConnect":true,"Connections":[{"SkillId":90131,"RequiredCrest":32065}]},
             {"TemplateId":10101,"SkillId":90131,"IsNonDamaging":true,"StageDurationsMs":[150]}]"#,
-        )
-        .unwrap();
-        std::fs::write(
-            temp.path().join("crests.json"),
+        );
+        put(
+            &temp,
+            "crests.json",
             r#"[{"Id":32065,"CharacterClass":0,"RequiredLevel":1,"CostPoints":2,"PassivityId":1}]"#,
-        )
-        .unwrap();
+        );
         let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
         let (address, server) = host_test_world(db, catalog, None, 1).await;
         let mut client = TestClient::connect(address, "first", 1).await;

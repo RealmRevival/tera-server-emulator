@@ -40,8 +40,9 @@ fn window(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
         dungeon(FREE, 2, [60, 65]),
         dungeon(LABORATORY, 2, [1, 70]),
     ];
-    std::fs::write(
-        temp.path().join("dungeon_matching.json"),
+    put(
+        temp,
+        "dungeon_matching.json",
         format!(
             r#"{{"Dungeons":[{}],
                 "Compositions":[
@@ -53,22 +54,21 @@ fn window(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
                   {{"Class":6,"Role":"Healer"}}]}}"#,
             dungeons.join(",")
         ),
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("adventure_coins.json"),
+    );
+    put(
+        temp,
+        "adventure_coins.json",
         format!(
             r#"{{"Levels":[{{"Level":1,"Most":{MOST},"Growth":0}}],
                 "Prices":{{"{DAILY}":{PRICE},"{TRIO}":{PRICE}}}}}"#
         ),
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    );
+    put(
+        temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
             "DamageMultiplier":1.0,"StageDurationsMs":[100]}]"#,
-    )
-    .unwrap();
+    );
     // The window offers only dungeons with an NPC that clears them. That of the trio stands at
     // the entrance and dies of anything, the others stand far away.
     let bosses = [
@@ -92,13 +92,15 @@ fn window(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
         };
         spawns += &format!("{dungeon}\t{zone}\t{template}\t{x}\t{y}\t{z}\n");
     }
-    std::fs::write(temp.path().join("npcs.tsv"), npcs).unwrap();
-    std::fs::write(temp.path().join("spawns.tsv"), spawns).unwrap();
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
-        format!(r#"[{{"Id":{DROPOUT},"DurationMs":900000,"IsBuff":false,"Kind":22439,"Level":99,"Priority":1}}]"#),
-    )
-    .unwrap();
+    put(temp, "npcs.tsv", npcs);
+    put(temp, "spawns.tsv", spawns);
+    put(
+        temp,
+        "abnormalities.json",
+        format!(
+            r#"[{{"Id":{DROPOUT},"DurationMs":900000,"IsBuff":false,"Kind":22439,"Level":99,"Priority":1}}]"#
+        ),
+    );
     Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap())
 }
 
@@ -265,15 +267,6 @@ async fn enter(client: &mut TestClient, dungeon: i32) {
     assert_eq!(xyz, start.0);
 }
 
-async fn command(client: &mut TestClient, line: &str) {
-    client
-        .send(C_CHAT {
-            Message: line.into(),
-            Channel: 0,
-        })
-        .await;
-}
-
 fn spawned(frames: &[Vec<u8>]) -> Vec<String> {
     frames
         .iter()
@@ -317,7 +310,7 @@ async fn a_ready_party_has_the_dungeon_to_itself_and_returns_to_where_it_came_fr
         alice.receive_next::<S_ENTER_DUNGEON>().await.Id,
         DAILY as u32
     );
-    command(&mut clara, &format!("/@teleport {DAILY} 68482 125779 776")).await;
+    console(&mut clara, &format!("/@teleport {DAILY} 68482 125779 776")).await;
     arrive(&mut clara).await;
     enter(&mut boris, DAILY).await;
     assert_eq!(spawned(&boris.frames_so_far().await), ["Alice"]);
@@ -326,7 +319,7 @@ async fn a_ready_party_has_the_dungeon_to_itself_and_returns_to_where_it_came_fr
     assert_eq!((scene.entries(1, DAILY), scene.entries(2, DAILY)), (1, 1));
 
     // Back where Alice asked, and in again without a second entry.
-    command(&mut alice, "/@leave_dungeon").await;
+    console(&mut alice, "/@leave_dungeon").await;
     assert_eq!(arrive(&mut alice).await, (5, [16_300.0, 1253.0, -4410.0]));
     enter(&mut alice, DAILY).await;
     alice.receive_next::<S_ENTER_DUNGEON>().await;
@@ -435,7 +428,7 @@ async fn a_party_goes_on_without_the_member_who_refuses_or_logs_out() {
 async fn the_window_names_who_may_not_enter() {
     let scene = scene(2, false).await;
     let (mut alice, mut boris) = scene.pair().await;
-    command(&mut alice, "/@level 60").await;
+    console(&mut alice, "/@level 60").await;
     alice.frames_so_far().await;
     let wish = |dungeon| wish(dungeon, &[(1, TANK), (2, DAMAGE)]);
 
@@ -597,7 +590,7 @@ async fn waiting_can_be_cancelled_and_ends_with_the_party_or_in_a_dungeon() {
     told(&mut alice, "SMT_PARTYMATCHING_CANT_CANCEL").await;
 
     // Boris goes into a dungeon through a portal: the pair no longer waits.
-    command(&mut boris, &format!("/@teleport {DAILY} 68482 125779 776")).await;
+    console(&mut boris, &format!("/@teleport {DAILY} 68482 125779 776")).await;
     let gone = alice.receive_next::<S_DEL_INTER_PARTY_MATCH_POOL>().await;
     assert_eq!(gone.Contents[0].Id, HIDEOUT);
     arrive(&mut boris).await;
@@ -729,14 +722,14 @@ async fn the_dead_leave_the_dungeon_of_their_party_once_they_are_alive() {
     let scene = scene(2, false).await;
     let (mut alice, mut boris) = asked_pair(&scene).await;
     enter(&mut boris, DAILY).await;
-    command(&mut boris, "/@killme").await;
+    console(&mut boris, "/@killme").await;
     boris.receive_next::<S_SHOW_DEAD_UI>().await;
     alice.send(C_DISMISS_PARTY {}).await;
     boris.receive_next::<S_LEAVE_PARTY>().await;
     let frames = boris.frames_after(&mut alice).await;
     let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
     assert!(!codes.into_iter().any(|code| code == opcode::S_LOAD_TOPO));
-    command(&mut boris, "/@resurrection").await;
+    console(&mut boris, "/@resurrection").await;
     assert_eq!(arrive(&mut boris).await, (5, [16_300.0, 1253.0, -4410.0]));
     drop((alice, boris));
     scene.server.await.unwrap();
@@ -763,25 +756,25 @@ async fn the_door_looks_again_at_entries_and_levels() {
 
     alice.send(C_LEAVE_PARTY {}).await;
     alice.receive_next::<S_LEAVE_PARTY>().await;
-    command(&mut alice, "/@level 60").await;
+    console(&mut alice, "/@level 60").await;
     alice.frames_so_far().await;
     alice.send(wish(TEMPLE, &[(1, DAMAGE)])).await;
     asked(&mut alice, TEMPLE).await;
-    command(&mut alice, "/@level 66").await;
+    console(&mut alice, "/@level 66").await;
     alice.frames_so_far().await;
     alice.send(enter_now(TEMPLE)).await;
     told(&mut alice, "SMT_ENTER_FAILED_REASON_LEVEL_UNDER").await;
     // Nor does a portal lead into the party's copy.
-    command(&mut alice, &format!("/@teleport {TEMPLE} 0 0 0")).await;
+    console(&mut alice, &format!("/@teleport {TEMPLE} 0 0 0")).await;
     assert_eq!(arrive(&mut alice).await.0, TEMPLE);
     told(&mut alice, "SMT_CANT_ENTER_TO_RESTRICTED_DUNGEON").await;
     assert_eq!(arrive(&mut alice).await.0, 7015);
     // Who has been inside may have grown there.
-    command(&mut alice, "/@level 65").await;
+    console(&mut alice, "/@level 65").await;
     alice.frames_so_far().await;
     enter(&mut alice, TEMPLE).await;
-    command(&mut alice, "/@level 66").await;
-    command(&mut alice, "/@leave_dungeon").await;
+    console(&mut alice, "/@level 66").await;
+    console(&mut alice, "/@leave_dungeon").await;
     assert_eq!(arrive(&mut alice).await.0, 7015);
     enter(&mut alice, TEMPLE).await;
     drop(alice);
@@ -806,7 +799,7 @@ async fn end_a_party_during_a_login(portal: bool, place: (i32, [f32; 3])) {
     enter(&mut boris, DAILY).await;
     if portal {
         // It leads into the party's copy too, but stores no way back.
-        command(&mut alice, &format!("/@teleport {DAILY} 68482 125779 776")).await;
+        console(&mut alice, &format!("/@teleport {DAILY} 68482 125779 776")).await;
         assert_eq!(arrive(&mut alice).await.0, DAILY);
     } else {
         enter(&mut alice, DAILY).await;
@@ -829,13 +822,13 @@ async fn neither_a_logout_nor_a_higher_level_slips_through() {
     let scene = scene(4, false).await;
     let (mut alice, mut boris) = (scene.alice().await, scene.boris().await);
     for client in [&mut alice, &mut boris] {
-        command(client, "/@level 60").await;
+        console(client, "/@level 60").await;
         client.frames_so_far().await;
     }
     // Alice outgrows the temple while she waits, so Boris does not find her there.
     alice.send(wish(TEMPLE, &[(1, TANK)])).await;
     waits(&mut alice).await;
-    command(&mut alice, "/@level 66").await;
+    console(&mut alice, "/@level 66").await;
     let gone = alice.receive_next::<S_DEL_INTER_PARTY_MATCH_POOL>().await;
     assert_eq!(gone.Contents[0].Id, TEMPLE);
     told(&mut alice, "SMT_DUNGEONMATCHING_CANCEL").await;
@@ -876,7 +869,7 @@ async fn neither_a_logout_nor_a_higher_level_slips_through() {
 
 /// Leaves the dungeon by console; where the player stands then.
 async fn step_out(client: &mut TestClient) -> (i32, [f32; 3]) {
-    command(client, "/@leave_dungeon").await;
+    console(client, "/@leave_dungeon").await;
     arrive(client).await
 }
 
@@ -893,9 +886,9 @@ async fn a_matched_pair_pays_its_run_once_each_also_after_another_dungeon() {
     }
     // Alice looks into another dungeon in between.
     step_out(&mut alice).await;
-    command(&mut alice, &format!("/@teleport {TRIO} 0 0 0")).await;
+    console(&mut alice, &format!("/@teleport {TRIO} 0 0 0")).await;
     arrive(&mut alice).await;
-    command(&mut alice, "/@teleport 5 16260 1253 -4410").await;
+    console(&mut alice, "/@teleport 5 16260 1253 -4410").await;
     arrive(&mut alice).await;
     enter(&mut alice, DAILY).await;
     alice.receive_next::<S_ENTER_DUNGEON>().await;
@@ -986,7 +979,7 @@ async fn a_cleared_copy_costs_nothing_more_and_a_relog_leads_back_into_it() {
     assert_eq!(spawns.count(), 0, "the monster is as dead as before");
     assert_eq!((clears(), scene.coins(1)), (vec![(TRIO, 1)], MOST - PRICE));
     // Outside the run is over. The next one is another, in a new copy.
-    command(&mut alice, "/@leave_dungeon").await;
+    console(&mut alice, "/@leave_dungeon").await;
     assert_eq!(arrive(&mut alice).await, OUTSIDE);
     alice.receive_next::<S_LEAVE_PARTY>().await;
     alice.send(wish(TRIO, &[(1, DAMAGE)])).await;
@@ -1000,7 +993,7 @@ async fn a_dungeon_without_entries_and_price_is_announced_too() {
     assert!(tera_assets::dungeon_rule(FREE).is_none());
     let scene = scene(1, true).await;
     let mut alice = scene.alice().await;
-    command(&mut alice, "/@level 60").await;
+    console(&mut alice, "/@level 60").await;
     alice.frames_so_far().await;
     alice.send(wish(FREE, &[(1, DAMAGE)])).await;
     asked(&mut alice, FREE).await;
@@ -1021,7 +1014,7 @@ async fn who_left_by_a_scroll_is_not_sent_back_at_the_next_portal() {
     asked(&mut alice, HIDEOUT).await;
     enter(&mut alice, HIDEOUT).await;
     // Out by another way, and gone while the map loads.
-    command(&mut alice, "/@teleport 7001 119824 25332 2801").await;
+    console(&mut alice, "/@teleport 7001 119824 25332 2801").await;
     assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, 7001);
     let lobby = frame(opcode::C_RETURN_TO_LOBBY, &[]).unwrap();
     alice.write(lobby).await;
@@ -1030,8 +1023,8 @@ async fn who_left_by_a_scroll_is_not_sent_back_at_the_next_portal() {
     let mut alice = TestClient::select(scene.address, "first", 1).await;
     assert_eq!(alice.entry.Zone, 7001);
     alice.enter().await;
-    command(&mut alice, "/@level 20").await;
-    command(&mut alice, &format!("/@teleport {HIDEOUT} 76339 583 310")).await;
+    console(&mut alice, "/@level 20").await;
+    console(&mut alice, &format!("/@teleport {HIDEOUT} 76339 583 310")).await;
     assert_eq!(arrive(&mut alice).await.0, HIDEOUT);
     let frames = alice.frames_so_far().await;
     let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());

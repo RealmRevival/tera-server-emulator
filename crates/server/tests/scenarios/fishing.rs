@@ -34,7 +34,7 @@ struct Scene {
 /// of its time, and the catch without the minigame the share `caught`.
 async fn scene((bite, caught): (f32, f32), wolf: bool, connections: usize) -> Scene {
     let temp = tempfile::tempdir().unwrap();
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write(
         "item_metadata.json",
         &format!(
@@ -120,15 +120,6 @@ async fn scene((bite, caught): (f32, f32), wolf: bool, connections: usize) -> Sc
         server,
         _temp: temp,
     }
-}
-
-async fn console(client: &mut TestClient, line: &str) {
-    client
-        .send(C_CHAT {
-            Message: line.into(),
-            Channel: 0,
-        })
-        .await;
 }
 
 async fn go(client: &mut TestClient, (zone, [x, y, z]): (i32, [f32; 3])) {

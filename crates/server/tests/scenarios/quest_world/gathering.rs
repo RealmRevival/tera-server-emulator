@@ -29,21 +29,21 @@ async fn counted_gather_requires_two_collections_before_delivery() {
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":4013,"IsMission":false,"Tasks":[
             {"Id":1,"Kind":13,"Objectives":[{"CollectionId":402,"RequiredCount":2},
               {"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}
         ]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("quest_collections.json"),
+    );
+    put(
+        &temp,
+        "quest_collections.json",
         r#"[{"TemplateId":402,"Locations":[
             {"ZoneId":5,"X":16270,"Y":1253,"Z":-4410},
             {"ZoneId":5,"X":16280,"Y":1253,"Z":-4410}]}]"#,
-    )
-    .unwrap();
+    );
     let rules = temp.path().join("gameplay.json");
     std::fs::write(
         &rules,
@@ -139,8 +139,9 @@ async fn moving_cancels_work_object_preparation() {
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{
             "QuestId": 4001,
             "IsMission": true,
@@ -150,10 +151,10 @@ async fn moving_cancels_work_object_preparation() {
                 "Objectives": [{"WorkObjectId": 81809, "RequiredCount": 1}]
             }]
         }]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("work_objects.json"),
+    );
+    put(
+        &temp,
+        "work_objects.json",
         r#"[{
             "TemplateId": 81809,
             "QuestId": 4001,
@@ -164,8 +165,7 @@ async fn moving_cancels_work_object_preparation() {
             "SocialMotionId": 78,
             "Locations": [{"ZoneId": 5, "X": 16270.0, "Y": 1253.0, "Z": -4410.0}]
         }]"#,
-    )
-    .unwrap();
+    );
 
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
@@ -212,22 +212,22 @@ async fn quest_collections_keep_remaining_nodes_after_gathering() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":4014,"IsMission":false,"Tasks":[
             {"Id":1,"Kind":5,"NextId":2,"Objectives":[{"CollectionId":402,"RequiredCount":1,"ItemId":81251}],"GrantedItems":[{"ItemId":81251,"Amount":1}],
              "RestoredItems":[{"ItemId":81252,"Amount":1},{"ItemId":81255,"Amount":1}]},
             {"Id":2,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}
         ]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("quest_collections.json"),
+    );
+    put(
+        &temp,
+        "quest_collections.json",
         r#"[{"TemplateId":402,"Locations":[
             {"ZoneId":5,"X":16270,"Y":1253,"Z":-4410},
             {"ZoneId":5,"X":16280,"Y":1253,"Z":-4410}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
 
@@ -338,14 +338,14 @@ async fn persistent_work_objects_are_visible_before_their_quest() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = empty_inventory_fixture(&path);
-    std::fs::write(
-        temp.path().join("work_objects.json"),
+    put(
+        &temp,
+        "work_objects.json",
         r#"[{"TemplateId":81809,"QuestId":59901,"FirstTask":2,"LastTask":2,"DespawnAfterWork":false,"PrepareMs":100,
              "Locations":[{"ZoneId":5,"X":16290,"Y":1253,"Z":-4410}]},
             {"TemplateId":81810,"QuestId":59901,"FirstTask":2,"LastTask":2,"PrepareMs":100,
              "Locations":[{"ZoneId":5,"X":16295,"Y":1253,"Z":-4410}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -380,8 +380,9 @@ async fn interactions_start_only_within_their_authored_distance() {
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":4015,"IsMission":false,"Tasks":[
             {"Id":1,"Kind":13,"Objectives":[{"CollectionId":42,"RequiredCount":1},
               {"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]},
@@ -389,8 +390,7 @@ async fn interactions_start_only_within_their_authored_distance() {
             {"Id":1,"Kind":3,"Objectives":[{"WorkObjectId":8101,"RequiredCount":1}]}]},
             {"QuestId":4017,"IsMission":false,"Tasks":[
             {"Id":1,"Kind":3,"Objectives":[{"WorkObjectId":8102,"RequiredCount":1}]}]}]"#,
-    )
-    .unwrap();
+    );
     for id in [4016, 4017] {
         db.lock()
             .accept_quest(
@@ -403,20 +403,20 @@ async fn interactions_start_only_within_their_authored_distance() {
             )
             .unwrap();
     }
-    std::fs::write(
-        temp.path().join("quest_collections.json"),
+    put(
+        &temp,
+        "quest_collections.json",
         r#"[{"TemplateId":42,"Locations":[{"ZoneId":5,"X":16331,"Y":1253,"Z":-4410}]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("work_objects.json"),
+    );
+    put(
+        &temp,
+        "work_objects.json",
         r#"[{"TemplateId":8101,"QuestId":4016,"FirstTask":1,"LastTask":1,"PrepareMs":60000,
              "Locations":[{"ZoneId":5,"X":16361,"Y":1253,"Z":-4410}]},
             {"TemplateId":8102,"QuestId":4017,"FirstTask":1,"LastTask":1,"PrepareMs":60000,
              "InteractionDistance":200.0,
              "Locations":[{"ZoneId":5,"X":16459,"Y":1253,"Z":-4410}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -489,12 +489,12 @@ async fn a_door_opens_on_its_quest_and_leads_into_the_dungeon() {
         .iter()
         .find(|door| door.template_id == 19106)
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":19110,"IsMission":true,"Tasks":[{"Id":1,"Kind":2,"Objectives":[
             {"Targets":[{"HuntingZoneId":5,"TemplateId":900}],"RequiredCount":1}]}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     for on_quest in [false, true] {
         let db = empty_inventory_fixture(&temp.path().join(format!("{on_quest}.db")));

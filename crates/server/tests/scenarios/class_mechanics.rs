@@ -10,10 +10,6 @@ const MYSTIC: i32 = 7;
 const BRAWLER: i32 = 10;
 const VALKYRIE: i32 = 12;
 
-pub(super) fn action(id: u32) -> u64 {
-    (1u64 << 28) | u64::from(id)
-}
-
 /// A character of `class` before a monster that hardly feels its hits.
 pub(super) async fn before_a_target(
     class: i32,
@@ -59,14 +55,14 @@ pub(super) async fn world_with_a_target(
         r#"[{"radius":60,"angle":0,"distance":0,"z":0,"height":120}]"#,
         "\n"
     );
-    std::fs::write(temp.path().join("npcs.tsv"), npcs).unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    put(&temp, "npcs.tsv", npcs);
+    put(
+        &temp,
+        "spawns.tsv",
         "header\n5\t9\t92\t16340\t1253\t-4410\n",
-    )
-    .unwrap();
+    );
     for (name, text) in files {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(&temp, name, text);
     }
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, connections).await;

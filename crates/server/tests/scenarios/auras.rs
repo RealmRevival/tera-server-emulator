@@ -14,10 +14,6 @@ const OTHER_ON: u32 = 140_100;
 const OTHER_AURA: u32 = 700_700;
 const OTHER_EFFECT: u32 = 700_730;
 
-fn action(id: u32) -> u64 {
-    (1u64 << 28) | u64::from(id)
-}
-
 /// Alice the Mystic and Boris the Warrior, 100 units apart.
 async fn world() -> (
     tempfile::TempDir,
@@ -85,7 +81,7 @@ async fn world() -> (
             ),
         ),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(&temp, name, text);
     }
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;

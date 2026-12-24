@@ -6,12 +6,12 @@ use super::*;
 /// Zone 5 as a small dungeon: entering a territory brings a party of two; their deaths bring the
 /// boss and a message.
 fn dungeon(directory: &std::path::Path) -> RuntimeCatalog {
-    std::fs::write(
-        directory.join("player_skills.json"),
+    put(
+        directory,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":400.0,"AttackAngle":360.0,
              "DamageMultiplier":1.0,"StageDurationsMs":[150]}]"#,
-    )
-    .unwrap();
+    );
     let npc = |template, name| {
         format!(
             r#"{{"Npc":{{"HuntingZoneId":88,"TemplateId":{template}}},"Name":"{name}","Level":2,

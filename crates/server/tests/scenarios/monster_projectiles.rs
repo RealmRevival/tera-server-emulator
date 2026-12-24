@@ -23,7 +23,7 @@ async fn world_of_a_wolf(
     tokio::task::JoinHandle<()>,
 ) {
     let temp = tempfile::tempdir().unwrap();
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     let db = test_store(&temp.path().join("test.db"));
     write(
         "gameplay.json",
@@ -243,7 +243,7 @@ async fn who_dies_and_comes_back_sees_the_cloud_again() {
 #[tokio::test]
 async fn a_monster_strikes_with_the_skills_it_borrows() {
     let temp = tempfile::tempdir().unwrap();
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     let db = test_store(&temp.path().join("test.db"));
     write(
         "gameplay.json",

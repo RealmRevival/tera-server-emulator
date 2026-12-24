@@ -25,7 +25,7 @@ async fn magical_defence_softens_the_magical_attack_of_a_monster() {
              VALUES (101,1,299002,0,0,1);",
         )
         .unwrap();
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write(
         "equipment_stats.json",
         r#"[{"ItemId":299002,"PhysicalDefence":900000,"MagicalDefence":300000,"ItemLevel":1}]"#,
@@ -84,7 +84,7 @@ async fn magical_defence_softens_the_magical_attack_of_a_monster() {
 async fn levels_and_class_ratios_count_against_a_boss_in_both_directions() {
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     // An elite monster with 100 defence.
     write(
         "npcs.tsv",

@@ -17,14 +17,14 @@ async fn lock_on_accepts_visible_enemies_once_and_targeted_skills_hit_each_lock(
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId": 10101, "SkillId": 10100, "SparesEnemies": true, "LocksOn": true,
              "NextSkillId": 10110, "StageDurationsMs": [5000]},
             {"TemplateId": 10101, "SkillId": 10110, "AttackRange": 100.0, "AttackAngle": 360.0,
              "StageDurationsMs": [150]}]"#,
-    )
-    .unwrap();
+    );
     let rules_path = temp.path().join("gameplay.json");
     std::fs::write(
         &rules_path,
@@ -99,12 +99,12 @@ async fn lock_on_accepts_visible_enemies_once_and_targeted_skills_hit_each_lock(
 async fn locking_onto_a_player_tells_that_player() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId": 10101, "SkillId": 10100, "SparesEnemies": true, "LocksOn": true,
              "NextSkillId": 10110, "StageDurationsMs": [5000]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -130,29 +130,29 @@ async fn locking_onto_a_player_tells_that_player() {
 async fn a_shot_strikes_each_lock_once_and_no_more_than_its_area_allows() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t827\t5017\t16500.0\t1253.0\t-4410.0\n\
          5\t827\t5017\t16500.0\t1353.0\t-4410.0\n\
          5\t827\t5017\t16500.0\t1153.0\t-4410.0\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    );
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,"SparesEnemies":true,"LocksOn":true,
              "NextSkillId":10110,"StageDurationsMs":[5000]},
             {"TemplateId":10101,"SkillId":10110,"AttackRange":575.0,"AttackAngle":0.0,
              "StageDurationsMs":[400],"TotalAtk":10.0,"Impacts":[{"DelayMs":100,"Power":10.0,
              "TargetingId":-1,"Areas":[{"Radius":575.0,"Angle":0.0,"MaxTargets":2,"Atk":1.0}]}]}]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;

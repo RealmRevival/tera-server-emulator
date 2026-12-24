@@ -21,8 +21,9 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
         )
         .unwrap();
 
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{
             "QuestId": 3001,
             "IsMission": true,
@@ -36,18 +37,18 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
                 }]
             }]
         }]"#,
-    )
-    .unwrap();
+    );
 
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id": 10153150, "DurationMs": 3000, "IsBuff": true}]"#,
-    )
-    .unwrap();
+    );
 
     // Character 1 is race=0, gender=0, class=0 => template_id = 10101.
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[
             {
                 "TemplateId": 10101,
@@ -103,8 +104,7 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
                 "StageDurationsMs": [150]
             }
         ]"#,
-    )
-    .unwrap();
+    );
 
     let rules_path = temp.path().join("gameplay.json");
     std::fs::write(
@@ -378,8 +378,9 @@ async fn combat_skills_kill_quests_loot_respawn_and_cooldowns_work_end_to_end() 
 async fn loot_bags_drop_motes_that_apply_periodic_recovery_on_pickup() {
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{
             "TemplateId": 10101,
             "SkillId": 10100,
@@ -390,23 +391,22 @@ async fn loot_bags_drop_motes_that_apply_periodic_recovery_on_pickup() {
             "DamageMultiplier": 1.0,
             "StageDurationsMs": [150]
         }]"#,
-    )
-    .unwrap();
+    );
     // MP Replenishment Mote: an `IMMEDIATE` drop whose linked skill applies abnormality 2010.
-    std::fs::write(
-        temp.path().join("item_use.json"),
+    put(
+        &temp,
+        "item_use.json",
         r#"[{"TemplateId": 8002, "Name": "MP Replenishment Mote", "Category": "combat",
             "CombatItemType": "IMMEDIATE", "LinkSkillId": 60080100, "VehicleId": 0,
             "Abnormalities": [2010]}]"#,
-    )
-    .unwrap();
+    );
     // Restores the whole MP bar once, 200 ms after it begins.
-    std::fs::write(
-        temp.path().join("abnormalities.json"),
+    put(
+        &temp,
+        "abnormalities.json",
         r#"[{"Id": 2010, "DurationMs": 200, "IsBuff": true,
             "Ticks": [{"Resource": "Mp", "IntervalMs": 200, "Value": 1.0, "Percent": true}]}]"#,
-    )
-    .unwrap();
+    );
     let rules_path = temp.path().join("gameplay.json");
     std::fs::write(
         &rules_path,
@@ -486,19 +486,23 @@ async fn kill_closes_the_old_hunt_before_switching_to_talk_and_keeps_other_hunts
             )
             .unwrap();
     }
-    std::fs::write(dir.path().join("quests.json"),r#"[
+    put(
+        &dir,
+        "quests.json",
+        r#"[
         {"QuestId":59903,"IsMission":true,"Title":"To Protect the Sorrow Tree","Tasks":[
             {"Id":2,"NextId":3,"Kind":2,"Objectives":[{"Targets":[{"HuntingZoneId":827,"TemplateId":5017}],"RequiredCount":1}]},
             {"Id":3,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":827,"TemplateId":222}],"RequiredCount":1}]}]},
         {"QuestId":3002,"IsMission":false,"Tasks":[
             {"Id":2,"Kind":2,"Objectives":[{"Targets":[{"HuntingZoneId":827,"TemplateId":5017}],"RequiredCount":2}]}]}
-    ]"#).unwrap();
-    std::fs::write(
-        dir.path().join("player_skills.json"),
+    ]"#,
+    );
+    put(
+        &dir,
+        "player_skills.json",
         r#"[{"TemplateId":10101,"SkillId":10100,
         "AttackRange":300.0,"AttackAngle":360.0,"DamageMultiplier":1.0,"StageDurationsMs":[150]}]"#,
-    )
-    .unwrap();
+    );
     let rules = dir.path().join("gameplay.json");
     std::fs::write(&rules,r#"{"Npcs":[{
         "Npc":{"HuntingZoneId":827,"TemplateId":5017},"Name":"Agitated Ghilliedhu","Level":2,"MaxHp":100,"Exp":120,
@@ -578,7 +582,7 @@ async fn a_boss_with_hp_above_32_bits_shows_and_loses_all_of_it() {
             "header\n5\t34\t2002\t16300\t1253\t-4410\n".to_owned(),
         ),
     ] {
-        std::fs::write(dir.path().join(name), text).unwrap();
+        put(&dir, name, text);
     }
     let catalog = RuntimeCatalog::from_cache(dir.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;

@@ -36,15 +36,19 @@ async fn rescue_flare(in_shrine: bool) {
         "UPDATE characters SET zone_id=5,x={x},y={y},z={z} WHERE id=1; INSERT INTO inventory_items (db_id, character_id, item_id, container, slot, amount) VALUES (101,1,81258,0,0,1);"
     )).unwrap();
     // GF leaves the use task untyped. The embedded stage restores the action.
-    std::fs::write(
-        temp.path().join("item_use.json"),
+    put(
+        &temp,
+        "item_use.json",
         r#"[{"TemplateId":81258,"Category":"quest","CombatItemType":"DISPOSAL","LinkSkillId":60401100}]"#,
-    )
-    .unwrap();
-    std::fs::write(temp.path().join("quests.json"),r#"[{"QuestId":59912,"IsMission":true,"Tasks":[
+    );
+    put(
+        &temp,
+        "quests.json",
+        r#"[{"QuestId":59912,"IsMission":true,"Tasks":[
         {"Id":10,"NextId":11,"Kind":0,"Objectives":[{"ItemId":81258,"RequiredCount":1}]},
         {"Id":11,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":151}],"RequiredCount":1}]}
-    ]}]"#).unwrap();
+    ]}]"#,
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_embedded_world_content().unwrap();
     let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
@@ -159,8 +163,9 @@ async fn bertell_and_his_patients_stay_until_the_rescuer_sets_out() {
              UPDATE character_quests SET completed=1;",
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{"QuestId":59912,"Title":"For Valorous Service","IsMission":true,"RequiredQuestId":59909,
             "StartNpc":{"HuntingZoneId":599,"TemplateId":161},"OfferTextId":1,
             "Tasks":[{"Id":1,"NextId":2,"Kind":8,"Objectives":[{"TerritoryId":8,"RequiredCount":1}],
@@ -168,24 +173,23 @@ async fn bertell_and_his_patients_stay_until_the_rescuer_sets_out() {
                 {"X":30020,"Y":12000},{"X":31000,"Y":12000},{"X":31000,"Y":14000},{"X":30020,"Y":14000}]}},
              {"Id":2,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":599,"TemplateId":151}],"RequiredCount":1}]}]
         }]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    );
+    put(
+        &temp,
+        "npcs.tsv",
         "header\n\
          599\t161\t720480\t40\t10000\t1.0\t1\tBertell\n\
          599\t162\t720460\t40\t10000\t1.0\t1\tWounded Soldier\n\
          599\t163\t720465\t40\t10000\t1.0\t1\tPanicked Soldier\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "header\n\
          5\t599\t161\t29603.0\t12948.0\t-1877.0\n\
          5\t599\t162\t29632.0\t12949.0\t-1878.0\n\
          5\t599\t163\t29698.0\t12994.0\t-1863.0\n",
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_embedded_world_content().unwrap();
     let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;

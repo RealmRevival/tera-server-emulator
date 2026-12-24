@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Passive skills that classes learn: what they draw on, answer and shorten.
 
-use super::class_mechanics::{action, before_a_target, blow, cast, learned, world_with_a_target};
+use super::class_mechanics::{before_a_target, blow, cast, learned, world_with_a_target};
 use super::*;
 
 /// Passive skills of `class`, next to the `skills` it may start.

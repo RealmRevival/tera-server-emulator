@@ -31,7 +31,7 @@ async fn world(
 ) -> (TestClient, tokio::task::JoinHandle<()>) {
     let db = test_store(&temp.path().join("test.db"));
     for (name, text) in files {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(temp, name, text);
     }
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -104,7 +104,7 @@ async fn armour_raises_the_mp_maximum_and_only_a_buff_shows_as_a_bonus() {
                 {"Type":2,"Method":2,"Value":200.0}]}]"#,
         ),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(&temp, name, text);
     }
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -269,7 +269,7 @@ struct Bitten {
 async fn bitten(mask: u32) -> Bitten {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write(
         "gameplay.json",
         r#"{"Npcs":[{
@@ -398,7 +398,7 @@ pub fn strong_gear(temp: &tempfile::TempDir, duration_ms: u32) -> tera_server::D
         ),
     ] {
         let text = text.replace("DEBUFF_MS", &duration_ms.to_string());
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(temp, name, text);
     }
     db
 }
@@ -414,7 +414,7 @@ async fn a_linked_debuff_lowers_a_monsters_resistance_by_a_share_of_the_casters(
         ),
         ("spawns.tsv", "header\n5\t3203\t1000\t16300\t1253\t-4410\n"),
     ] {
-        std::fs::write(temp.path().join(name), text).unwrap();
+        put(&temp, name, text);
     }
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -470,7 +470,7 @@ async fn hit_by(client: &mut TestClient, source: u64) -> S_EACH_SKILL_RESULT {
 async fn debuffs_slow_a_monster_and_its_attacks_and_open_its_defence() {
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
-    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let write = |name: &str, text: &str| put(&temp, name, text);
     write(
         "npcs.tsv",
         "header\n9\t92\t31\t1\t100000000\t1\t0\tHunter\t0\t0\t0\t0\t0\t0\t0\t1000\t0\n",
@@ -563,7 +563,7 @@ async fn glyph_debuffs_reach_ordinary_monsters_but_no_immune_boss() {
     for (npc, lands) in [("9\t92", true), ("444\t7000", false)] {
         let temp = tempfile::tempdir().unwrap();
         let db = empty_inventory_fixture(&temp.path().join("test.db"));
-        let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+        let write = |name: &str, text: &str| put(&temp, name, text);
         let grants: Vec<_> = (1..=4)
             .map(|id| {
                 format!(

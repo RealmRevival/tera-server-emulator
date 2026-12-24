@@ -28,7 +28,7 @@ fn companion_world(temp: &tempfile::TempDir, storage: u32) -> (Database, Arc<Run
                     (1,{HELPER_ITEM},0,3,1),(1,{FOOD},0,4,4);"
         ))
         .unwrap();
-    let file = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    let file = |name: &str, text: &str| put(temp, name, text);
     file(
         "item_metadata.json",
         &format!(

@@ -17,8 +17,9 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
             },
         )
         .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{
             "QuestId": 4001,
             "IsMission": true,
@@ -44,10 +45,10 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
                 }
             ]
         }]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("work_objects.json"),
+    );
+    put(
+        &temp,
+        "work_objects.json",
         r#"[{
             "TemplateId": 81809,
             "QuestId": 4001,
@@ -61,8 +62,7 @@ async fn work_object_advances_into_movie_and_atomic_quest_teleport() {
             "GrantItems": [{"ItemId": 500, "Amount": 1}],
             "Locations": [{"ZoneId": 5, "X": 16270.0, "Y": 1253.0, "Z": -4410.0}]
         }]"#,
-    )
-    .unwrap();
+    );
 
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
@@ -164,8 +164,9 @@ async fn dialog_quest_teleport_spawns_destination_npc_after_load_topo_fin() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
-    std::fs::write(
-        temp.path().join("quests.json"),
+    put(
+        &temp,
+        "quests.json",
         r#"[{
             "QuestId": 59909, "Title": "For Anya's Sake", "IsMission": true,
             "Tasks": [
@@ -174,22 +175,21 @@ async fn dialog_quest_teleport_spawns_destination_npc_after_load_topo_fin() {
                 {"Id": 5, "Kind": 1, "DialogTextId": 5, "Objectives": [{"Targets": [{"HuntingZoneId": 599, "TemplateId": 161}], "RequiredCount": 1}]}
             ]
         }]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    );
+    put(
+        &temp,
+        "npcs.tsv",
         "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n\
          599\t101\t522010\t65\t10000\t1.0\t1\tDougal\n\
          599\t161\t720480\t40\t10000\t1.0\t1\tBertell\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "zone_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t599\t101\t16280.0\t1253.0\t-4410.0\n\
          5\t599\t161\t29603.0\t12948.0\t-1877.0\n",
-    )
-    .unwrap();
+    );
     let world_content = temp.path().join("world_content.json");
     std::fs::write(
         &world_content,
@@ -306,8 +306,8 @@ async fn people_of_the_story_stand_in_one_place_and_only_when_it_is_theirs() {
                 16_300 + 100 * place
             );
         }
-        std::fs::write(temp.path().join("npcs.tsv"), npcs).unwrap();
-        std::fs::write(temp.path().join("spawns.tsv"), spawns).unwrap();
+        put(&temp, "npcs.tsv", npcs);
+        put(&temp, "spawns.tsv", spawns);
         let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
         catalog.load_embedded_world_content().unwrap();
         let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;

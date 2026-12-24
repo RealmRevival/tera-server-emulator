@@ -519,10 +519,6 @@ async fn party_looting_positions_leader_changes_and_bans_reach_the_members() {
     server.await.unwrap();
 }
 
-fn sysmsg(name: &str) -> String {
-    format!("@{}", tera_protocol::sysmsg::id(name).unwrap())
-}
-
 #[tokio::test]
 async fn party_board_lists_searches_and_carries_applications() {
     let (address, server) = start_test_world(None).await;
@@ -537,7 +533,7 @@ async fn party_board_lists_searches_and_carries_applications() {
         .await;
     assert_eq!(
         alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
-        sysmsg("SMT_PARTYBOARD_FAIL_CHANGE_TITLE")
+        message_id("SMT_PARTYBOARD_FAIL_CHANGE_TITLE")
     );
     alice
         .send(C_REGISTER_PARTY_INFO {
@@ -547,7 +543,7 @@ async fn party_board_lists_searches_and_carries_applications() {
         .await;
     assert_eq!(
         alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
-        sysmsg("SMT_PARTYBOARD_RECORDED_YOUR_LIST")
+        message_id("SMT_PARTYBOARD_RECORDED_YOUR_LIST")
     );
     let mine = alice.receive_next::<S_MY_PARTY_MATCH_INFO>().await;
     assert_eq!(
@@ -608,7 +604,10 @@ async fn party_board_lists_searches_and_carries_applications() {
         .await;
     assert_eq!(
         boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
-        format!("{}\x0bUserName\x0bAlice", sysmsg("SMT_PARTYBOARD_APPLY"))
+        format!(
+            "{}\x0bUserName\x0bAlice",
+            message_id("SMT_PARTYBOARD_APPLY")
+        )
     );
     let application = alice.receive_next::<S_OTHER_USER_APPLY_PARTY>().await;
     assert_eq!(
@@ -625,7 +624,7 @@ async fn party_board_lists_searches_and_carries_applications() {
         boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
         format!(
             "{}\x0bUserName\x0bAlice",
-            sysmsg("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_REFUSE")
+            message_id("SMT_PARTYBOARD_CANT_APPLY_OPPONENT_IS_REFUSE")
         )
     );
 
@@ -657,13 +656,13 @@ async fn party_board_lists_searches_and_carries_applications() {
         .await;
     assert_eq!(
         boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
-        sysmsg("SMT_PARTYBOARD_CANT_ORDER_YOUR_SOLO")
+        message_id("SMT_PARTYBOARD_CANT_ORDER_YOUR_SOLO")
     );
 
     alice.send(C_UNREGISTER_PARTY_INFO::default()).await;
     assert_eq!(
         alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
-        sysmsg("SMT_PARTYBOARD_DELETE_YOUR_LIST")
+        message_id("SMT_PARTYBOARD_DELETE_YOUR_LIST")
     );
     assert_eq!(
         alice
@@ -690,11 +689,11 @@ async fn party_board_lists_searches_and_carries_applications() {
 async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    put(
+        &temp,
+        "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},"rare_grades":{"5000":3}}"#,
-    )
-    .unwrap();
+    );
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
@@ -784,7 +783,7 @@ async fn party_dice_rolls_give_a_rare_drop_to_the_highest_roll() {
     assert!(
         rolled.starts_with(&format!(
             "{}\x0bUserName\x0bBoris",
-            sysmsg("SMT_CHAT_DICE_THROW")
+            message_id("SMT_CHAT_DICE_THROW")
         )),
         "{rolled:?}"
     );

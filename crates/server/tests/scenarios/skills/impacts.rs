@@ -7,22 +7,23 @@ async fn contact_area_at_cast_start_does_not_hit_a_target_in_skill_range() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
-    )
-    .unwrap();
+    );
     // The target stands 70 units ahead: inside the punch's 80-unit area, outside the
     // radius-1 contact area every Brawler punch opens with at t=0.
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t827\t5017\t16330.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    );
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{
             "TemplateId": 10101,
             "SkillId": 10100,
@@ -37,8 +38,7 @@ async fn contact_area_at_cast_start_does_not_hit_a_target_in_skill_range() {
                  "Areas": [{"Radius": 80.0, "Angle": 160.0, "MaxTargets": 10, "Atk": 1.0}]}
             ]
         }]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -75,23 +75,24 @@ async fn projectile_hits_the_first_npc_on_its_path_when_it_arrives() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
-    )
-    .unwrap();
+    );
     // One mob 250 units to the side, closer than the one 300 units ahead on the aim line.
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t827\t5017\t16260.0\t1503.0\t-4410.0\n\
          5\t827\t5017\t16560.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
+    );
     // A Fireball-like skill: its only area opens no angle and names the flight range.
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{
             "TemplateId": 10101,
             "SkillId": 10100,
@@ -103,8 +104,7 @@ async fn projectile_hits_the_first_npc_on_its_path_when_it_arrives() {
                 "Areas": [{"Radius": 465.0, "Angle": 0.0, "MaxTargets": 1, "Atk": 1.0}]}],
             "Projectile": {"Speed": 930.0, "Range": 465.0, "Radius": 45.0, "LaunchDelayMs": 136}
         }]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -157,20 +157,21 @@ async fn projectile_hits_the_first_npc_on_its_path_when_it_arrives() {
 async fn shoot(at: &[(i32, i32)], named: Option<&[usize]>, cut: bool) -> Vec<usize> {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
-    )
-    .unwrap();
+    );
     let mut spawns = "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n".to_string();
     for (x, y) in at {
         let (x, y) = (16_260 + x, 1_253 + y);
         spawns += &format!("5\t827\t5017\t{x}.0\t{y}.0\t-4410.0\n");
     }
-    std::fs::write(temp.path().join("spawns.tsv"), spawns).unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(&temp, "spawns.tsv", spawns);
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{
             "TemplateId": 10101, "SkillId": 10100, "AttackRange": 360.0, "AttackAngle": 0.0,
             "StageDurationsMs": [1100], "TotalAtk": 10.0, "ShotLeavesMs": 100,
@@ -184,8 +185,7 @@ async fn shoot(at: &[(i32, i32)], named: Option<&[usize]>, cut: bool) -> Vec<usi
             "StageAnimSeqs": [[{"DurationMs": 160, "XyRate": 1.0, "ZRate": 1.0,
                 "Distance": 350.0, "MoveDir": -32768}]]
         }]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -313,8 +313,9 @@ async fn skill_without_destination_starts_where_the_client_stands() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("test.db");
     let db = test_store(&path);
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         r#"[{
             "TemplateId": 10101,
             "SkillId": 70100,
@@ -324,8 +325,7 @@ async fn skill_without_destination_starts_where_the_client_stands() {
             "StageDurationsMs": [757],
             "StageAnimSeqs": [[{"DurationMs": 757, "XyRate": 2.0, "ZRate": 1.0, "Distance": 200.0, "MoveDir": 32767}]]
         }]"#,
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
@@ -382,21 +382,22 @@ async fn punch_hits(ids: [i32; 2]) -> usize {
 async fn hits_of(impacts: &str) -> usize {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t827\t5017\t16330.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
+    );
     // Brawler punches author an on-hit effect, which used to switch the per-cast check off.
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    put(
+        &temp,
+        "player_skills.json",
         format!(
             r#"[{{
             "TemplateId": 10101, "SkillId": 10100, "AttackRange": 80.0, "AttackAngle": 160.0,
@@ -409,8 +410,7 @@ async fn hits_of(impacts: &str) -> usize {
             ]
         }}]"#
         ),
-    )
-    .unwrap();
+    );
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;

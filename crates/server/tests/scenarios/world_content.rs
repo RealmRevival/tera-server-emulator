@@ -41,24 +41,25 @@ async fn world_content_phases_filter_npcs_and_quest_collections_spawn_sticky_gra
         )
         .unwrap();
 
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          599\t122\t400020\t1\t5000\t1.0\t1\tAnyaCrying\n\
          599\t116\t400020\t1\t5000\t1.0\t1\tAnyaAfterDoll\n\
          599\t201\t905721\t1\t5000\t1.0\t1\tTornZoZo\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t599\t122\t16280.0\t1253.0\t-4410.0\n\
          5\t599\t116\t16290.0\t1253.0\t-4410.0\n\
          5\t599\t201\t16300.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    );
+    put(
+        &temp,
+        "quests.json",
         r#"[{
             "QuestId": 59902,
             "IsMission": true,
@@ -67,13 +68,12 @@ async fn world_content_phases_filter_npcs_and_quest_collections_spawn_sticky_gra
                 {"Id": 7, "Kind": 1, "Objectives": [{"Targets": [{"HuntingZoneId": 599, "TemplateId": 122}], "RequiredCount": 1}]}
             ]
         }]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("quest_collections.json"),
+    );
+    put(
+        &temp,
+        "quest_collections.json",
         r#"[{"TemplateId": 402, "Locations": [{"ZoneId": 5, "X": 16310.0, "Y": 1253.0, "Z": -4410.0}]}]"#,
-    )
-    .unwrap();
+    );
     let world_content = temp.path().join("world_content.json");
     std::fs::write(
         &world_content,
@@ -141,22 +141,23 @@ async fn verify_needle_and_thread(native_contract: bool) {
         )
         .unwrap();
     }
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          599\t122\t400020\t1\t5000\t1.0\t1\tAnyaCrying\n\
          599\t116\t400020\t1\t5000\t1.0\t1\tAnyaAfterDoll\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("spawns.tsv"),
+    );
+    put(
+        &temp,
+        "spawns.tsv",
         "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
          5\t599\t122\t16280.0\t1253.0\t-4410.0\n\
          5\t599\t116\t16290.0\t1253.0\t-4410.0\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    );
+    put(
+        &temp,
+        "quests.json",
         r#"[{
             "QuestId": 59902,
             "IsMission": true,
@@ -178,8 +179,7 @@ async fn verify_needle_and_thread(native_contract: bool) {
                 }
             ]
         }]"#,
-    )
-    .unwrap();
+    );
     let world_content = temp.path().join("world_content.json");
     std::fs::write(
         &world_content,
@@ -192,11 +192,11 @@ async fn verify_needle_and_thread(native_contract: bool) {
     )
     .unwrap();
 
-    std::fs::write(
-        temp.path().join("item_metadata.json"),
+    put(
+        &temp,
+        "item_metadata.json",
         r#"{"equipment":{},"categories":{},"cooldowns":{},"mix_timing":{"81252":{"duration_ms":5000,"social":37}}}"#,
-    )
-    .unwrap();
+    );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     catalog.load_world_content(&world_content).unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
@@ -324,19 +324,20 @@ async fn verify_doll_departure(permanent: bool, target_arrow: bool) {
         )
         .unwrap();
 
-    std::fs::write(
-        temp.path().join("npcs.tsv"),
+    put(
+        &temp,
+        "npcs.tsv",
         "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
          599\t202\t905720\t1\t5000\t1.0\t1\tRepairedZoZo\n599\t197\t730250\t1\t1\t2.0\t1\tArrow\n599\t116\t400020\t1\t5000\t1.0\t1\tAnya\n",
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("ambient_npcs.json"),
+    );
+    put(
+        &temp,
+        "ambient_npcs.json",
         r#"[{"Spawn":{"ContinentId":5,"HuntingZoneId":599,"TemplateId":202,"X":16290.0,"Y":1253.0,"Z":-4410.0},"Heading":0,"PatrolPoints":[]}]"#,
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("quests.json"),
+    );
+    put(
+        &temp,
+        "quests.json",
         if permanent {
             r#"[{"QuestId":59902,"IsMission":true,"Tasks":[
                 {"Id":9,"NextId":10,"Kind":3,"Objectives":[{"WorkObjectId":81813,"RequiredCount":1}]},
@@ -346,22 +347,24 @@ async fn verify_doll_departure(permanent: bool, target_arrow: bool) {
             r#"[{"QuestId":59902,"IsMission":true,"AutoComplete":true,
                 "Tasks":[{"Id":9,"Kind":3,"Objectives":[{"WorkObjectId":81813,"RequiredCount":1}]}]}]"#
         },
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("work_objects.json"),
-        format!(r#"[{{"TemplateId":81813,"QuestId":59902,"FirstTask":9,"LastTask":9,
-            "DespawnAfterWork":{},"PrepareMs":120,"Locations":[{{"ZoneId":5,"X":16290.0,"Y":1253.0,"Z":-4410.0}}]}}]"#, !permanent),
-    )
-    .unwrap();
-    std::fs::write(
-        temp.path().join("player_skills.json"),
+    );
+    put(
+        &temp,
+        "work_objects.json",
+        format!(
+            r#"[{{"TemplateId":81813,"QuestId":59902,"FirstTask":9,"LastTask":9,
+            "DespawnAfterWork":{},"PrepareMs":120,"Locations":[{{"ZoneId":5,"X":16290.0,"Y":1253.0,"Z":-4410.0}}]}}]"#,
+            !permanent
+        ),
+    );
+    put(
+        &temp,
+        "player_skills.json",
         r#"[
             {"TemplateId": 10101, "SkillId": 30100, "HitOnRelease": true},
             {"TemplateId": 10101, "SkillId": 30110, "IsNonDamaging": true, "StageDurationsMs": [150]}
         ]"#,
-    )
-    .unwrap();
+    );
     let world_content = temp.path().join("world_content.json");
     std::fs::write(
         &world_content,
