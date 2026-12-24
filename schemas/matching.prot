@@ -200,3 +200,56 @@ packet S_DUNGEON_WORK_RESULT {
 packet S_DUNGEON_WORK_UPDATE_MEDAL_COUNT {
     int32 Medals;
 }
+
+# The shop for the medals of Ace dungeons. Its requests are those of the shops for points.
+packet C_DUNGEON_WORK_POINT_STORE_BUY_ADD_BASKET {
+    stamp Stamp;
+    uint64 GameId;
+    int32 ContractId;
+    uint32 ItemId;
+    int32 Amount;
+}
+
+packet C_DUNGEON_WORK_POINT_STORE_BUY_DEL_BASKET {
+    stamp Stamp;
+    uint64 GameId;
+    int32 ContractId;
+    uint32 ItemId;
+    int32 Amount;
+}
+
+packet C_DUNGEON_WORK_POINT_STORE_COMMIT {
+    stamp Stamp;
+    uint64 GameId;
+    int32 ContractId;
+}
+
+struct AceShopItem {
+    uint32 ItemId;
+    int32 Price;
+    int32 Grade;
+}
+
+struct AceShopTab {
+    array<AceShopItem> Items;
+    int32 NameId;
+}
+
+packet S_DUNGEON_WORK_POINT_STORE_SELL_LIST {
+    array<AceShopTab> Tabs;
+    uint64 GameId;
+    int32 ContractId;
+    int32 MenuId;
+    int32 Points;
+    int32 Grade;
+    int32 Reputation;
+}
+
+packet S_DUNGEON_WORK_POINT_STORE_BASKET {
+    array<ShopBasketItem> Items;
+    uint64 GameId;
+    int32 ContractId;
+    int32 Points;
+    int32 Grade;
+    int32 Cost = 0;
+}

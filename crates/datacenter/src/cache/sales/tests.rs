@@ -788,3 +788,55 @@ fn the_credits_of_a_victory_bring_next_to_no_gold() {
         assert!(brings[0].0 < 50.0, "{}: {:?}", field.id, brings[0]);
     }
 }
+
+/// All entries of a day into the Ace dungeons, each with two random tasks done as well as
+/// possible, bring no more gold than an evening in other dungeons may.
+#[test]
+#[ignore = "reads the runtime catalog of the client"]
+fn the_medals_of_a_day_bring_little_gold() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let catalog = RuntimeCatalog::load(&path).unwrap();
+    let mut medals = 0;
+    for ace in tera_assets::ace_dungeons() {
+        if tera_assets::dungeon_place(ace.continent_id).is_none() {
+            continue;
+        }
+        let entries = tera_assets::dungeon_rule(ace.continent_id)
+            .unwrap()
+            .daily_limit;
+        assert!(entries > 0, "{} has no limit", ace.continent_id);
+        let mut best: Vec<i32> = tera_assets::ace_tasks()
+            .filter_map(|task| {
+                (0..1_000)
+                    .filter_map(|value| tera_assets::ace_grade(task, value))
+                    .map(|grade| grade.medals)
+                    .max()
+            })
+            .collect();
+        best.sort_unstable_by(|a, b| b.cmp(a));
+        let run: i32 = best
+            .iter()
+            .take(ace.max_tasks)
+            .map(|all| all + all * ace.random_bonus / 100)
+            .sum();
+        medals += run * entries as i32;
+    }
+    assert_eq!(medals, 3 * 2 * 286);
+    let shop = tera_assets::ace_shop().unwrap();
+    let tera_assets::Currency::Reputation(id) = shop.currency else {
+        panic!("medals are points");
+    };
+    let prices = &catalog.reputation(id).unwrap().goods;
+    let mut brings = Vec::new();
+    for &(item, _) in shop.tabs.iter().flat_map(|tab| &tab.goods) {
+        let price = prices[&item].price;
+        assert!(price > 0, "{item}");
+        let gold = worth(&catalog, item, &mut Vec::new()) / 10_000.0;
+        brings.push((f64::from(medals) / f64::from(price) * gold, item, gold));
+    }
+    assert_eq!(brings.len(), prices.len());
+    brings.sort_by(|a, b| b.0.total_cmp(&a.0));
+    println!("{medals} medals a day: {:?}", &brings[..8]);
+    assert!(brings[0].0 < 100.0, "{:?}", brings[0]);
+}

@@ -456,6 +456,20 @@ fn tokens_open_the_shop_that_takes_them() {
 }
 
 #[test]
+fn the_matching_window_has_the_shop_for_ace_medals() {
+    let shop = ace_shop().unwrap();
+    assert_eq!(
+        (shop.currency, shop.menu_id),
+        (Currency::Reputation(610), 610)
+    );
+    let tabs = shop.tabs.iter().map(|tab| (tab.name_id, tab.goods.len()));
+    assert_eq!(
+        tabs.collect::<Vec<_>>(),
+        [(61_002, 7), (61_003, 13), (61_005, 4)]
+    );
+}
+
+#[test]
 fn merchants_take_points() {
     // Both quartermasters of Highwatch have the same shop, the crystal merchants another one.
     let shop = merchant_shop(183, 2058).unwrap();
@@ -480,7 +494,7 @@ fn merchants_take_points() {
             held += 1;
         }
     }
-    assert_eq!((sold, held), (163, 35));
+    assert_eq!((sold, held), (187, 35));
     let place = reputation_merchants_place();
     assert_eq!((place.min_level, place.zone_id), (65, 7031));
 }

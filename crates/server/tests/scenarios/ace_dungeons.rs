@@ -40,7 +40,8 @@ async fn world(fierce: bool, connections: usize) -> World {
         "DamageMultiplier":1.0,"StageDurationsMs":[100]}]"#;
     let attack = r#"[{"HuntingZoneId":431,"TemplateId":5005,"Skills":[
         {"SkillId":1106,"DurationMs":400,"AttackRange":300.0}]}]"#;
-    let points = r#"[{"Id":610,"Group":9,"Grade":6,"MostPoints":999999,"Goods":{}}]"#;
+    let points = r#"[{"Id":610,"Group":9,"Grade":6,"MostPoints":999999,"Goods":{
+        "95625":{"Price":500,"Grade":5},"98666":{"Price":20,"Grade":5}}}]"#;
     Setup::new()
         .level(65)
         .file("quests.json", "[]")
@@ -289,6 +290,73 @@ async fn an_ace_dungeon_wants_its_level() {
     let frames = ask(&mut alice, request(&[HITS], false)).await;
     assert!(says(&frames, "SMT_CANT_ENTER_TO_RESTRICTED_DUNGEON"));
     assert!(all::<S_LOAD_TOPO>(&frames).is_empty());
+    drop(alice);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn medals_buy_goods_anywhere_and_only_once() {
+    const GLYPHS: u32 = 95_625;
+    const SCROLL: u32 = 98_666;
+    let world = world(false, 1).await;
+    world.db.lock().set_reputation(1, MEDALS, 560).unwrap();
+    let mut alice = world.alice().await;
+    send_empty(&mut alice, opcode::C_VIEW_DUNGEONWORK_STORE).await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    assert_eq!(contract.Type, 80);
+    let list: S_DUNGEON_WORK_POINT_STORE_SELL_LIST = alice.receive_next().await;
+    assert_eq!((list.ContractId, list.MenuId), (contract.Id, 610));
+    assert_eq!((list.Points, list.Reputation), (560, MEDALS));
+    let goods = list.Tabs.iter().map(|tab| {
+        let goods = tab.Items.iter().map(|it| (it.ItemId, it.Price));
+        (tab.NameId, goods.collect::<Vec<_>>())
+    });
+    let expected = [(61_002, vec![(SCROLL, 20)]), (61_003, vec![(GLYPHS, 500)])];
+    assert_eq!(goods.collect::<Vec<_>>(), expected);
+
+    let me = player_game_id(1);
+    let add = |contract, item, amount| C_DUNGEON_WORK_POINT_STORE_BUY_ADD_BASKET {
+        GameId: me,
+        ContractId: contract,
+        ItemId: item,
+        Amount: amount,
+    };
+    let commit = |contract| C_DUNGEON_WORK_POINT_STORE_COMMIT {
+        GameId: me,
+        ContractId: contract,
+    };
+    alice.send(add(contract.Id, GLYPHS, 1)).await;
+    let basket: S_DUNGEON_WORK_POINT_STORE_BASKET = alice.receive_next().await;
+    assert_eq!((basket.Points, basket.Cost), (560, 500));
+    // Something it does not sell, and another contract.
+    let frames = ask(&mut alice, add(contract.Id, 209_903, 1)).await;
+    assert!(all::<S_DUNGEON_WORK_POINT_STORE_BASKET>(&frames).is_empty());
+    let frames = ask(&mut alice, add(contract.Id + 1, SCROLL, 1)).await;
+    assert!(all::<S_DUNGEON_WORK_POINT_STORE_BASKET>(&frames).is_empty());
+    // Two clicks buy once.
+    alice.send(commit(contract.Id)).await;
+    let frames = ask(&mut alice, commit(contract.Id)).await;
+    assert_eq!(all::<S_ACCEPT_CONTRACT>(&frames).len(), 1);
+    let left = all::<S_DUNGEON_WORK_UPDATE_MEDAL_COUNT>(&frames);
+    assert_eq!(left.last().unwrap().Medals, 60);
+    assert_eq!(
+        (medals(&world, 1), bag(&world.db, 1)),
+        (60, vec![(GLYPHS, 1)])
+    );
+
+    // The client goes on in the same shop, where the rest does not do for another box.
+    let again = C_REQUEST_CONTRACT {
+        Type: 80,
+        Data: 610_i32.to_le_bytes().to_vec(),
+        Param: 610,
+        ..Default::default()
+    };
+    alice.send(again).await;
+    let next = alice.receive_next::<S_REQUEST_CONTRACT>().await.Id;
+    alice.send(add(next, GLYPHS, 1)).await;
+    let frames = ask(&mut alice, commit(next)).await;
+    assert!(all::<S_ACCEPT_CONTRACT>(&frames).is_empty());
+    assert_eq!((medals(&world, 1), bag(&world.db, 1).len()), (60, 1));
     drop(alice);
     world.end().await;
 }

@@ -256,6 +256,56 @@ mod tests {
         }
     }
 
+    /// Lilith's Trial times nothing but the fight with her. Its script brings her, starts the timer
+    /// when she fights and stops it when she dies.
+    #[tokio::test(start_paused = true)]
+    async fn the_timer_of_liliths_trial_is_that_of_the_fight() {
+        const TRIAL: i32 = 3016;
+        const LILITH: QuestNpc = QuestNpc {
+            hunting_zone_id: 3016,
+            template_id: 76_903,
+        };
+        let files = tempfile::tempdir().unwrap();
+        let row = "header\n3016\t76903\t303230\t68\t5000\t1\t0\tLilith\n";
+        std::fs::write(files.path().join("npcs.tsv"), row).unwrap();
+        // Three dungeons share the place where she stands, each with a Lilith of its own.
+        let zones = r#"{"3016":[3016]}"#;
+        std::fs::write(files.path().join("hunting_zones.json"), zones).unwrap();
+        let mut catalog = tera_datacenter::RuntimeCatalog::from_cache(files.path()).unwrap();
+        catalog.load_embedded_world_content().unwrap();
+        let catalog = Arc::new(catalog);
+        let space = WorldSpace::Copy(TRIAL, crate::party::CopyId::private(1));
+        let mut registry = NpcRegistry::default();
+        registry.attach_catalog(catalog.clone());
+        registry.ensure_space(space, &catalog);
+        let (mailbox, _inbox) = tokio::sync::mpsc::channel(256);
+        let (work, _work) = tokio::sync::mpsc::channel(256);
+        let mut alice = super::super::tests::player(&registry, mailbox, work);
+        let door = tera_assets::dungeon_place(TRIAL).unwrap().start.unwrap().0;
+        (alice.zone, alice.instance) = (TRIAL, space.copy());
+        [alice.x, alice.y, alice.z] = door;
+        let players = crate::online::Players::default();
+        players.lock().players.insert(alice.id, alice);
+        assert_eq!(pass(&mut registry, &players, space, 20).await, None);
+        let there = registry.npcs.within(space);
+        let there = there.filter(|npc| npc.alive && npc.template.key == LILITH);
+        let ids: Vec<u64> = there.map(|npc| npc.game_id).collect();
+        let [lilith] = ids[..] else {
+            panic!("the script brings one Lilith, not {}", ids.len());
+        };
+        registry.npcs.get_mut(&lilith).unwrap().state = NpcStatus::Combat;
+        registry.check_npc_states();
+        let fought = pass(&mut registry, &players, space, 10).await.unwrap();
+        assert!((1..=2).contains(&fought), "{fought}");
+        {
+            let online = players.lock();
+            registry.kill_npc(&online, lilith, None, Instant::now());
+        }
+        let ended = pass(&mut registry, &players, space, 5).await.unwrap();
+        assert!(ended <= fought + 1);
+        assert_eq!(pass(&mut registry, &players, space, 50).await, Some(ended));
+    }
+
     #[test]
     fn a_timer_reaches_each_second_once_even_after_a_long_tick() {
         let start = Instant::now();
