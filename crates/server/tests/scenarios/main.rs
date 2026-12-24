@@ -28,6 +28,7 @@ mod abnormality_stats;
 mod auras;
 mod binding;
 mod blocks;
+mod boosts;
 mod boxes;
 mod broker;
 mod class_chains;

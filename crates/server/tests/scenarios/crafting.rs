@@ -92,7 +92,7 @@ async fn a_design_is_learned_and_its_goods_are_made() {
 }
 
 /// Talks with `npc` and gives the first answer to each page until there is none.
-async fn talk(alice: &mut TestClient, npc: u64) {
+pub(super) async fn talk(alice: &mut TestClient, npc: u64) {
     alice.send(C_NPC_CONTACT { GameId: npc }).await;
     let mut page = Some(alice.receive_next::<S_DIALOG>().await);
     while let Some(open) = page {

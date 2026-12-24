@@ -38,6 +38,7 @@ use crate::inventory::crystals::{self, Loss, Ward};
 
 mod abnormalities;
 mod auras;
+mod boosts;
 mod flight;
 mod movement;
 pub(crate) use movement::FALL_SPEED;
@@ -542,6 +543,9 @@ impl Visit {
                 _ => {}
             }
         }
+        let gold = crate::combat::loot::own_gold(self, gold);
+        let effect = tera_assets::effects::AbnormalityEffectType::PolishingExp;
+        let polishing_exp = self.boosted(polishing_exp, effect);
         Farewell {
             id,
             phase: self.phase,

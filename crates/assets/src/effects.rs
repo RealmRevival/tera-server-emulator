@@ -35,9 +35,13 @@ pub enum AbnormalityEffectType {
     CritPower = 19,
     /// Threat the holder's attacks generate.
     Threat = 20,
+    /// Experience for kills.
+    HuntingExp = 23,
     /// Attack speed of every skill (45 lowers the same stat).
     AttackSpeed = 24,
     CombatMoveSpeed = 25,
+    /// Multiplies the time a piece of crafting takes.
+    CraftingTime = 26,
     MoveSpeedPercent = 27,
     /// Multiplies how far skill stages move the holder; slows author it next to their run-speed cut.
     SkillMoveRate = 28,
@@ -49,8 +53,16 @@ pub enum AbnormalityEffectType {
     StaminaRecovery = 33,
     /// Added to the critical power of the holder's hits on monsters.
     MonsterCritPower = 36,
+    /// Gold picked up from monsters.
+    MonsterGold = 40,
+    /// Gold of quests.
+    QuestGold = 41,
+    /// Reputation points, but not those of battlegrounds.
+    Reputation = 42,
     /// Lowers attack speed through the same stat as 24.
     AttackSpeedCut = 45,
+    /// Skill polishing experience. The client data repeats it once for each source.
+    PolishingExp = 47,
     /// HP change per tick (`method` 3: fraction of maximum, 2: flat); negative values drain.
     PeriodicHpChange = 51,
     /// MP change per tick, with the same methods as HP.
@@ -127,6 +139,8 @@ pub enum AbnormalityEffectType {
     /// The number of targets does not weaken the hits of the holder: its value stands instead of
     /// that share, and may grow with every further target.
     Undivided = 253,
+    /// Chance of loot, averaged over the party that made the kill.
+    LootChance = 255,
     /// Starts or ends the cooldown of the skills in category `value`
     /// (`combat/abnormality_cooldowns.tsv`).
     SkillCooldownReset = 261,
@@ -138,6 +152,8 @@ pub enum AbnormalityEffectType {
     StaminaGain = 280,
     /// Its holder blocks with every skill of the categories it names.
     BlocksWithSkills = 283,
+    /// Experience for enhancement points.
+    EpExp = 289,
     /// Takes debuffs up to a level off its holder.
     Cleanse = 290,
     /// Hits of the holder count as hits from behind: on everyone (`method` 0), monsters (1) or
@@ -151,6 +167,16 @@ pub enum AbnormalityEffectType {
     ElementsReady = 354,
     /// One side of a monster is weak against the holder's skills of category `value`.
     WeakDirection = 357,
+    /// Chance of better fish (`fishing/bonuses.tsv`).
+    FishingChance = 358,
+    /// Multiplies how long a fish takes to be caught without playing.
+    FishingTime = 359,
+    /// Multiplies the wait for a bite.
+    BiteWait = 360,
+    /// Level of the fishing minigame.
+    FishingGameLevel = 361,
+    /// The bait on the hook.
+    Bait = 362,
     /// Runs in dungeons cost its holder no adventure coins.
     FreeDungeonEntry = 367,
     AwakeningStat = 335,
@@ -194,8 +220,10 @@ impl AbnormalityEffectType {
         Self::DebuffResist,
         Self::CritPower,
         Self::Threat,
+        Self::HuntingExp,
         Self::AttackSpeed,
         Self::CombatMoveSpeed,
+        Self::CraftingTime,
         Self::MoveSpeedPercent,
         Self::SkillMoveRate,
         Self::ChargeBoost,
@@ -203,7 +231,11 @@ impl AbnormalityEffectType {
         Self::GatheringSkill,
         Self::StaminaRecovery,
         Self::MonsterCritPower,
+        Self::MonsterGold,
+        Self::QuestGold,
+        Self::Reputation,
         Self::AttackSpeedCut,
+        Self::PolishingExp,
         Self::PeriodicHpChange,
         Self::PeriodicMpChange,
         Self::PeriodicStaminaChange,
@@ -241,17 +273,24 @@ impl AbnormalityEffectType {
         Self::StackTrigger,
         Self::CrystalImmunity,
         Self::Undivided,
+        Self::LootChance,
         Self::SkillCooldownReset,
         Self::StaminaOnEnd,
         Self::Companion,
         Self::StaminaGain,
         Self::BlocksWithSkills,
+        Self::EpExp,
         Self::Cleanse,
         Self::StrikeFromBehind,
         Self::ThreeElements,
         Self::ForCaster,
         Self::ElementsReady,
         Self::WeakDirection,
+        Self::FishingChance,
+        Self::FishingTime,
+        Self::BiteWait,
+        Self::FishingGameLevel,
+        Self::Bait,
         Self::FreeDungeonEntry,
         Self::AwakeningStat,
         Self::PhysicalAttack,
@@ -283,8 +322,10 @@ impl AbnormalityEffectType {
             18 => Some(Self::DebuffResist),
             19 => Some(Self::CritPower),
             20 => Some(Self::Threat),
+            23 => Some(Self::HuntingExp),
             24 => Some(Self::AttackSpeed),
             25 => Some(Self::CombatMoveSpeed),
+            26 => Some(Self::CraftingTime),
             27 => Some(Self::MoveSpeedPercent),
             28 => Some(Self::SkillMoveRate),
             29 => Some(Self::ChargeBoost),
@@ -292,7 +333,11 @@ impl AbnormalityEffectType {
             31 => Some(Self::GatheringSkill),
             33 => Some(Self::StaminaRecovery),
             36 => Some(Self::MonsterCritPower),
+            40 => Some(Self::MonsterGold),
+            41 => Some(Self::QuestGold),
+            42 => Some(Self::Reputation),
             45 => Some(Self::AttackSpeedCut),
+            47 => Some(Self::PolishingExp),
             51 => Some(Self::PeriodicHpChange),
             52 => Some(Self::PeriodicMpChange),
             53 => Some(Self::PeriodicStaminaChange),
@@ -330,17 +375,24 @@ impl AbnormalityEffectType {
             248 => Some(Self::StackTrigger),
             249 => Some(Self::CrystalImmunity),
             253 => Some(Self::Undivided),
+            255 => Some(Self::LootChance),
             261 => Some(Self::SkillCooldownReset),
             262 => Some(Self::StaminaOnEnd),
             264 => Some(Self::Companion),
             280 => Some(Self::StaminaGain),
             283 => Some(Self::BlocksWithSkills),
+            289 => Some(Self::EpExp),
             290 => Some(Self::Cleanse),
             316 => Some(Self::StrikeFromBehind),
             351 => Some(Self::ThreeElements),
             352 => Some(Self::ForCaster),
             354 => Some(Self::ElementsReady),
             357 => Some(Self::WeakDirection),
+            358 => Some(Self::FishingChance),
+            359 => Some(Self::FishingTime),
+            360 => Some(Self::BiteWait),
+            361 => Some(Self::FishingGameLevel),
+            362 => Some(Self::Bait),
             367 => Some(Self::FreeDungeonEntry),
             335 => Some(Self::AwakeningStat),
             1001 => Some(Self::PhysicalAttack),
@@ -378,8 +430,10 @@ impl AbnormalityEffectType {
             Self::DebuffResist => "DebuffResist",
             Self::CritPower => "CritPower",
             Self::Threat => "Threat",
+            Self::HuntingExp => "HuntingExp",
             Self::AttackSpeed => "AttackSpeed",
             Self::CombatMoveSpeed => "CombatMoveSpeed",
+            Self::CraftingTime => "CraftingTime",
             Self::MoveSpeedPercent => "MoveSpeedPercent",
             Self::SkillMoveRate => "SkillMoveRate",
             Self::ChargeBoost => "ChargeBoost",
@@ -387,7 +441,11 @@ impl AbnormalityEffectType {
             Self::GatheringSkill => "GatheringSkill",
             Self::StaminaRecovery => "StaminaRecovery",
             Self::MonsterCritPower => "MonsterCritPower",
+            Self::MonsterGold => "MonsterGold",
+            Self::QuestGold => "QuestGold",
+            Self::Reputation => "Reputation",
             Self::AttackSpeedCut => "AttackSpeedCut",
+            Self::PolishingExp => "PolishingExp",
             Self::PeriodicHpChange => "PeriodicHpChange",
             Self::PeriodicMpChange => "PeriodicMpChange",
             Self::PeriodicStaminaChange => "PeriodicStaminaChange",
@@ -425,17 +483,24 @@ impl AbnormalityEffectType {
             Self::StackTrigger => "StackTrigger",
             Self::CrystalImmunity => "CrystalImmunity",
             Self::Undivided => "Undivided",
+            Self::LootChance => "LootChance",
             Self::SkillCooldownReset => "SkillCooldownReset",
             Self::StaminaOnEnd => "StaminaOnEnd",
             Self::Companion => "Companion",
             Self::StaminaGain => "StaminaGain",
             Self::BlocksWithSkills => "BlocksWithSkills",
+            Self::EpExp => "EpExp",
             Self::Cleanse => "Cleanse",
             Self::StrikeFromBehind => "StrikeFromBehind",
             Self::ThreeElements => "ThreeElements",
             Self::ForCaster => "ForCaster",
             Self::ElementsReady => "ElementsReady",
             Self::WeakDirection => "WeakDirection",
+            Self::FishingChance => "FishingChance",
+            Self::FishingTime => "FishingTime",
+            Self::BiteWait => "BiteWait",
+            Self::FishingGameLevel => "FishingGameLevel",
+            Self::Bait => "Bait",
             Self::FreeDungeonEntry => "FreeDungeonEntry",
             Self::AwakeningStat => "AwakeningStat",
             Self::PhysicalAttack => "PhysicalAttack",
@@ -527,6 +592,29 @@ impl AbnormalityEffectType {
                 | Self::ManaBarrier
                 | Self::ChargeBoost
                 | Self::HpOnHit
+                | Self::HuntingExp
+                | Self::CraftingTime
+                | Self::MonsterGold
+                | Self::QuestGold
+                | Self::Reputation
+                | Self::PolishingExp
+                | Self::LootChance
+                | Self::EpExp
+                | Self::PartyPulse
+                | Self::AlliesPulse
+                | Self::GroupPulse
+                | Self::ReactionTaken
+                | Self::StaminaAtOnce
+                | Self::SkillStaminaCost
+                | Self::StaminaOnEnd
+                | Self::BlocksWithSkills
+                | Self::Cleanse
+                | Self::StrikeFromBehind
+                | Self::FishingChance
+                | Self::FishingTime
+                | Self::BiteWait
+                | Self::FishingGameLevel
+                | Self::Bait
         )
     }
 }
@@ -650,6 +738,8 @@ pub enum PassivityEffectType {
     AbnormalityOnReaction = 201,
     /// Share of the damage taken that goes back to the attacker.
     ReflectDamage = 203,
+    /// Multiplies the crafting time of the profession in its condition value.
+    CraftingTime = 204,
     /// Abnormality on the holder that gets up from the dead.
     AbnormalityOnRevival = 206,
     /// Abnormality on the holder that enters combat.
@@ -785,6 +875,7 @@ impl PassivityEffectType {
         Self::CooldownCutOnEachHit,
         Self::AbnormalityOnReaction,
         Self::ReflectDamage,
+        Self::CraftingTime,
         Self::AbnormalityOnRevival,
         Self::AbnormalityOnCombat,
         Self::AbnormalityOnReactionCaused,
@@ -898,6 +989,7 @@ impl PassivityEffectType {
             196 => Some(Self::CooldownCutOnEachHit),
             201 => Some(Self::AbnormalityOnReaction),
             203 => Some(Self::ReflectDamage),
+            204 => Some(Self::CraftingTime),
             206 => Some(Self::AbnormalityOnRevival),
             207 => Some(Self::AbnormalityOnCombat),
             208 => Some(Self::AbnormalityOnReactionCaused),
@@ -1017,6 +1109,7 @@ impl PassivityEffectType {
             Self::CooldownCutOnEachHit => "CooldownCutOnEachHit",
             Self::AbnormalityOnReaction => "AbnormalityOnReaction",
             Self::ReflectDamage => "ReflectDamage",
+            Self::CraftingTime => "CraftingTime",
             Self::AbnormalityOnRevival => "AbnormalityOnRevival",
             Self::AbnormalityOnCombat => "AbnormalityOnCombat",
             Self::AbnormalityOnReactionCaused => "AbnormalityOnReactionCaused",
@@ -1157,6 +1250,17 @@ impl PassivityEffectType {
                 | Self::StaminaOnHitScale
                 | Self::DamageWhileCasting
                 | Self::UnhinderedCharge
+                | Self::CraftingTime
+                | Self::AbnormalityForParty
+                | Self::CooldownCutWhenHit
+                | Self::EpAttack
+                | Self::CooldownCutOnKill
+                | Self::HpOnKill
+                | Self::CooldownCutOnEachHit
+                | Self::AbnormalityOnRevival
+                | Self::AbnormalityOnSkill
+                | Self::OwnSkillAbnormality
+                | Self::AbnormalityOnKill
         )
     }
 }
