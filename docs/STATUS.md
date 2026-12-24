@@ -830,7 +830,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   | 3109 | 5 | 5 Victory Glyphs, a Starglimmer chest by 10%, and each of the four crates by 5% |
 
 - **Confirmed:** which dungeon gives which item, by the texts of the items. They name four dungeons for Vitality Fragments (9794, 9809, 3105, 3027), so 9068, 3036 and 9920 drop none; fragments can be traded. The crates name no dungeon; the official notes give them to 3047, 3109 and 3209. **An emulator choice:** every amount and chance. The columns `drops`, `chance`, `min_amount` and `max_amount` hold them. Each drop lies on the ground by itself, so the looting rule of the party shares them.
-- The emblems of 9920, 3047 and 3209 are for +10 to +12. A piece from a crate is the same gear as that of the quest and gives 2 Luminous Pollen when dismantled. Mythical gear does not drop: it is crafted.
+- The emblems of 9920, 3047 and 3209 are for +10 to +12. A piece from a crate is the same gear as that of the quest and gives 2 Luminous Pollen when dismantled. Mythical Frost Flower does not drop: it is crafted.
 - **Evenings for each player of a party of five**, with all adventure coins (1,440), a report for each run and an even share: about 10 to +6 and 23 to +9, of which 2.5 to +3 in 9809. After +6 pollen decides: each run gives one with its request, and unworn quest gear can be dismantled, 8 for the four pieces of a character. Pollen can be traded, so other characters shorten this.
 - **Nobody repeats it without limit.** A run costs 200 to 265 adventure coins with its first fight, and a boss that counts for the clear does not return in the same run. A scenario takes a player alone through matched copies of 9809 (`TERA_SMALL_PARTIES`): each gives its loot once and costs coins, and without enough of them nobody is asked in. An ignored test does the same in the dungeon that everybody shares, in the quest gear: 1,400 coins give 7 kills and 21 fragments. Another works out what merchants pay at most for the new loot, opened, dismantled or traded in: at most 6 gold an evening, against 10,800 for the requests of 9809.
 - The two chests give one of four accessories with equal chances, **an emulator choice**; their texts call it random. An ignored test makes sure that whatever these bosses drop can be opened by every class, worn, used, sold, dismantled or given away as a material.
@@ -1110,15 +1110,15 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
 
 ## Shops of token merchants (2026-12-23)
 
-- Merchants that take a token without a shop of its own open the same window as such a token (contract 20). Six shops with 24 goods are in `services/merchant_token_shops.tsv`, prices included; the client data has only the names of windows, tabs and items. On sale:
+- Merchants that take a token without a shop of its own open the same window as such a token (contract 20). Six shops with 25 goods are in `services/merchant_token_shops.tsv`, prices included; the client data has only the names of windows, tabs and items. On sale:
 
   | Merchant | Token, and where it comes from | Goods |
   | --- | --- | --- |
-  | Fovarth (411:7002) | 98778 Black Core Nodule: monsters, dismantling, quest 61801 | 98681 Pure Refined Duranium Ore, 12 |
+  | Fovarth (411:7002) | 98778 Black Core Nodule: monsters, dismantling, quest 61801 | 98681 Pure Refined Duranium Ore, 12; 98777 Black Core Essence, 10 |
   | Leshoff (230:1016) | 45327 Downy Fur: monsters | 45323 Dampening Shroud, 5 (quest 3032) |
   | Petam (63:2951), Ezart (29:6101) | 80602, 80603: quest 2950 | 80601 and 80600 for the same quest, 1 each |
 
-- The Angler merchants sell the nine designs for bait and fish crates (204100 to 204103, 204200 to 204204). Held back: 98777, which only upgrades Kaia's gear; 45324, which no quest uses.
+- The Angler merchants sell the nine designs for bait and fish crates (204100 to 204103, 204200 to 204204). Held back: 45324, which no quest uses.
 - Not here, although the merchant stands in the world, because nobody can get the currency: Cupra Ensiforms (45) and victory points of battlegrounds, Frontlines Tokens (25), the tokens of holidays (73, 74, 560, 561), points of the Velika union (605).
 - Missing, with a currency that exists: the mystery merchants in Velika and Essenia. Each character gets one Mystery Market Coin (204069), from quest 2950. Their stock changes with each merchant and is limited per account, which needs counters that no other reachable shop has.
 - An encrypted scenario covers what the tokens and an empty merchant say, a purchase, two commits at once, too few tokens and requests of the other shop type. Unverified on desktop.
@@ -1225,7 +1225,7 @@ Cubes that fuse several items into another one and refiners that make noctenium 
 - **Emulator choice:** a fusion is stored as soon as the player starts it, and shown after the five seconds that the client takes. It hears at once what comes out, so otherwise whoever dislikes the result could leave before it counts. A lost connection therefore loses nothing.
 - Materials go exactly as they were read, by instance: gear with crystals, an enchantment or an etching is refused, and so is anything in a trade or another window. A fusion wants room for everything that may come, so a refusal tells nothing.
 - **Economy.** Cubes and refiners only take: a Warlord cube costs 3,000 gold and five pieces, and its scroll sells for 0.1 gold. The test that looks for gold from nothing follows all cubes and refiners.
-- **Not built:** boxes with a choice (13, none can be had, and GF does not ship what they offer) and mythical crafting of Exodor gear (220 pieces: GF ships neither materials nor amounts, and nobody can get the Black Core Essence it takes). The Frost Flower gear, which is mythical too, is crafted by design.
+- **Not built:** boxes with a choice (13, none can be had, and GF does not ship what they offer).
 - Encrypted scenarios cover a fusion with its result after the time, a player who leaves in between, repeated and forged requests, wrong and vanished materials, a full bag, a cube of unknown chances, and a refiner until its material is spent. Unverified on desktop.
 
 ## Gear: conversions, second sets, merging (2026-12-24)
@@ -1237,6 +1237,7 @@ Three buttons that used to say "unavailable", in `handlers/gear.rs` and `invento
 - **Merging (contract 96).** 200 pieces made for it (Confirmed; 184 can be had) give their options to one of 1,111 better pieces of the same kind (695 can be had), which takes one, two or three lines (Confirmed). It always works, uses the piece up and costs 974 to 3,408 gold, or next to nothing for jewellery of rank 17 (Inferred). New lines push out old ones, whichever that is (Inferred). The lines count while the gear is worn; an evolution clears them, as it did before. Gear of rank 23 has no known price and is refused.
 - **Economy.** All three only take money and items. No conversion makes gear worth more to a merchant but for three pairs, by 5 gold at most, and the one token of these that can be had costs 9,345 gold (`converted_gear_makes_no_money`).
 - The store changes the item only if it is still exactly as it was read, together with the money, the token and the second piece, so two sessions, a repeated packet or a lost connection neither double nor lose anything. Gear in a trade, a letter or another window is refused, and a full bag does not matter: nothing new comes into it.
+- **Mythic gear (contract 104, `handlers/gear/mythic.rs`).** 220 heroic pieces become mythic ones with a Black Core Essence, 10,000 gold and five materials, always with success. Pieces, results, the essence, the price, the certain success, and that enchantment and options stay are **Confirmed** by the client's data, the packets by its code; it says itself that the etching and lines from other pieces go and the binding stays. GF names the materials in texts but ships no amounts: those in `progression/mythic_crafts.tsv` come from public TERA datasheets of a neighbouring version (**Inferred**). Fovarth (411:7002) sells the essence for ten Black Core Nodules. Pieces with crystals or unidentified options are refused, and nothing is lost when money or materials are missing. Unknown: from which menu the client opens the window; the desktop has to show it.
 - **Not built: moving an enchantment (contracts 106 and 113).** The client ships the window and says what moves: enchantment, options and etching go from one bound piece to another, and the first is reset. It ships neither which pieces fit nor the amount of jewels nor a price, since the server sent them. Of the two jewels, one lies only in old event boxes; the other comes from four quests and is for Mahtnan gear, which cannot be enchanted here yet. Unbinding (contract 75) is for Renegade gear alone, which nobody can get.
 
 ## Cards (2026-12-24)

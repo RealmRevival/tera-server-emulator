@@ -69,6 +69,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Vanguard requests on desktop: the window, tracker, teleport, report and weekly bonus.
 - [ ] The 12 glyphs that do nothing yet (`docs/STATUS.md`): thralls and totems, a perfect evasion.
 - [ ] Cards on desktop: the book, a preset, a set, a reward, all three kinds of fusion and the mileage shop. A mount with a Shadmetal Ore card and a boost with an Electric Eel card. Then fragments of about forty monsters and dungeons whose chances are unknown (`docs/STATUS.md`).
+- [ ] Mythic gear on desktop: find what opens the window (contract 104), then make one piece and compare the materials it lists.
 - [ ] Converted gear, second option sets and merging on desktop: an amplifier on a belt, both bars, switching on worn gear, the merging window from the bag. Then moving enchantments and options between gear (contracts 106 and 113): the packets, and which gear, price and amount GF allowed.
 - [ ] Glyphs on desktop: the window, sets, a glyph item, the notice after a level.
 - [ ] Enhancement points on desktop: the window, a page, a reset item, the bar after a kill. Then the 12 effects of perks that do nothing yet, and auras that thralls carry (`docs/STATUS.md`).

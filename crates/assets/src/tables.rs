@@ -253,6 +253,7 @@ tables! {
     SKILL_POLISHING_ITEMS => "progression/skill_polishing_items.tsv",
     COMBINING_STARTS => "progression/combining_starts.tsv",
     ETCHINGS => "progression/etchings.tsv",
+    MYTHIC_CRAFTS => "progression/mythic_crafts.tsv",
     EQUIPMENT_EVOLUTION => "progression/equipment_evolution.tsv",
     EXP_LEVEL_GAP => "progression/exp_level_gap.tsv",
     PARTY_LEVEL_GAP => "progression/party_level_gap.tsv",

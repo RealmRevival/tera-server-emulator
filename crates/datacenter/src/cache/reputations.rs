@@ -191,6 +191,10 @@ mod tests {
         if items.companion(item).is_some() {
             return Some("companion");
         }
+        let crafts = |gear| tera_assets::mythic_craft(gear).is_some_and(|it| it.core_id == item);
+        if gear(&crafts) {
+            return Some("mythic gear");
+        }
         if let Some(token) = catalog.option_changes.token(item) {
             return gear(&|gear| token.group(gear).is_some()).then_some("options");
         }

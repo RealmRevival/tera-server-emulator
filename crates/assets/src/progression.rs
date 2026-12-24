@@ -229,6 +229,33 @@ pub fn conversion_rule(item: u32) -> Option<(f64, bool)> {
     table.get(&item).copied()
 }
 
+/// How a heroic piece of gear becomes a mythic one (`progression/mythic_crafts.tsv`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MythicCraft {
+    pub result_id: u32,
+    /// The item that goes into the second place of the window.
+    pub core_id: u32,
+    pub price: i64,
+    /// Items consumed besides, with their amounts.
+    pub materials: Vec<(u32, u32)>,
+}
+
+/// The recipe that makes a mythic piece of `item`, if there is one.
+pub fn mythic_craft(item: u32) -> Option<&'static MythicCraft> {
+    static TABLE: OnceLock<HashMap<u32, MythicCraft>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let recipe = |row: crate::table::Row| MythicCraft {
+            result_id: row.get(1),
+            core_id: row.get(2),
+            price: row.get(3),
+            materials: row.items(4),
+        };
+        let rows = rows(crate::tables::MYTHIC_CRAFTS);
+        rows.map(|row| (row.get(0), recipe(row))).collect()
+    });
+    table.get(&item)
+}
+
 /// What the refiner `item` makes: the chance of each yield with its least and most
 /// (`progression/refiner_yields.tsv`), from the usual one to the rare ones.
 pub fn refiner_yields(item: u32) -> &'static [(f64, u32, u32)] {

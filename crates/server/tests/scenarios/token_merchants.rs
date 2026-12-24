@@ -118,8 +118,9 @@ async fn a_merchant_takes_tokens_and_the_token_names_the_merchant() {
     assert_eq!((list.MenuId, list.TokenItemId), (MENU, NODULE));
     assert_eq!(list.TokensOwned, 30);
     let goods: Vec<_> = list.Tabs.iter().flat_map(|tab| &tab.Items).collect();
-    assert_eq!(goods.len(), 1);
-    assert_eq!((goods[0].ItemId, goods[0].Price), (ORE, 12));
+    // The core of mythic gear stands beside the ore.
+    let prices = goods.iter().map(|good| (good.ItemId, good.Price));
+    assert_eq!(prices.collect::<Vec<_>>(), [(98_777, 10), (ORE, 12)]);
 
     let add = |contract, amount| C_MEDAL_STORE_BUY_ADD_BASKET {
         GameId: player_game_id(1),

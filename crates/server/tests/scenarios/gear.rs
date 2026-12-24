@@ -386,3 +386,185 @@ async fn gear_in_a_trade_or_without_the_money_stays_as_it_is() {
     drop((alice, boris));
     world.end().await;
 }
+
+const CRAFT: i32 = 104;
+/// A heroic weapon, what it becomes, and the only core there is.
+const HEROIC: u32 = 89_509;
+const MYTHIC: u32 = 90_747;
+const CORE: u32 = 98_777;
+const CRAFT_PRICE: i64 = 100_000_000;
+
+/// A heroic weapon with everything on it, a core and what the craft takes, all but `short` of
+/// the first material.
+async fn before_a_craft(short: u32, money: i64) -> World {
+    let recipe = tera_assets::mythic_craft(HEROIC).unwrap();
+    assert_eq!((recipe.result_id, recipe.core_id), (MYTHIC, CORE));
+    assert_eq!((recipe.price, recipe.materials.len()), (CRAFT_PRICE, 5));
+    let mut held = vec![(900, HEROIC, 0, 1), (901, CORE, 1, 2), (902, SWORD, 2, 1)];
+    for (n, &(item, amount)) in recipe.materials.iter().enumerate() {
+        let less = if n == 0 { short } else { 0 };
+        held.push((910 + n as i64, item, 3 + n as u32, amount - less));
+    }
+    let world = setup()
+        .bag(1, &held)
+        .sql("UPDATE inventory_items SET enchant=7,soulbound=1 WHERE db_id=900")
+        .sql(&format!("UPDATE characters SET money={money}"))
+        .host(1)
+        .await;
+    let state = ItemState {
+        options: [vec![21, 22], vec![23, 24]],
+        merged: vec![21],
+        etching: Some(Etching {
+            item: 5,
+            ends_at: None,
+        }),
+        ..Default::default()
+    };
+    assert!(world.db.lock().set_item_state(1, 900, &state).unwrap());
+    world
+}
+
+async fn put_target(client: &mut TestClient, window: i32, id: u64, item: u32) -> Vec<Vec<u8>> {
+    let request = C_MYTHICCRAFT_REGISTER_TARGET_ITEM {
+        ContractId: window,
+        DbId: id,
+        ItemId: item as i32,
+    };
+    ask(client, request).await
+}
+
+async fn put_core(client: &mut TestClient, window: i32, id: u64, item: u32) -> Vec<Vec<u8>> {
+    let request = C_MYTHICCRAFT_REGISTER_MATERIAL_ITEM {
+        ContractId: window,
+        DbId: id,
+        ItemId: item as i32,
+    };
+    ask(client, request).await
+}
+
+async fn craft(client: &mut TestClient, window: i32) -> Vec<Vec<u8>> {
+    ask(client, C_REQUEST_MYTHICCRAFT { ContractId: window }).await
+}
+
+#[tokio::test]
+async fn a_heroic_piece_becomes_mythic_and_keeps_its_level_and_options() {
+    let world = before_a_craft(0, 1_000_000_000).await;
+    let mut alice = world.alice().await;
+    alice.frames_so_far().await;
+    let window = open(&mut alice, CRAFT, 0).await.unwrap();
+    // The core needs a piece first, and neither place takes just anything.
+    for frames in [
+        put_core(&mut alice, window, 901, CORE).await,
+        put_target(&mut alice, window, 902, SWORD).await,
+        put_target(&mut alice, window, 900, SWORD).await,
+        put_target(&mut alice, window, 901, HEROIC).await,
+    ] {
+        assert_eq!(frames.len(), 1);
+        assert!(says(&frames, "SMT_INVALID_ENCHANT_ITEM"));
+    }
+    assert!(
+        put_target(&mut alice, window + 1, 900, HEROIC)
+            .await
+            .is_empty()
+    );
+    let frames = put_target(&mut alice, window, 900, HEROIC).await;
+    let shown = &all::<S_MYTHICCRAFT_REGISTER_TARGET_ITEM>(&frames)[0];
+    assert_eq!(
+        (shown.DbId, shown.ItemId, shown.Enchant),
+        (900, HEROIC as i32, 7)
+    );
+    assert!(craft(&mut alice, window).await.is_empty(), "no core yet");
+    let frames = put_core(&mut alice, window, 902, SWORD).await;
+    assert!(all::<S_MYTHICCRAFT_REGISTER_MATERIAL_ITEM>(&frames).is_empty());
+    let frames = put_core(&mut alice, window, 901, CORE).await;
+    let shown = &all::<S_MYTHICCRAFT_REGISTER_MATERIAL_ITEM>(&frames)[0];
+    assert_eq!((shown.Money, shown.FullMoney), (CRAFT_PRICE, CRAFT_PRICE));
+    assert_eq!((shown.ResultId, shown.ResultEnchant), (MYTHIC as i32, 7));
+    assert_eq!((shown.Materials.len(), shown.FullMaterials.len()), (5, 5));
+
+    // Taking the piece out empties the window; what is in it cannot go twice.
+    let out = C_MYTHICCRAFT_UNREGISTER_TARGET_ITEM {
+        ContractId: window,
+        DbId: 900,
+        ItemId: HEROIC as i32,
+    };
+    let frames = ask(&mut alice, out.clone()).await;
+    assert_eq!(
+        all::<S_MYTHICCRAFT_UNREGISTER_TARGET_ITEM>(&frames).len(),
+        1
+    );
+    assert_eq!(
+        all::<S_MYTHICCRAFT_UNREGISTER_MATERIAL_ITEM>(&frames).len(),
+        1
+    );
+    assert!(ask(&mut alice, out).await.is_empty());
+    assert!(craft(&mut alice, window).await.is_empty());
+
+    put_target(&mut alice, window, 900, HEROIC).await;
+    put_core(&mut alice, window, 901, CORE).await;
+    let start = C_START_MYTHICCRAFT { ContractId: window };
+    assert_eq!(all::<S_SOCIAL>(&ask(&mut alice, start).await).len(), 1);
+    assert_eq!(count(&world, CORE), 2, "the bar alone takes nothing");
+    let frames = craft(&mut alice, window).await;
+    assert!(says(&frames, "SMT_MYTHICCRAFT_COMPLETE"));
+    let result = &all::<S_RESULT_MYTHICCRAFT>(&frames)[0];
+    assert!(result.Success);
+    assert_eq!(
+        (result.DbId, result.ItemId, result.Enchant),
+        (900, MYTHIC as i32, 7)
+    );
+    let made = item(&world, 900).unwrap();
+    assert_eq!(
+        (made.template, made.enchant, made.soulbound),
+        (MYTHIC, 7, true)
+    );
+    assert_eq!(made.state.options, [vec![21, 22], vec![23, 24]]);
+    assert!(made.state.etching.is_none() && made.state.merged.is_empty());
+    let recipe = tera_assets::mythic_craft(HEROIC).unwrap();
+    assert!(
+        recipe
+            .materials
+            .iter()
+            .all(|&(item, _)| count(&world, item) == 0)
+    );
+    assert_eq!(count(&world, CORE), 1);
+    let left = world.db.lock().money(1).unwrap();
+    assert_eq!(left, 1_000_000_000 - CRAFT_PRICE);
+
+    // Once more does nothing: the window is empty, and mythic gear has no recipe.
+    assert!(craft(&mut alice, window).await.is_empty());
+    let frames = put_target(&mut alice, window, 900, MYTHIC).await;
+    assert!(all::<S_MYTHICCRAFT_REGISTER_TARGET_ITEM>(&frames).is_empty());
+    drop(alice);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn a_craft_without_its_materials_or_money_takes_nothing() {
+    for (short, money) in [(1, 1_000_000_000), (0, CRAFT_PRICE - 1)] {
+        let world = before_a_craft(short, money).await;
+        let before = bag(&world.db, 1);
+        let heroic = item(&world, 900);
+        let mut alice = world.alice().await;
+        alice.frames_so_far().await;
+        let window = open(&mut alice, CRAFT, 0).await.unwrap();
+        put_target(&mut alice, window, 900, HEROIC).await;
+        put_core(&mut alice, window, 901, CORE).await;
+        // The pieces stay in the window, so the same request gets the same answer.
+        for _ in 0..2 {
+            let frames = craft(&mut alice, window).await;
+            let expected = if short > 0 {
+                "SMT_CANT_ENCHANT_NEED_SCROLL"
+            } else {
+                "SMT_NOT_ENOUGH_MONEY"
+            };
+            assert!(says(&frames, expected));
+            assert!(all::<S_RESULT_MYTHICCRAFT>(&frames).is_empty());
+        }
+        assert_eq!(bag(&world.db, 1), before);
+        assert_eq!(item(&world, 900), heroic);
+        assert_eq!(world.db.lock().money(1).unwrap(), money);
+        drop(alice);
+        world.end().await;
+    }
+}

@@ -516,7 +516,7 @@ fn the_battleground_window_has_the_shop_for_its_credits() {
 
 #[test]
 fn merchants_take_tokens() {
-    // Fovarth takes Black Core Nodules for ore; what only upgrades Kaia's gear is held back.
+    // Fovarth takes Black Core Nodules for ore and for the core of mythic gear.
     let fovarth = merchant_shop(411, 7002).unwrap();
     assert_eq!(
         (fovarth.currency, fovarth.menu_id),
@@ -524,7 +524,7 @@ fn merchants_take_tokens() {
     );
     assert_eq!(
         (fovarth.price(98681), fovarth.price(98777)),
-        (Some(12), None)
+        (Some(12), Some(10))
     );
     assert_eq!(token_merchant(98778), Some((411, 7002)));
     // Rods, bait and designs for Angler Tokens.

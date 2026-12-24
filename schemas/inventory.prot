@@ -1002,6 +1002,96 @@ packet S_RESULT_COMBINE_ITEM {
     int32 ItemId;
 }
 
+# Mythic gear out of a heroic piece and a core, contract 104.
+packet C_MYTHICCRAFT_REGISTER_TARGET_ITEM {
+    stamp Stamp;
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet C_MYTHICCRAFT_REGISTER_MATERIAL_ITEM {
+    stamp Stamp;
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet C_MYTHICCRAFT_UNREGISTER_TARGET_ITEM {
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet C_MYTHICCRAFT_UNREGISTER_MATERIAL_ITEM {
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+# Only starts the bar; the craft is C_REQUEST_MYTHICCRAFT.
+packet C_START_MYTHICCRAFT {
+    stamp Stamp;
+    int32 ContractId;
+}
+
+packet C_REQUEST_MYTHICCRAFT {
+    int32 ContractId;
+}
+
+packet S_MYTHICCRAFT_REGISTER_TARGET_ITEM {
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+    int32 Enchant;
+}
+
+struct MythicMaterial {
+    int32 ItemId;
+    int32 Amount;
+}
+
+# The client does not read the third list.
+struct MythicChance {
+    int32 Kind;
+}
+
+# `FullMaterials` and `FullMoney` are what a core of level 0 costs; the window shows the difference.
+packet S_MYTHICCRAFT_REGISTER_MATERIAL_ITEM {
+    array<MythicMaterial> Materials;
+    array<MythicMaterial> FullMaterials;
+    array<MythicChance> Chances;
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+    int32 Enchant;
+    int64 Money;
+    int64 FullMoney;
+    bool HidesChance;
+    int32 ResultId;
+    int32 ResultEnchant;
+}
+
+packet S_MYTHICCRAFT_UNREGISTER_TARGET_ITEM {
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet S_MYTHICCRAFT_UNREGISTER_MATERIAL_ITEM {
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet S_RESULT_MYTHICCRAFT {
+    int32 ContractId;
+    bool Success;
+    int32 ItemId;
+    uint64 DbId;
+    int32 Enchant;
+}
+
 # Puts an enchantment scroll on a piece of gear, contract 94. Both are instances in the bag. The
 # client asks when the bar of the contract is over, and gets S_ENCHANT_SCROLL_RESULT.
 packet C_EQUIPMENT_ENCHANT_SCROLL_USE {

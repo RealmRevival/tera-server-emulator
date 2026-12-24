@@ -123,6 +123,13 @@ fn exchanges_of(catalog: &RuntimeCatalog, item: u32) -> Vec<Exchange> {
             vec![(good, 1.0)],
         );
     }
+    if let Some(craft) = tera_assets::mythic_craft(item) {
+        let materials = craft.materials.iter();
+        let mut takes: Vec<_> = materials.map(|&(id, n)| (id, f64::from(n))).collect();
+        takes.extend([(item, 1.0), (craft.core_id, 1.0)]);
+        let gives = vec![(craft.result_id, 1.0)];
+        add("mythic craft", craft.price as f64, takes, gives);
+    }
     // Enchanted as far as it goes; what the way there costs on average, without the levels that
     // failures take away.
     let (mut price, mut takes) = (0.0, vec![(item, 1.0)]);

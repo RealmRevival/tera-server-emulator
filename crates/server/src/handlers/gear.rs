@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Making something else of a piece of gear in the bag: a token turns it into another piece
 //! (contract 85), money opens a second set of options (86) between which the player switches
-//! (87), and a piece made for it gives its lines to a better one (96). The client shows a bar
+//! (87), a piece made for it gives its lines to a better one (96), and heroic gear becomes
+//! mythic (104, `gear/mythic.rs`). The client shows a bar
 //! after the contract and asks for the work when it ends; until then nothing has happened. What
 //! happens to the item is worked out from how it was read, and the store carries it out only if
 //! it is still like that.
+
+mod mythic;
 
 use std::{
     io,
@@ -31,6 +34,7 @@ pub(crate) const CONVERT: i32 = 85;
 pub(crate) const OPEN_SET: i32 = 86;
 pub(crate) const SWITCH_SET: i32 = 87;
 pub(crate) const MERGE: i32 = 96;
+const KINDS: [i32; 5] = [CONVERT, OPEN_SET, SWITCH_SET, MERGE, mythic::CRAFT];
 static NEXT_ID: AtomicI32 = AtomicI32::new(130_000);
 
 const IN_USE: &str = "SMT_CANNOT_USE_ITEM_WHILE_CONTRACT";
@@ -64,14 +68,14 @@ pub async fn dispatch(
     let frames = match code {
         opcode::C_REQUEST_CONTRACT => {
             let request = C_REQUEST_CONTRACT::decode(packet)?;
-            if ![CONVERT, OPEN_SET, SWITCH_SET, MERGE].contains(&request.Type) {
+            if !KINDS.contains(&request.Type) {
                 return Ok(None);
             }
             open(db, &catalog, visit, request).await?
         }
         opcode::C_CANCEL_CONTRACT => {
             let request = C_CANCEL_CONTRACT::decode(packet)?;
-            if ![CONVERT, OPEN_SET, SWITCH_SET, MERGE].contains(&request.Type) {
+            if !KINDS.contains(&request.Type) {
                 return Ok(None);
             }
             match take(visit, request.Type, request.Id) {
@@ -146,7 +150,7 @@ pub async fn dispatch(
             };
             merge(db, catalog, visit, open).await?
         }
-        _ => return Ok(None),
+        _ => return mythic::dispatch(db, catalog, visit, code, packet).await,
     };
     Ok(Some(frames))
 }
