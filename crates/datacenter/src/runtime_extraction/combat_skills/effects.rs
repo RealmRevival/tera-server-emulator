@@ -49,6 +49,7 @@ pub(super) fn skill_abnormalities(
         }
         let timing = fields(doc, Some(targeting))?;
         let on_hit = timing.text("type") == "second_hit";
+        let late = npc.is_none() && timing.text("type") == "delayed";
         let time = if on_hit {
             let Some(&primary_time) = primary_times.get(&timing.number("id")) else {
                 continue;
@@ -102,6 +103,7 @@ pub(super) fn skill_abnormalities(
                         landing: landing(id as u32).into(),
                         second_hit: on_hit,
                         place: keep_places.then_some(here),
+                        after: late.then(|| timing.integer("id", 0)),
                     };
                     if !targets.contains(&effect) {
                         targets.push(effect);

@@ -467,11 +467,21 @@ fn build_cast_impacts(
         )],
         None => vec![impact(0, 1.0, 0.0, Reach::area(range, angle, 0), (0, 0))],
     };
-    // Deal no damage from areas without power, such as the t=0 lock-on
-    // entries. Keep zero-power targetings only when they author an air reaction.
+    // Deal no damage from areas without power, such as the t=0 lock-on entries. Keep zero-power
+    // targetings only when they push, stagger or throw somebody (Binding Sword).
+    let throws = |impact: &CastImpact| {
+        use tera_datacenter::NpcSize::{Large, Medium, Small};
+        let mut reactions = impact.reach.areas.iter().filter_map(|area| area.reaction);
+        reactions.any(|reaction| {
+            [Small, Medium, Large]
+                .into_iter()
+                .any(|it| reaction.works_on(it))
+        })
+    };
     if impacts.iter().any(|impact| impact.spec.power > 0.0) {
         impacts.retain(|impact| {
             impact.spec.power > 0.0
+                || throws(impact)
                 || tera_assets::skill_air_reaction(
                     template_id,
                     player_skill_id,

@@ -39,11 +39,11 @@ struct Struck {
 
 /// The hatred that a strike without power draws; `None` when it does nothing to its target.
 ///
-/// A debuff lands whether or not its skill names any. An emulator choice: it draws one point at
-/// least, as a hit does, or the monster would walk home and lose the debuff there.
-fn provocation(template_id: u32, skill_id: u32, debuffs: bool) -> Option<tera_assets::SkillAggro> {
+/// A debuff or a push `works` whether or not its skill names any. An emulator choice: it draws one
+/// point at least, as a hit does, or the monster would walk home and lose the debuff there.
+fn provocation(template_id: u32, skill_id: u32, works: bool) -> Option<tera_assets::SkillAggro> {
     let named = tera_assets::skill_aggro(template_id, skill_id);
-    if !debuffs {
+    if !works {
         return named;
     }
     let named = named.unwrap_or_default();
@@ -120,6 +120,54 @@ fn schedule_second_hits(
     }
 }
 
+/// Farther than anybody gets before a debuff that follows a strike.
+const ANYWHERE: f32 = 2_000.0;
+
+/// Queues the debuffs of `skill` that follow the targeting of `first` (`delayed` targetings) for
+/// those whom it has `struck`, wherever they are by then. A cut does not stop them.
+fn schedule_late_debuffs(
+    visit: &mut Visit,
+    skill: &tera_datacenter::PlayerSkill,
+    (action_id, skill_id): (u32, u64),
+    first: &HitSpec,
+    struck: &[u64],
+    at: tokio::time::Instant,
+) {
+    if first.late || first.second_hit || struck.is_empty() {
+        return;
+    }
+    let follows = |debuff: &&TargetAbnormality| debuff.after == Some(first.targeting_id);
+    let debuffs = skill.target_abnormalities.iter().filter(follows);
+    let times: BTreeSet<_> = debuffs.map(|debuff| debuff.delay_ms).collect();
+    if times.is_empty() {
+        return;
+    }
+    let speed = visit.attack_speed_multiplier(&skill.categories);
+    for delay_ms in times {
+        let mut spec = HitSpec::new(Some(skill), 0.0, 0.0, delay_ms);
+        (spec.late, spec.harmless) = (true, true);
+        // It is no targeting that strikes once for a cast, nor one with rules of its own.
+        (spec.targeting_id, spec.targeting_index) = (-1, -1);
+        let due_at = at + Duration::from_millis(scale_ms(delay_ms as i32, speed) as u64);
+        let hits = struck.iter().map(|&target| PendingHit {
+            due_at,
+            action_id,
+            skill_id,
+            reach: Reach {
+                explicit_only: true,
+                ..Reach::area(ANYWHERE, 360.0, 1)
+            },
+            spec,
+            target,
+            origin: None,
+            heading: None,
+            launched_at: Some(at),
+            projectile: None,
+        });
+        visit.combat.pending_hits.extend(hits);
+    }
+}
+
 pub(super) async fn resolve_skill_hits(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
@@ -164,7 +212,9 @@ pub(super) async fn resolve_skill_hits(
         .map_or(&[][..], |skill| skill.target_abnormalities.as_slice())
         .iter()
         .filter(|effect| {
-            effect.delay_ms == spec.targeting_ms && effect.second_hit == spec.second_hit
+            effect.delay_ms == spec.targeting_ms
+                && effect.second_hit == spec.second_hit
+                && effect.after.is_some() == spec.late
         })
         .copied()
         .collect();
@@ -192,6 +242,12 @@ pub(super) async fn resolve_skill_hits(
     let mut met: Vec<runemarks::Met> = Vec::new();
     // Where the struck targets stand and face, for second hits.
     let mut struck_at: Vec<Struck> = Vec::new();
+    // Whom debuffs may follow that come later.
+    let mut followed: Vec<u64> = Vec::new();
+    let brings_late = skill_info.is_some_and(|skill| {
+        let mut debuffs = skill.target_abnormalities.iter();
+        !spec.late && debuffs.any(|debuff| debuff.after == Some(spec.targeting_id))
+    });
     let active_passivities = visit.active_passivity_ids();
     let held_passives = visit.conditional_passives();
     let skill_effects = visit.skill_effects();
@@ -216,7 +272,24 @@ pub(super) async fn resolve_skill_hits(
         || skill_info
             .is_some_and(|skill| skill.impacts.iter().any(|impact| !impact.areas.is_empty()));
     let level = i64::from(visit.character().Level.max(1));
-    let found = npcs.lock().targets_by_area(
+    let condition =
+        tera_assets::skill_target_condition(template_id, raw_skill_id, spec.targeting_index);
+    let struck_before = |target: u64| {
+        let active = visit.combat.active_skill.as_ref();
+        active.is_some_and(|active| active.hit_targets.iter().any(|&(_, id)| id == target))
+    };
+    let meets = |target: u64, held: &[u32]| {
+        condition.is_none_or(|asked| {
+            let carries = |kinds: &[i32]| {
+                held.iter()
+                    .any(|&id| kinds.contains(&catalog.abnormality_kind(id)))
+            };
+            (asked.kinds.is_empty() || carries(&asked.kinds))
+                && !carries(&asked.not_kinds)
+                && (!asked.struck || struck_before(target))
+        })
+    };
+    let mut found = npcs.lock().targets_by_area(
         space,
         &visit.visible_npcs,
         crate::npcs::TargetQuery {
@@ -231,6 +304,19 @@ pub(super) async fn resolve_skill_hits(
             explicit_only: reach.explicit_only,
         },
     );
+    if condition.is_some() {
+        let registry = npcs.lock();
+        found.retain(|&(id, _)| meets(id, &registry.abnormality_ids(id)));
+    }
+    let rival_meets = condition.is_none()
+        || visit.duel_opponent().is_some_and(|(id, _)| {
+            let held = {
+                let online = visit.online().lock();
+                let opponent = online.duel_opponent(char_id);
+                opponent.map_or_else(Vec::new, |opponent| opponent.held_abnormalities())
+            };
+            meets(id, &held)
+        });
     let taken = explicit_target != 0 && found.iter().any(|&(id, _)| id == explicit_target);
     let crowd = tera_assets::multi_hit_landing(template_id, raw_skill_id, found.len() as u32);
     let reaction_strength = visit.reaction_strength();
@@ -271,7 +357,8 @@ pub(super) async fn resolve_skill_hits(
     let rival = visit
         .duel_opponent()
         .filter(|&(id, _)| {
-            !struck_already(id)
+            rival_meets
+                && !struck_already(id)
                 && !reach.areas.is_empty()
                 && !reach.explicit_only
                 && duels::opponent_in_areas(visit, &reach, xyz, heading).is_some()
@@ -388,6 +475,11 @@ pub(super) async fn resolve_skill_hits(
             let afflicts = debuffs
                 .iter()
                 .any(|debuff| crate::game::landing::may_land(&debuff.landing, size));
+            let pushes = size.is_some_and(|size| {
+                let area = area_reaction(npcs.lock().hit_body(space, target_id));
+                area.is_some_and(|area| area.works_on(size))
+            });
+            let works = afflicts || pushes || brings_late;
             let Some(outcome) = npcs.lock().apply_attack_threat(
                 space,
                 target_id,
@@ -396,12 +488,13 @@ pub(super) async fn resolve_skill_hits(
                     xyz,
                     skill_categories,
                     scale: threat_scale,
-                    effect: provocation(template_id, raw_skill_id, afflicts),
+                    effect: provocation(template_id, raw_skill_id, works),
                 },
             ) else {
                 continue;
             };
             struck_npcs.push(outcome.template.key);
+            followed.push(target_id);
             let status = if outcome.aggro_target_game_id != 0 {
                 NpcStatus::Combat
             } else {
@@ -707,6 +800,7 @@ pub(super) async fn resolve_skill_hits(
             found_weakness = found_weakness.or(weakness);
         }
         if outcome.landed {
+            followed.push(outcome.npc_id);
             landed = true;
             struck_ids.push(outcome.npc_id);
             blows.push(LandedHit {
@@ -999,7 +1093,7 @@ pub(super) async fn resolve_skill_hits(
     if let (Some(action_id), Some(skill)) = (action_id, skill_info) {
         schedule_second_hits(visit, skill, (action_id, skill_id), &spec, &struck_at, at);
     }
-    let opponent = visit.duel_opponent();
+    let opponent = visit.duel_opponent().filter(|_| rival_meets);
     let marked = opponent.and_then(|(id, _)| visit.marked(&marking, id));
     let mut opponent_hit = None;
     if let Some(((opponent, at), marked)) = opponent.zip(marked) {
@@ -1050,6 +1144,15 @@ pub(super) async fn resolve_skill_hits(
                 ..runemarks::Met::plain(opponent, at, marked)
             });
         }
+    }
+    if let Some(hit) = &opponent_hit
+        && !hit.blocked
+    {
+        followed.extend(opponent.map(|(id, _)| id));
+    }
+    if brings_late && let Some(skill) = skill_info {
+        let cast = (cast.unwrap_or_default(), skill_id);
+        schedule_late_debuffs(visit, skill, cast, &spec, &followed, at);
     }
     frames.extend(visit.mark(skill_info, raw_skill_id, &met)?);
     reached |= opponent_hit.is_some();

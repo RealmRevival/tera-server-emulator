@@ -3,6 +3,7 @@
 //! named NPCs, or carriers of an abnormality. It decides about the whole hit: damage, fixed
 //! changes of HP, abnormalities and reactions.
 
+use crate::game::reactions::ReactionKind;
 use tera_assets::TargetCondition;
 use tera_datacenter::{QuestNpc, RuntimeCatalog};
 
@@ -32,7 +33,7 @@ impl<'a> Subject<'a> {
                 .collect(),
             staggered: player
                 .reacting(tokio::time::Instant::now())
-                .is_some_and(|reaction| !reaction.knockdown),
+                .is_some_and(|reaction| reaction.kind() == ReactionKind::Stagger),
             catalog,
         }
     }

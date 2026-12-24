@@ -67,6 +67,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/abnormality_hp_on_hit.tsv` | Buffs that change the HP of their holder with the strikes of a skill, and whether each target counts once for a use |
 | `combat/skills/cooldown_on_hit.tsv` | Skills whose cooldown starts with the first landed hit |
 | `combat/skills/vanishing_projectiles.tsv` | Projectiles lying in the world that burst once and disappear when a target sets them off |
+| `combat/skills/target_conditions.tsv` | What a targeting of a player skill asks of whom it strikes: an abnormality of one of `kinds`, none of `not_kinds`, or (`struck`) an earlier strike of the same cast. GF does not ship it |
+| `combat/skills/captures.tsv` | Projectiles that chain whom they strike, pull them after `pull_ms` and leave them `ahead` units before themselves |
 | `combat/skills/button_rows.tsv` | Skills that GF has split off from a button, and the button whose rows count for them in all tables of this folder (Inferred: both strike alike). A skill with rows of its own does not belong here |
 | `combat/skills/second_hit_delays.tsv` | How long the second hits of a skill wait after the hit they follow (One-Inch Punch). GF does not ship it |
 | `combat/skills/second_hit_reactions.tsv` | Skills whose second hit needs a target in a certain reaction (`abnormal`: held by a stun) |

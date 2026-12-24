@@ -14,7 +14,7 @@ pub enum CancelCondition {
     /// A skill of the listed category strikes the holder and costs it HP.
     Struck = 1,
     /// The holder reacts to a hit; the listed value is the sort of the reaction ([`STAGGER`],
-    /// [`KNOCKDOWN`], [`AIRBORNE`]).
+    /// [`KNOCKDOWN`], [`AIRBORNE`], [`PUSHED`]).
     Reaction = 2,
     /// The holder starts a skill of the listed category.
     SkillStarted = 3,
@@ -53,6 +53,8 @@ pub enum CancelCondition {
 pub const STAGGER: i32 = 1;
 pub const KNOCKDOWN: i32 = 2;
 pub const AIRBORNE: i32 = 5;
+/// A push or a pull in place of any other reaction.
+pub const PUSHED: i32 = 6;
 
 /// Whether abnormality `id` changes the HP of its holder with the hits of a skill (effect 151), and
 /// then whether each target counts once for a use of the skill

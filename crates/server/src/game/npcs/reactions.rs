@@ -8,7 +8,6 @@ use crate::{
     online::Push,
     stat_sheet::Stat,
 };
-use tera_assets::{KNOCKDOWN, STAGGER};
 use tera_datacenter::{AreaReaction, NpcSize, SkillArea};
 
 /// How worn an NPC is by reactions of one sort.
@@ -313,6 +312,14 @@ impl NpcRegistry {
     }
 }
 
+/// Where a chain leaves an NPC, and whether it moved it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dragged {
+    pub at: [f32; 3],
+    pub heading: i16,
+    pub moved: bool,
+}
+
 /// How the first of `areas` that touches `body` pushes it; without areas, `fallback` does.
 pub fn area_reaction(
     areas: &[SkillArea],
@@ -363,6 +370,55 @@ impl NpcRegistry {
     pub fn hit_body(&self, space: WorldSpace, npc_id: u64) -> Option<crate::game::hit_area::Body> {
         let npc = self.npcs.get(&npc_id)?;
         (npc.space == space && npc.alive).then(|| npc.body())
+    }
+
+    /// Whether a chain could move the living NPC: large ones stay where they are. `None` when
+    /// there is none to chain.
+    pub fn can_be_dragged(&self, space: WorldSpace, npc_id: u64) -> Option<bool> {
+        let npc = self.npcs.get(&npc_id)?;
+        (npc.space == space && npc.alive)
+            .then(|| npc.template.size != NpcSize::Large && !npc.template.obstacle)
+    }
+
+    /// Drags the NPC `to` a place, if it is stunned or in a reaction and nothing is in the way;
+    /// otherwise it stays. `None` when it is gone.
+    pub fn drag(&mut self, space: WorldSpace, npc_id: u64, to: [f32; 3]) -> Option<Dragged> {
+        /// How far a chain reaches.
+        const REACH: f32 = 1_000.0;
+        /// How near to the place the way must lead.
+        const NEAR: f32 = 15.0;
+        let movable = self.can_be_dragged(space, npc_id)?;
+        let catalog = self.catalog.clone()?;
+        let now = Instant::now();
+        let npc = self.npcs.get(&npc_id)?;
+        let stay = Dragged {
+            at: npc.xyz,
+            heading: npc.heading,
+            moved: false,
+        };
+        let held = npc.current_effects(now, &catalog).stunned || npc.reacting(now).is_some();
+        let from = npc.xyz;
+        if !movable || !held || dist_sq_3d(from, to) > REACH * REACH {
+            return Some(stay);
+        }
+        let home = (npc.spawn_xyz, npc.leash_sq());
+        let (body, zone) = (Self::npc_displacement_body(npc), npc.space.zone_id());
+        let end = within_leash(home, from, to, |to| {
+            let clear = self.stop_at_obstacles(space, Some(npc_id), body, from, to);
+            crate::game::terrain::walk_reachable(zone, from, clear, false).end
+        });
+        let off = (end[0] - to[0]).hypot(end[1] - to[1]);
+        if off > NEAR {
+            return Some(stay);
+        }
+        let npc = self.npcs.get_mut(&npc_id)?;
+        npc.moving_speed = None;
+        npc.xyz = end;
+        Some(Dragged {
+            at: end,
+            moved: true,
+            ..stay
+        })
     }
 
     /// Rolls whether a player's hit throws the NPC down (or, for `mini`, staggers it) and starts
@@ -440,8 +496,7 @@ impl NpcRegistry {
         );
         npc.heading = reaction.heading;
         npc.reaction = Some(reaction);
-        let sort = if mini { STAGGER } else { KNOCKDOWN };
-        npc.reaction_began(sort, now, &catalog);
+        npc.reaction_began(reaction.kind() as i32, now, &catalog);
         npc.next_attack_at = npc.next_attack_at.max(Some(reaction.ends));
         let landing = match slide {
             Some(slide) => slide.to,

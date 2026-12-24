@@ -136,6 +136,7 @@ fn packed(reaction: u32) -> u64 {
 pub enum ReactionKind {
     Stagger = 1,
     Knockdown = 2,
+    Pushed = 6,
 }
 
 /// Who caused a reaction.
@@ -330,7 +331,8 @@ impl Reaction {
         Self {
             skill_id: packed(body.reaction_id),
             id: cause.id,
-            knockdown: cause.knockdown,
+            // Whoever is pushed or pulled stays on its feet, and may be stunned on the way.
+            knockdown: cause.knockdown && cause.slide.is_none(),
             by: cause.by,
             heading,
             ends,
@@ -366,7 +368,9 @@ impl Reaction {
     }
 
     pub fn kind(&self) -> ReactionKind {
-        if self.knockdown {
+        if self.slides_to.is_some() {
+            ReactionKind::Pushed
+        } else if self.knockdown {
             ReactionKind::Knockdown
         } else {
             ReactionKind::Stagger

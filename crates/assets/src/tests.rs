@@ -158,6 +158,8 @@ fn a_skill_that_a_button_turns_into_has_the_rows_of_the_button() {
         SKILL_HIT_INVINCIBILITY,
         SKILL_ON_HIT_GAINS,
         SKILL_REACTION_GUARDS,
+        SKILL_TARGET_CONDITIONS,
+        SKILL_CAPTURES,
         TARGETING_CRITICAL_RATES,
     ] {
         let mut header = table.text.lines().next().unwrap().split('\t');
@@ -1143,4 +1145,27 @@ fn every_rank_of_both_mote_skills_makes_its_own_item() {
     let cleanses = |skill| crate::cleanse(crate::COMMON_TEMPLATE, skill, -1);
     assert_eq!(cleanses(61_181_100).unwrap().level, Some(30));
     assert_eq!(cleanses(61_190_100), None);
+}
+
+#[test]
+fn some_strikes_ask_for_a_debuff_and_the_chain_pulls() {
+    let kinds = |template, skill, targeting| {
+        let asked = skill_target_condition(template, skill, targeting)?;
+        Some((&asked.kinds[..], &asked.not_kinds[..], asked.struck))
+    };
+    // Binding Sword draws only whom it has bound, not everybody around.
+    assert_eq!(
+        kinds(10_101, 340_100, 2),
+        Some((&[23_001][..], &[][..], true))
+    );
+    assert_eq!(kinds(10_101, 340_100, 1), None);
+    // Dark Herald spares whoever it has pulled a moment ago.
+    assert_eq!(
+        kinds(11_013, 210_120, 0),
+        Some((&[][..], &[1_925][..], false))
+    );
+    // Chained Leash pulls when its chain is taut.
+    let chain = capture(10_902, 240_121).unwrap();
+    assert_eq!((chain.pull_ms, chain.ahead), (700, 40.0));
+    assert_eq!(capture(10_101, 240_121), None);
 }

@@ -126,6 +126,8 @@ tables! {
     SECOND_HIT_REACTIONS => "combat/skills/second_hit_reactions.tsv",
     SKILL_CREST_CONNECTIONS => "combat/skills/crest_connections.tsv",
     SKILL_COOLDOWN_ON_HIT => "combat/skills/cooldown_on_hit.tsv",
+    SKILL_TARGET_CONDITIONS => "combat/skills/target_conditions.tsv",
+    SKILL_CAPTURES => "combat/skills/captures.tsv",
     VANISHING_PROJECTILES => "combat/skills/vanishing_projectiles.tsv",
     PLAYER_SUMMONS => "combat/skills/player_summons.tsv",
     SKILL_MOTES => "combat/skills/motes.tsv",
