@@ -1003,3 +1003,61 @@ fn single_items_differ_from_their_kind_in_combining() {
             .all(|&item| combining_uses_start(item).is_some())
     );
 }
+
+/// Players who arrive somewhere must not land inside a person this server placed there.
+#[test]
+fn nobody_is_placed_where_players_arrive() {
+    use crate::table::rows;
+    const NEAR: f32 = 30.0;
+    // People of scenes whose fences leave no room farther away.
+    const NO_ROOM: [(u16, u32); 5] = [
+        (599, 212),
+        (830, 4000108),
+        (830, 4000109),
+        (2003, 1502),
+        (2003, 1503),
+    ];
+    const PLACEMENTS: crate::tables::Table = crate::tables::Table {
+        path: "npc/placements.tsv",
+        text: include_str!("../../../assets/world/npc/placements.tsv"),
+    };
+    // Table, columns of the continent and of the position.
+    let tables = [
+        (crate::tables::REVIVE_POINTS, Some(6), 7),
+        (crate::tables::SCROLL_POINTS, Some(2), 3),
+        (crate::tables::FALL_TELEPORTS, Some(2), 3),
+        (crate::tables::CAMPS, Some(1), 2),
+        (crate::tables::DOORS, Some(9), 10),
+        (crate::tables::DUNGEON_PLACES, Some(0), 1),
+        (crate::tables::DUNGEON_PLACES, Some(5), 6),
+        // Only the client knows the continent of these.
+        (crate::tables::TELEPORT_LISTS, None, 2),
+    ];
+    let mut points: Vec<(&str, Option<i32>, [f32; 3])> = Vec::new();
+    for (table, continent, x) in tables {
+        let known = rows(table).filter(|row| row.text(x) != "-");
+        points.extend(known.map(|row| {
+            let xyz = [row.get(x), row.get(x + 1), row.get(x + 2)];
+            (row.name, continent.map(|column| row.get(column)), xyz)
+        }));
+    }
+    assert!(points.len() > 1_000, "{}", points.len());
+    let mut close = Vec::new();
+    for row in rows(PLACEMENTS) {
+        let (continent, zone, template): (i32, u16, u32) = (row.get(0), row.get(2), row.get(3));
+        let at: [f32; 3] = [row.get(4), row.get(5), row.get(6)];
+        // Whoever sends players on their way belongs to the place where they arrive.
+        if services::travel_menu(zone, template).is_some() || NO_ROOM.contains(&(zone, template)) {
+            continue;
+        }
+        let found = points.iter().find(|(_, there, point)| {
+            there.is_none_or(|there| there == continent)
+                && (at[2] - point[2]).abs() < 150.0
+                && (at[0] - point[0]).hypot(at[1] - point[1]) < NEAR
+        });
+        if let Some((table, _, point)) = found {
+            close.push(format!("{continent}: {zone}:{template} {table} {point:?}"));
+        }
+    }
+    assert!(close.is_empty(), "{close:#?}");
+}

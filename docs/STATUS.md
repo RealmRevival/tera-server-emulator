@@ -746,7 +746,7 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   - 13 people of festivals and events, who are there only on certain days: `63:7000`, `72:7000`, `84:7000`, `183:7000`, `219:1501` to `219:1505`, `230:4501`, `230:7003`, `467:1505`, `767:1505`.
   - `63:1300`, who would have no floor; and `213:1150` and `63:1170`, whose rules belong to quests that GF lacks.
 - "Tactics & Skills" at a trainer opens the client's window for learning skills (`handlers/training.rs`). Before, it only sent the list of known skills again, and nothing opened. **Confirmed** in the client: contract type 27 opens the window, which then asks for the skills itself. Walking away closes it. Learning goes on as before, also from the window that players open themselves. Unverified on desktop.
-- **Unknown:** the hours or conditions under which somebody leaves, as GF does not ship them. The other villagers (about 2,200 kinds without a service) still stand nowhere.
+- **Unknown:** the hours or conditions under which somebody leaves, as GF does not ship them.
 - Ignored tests on a local GF catalog go through every map: nobody with a service stands there twice, no villager stands inside another, every merchant sells its goods, and every journey leads somewhere. An encrypted scenario opens the window of a trainer without a title and closes it by walking away; somebody who only has the title offers none. Unverified on desktop.
 
 ## People of side quests (2026-12-23)
@@ -757,6 +757,27 @@ Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unr
   - `2:256`, `183:200030` and `1023:40009613` to `1023:40009618` have no place in GF's data; `445:122` and `801:1502` are not in it at all.
   - Mystel `2500:210` and Tamur `2500:20102` are left out, because nobody could finish their quests: nothing leads to map 2501 for 250011, and 250031 has a task of an unknown kind.
 - **GF withdraws a quest by asking for 9999 or 99999** ("Unavailable Quest", for level 99): 208 quests do. Whoever is needed only for those is not missing, among them Haines `63:1149` ("Pony Up", 6357), Farron's 1921 and Lymei, Serra, Keta and Balter in zone 202.
+
+## Villagers without a service (2026-12-23)
+
+- 1,610 kinds of villagers stand in 2,288 places on 65 maps, who stood nowhere before (`npc/placements.tsv`): guards, travellers, refugees, workers, animals and things such as crates and campfires. **Confirmed** by GF's `TerritoryData`: who, which fence and which direction. **Inferred:** the exact spot inside it.
+- All stand on the floor of the built terrain, and more than 2,200 places can be reached on foot. The others look on from where nobody walks, 21 of them in Allemantheia. 66 were moved by 6 to 46 units inside their fence, so that nobody stands inside another.
+- Nobody stands within 30 units of a point where players arrive: revival, scroll and camp points, teleport targets, doors, and the ways into and out of dungeons. A test compares the tables. Six people moved 20 to 72 units for it: `72:1448`, `212:1700`, `237:1700`, `494:1113`, and Gummon `233:1028` and Premmi `230:1115`, who stood on the camps they belong to. Exempt are those who send players on their way, and five people of scenes whose fences have no room (`599:212`, `830:4000108`, `830:4000109`, `2003:1502`, `2003:1503`).
+- Names: 292 of the places belong to somebody without a name in the client data, mostly animals and things, and 94 to somebody whom only the developers named, in Korean. The client shows the name of the packet, so the server sends an empty one for both (an emulator choice). Unverified on desktop.
+- Silence: 1,041 of the places belong to somebody for whom the client has no dialogue. A click on such a villager does nothing, unless a quest or a service gives them something to offer; before, it opened a window without text and buttons.
+- They stroll up to the radius of their own behaviour around their starting point and not only inside their fence. Dantis `63:1550` goes up to 851 units from his airship, within his radius of 1,000.
+- Load, measured with 135 people more than there are now (`every_map_open`: 208 maps open, 51,897 NPCs without them and 54,320 with them): the tick costs the same within the noise of the machine, 68 to 71 ms at best against 71 to 72. At the places with the most villagers a character without quests sees 74 people instead of 70 in Highwatch, 72 instead of 26 in Velika, 53 instead of 33 in Allemantheia, 50 instead of 19 in Lumbertown and 46 instead of 23 in Kaiator, at most 13 KB at login. A run of 8,000 units through one of them brings at most 11 at once.
+- Left out:
+  - 49 kinds whose quests bring them and take them away. GF does not ship these rules, so they would stand there too early or for ever: Halrath `38:2000`, Hennika and four others of `55:7821` to `55:7825`, the people of `63:1400` to `63:1409` and of 17221 and 17222 (`172:1067` to `172:1076`, `182:1502` to `182:1505`), and others.
+  - 50 kinds of a person who already stands on the same map, whom events bring, or whom GF lists more than once there, such as Fraya in 7013 (`240:1029` to `240:1032`): most likely the same one at different steps of a quest.
+  - The 188 kinds of maps 2500 and 9833. No way that this server offers leads to 2500. 9833 is the dungeon of the quests 50511 to 50548, and which of its people belong to which step is **Unknown**.
+  - 58 places of the scenes on maps 9506, 9509, 9010 and 9823, for the same reason; `823:3009` fought there without end. Also nine people of scenes on open maps, who would be there before or after their time: the rescued engineers `252:1103` and `252:1104`, `246:2005` to `246:2007`, `246:2010`, `246:2011`, `471:1004` and `2101:20050`. The prisoners `212:1015` to `212:1028`, the injured `248:2017` to `248:2019` and Damina `229:1020` stay, because what they say fits at any time.
+  - The soldiers `51:5011` and `51:5021` (nine places). They fight the monsters of the quests 800131 and 810131. **Confirmed** by `NpcData@invincible`: they can die, as 1,837 of the 13,554 kinds of villagers can. Here no villager falls, so nine soldiers killed 9 to 17 monsters in five minutes and took them from the players. They wait for allies who can die (`ROADMAP.md`).
+  - The eight nameless helpers `38:34`, who only spread the anger of a clan and fought Dracoloths without end.
+  - 40 places of festivals in zones 205 and 210. Those of the same festivals who come from the client's own map, such as `210:2001`, still stand there.
+  - Eleven places of things and helpers: flags that stroll (`411:5016`, `506:5017`, `509:5017`), `255:1158`, `255:1159`, `446:1501`, `714:1001` in a closed room, `757:7777`, `757:7778` and `804:5001`.
+  - 24 kinds of other festivals and events, 25 invisible helpers, 32 things that block the way, 28 devices of dungeons (platforms, teleporters, springboards), and 27 without a floor to stand on.
+- **Unknown:** the hours at which somebody comes or goes. Unverified on desktop.
 
 ## Shops of token merchants (2026-12-23)
 

@@ -153,6 +153,14 @@ pub async fn dispatch(
             &mut choices,
             &mut buttons,
         );
+        // Whoever has no dialogue in the client's texts and nothing to offer stays silent: the
+        // window would be empty.
+        if choices.is_empty()
+            && matches!(source, ActorSource::WorldNpc { .. })
+            && !catalog.speaks(contact)
+        {
+            return Ok(frames);
+        }
         let reward_quest = choices.iter().find_map(|choice| match choice {
             Choice::TurnIn(id) => catalog
                 .quest(*id)
