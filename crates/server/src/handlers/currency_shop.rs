@@ -3,6 +3,7 @@
 //! reputation (type 49). Using a token from the bag opens its own shop
 //! (`services/token_shops.tsv`) and does not use it up; other shops are at merchants
 //! (`services/shop_npcs.tsv`). What points buy, and for how much, comes from the client data.
+//! The battleground window opens the shop for its credits anywhere (type 50).
 
 use std::{
     io,
@@ -28,6 +29,7 @@ use crate::{
 
 const TOKEN_CONTRACT: i32 = 20;
 const POINT_CONTRACT: i32 = 49;
+const BATTLEGROUND_CONTRACT: i32 = 50;
 /// The most stacks one basket holds.
 const MAX_STACKS: u32 = 18;
 static NEXT_ID: AtomicI32 = AtomicI32::new(80_000);
@@ -35,6 +37,9 @@ static NEXT_ID: AtomicI32 = AtomicI32::new(80_000);
 fn contract_type(currency: Currency) -> i32 {
     match currency {
         Currency::Token(_) => TOKEN_CONTRACT,
+        Currency::Reputation(id) if tera_assets::battleground_shop(id).is_some() => {
+            BATTLEGROUND_CONTRACT
+        }
         Currency::Reputation(_) => POINT_CONTRACT,
     }
 }
@@ -229,6 +234,31 @@ impl OpenShop {
                 }
                 .encode()
             }
+            Currency::Reputation(reputation)
+                if contract_type(self.goods.currency) == BATTLEGROUND_CONTRACT =>
+            {
+                let tabs = tabs.iter().map(|(name, offers)| BattlegroundShopTab {
+                    Items: offers
+                        .iter()
+                        .map(|offer| BattlegroundShopItem {
+                            ItemId: offer.item,
+                            Price: offer.price,
+                            Grade: offer.grade,
+                        })
+                        .collect(),
+                    NameId: *name,
+                });
+                S_BATTLE_FIELD_POINT_STORE_SELL_LIST {
+                    Tabs: tabs.collect(),
+                    GameId: game_id,
+                    ContractId: contract,
+                    MenuId: self.goods.menu_id,
+                    Points: held.amount as i32,
+                    Grade: held.grade,
+                    Reputation: reputation,
+                }
+                .encode()
+            }
             Currency::Reputation(reputation) => {
                 let tabs = tabs.iter().map(|(name, offers)| PointShopTab {
                     Items: offers
@@ -275,6 +305,17 @@ impl OpenShop {
                 Cost: cost,
             }
             .encode(),
+            currency if contract_type(currency) == BATTLEGROUND_CONTRACT => {
+                S_BATTLE_FIELD_POINT_STORE_BASKET {
+                    Items: items,
+                    GameId: game_id,
+                    ContractId: contract,
+                    Points: held.amount as i32,
+                    Grade: held.grade,
+                    Cost: cost,
+                }
+                .encode()
+            }
             Currency::Reputation(_) => S_POINT_STORE_BASKET {
                 Items: items,
                 GameId: game_id,
@@ -390,6 +431,25 @@ pub(crate) async fn at_merchant(
     }
 }
 
+/// Opens the shop for the credits `reputation` from the battleground window, wherever the player
+/// is. A forged request for the points of merchants opens nothing.
+async fn from_battleground_window(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    visit: &mut Visit,
+    reputation: i32,
+) -> io::Result<Vec<Vec<u8>>> {
+    if visit.vitals().hp <= 0 {
+        return Ok(Vec::new());
+    }
+    let shop = tera_assets::battleground_shop(reputation);
+    let Some(goods) = shop.and_then(|shop| Goods::on_offer(catalog, shop)) else {
+        return Ok(Vec::new());
+    };
+    let here = visit.location();
+    begin(db, catalog, visit, goods, here).await
+}
+
 /// Starts a new contract with an empty basket. Any other trade ends.
 async fn begin(
     db: Database,
@@ -500,9 +560,22 @@ fn wish(code: u16, packet: &[u8]) -> io::Result<Option<(i32, u64, i32, Wish)>> {
             change!(C_POINT_STORE_BUY_DEL_BASKET, POINT_CONTRACT, Wish::Remove)
         }
         opcode::C_POINT_STORE_COMMIT => commit!(C_POINT_STORE_COMMIT, POINT_CONTRACT),
+        opcode::C_BATTLE_FIELD_POINT_STORE_BUY_ADD_BASKET => change!(
+            C_BATTLE_FIELD_POINT_STORE_BUY_ADD_BASKET,
+            BATTLEGROUND_CONTRACT,
+            Wish::Add
+        ),
+        opcode::C_BATTLE_FIELD_POINT_STORE_BUY_DEL_BASKET => change!(
+            C_BATTLE_FIELD_POINT_STORE_BUY_DEL_BASKET,
+            BATTLEGROUND_CONTRACT,
+            Wish::Remove
+        ),
+        opcode::C_BATTLE_FIELD_POINT_STORE_COMMIT => {
+            commit!(C_BATTLE_FIELD_POINT_STORE_COMMIT, BATTLEGROUND_CONTRACT)
+        }
         _ => return Ok(None),
     };
-    Ok([TOKEN_CONTRACT, POINT_CONTRACT]
+    Ok([TOKEN_CONTRACT, POINT_CONTRACT, BATTLEGROUND_CONTRACT]
         .contains(&wish.0)
         .then_some(wish))
 }
@@ -514,6 +587,12 @@ pub(crate) async fn dispatch(
     code: u16,
     packet: &[u8],
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
+    if code == opcode::C_VIEW_BATTLEFIELD_STORE {
+        let reputation = C_VIEW_BATTLEFIELD_STORE::decode(packet)?.Reputation;
+        return from_battleground_window(db, &catalog, visit, reputation)
+            .await
+            .map(Some);
+    }
     let Some((kind, user, contract, wish)) = wish(code, packet)? else {
         return Ok(None);
     };

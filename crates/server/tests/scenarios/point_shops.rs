@@ -47,14 +47,17 @@ impl World {
         write(
             "item_metadata.json",
             r#"{"equipment":{},"categories":{},"cooldowns":{},
-                "max_stacks":{"8626":10},"event_items":[8127]}"#,
+                "max_stacks":{"8626":10,"9351":100},"event_items":[8127]}"#,
         );
         write(
             "reputations.json",
             r#"[{"Id":609,"Group":3,"Grade":6,"MostPoints":20000,"Goods":{
                 "8626":{"Price":300,"Grade":6},"8633":{"Price":300,"Grade":7},
                 "8127":{"Price":300,"Grade":6},"8912":{"Price":2000,"Grade":5},
-                "96107":{"Price":2250,"Grade":6}}}]"#,
+                "96107":{"Price":2250,"Grade":6}}},
+                {"Id":901,"Group":5,"Grade":5,"MostPoints":2000000,"Goods":{
+                "9351":{"Price":3125,"Grade":5},"90201":{"Price":135000,"Grade":5},
+                "208050":{"Price":200000,"Grade":5}}}]"#,
         );
         let (zone, template) = MERCHANT;
         write(
@@ -111,6 +114,15 @@ fn said(frames: &[Vec<u8>]) -> Vec<String> {
 fn message(name: &str, values: &[(&str, &str)]) -> Vec<String> {
     vec![tera_protocol::sysmsg::format(name, values)]
 }
+
+/// Credits of battlegrounds, and the shop for them.
+const CREDITS: i32 = 901;
+const CREDIT_MENU: i32 = 141;
+const CREDIT_SHOP: i32 = 50;
+/// 3,125 credits each.
+const PARTICLE: u32 = 9351;
+/// A weapon for 135,000 credits.
+const SWORDS: u32 = 90_201;
 
 /// The next frame with this opcode, as it came.
 async fn raw(alice: &mut TestClient, opcode: u16) -> Vec<u8> {
@@ -440,6 +452,118 @@ async fn a_giant_talks_to_whoever_stands_before_its_face() {
     }
     drop(alice);
     world.end().await;
+}
+
+#[tokio::test]
+async fn the_battleground_window_opens_the_shop_for_its_credits() {
+    let world = World::new(20_000).await;
+    world.db.lock().set_reputation(1, CREDITS, 13_500).unwrap();
+    let credits = || {
+        let known = world.db.lock().reputations(1).unwrap();
+        known.iter().find(|row| row.0 == CREDITS).unwrap().1
+    };
+    let (mut alice, _) = world.alice().await;
+    let user = player_game_id(1);
+    // The points of merchants, and those of nothing, open no shop here.
+    for forged in [VANGUARD, 0, -1, 902] {
+        alice
+            .send(C_VIEW_BATTLEFIELD_STORE { Reputation: forged })
+            .await;
+    }
+    let frames = alice.frames_so_far().await;
+    assert!(all::<S_REQUEST_CONTRACT>(&frames).is_empty());
+
+    let view = C_VIEW_BATTLEFIELD_STORE {
+        Reputation: CREDITS,
+    };
+    alice.send(view.clone()).await;
+    let contract = alice.receive_next::<S_REQUEST_CONTRACT>().await;
+    assert_eq!(contract.Type, CREDIT_SHOP);
+    // The offsets the client reads.
+    let list = raw(&mut alice, opcode::S_BATTLE_FIELD_POINT_STORE_SELL_LIST).await;
+    assert_eq!(list[8..16], user.to_le_bytes());
+    let header = [16, 20, 24, 28, 32].map(|offset| i32_at(&list, offset));
+    assert_eq!(header, [contract.Id, CREDIT_MENU, 13_500, 5, CREDITS]);
+    let tab = field_u16(&list, 6).unwrap() as usize;
+    assert_eq!((tab, i32_at(&list, tab + 8)), (36, 1411));
+    let swords = field_u16(&list, tab + 6).unwrap() as usize;
+    let offer = [4, 8, 12].map(|offset| i32_at(&list, swords + offset));
+    assert_eq!(offer, [SWORDS as i32, 135_000, 5]);
+    let list = S_BATTLE_FIELD_POINT_STORE_SELL_LIST::decode(&list).unwrap();
+    let goods: Vec<_> = list.Tabs.iter().flat_map(|tab| &tab.Items).collect();
+    let goods: Vec<_> = goods.iter().map(|good| good.ItemId).collect();
+    assert_eq!(goods, [SWORDS, PARTICLE], "without what is held back");
+
+    let add = |contract, item, amount| C_BATTLE_FIELD_POINT_STORE_BUY_ADD_BASKET {
+        GameId: user,
+        ContractId: contract,
+        ItemId: item,
+        Amount: amount,
+    };
+    let commit = |contract| C_BATTLE_FIELD_POINT_STORE_COMMIT {
+        GameId: user,
+        ContractId: contract,
+    };
+    alice.send(add(contract.Id, PARTICLE, 5)).await;
+    let basket = raw(&mut alice, opcode::S_BATTLE_FIELD_POINT_STORE_BASKET).await;
+    assert_eq!(basket.len(), 32 + 12);
+    let money = [16, 20, 24, 28, 36, 40].map(|offset| i32_at(&basket, offset));
+    assert_eq!(money, [contract.Id, 13_500, 5, 15_625, PARTICLE as i32, 5]);
+    // Too few credits, and the requests of merchants do not reach this shop.
+    alice.send(commit(contract.Id)).await;
+    let lacks = [("NPCGuildName", "@npcguild:901")];
+    let lacks = message("SMT_POINTSTORE_LACK_REPUTATION", &lacks);
+    assert_eq!(said(&alice.frames_so_far().await), lacks);
+    alice
+        .send(C_BATTLE_FIELD_POINT_STORE_BUY_DEL_BASKET {
+            GameId: user,
+            ContractId: contract.Id,
+            ItemId: PARTICLE,
+            Amount: 1,
+        })
+        .await;
+    alice.send(add(contract.Id, 208_050, 1)).await;
+    alice.send(add(contract.Id, NIVEOTS, 1)).await;
+    alice.send(self::commit(contract.Id)).await;
+    let frames = alice.frames_so_far().await;
+    let baskets = all::<S_BATTLE_FIELD_POINT_STORE_BASKET>(&frames);
+    assert_eq!((baskets.len(), baskets[0].Cost), (1, 12_500));
+    assert!(all::<S_ACCEPT_CONTRACT>(&frames).is_empty());
+    assert_eq!((credits(), world.bag()), (13_500, vec![]));
+
+    // Two commits in a row buy once.
+    alice.send(commit(contract.Id)).await;
+    alice.send(commit(contract.Id)).await;
+    let frames = alice.frames_so_far().await;
+    let accepted = all::<S_ACCEPT_CONTRACT>(&frames);
+    assert_eq!((accepted.len(), accepted[0].Type), (1, CREDIT_SHOP));
+    let left = &all::<S_UPDATE_NPCGUILD>(&frames)[0];
+    assert_eq!((left.Reputation, left.Points), (CREDITS, 1_000));
+    assert_eq!((credits(), world.bag()), (1_000, vec![(PARTICLE, 4)]));
+    assert_eq!(world.points(), 20_000);
+
+    // The client asks for the next contract as at a merchant.
+    let again = C_REQUEST_CONTRACT {
+        Type: CREDIT_SHOP,
+        ..ask_again(CREDIT_MENU)
+    };
+    alice.send(again).await;
+    let next = alice
+        .receive_next::<S_BATTLE_FIELD_POINT_STORE_SELL_LIST>()
+        .await;
+    assert_ne!(next.ContractId, contract.Id);
+    assert_eq!(next.Points, 1_000);
+    alice
+        .send(C_CANCEL_CONTRACT {
+            Type: CREDIT_SHOP,
+            Id: next.ContractId,
+        })
+        .await;
+    let ended = alice.receive_next::<S_CANCEL_CONTRACT>().await;
+    assert_eq!((ended.Type, ended.Id), (CREDIT_SHOP, next.ContractId));
+
+    drop(alice);
+    world.server.await.unwrap();
 }
 
 #[tokio::test]

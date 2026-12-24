@@ -176,12 +176,24 @@ impl Visit {
         player.is_some_and(|player| player.side.is_some())
     }
 
-    /// Labels the character a deserter if it has left a battleground match too early.
-    pub(crate) fn label_deserter(&mut self) -> io::Result<Vec<Vec<u8>>> {
+    /// Labels the character a deserter if it has left a battleground match too early, and takes
+    /// what that costs off its rating.
+    pub(crate) async fn label_deserter(&mut self) -> io::Result<Vec<Vec<u8>>> {
         let id = self.character().Id;
-        if !self.online.lock().battlegrounds.take_deserter(id) {
+        let deserted = self.online.lock().battlegrounds.take_deserter(id);
+        let Some(deserted) = deserted else {
             return Ok(Vec::new());
-        }
+        };
+        let rating = tera_database::RatingChange {
+            battleground: deserted.battleground,
+            first: tera_assets::first_rating(),
+            change: deserted.rating_change,
+        };
+        crate::persistence::with_database(self.db.clone(), move |store| {
+            let changed = store.change_battleground_rating(id, rating);
+            changed.map_err(io::Error::other)
+        })
+        .await?;
         let label = tera_assets::constant("deserter_abnormality") as u32;
         match self.catalog.abnormality_duration(label) {
             Some(duration_ms) => self.apply_abnormality(label, duration_ms),

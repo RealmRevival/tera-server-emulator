@@ -7,12 +7,12 @@
 pub mod queue;
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     io,
     time::Duration,
 };
 
-use tera_assets::Battleground;
+use tera_assets::{Battleground, MatchResult};
 use tera_protocol::{packets::*, wire::Packet};
 use tokio::time::Instant;
 
@@ -79,6 +79,15 @@ pub struct Outcome {
     pub void: bool,
     /// The other team, when the match had fewer players than the battleground is made for.
     pub small_against: Vec<i32>,
+    /// What it changes on the player's rating.
+    pub rating_change: i32,
+}
+
+/// A match that somebody has left too early, which counts as lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Desertion {
+    pub battleground: i32,
+    pub rating_change: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,6 +108,8 @@ struct Member {
     race: i32,
     gender: i32,
     team: i32,
+    /// Its rating before the match, once it has come in.
+    rating: Option<i32>,
     presence: Presence,
     dead: bool,
     kills: i32,
@@ -126,6 +137,7 @@ impl Member {
             race: player.race,
             gender: player.gender,
             team,
+            rating: None,
             presence: Presence::Invited,
             dead: false,
             kills: 0,
@@ -226,6 +238,28 @@ impl Match {
         }
     }
 
+    /// What `result` changes on the rating of `id`, by the average of its rivals.
+    fn rating_change(&self, id: i32, result: MatchResult) -> i32 {
+        let member = self.members.iter().find(|member| member.id == id);
+        let Some((team, own)) = member.and_then(|member| Some((member.team, member.rating?)))
+        else {
+            return 0;
+        };
+        let rivals: Vec<i32> = self.team(3 - team).filter_map(|it| it.rating).collect();
+        let theirs = match rivals.len() {
+            0 => own,
+            count => rivals.iter().sum::<i32>() / count as i32,
+        };
+        tera_assets::rating_change(result, own, theirs).max(-own)
+    }
+
+    fn desertion(&self, id: i32) -> Desertion {
+        Desertion {
+            battleground: self.field.id,
+            rating_change: self.rating_change(id, MatchResult::Lost),
+        }
+    }
+
     /// The state the packets call it by.
     fn state(&self) -> i32 {
         match self.phase {
@@ -277,6 +311,7 @@ impl Match {
                     Assists: member.assists,
                     Deaths: member.deaths,
                     Points: points(member),
+                    Rating: member.rating.unwrap_or(0),
                     Alive: !member.dead,
                     Here: member.is_here(),
                     Leader: leads(member),
@@ -328,7 +363,7 @@ pub struct Battlegrounds {
     /// Until when those who have been in a match may not ask for another one.
     resting: HashMap<i32, Instant>,
     /// Who has left a match too early, until its session labels it.
-    deserters: HashSet<i32>,
+    deserters: HashMap<i32, Desertion>,
     /// Members of teams the server has made who are out of their match.
     parted: Vec<i32>,
     doors: Vec<DoorMove>,
@@ -422,8 +457,17 @@ impl Battlegrounds {
         found.is_some_and(|it| matches!(it.phase, Phase::Fighting { .. }))
     }
 
-    /// Whether `player` has deserted since the last time somebody asked.
-    pub fn take_deserter(&mut self, player: i32) -> bool {
+    /// Notes the rating `player` comes into its match with.
+    pub fn rate(&mut self, player: i32, rating: i32) {
+        let found = self.match_of(player).map(|it| it.copy);
+        let found = found.and_then(|copy| self.matches.get_mut(&copy));
+        if let Some(member) = found.and_then(|it| it.member(player)) {
+            member.rating = Some(rating);
+        }
+    }
+
+    /// The match `player` has deserted since the last time somebody asked.
+    pub fn take_deserter(&mut self, player: i32) -> Option<Desertion> {
         self.deserters.remove(&player)
     }
 
@@ -599,6 +643,7 @@ impl Online {
         let state = it.state();
         let field = it.field;
         let preparing = matches!(it.phase, Phase::Preparing { .. });
+        let fighting = matches!(it.phase, Phase::Fighting { .. });
         let dead = self.players.get(&id).is_some_and(|player| player.hp <= 0);
         let Some(member) = it.member(id) else {
             return Ok(None);
@@ -640,6 +685,9 @@ impl Online {
         ];
         if first {
             frames.extend(system_message("SMT_BF_ENTER_BATTLEFIELD", &[])?);
+        }
+        if dead && fighting {
+            frames.push(crate::combat::watch_prompt().encode()?);
         }
         Ok(Some(frames))
     }
@@ -691,6 +739,7 @@ impl Online {
         let over = matches!(it.phase, Phase::Over { .. });
         let cooldown = it.field.cooldown;
         let made_teams = it.made_teams;
+        let desertion = it.desertion(id);
         if let Some(member) = it.member(id) {
             let was_in = member.presence != Presence::Invited;
             member.presence = Presence::Gone;
@@ -698,7 +747,7 @@ impl Online {
             if was_in {
                 self.battlegrounds.resting.insert(id, now + cooldown);
                 if !over {
-                    self.battlegrounds.deserters.insert(id);
+                    self.battlegrounds.deserters.insert(id, desertion);
                     let left = system_message("SMT_BF_CHATMSG_LEAVE_TEAM", &[("player", &name)])?;
                     for mate in it.team(team).filter(|mate| mate.is_here()) {
                         self.tell_all_of(mate.id, &left);
@@ -902,12 +951,12 @@ impl Online {
         let fighting = matches!(it.phase, Phase::Fighting { .. });
         let running = !matches!(it.phase, Phase::Over { .. });
         let idle = it.field.idle;
-        let mut fallen = Vec::new();
+        let (mut fallen, mut lost) = (Vec::new(), Vec::new());
         for member in &mut it.members {
             match member.presence {
                 Presence::Away(since) if now >= since + idle => {
                     member.presence = Presence::Gone;
-                    self.battlegrounds.deserters.insert(member.id);
+                    lost.push(member.id);
                     if it.made_teams {
                         self.battlegrounds.parted.push(member.id);
                     }
@@ -949,7 +998,11 @@ impl Online {
                 self.tell_all_of(member.id, &warning);
             }
         }
+        for id in lost {
+            self.battlegrounds.deserters.insert(id, it.desertion(id));
+        }
         for &victim in &fallen {
+            self.tell(victim, &crate::combat::watch_prompt().encode()?);
             self.count_death(it, victim, now)?;
         }
         Ok(!fallen.is_empty())
@@ -1104,7 +1157,19 @@ impl Online {
         let winners: Vec<i32> = (winner != DRAW).then_some(winner).into_iter().collect();
         let small = it.members.len() < 2 * it.field.team_size;
         let teams = [1, 2].map(|team| it.team(team).map(|member| member.id).collect::<Vec<_>>());
-        for member in &mut it.members {
+        let changes: Vec<i32> = it
+            .members
+            .iter()
+            .map(|member| {
+                let result = match winner {
+                    DRAW => MatchResult::Drawn,
+                    team if team == member.team => MatchResult::Won,
+                    _ => MatchResult::Lost,
+                };
+                it.rating_change(member.id, result)
+            })
+            .collect();
+        for (member, rating_change) in it.members.iter_mut().zip(changes) {
             let rivals = &teams[2 - member.team as usize];
             member.ask(Call::Over(Outcome {
                 battleground: it.field.id,
@@ -1112,6 +1177,7 @@ impl Online {
                 winners: winners.clone(),
                 void,
                 small_against: if small { rivals.clone() } else { Vec::new() },
+                rating_change,
             }));
         }
         Ok(())

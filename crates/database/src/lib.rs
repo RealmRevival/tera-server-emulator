@@ -35,7 +35,7 @@ mod settings;
 mod skill_ends;
 mod upgrade;
 pub use abnormalities::SavedAbnormality;
-pub use battlegrounds::BattlegroundReport;
+pub use battlegrounds::{BattlegroundReport, RatingChange};
 pub use boards::BoardMessage;
 pub use broker::{
     Collected, Listing, NewOffer, Offer, OfferLimits, OfferOutcome, PricedKind, Purchase, Sale,

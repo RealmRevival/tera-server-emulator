@@ -19,6 +19,18 @@ pub(crate) fn death_window(
     }
 }
 
+/// `S_SHOW_DEAD_UI@ProceedType` of a battleground.
+const WATCH: i32 = 1;
+
+/// What the dead get in a battleground of rounds instead of the window: the client lets them watch
+/// the others of their team. Without a time it shows no window.
+pub(crate) fn watch_prompt() -> S_SHOW_DEAD_UI {
+    S_SHOW_DEAD_UI {
+        ProceedType: WATCH,
+        ..Default::default()
+    }
+}
+
 /// Time from a death until the character revives on its own (`Revival@autoRevivalTime`).
 pub(crate) fn revival_time() -> std::time::Duration {
     std::time::Duration::from_secs_f64(tera_assets::constant("revival_auto_min") * 60.0)

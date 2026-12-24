@@ -120,3 +120,81 @@ pub fn is_battleground(continent: i32) -> bool {
         .iter()
         .any(|known| known.continent == continent)
 }
+
+/// How a match ended for a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MatchResult {
+    Won,
+    Drawn,
+    Lost,
+}
+
+/// How ratings change (`services/battleground_rating.tsv`).
+struct RatingRule {
+    first: i32,
+    won: f64,
+    drawn: f64,
+    lost: f64,
+    /// Ten times as likely to win are players with so much more.
+    spread: f64,
+    step: f64,
+    step_from: f64,
+    step_range: f64,
+    step_least: f64,
+}
+
+fn rating_rule() -> &'static RatingRule {
+    static RULE: OnceLock<RatingRule> = OnceLock::new();
+    RULE.get_or_init(|| {
+        let row = rows(crate::tables::BATTLEGROUND_RATING).next();
+        let row = row.expect("the rule for ratings");
+        RatingRule {
+            first: row.get(0),
+            won: row.get(1),
+            drawn: row.get(2),
+            lost: row.get(3),
+            spread: row.get(4),
+            step: row.get(5),
+            step_from: row.get(6),
+            step_range: row.get(7),
+            step_least: row.get(8),
+        }
+    })
+}
+
+/// The rating of somebody who has not fought in a battleground yet.
+pub fn first_rating() -> i32 {
+    rating_rule().first
+}
+
+/// What a match changes on the rating `own` against a team that has `theirs` on average: the more,
+/// the less the result was to be expected, and the less, the higher `own` is.
+pub fn rating_change(result: MatchResult, own: i32, theirs: i32) -> i32 {
+    let rule = rating_rule();
+    let (own, theirs) = (f64::from(own), f64::from(theirs));
+    let expected = 1.0 / (10f64.powf((theirs - own) / rule.spread) + 1.0);
+    let step = rule.step / (10f64.powf((own - rule.step_from) / rule.step_range) + rule.step_least);
+    let result = match result {
+        MatchResult::Won => rule.won,
+        MatchResult::Drawn => rule.drawn,
+        MatchResult::Lost => rule.lost,
+    };
+    ((result - expected) * step) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MatchResult::*, *};
+
+    #[test]
+    fn a_rating_moves_with_how_little_the_result_was_expected() {
+        let equal = [Won, Drawn, Lost].map(|result| rating_change(result, 1000, 1000));
+        assert_eq!(equal, [37, 0, -33]);
+        let against_better = [Won, Drawn, Lost].map(|result| rating_change(result, 1000, 1400));
+        assert_eq!(against_better, [64, 27, -6]);
+        let against_worse = [Won, Drawn, Lost].map(|result| rating_change(result, 1400, 1000));
+        assert_eq!(against_worse, [6, -20, -44]);
+        assert_eq!(rating_change(Lost, 1000, i32::MAX), 0);
+        assert!(rating_change(Won, 3000, 3000) < 1);
+    }
+}

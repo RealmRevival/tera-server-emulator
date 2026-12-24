@@ -214,6 +214,9 @@ async fn two_lone_players_fight_a_match_from_the_window_to_the_reward() {
     boris.receive_next::<S_ROUND_START>().await;
 
     kill(&mut alice, &mut boris, base(2)).await;
+    // No window and no time, but the client may watch the others.
+    let prompt = boris.receive_next::<S_SHOW_DEAD_UI>().await;
+    assert_eq!((prompt.ProceedType, prompt.MinutesRemaining), (1, 0));
     let event = boris.receive_next::<S_BATTLE_FIELD_USER_KILL_EVENT>().await;
     assert_eq!((&*event.KillerName, &*event.VictimName), ("Alice", "Boris"));
     assert_eq!((event.KillerTeam, event.VictimTeam), (1, 2));
@@ -230,10 +233,11 @@ async fn two_lone_players_fight_a_match_from_the_window_to_the_reward() {
     );
 
     kill(&mut alice, &mut boris, base(2)).await;
-    for (client, points) in [(&mut alice, 13_500), (&mut boris, 4_500)] {
+    for (client, points, rating) in [(&mut alice, 13_500, 37), (&mut boris, 4_500, -33)] {
         let result = client.receive_next::<S_BATTLE_FIELD_RESULT>().await;
         assert_eq!(result.Winners[0].Team, 1);
         assert_eq!(result.Rewards[0].Result, points);
+        assert_eq!(result.RatingChange, rating);
     }
     alice
         .send(C_BATTLE_FIELD_BOARD_REQUEST { Open: true })
@@ -241,6 +245,7 @@ async fn two_lone_players_fight_a_match_from_the_window_to_the_reward() {
     let board = alice.receive_next::<S_ROUND_PVP_BATTLE_FIELD_BOARD>().await;
     let row = &board.Players[0];
     assert_eq!((row.Kills, row.Deaths, row.Points), (2, 0, 10));
+    assert_eq!(row.Rating, 1_000, "as it was before the match");
     assert_eq!(
         (board.Players[1].Deaths, board.Winner, board.Over),
         (2, 1, true)
@@ -254,6 +259,16 @@ async fn two_lone_players_fight_a_match_from_the_window_to_the_reward() {
     assert_eq!(travels(&mut alice).await, OUTSIDE);
     assert_eq!(travels(&mut boris).await, OUTSIDE);
     assert!(credits(&world, 1) == 13_500);
+    for (client, rating) in [(&mut alice, 1_037), (&mut boris, 967)] {
+        client
+            .send(C_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST {})
+            .await;
+        let list = client
+            .receive_next::<S_VIEW_INTER_PARTY_MATCH_BATTLEFIELD_LIST>()
+            .await;
+        let shown = list.Ratings.iter().map(|it| (it.Id, it.Rating));
+        assert_eq!(shown.collect::<Vec<_>>(), [(ALONE, rating)]);
+    }
     // Both have to rest for a while.
     alice.send(wish(ALONE, &[1])).await;
     let told = heard(&mut alice).await;
@@ -281,6 +296,11 @@ async fn who_gives_up_is_a_deserter_and_gets_nothing() {
     let result = alice.receive_next::<S_BATTLE_FIELD_RESULT>().await;
     assert_eq!(result.Winners[0].Team, 1);
     assert_eq!((credits(&world, 1), credits(&world, 2)), (13_500, 0));
+    let rating = |owner| world.db.lock().battleground_ratings(owner).unwrap();
+    assert_eq!(
+        (rating(1), rating(2)),
+        (vec![(ALONE, 1_037)], vec![(ALONE, 967)])
+    );
     boris.send(wish(ALONE, &[2])).await;
     let deserter = text("SMT_BATTLE_FIELD_DESERTER_WARNING");
     while heard(&mut boris).await != deserter {}

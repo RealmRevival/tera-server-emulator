@@ -56,7 +56,11 @@ mod tests {
         (29, 6101),
     ];
 
-    /// What placed monsters drop, and what tokens among that or from quests buy.
+    /// What battlegrounds pay.
+    const CREDITS: i32 = 901;
+
+    /// What placed monsters drop, what tokens among that or from quests buy, and the gear for
+    /// credits of battlegrounds.
     fn within_reach(catalog: &RuntimeCatalog) -> HashSet<u32> {
         let mut found = HashSet::new();
         for (_, spawn) in catalog.combat.all_spawns() {
@@ -69,6 +73,13 @@ mod tests {
         for task in catalog.quests.values().flat_map(|quest| &quest.tasks) {
             found.extend(task.granted_items.iter().map(|item| item.item_id));
         }
+        let shop = tera_assets::battleground_shop(CREDITS).unwrap();
+        found.extend(
+            shop.tabs
+                .iter()
+                .flat_map(|tab| &tab.goods)
+                .map(|good| good.0),
+        );
         let mut tokens: Vec<u32> = found.iter().copied().collect();
         while let Some(token) = tokens.pop() {
             let shop = tera_assets::token_shop(token);
@@ -175,7 +186,7 @@ mod tests {
         if tera_assets::skill_polishing_item(item).is_some() || (0..13).any(polishes) {
             return Some("skills");
         }
-        if items.use_effect(item).is_some() {
+        if items.use_effect(item).is_some() || tera_assets::ep_item(item).is_some() {
             return Some("used");
         }
         let has = |list: &[(u32, u32)]| list.iter().any(|&(material, _)| material == item);
@@ -210,10 +221,19 @@ mod tests {
         catalog.load_embedded_world_content().unwrap();
         let reach = within_reach(&catalog);
         let (mut uses, mut useless) = (BTreeMap::new(), Vec::new());
-        for (zone, template) in MERCHANTS {
-            let shop = tera_assets::merchant_shop(zone, template).unwrap();
+        let merchants =
+            MERCHANTS.map(|(zone, template)| tera_assets::merchant_shop(zone, template));
+        for shop in merchants
+            .into_iter()
+            .chain([tera_assets::battleground_shop(CREDITS)])
+        {
+            let shop = shop.unwrap();
             for &(item, _) in shop.tabs.iter().flat_map(|tab| &tab.goods) {
-                match use_of(&catalog, &reach, item) {
+                let combined = || {
+                    let made = catalog.items.mix(item)?.result.0;
+                    use_of(&catalog, &reach, made).map(|_| "combined")
+                };
+                match use_of(&catalog, &reach, item).or_else(combined) {
                     Some(name) => *uses.entry(name).or_insert(0) += 1,
                     None => useless.push(item),
                 }
@@ -274,10 +294,15 @@ mod tests {
             costumes.into_keys().collect::<Vec<_>>(),
             [1_200, 2_800, 4_200]
         );
-        for (zone, template) in [(183, 2058), (183, 2059), (2000, 60000), (2003, 6000)] {
-            let shop = tera_assets::merchant_shop(zone, template).unwrap();
+        let merchants = [(183, 2058), (183, 2059), (2000, 60000), (2003, 6000)]
+            .map(|(zone, template)| tera_assets::merchant_shop(zone, template));
+        for shop in merchants
+            .into_iter()
+            .chain([tera_assets::battleground_shop(CREDITS)])
+        {
+            let shop = shop.unwrap();
             let tera_assets::Currency::Reputation(id) = shop.currency else {
-                panic!("{zone}:{template} takes no points");
+                panic!("{} takes no points", shop.menu_id);
             };
             let known = catalog.reputation(id).unwrap();
             for &(item, _) in shop.tabs.iter().flat_map(|tab| &tab.goods) {

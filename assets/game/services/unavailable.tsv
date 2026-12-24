@@ -1,5 +1,4 @@
 request	contract	reason
-C_VIEW_BATTLEFIELD_STORE	-	the shop for the credits of battlegrounds is missing
 C_VIEW_DUNGEONWORK_STORE	-	the points for this shop cannot be earned
 C_ENTER_SCENARIO_DUNGEON	-	the matching window opens no dungeons of the story
 C_REQUEST_DUNGEON_RESONANCE_RANKING_LIST	-	resonance dungeons are missing
