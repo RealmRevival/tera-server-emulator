@@ -167,11 +167,11 @@ impl NpcRegistry {
     pub(super) fn end_called_off_events(&mut self) {
         let mut running = std::mem::take(&mut self.events.running);
         running.retain(|run| {
-            self.events.encore = run.layer.encore;
+            self.events.enter(run.layer);
             let mut waits = run.waits_for.iter();
             waits.all(|&(id, removals)| self.removals(run.layer.space, id) == removals)
         });
-        self.events.encore = None;
+        self.events.leave();
         self.events.running = running;
     }
 
@@ -283,9 +283,9 @@ impl NpcRegistry {
             }
             let twins = territory.npcs.iter().filter(|row| **row == respawn.place);
             if there.count() < twins.map(|row| usize::from(row.count)).sum() {
-                self.events.encore = respawn.layer.encore;
+                self.events.enter(respawn.layer);
                 self.place_npc(space, &catalog, territory, &respawn.place);
-                self.events.encore = None;
+                self.events.leave();
                 changed.insert(space);
             }
         }
@@ -331,9 +331,10 @@ impl NpcRegistry {
             xyz,
             heading,
             passive: false,
-            patrol_points: Vec::new(),
+            patrol_points: territory.route(place).to_vec(),
         };
         let npc = self.insert_spawn(space, catalog, &spawn, None)?;
+        npc.one_way = true;
         npc.event_territory = Some(territory.id);
         npc.event_place = Some(*place);
         npc.event_party = PartyKey::of(npc.layer(), place);

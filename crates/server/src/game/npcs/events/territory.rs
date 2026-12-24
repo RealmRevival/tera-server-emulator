@@ -205,7 +205,7 @@ impl NpcRegistry {
                     && it.remove
                     && it.npc.is_some()
                 {
-                    self.event_abnormality(online, catalog, space, it, now);
+                    self.event_abnormality(online, catalog, (space, None), it, now);
                 }
             }
         }

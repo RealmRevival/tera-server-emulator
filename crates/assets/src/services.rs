@@ -370,6 +370,17 @@ pub struct GuardianRewardPart {
     pub reputation: Option<(i32, i32)>,
 }
 
+/// How much the damage of a class counts for points of Guardian Legion missions
+/// (`services/guardian_class_rates.tsv`); 1 for classes without a row.
+pub fn guardian_class_rate(class: i32) -> f64 {
+    static TABLE: OnceLock<HashMap<i32, f64>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::GUARDIAN_CLASS_RATES);
+        rows.map(|row| (row.get(0), row.get(1))).collect()
+    });
+    table.get(&class).copied().unwrap_or(1.0)
+}
+
 pub fn guardian_rewards() -> &'static [GuardianRewardPart] {
     static TABLE: OnceLock<Vec<GuardianRewardPart>> = OnceLock::new();
     TABLE.get_or_init(|| {

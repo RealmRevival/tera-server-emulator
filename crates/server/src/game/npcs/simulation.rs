@@ -282,8 +282,16 @@ impl NpcRegistry {
                 continue;
             }
             if npc.on_orders {
+                npc.advance_attack(
+                    &mut online,
+                    now,
+                    impact_deadlines.is_some(),
+                    next_hit_id,
+                    (&npc_index, npc_hits, recoils, launched),
+                    (catalog.as_deref(), timing),
+                );
                 if npc.ordered.is_some() {
-                    // The next order cuts what is left of the last skill.
+                    // The next order cuts what is left of the last skill, but not what was due.
                     npc.drop_attack();
                     let near = by_space.get(&npc.space).into_iter().flatten();
                     let near = near.map(|&(id, xyz)| (id, xyz, dist_sq_2d(xyz, npc.xyz)));
@@ -297,15 +305,8 @@ impl NpcRegistry {
                             fallback_usage,
                         );
                     }
-                } else {
-                    npc.advance_attack(
-                        &mut online,
-                        now,
-                        impact_deadlines.is_some(),
-                        next_hit_id,
-                        (&npc_index, npc_hits, recoils, launched),
-                        (catalog.as_deref(), timing),
-                    );
+                } else if npc.active_attack.is_none() && npc.has_way_to_go() {
+                    npc.idle(&online, now);
                 }
                 continue;
             }
@@ -554,7 +555,7 @@ impl NpcRegistry {
             self.forget_if_scripted(id);
         }
         for (layer, group) in groups {
-            self.in_encore(layer.encore, |world| world.queue_group(layer.space, group));
+            self.in_layer(layer, |world| world.queue_group(layer.space, group));
         }
         for (summoner, group) in summons {
             self.queue_summons(&online, summoner, group, now);
@@ -565,7 +566,7 @@ impl NpcRegistry {
             self.revive_party(party, now);
         }
         for (layer, key) in resets {
-            self.in_encore(layer.encore, |world| {
+            self.in_layer(layer, |world| {
                 world.queue_npc_reset(layer.space, key);
             });
         }

@@ -181,6 +181,7 @@ tables! {
     DUNGEON_CLEARS => "services/dungeon_clears.tsv",
     DUNGEON_LOOT => "services/dungeon_loot.tsv",
     GUARDIAN_REWARDS => "services/guardian_rewards.tsv",
+    GUARDIAN_CLASS_RATES => "services/guardian_class_rates.tsv",
     DUNGEONS_PAID_ON_ENTRY => "services/dungeons_paid_on_entry.tsv",
     FESTIVAL_REQUESTS => "services/festival_requests.tsv",
     BOX_CHANCES => "services/box_chances.tsv",

@@ -92,9 +92,11 @@ fn sees(npc: &SpawnedNpc, rule: &NpcAggroRule, xyz: [f32; 3]) -> bool {
 
 impl SpawnedNpc {
     /// Whether the NPC can do something to the player: not on a Pegasus, and on a mount in the
-    /// air no farther above or below than it strikes. An emulator choice.
+    /// air no farther above or below than it strikes. An emulator choice. Those of a Guardian
+    /// Legion mission leave passers-by alone.
     pub(super) fn can_reach(&self, player: &Player) -> bool {
         player.targetable()
+            && !self.spares(player)
             && (player.soaring.is_none()
                 || (player.z - self.xyz[2]).abs() <= self.combat_attack_range())
     }

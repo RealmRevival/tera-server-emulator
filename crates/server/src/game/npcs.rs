@@ -251,6 +251,8 @@ pub struct SpawnedNpc {
     pub passive: bool,
     patrol_points: Vec<[f32; 3]>,
     patrol_index: usize,
+    /// It walks its route once and stays at the end.
+    one_way: bool,
     next_patrol_at: Option<Instant>,
     next_balloon_at: Option<Instant>,
     /// Destination of the current peace-state random move.
@@ -376,6 +378,8 @@ pub struct SpawnedNpc {
     mission: Option<usize>,
     /// It does nothing but what the steps of its scene tell it.
     on_orders: bool,
+    /// Part of the scene of a mission that no player can strike, though it may strike them.
+    untouchable: bool,
     /// The skill it has been told to use now.
     ordered: Option<u32>,
     /// It has come back after its death because a quest asks for it. Its death counts for quests

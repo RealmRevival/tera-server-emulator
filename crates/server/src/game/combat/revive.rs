@@ -116,13 +116,21 @@ pub(crate) async fn return_and_revive(
     }
     // `Revival@recoveryRateHp`: revival restores a fraction of maximum HP.
     // MP stays as it was at the death.
-    let revived_hp =
-        ((current.max_hp as f32 * tera_assets::constant("revival_hp_rate") as f32) as i64).max(1);
+    // In a Guardian Legion mission it is the mission's own place, with all of the HP.
+    let mission = visit.mission_revive();
+    let share = match mission {
+        Some(_) => 1.0,
+        None => tera_assets::constant("revival_hp_rate") as f32,
+    };
+    let revived_hp = ((current.max_hp as f32 * share) as i64).max(1);
     let pools = (revived_hp.min(current.max_hp), current.mp);
     let wear = catalog.workshop.revive_wear;
     let mut frames = get_up(db.clone(), catalog, visit, pools, wear).await?;
     let (zone, xyz) = visit.location();
-    if let Some(point) = tera_assets::revive_point(zone, xyz) {
+    if let Some((zone, place)) = mission {
+        let (xyz, heading) = ([place.x, place.y, place.z], visit.heading());
+        frames.extend(crate::teleports::travel(db, visit, zone, xyz, heading).await?);
+    } else if let Some(point) = tera_assets::revive_point(zone, xyz) {
         let heading = visit.heading();
         frames.extend(
             crate::teleports::travel(db, visit, point.continent, point.xyz, heading).await?,

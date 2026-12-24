@@ -20,8 +20,8 @@ const FENCE_DRIFT: f32 = 300.0;
 
 mod missions;
 pub use missions::{
-    FieldMission, GuideChange, MissionGuide, MissionPlace, MissionPoint, MissionPointToggle,
-    MissionSchedule, NpcSkillOrder,
+    FieldMission, GuideChange, MissionGuide, MissionHealth, MissionPlace, MissionPoint,
+    MissionPointToggle, MissionSchedule, NpcSkillOrder,
 };
 
 /// One event group of a zone (continent) and the tasks it runs in order.
@@ -79,9 +79,11 @@ pub enum DungeonEventTrigger {
     /// Started when a player of the space reaches a quest task (`questProgress`).
     QuestProgress(QuestStep),
     /// Started when a living player enters the territory; with `quest`, only while that
-    /// player is at the quest task.
+    /// player is at the quest task. In a mission it may wait for an `npc` instead.
     EnterTerritory {
         territory: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        npc: Option<EventNpc>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quest: Option<QuestStep>,
     },
@@ -265,6 +267,13 @@ pub enum DungeonEventAction {
     MissionPoint(MissionPointToggle),
     /// Adds to the progress of a mission, whose whole is 100,000 (`progress`).
     MissionProgress(i32),
+    /// Lets the progress of a mission follow the lost health of an NPC from now on, or leaves it
+    /// as it is (`progressType`).
+    MissionHealth(MissionHealth),
+    /// Where the map leads to a mission from now on (`changePos` of `start`).
+    MissionStart(MissionPlace),
+    /// Where the dead of a mission get up from now on (`changePos` of `revive`).
+    MissionRevive(MissionPlace),
     /// Shows those who take part in a mission a line of the client's dialogue sheet
     /// (`eventDialog`).
     Dialog(i32),
@@ -352,7 +361,8 @@ pub struct EventMessage {
 }
 
 /// An `abnormality` task: begins (or with `remove`, ends) the abnormality on the matching NPCs,
-/// or on every player of the space when `npc` is absent.
+/// or on every player of the space when `npc` is absent. A step of a mission reaches those who
+/// take part.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventAbnormality {
@@ -361,6 +371,9 @@ pub struct EventAbnormality {
     pub npc: Option<EventNpc>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub remove: bool,
+    /// `aliveOnly`: dead players do not get it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub alive_only: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -490,9 +503,28 @@ pub struct EventTerritory {
     /// The least distance between randomly placed NPCs (`randomPosMinDist`).
     #[serde(default, skip_serializing_if = "is_none_distance")]
     pub spacing: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<EventRoute>,
+}
+
+/// The way the NPC of a place walks, once and up to its end (`PatrolList` of the type `oneway`).
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventRoute {
+    /// The place, counted from 0 in the order of the territory's `npcs`.
+    pub place: u16,
+    pub points: Vec<[f32; 3]>,
 }
 
 impl EventTerritory {
+    /// The way of the NPC of `place`; none for one that stays.
+    pub fn route(&self, place: &EventTerritoryNpc) -> &[[f32; 3]] {
+        let at = self.npcs.iter().position(|row| row == place);
+        let mut routes = self.routes.iter();
+        let own = routes.find(|route| Some(usize::from(route.place)) == at);
+        own.map_or(&[], |route| &route.points)
+    }
+
     /// The NPCs it has in a dungeon with these `hunting_zones`. Dungeons of several difficulties
     /// share a territory, each with NPCs of its own. If none belongs there, they are those of
     /// the first one listed.

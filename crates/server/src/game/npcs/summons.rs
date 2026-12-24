@@ -206,9 +206,9 @@ impl NpcRegistry {
             return;
         };
         let (space, target, hated) = (npc.space, npc.aggro_target, npc.threat.clone());
-        let encore = npc.encore;
+        let layer = npc.layer();
         let there: HashSet<u64> = self.npcs.within(space).map(|npc| npc.game_id).collect();
-        self.in_encore(encore, |world| {
+        self.in_layer(layer, |world| {
             world.spawn_territory(online, &catalog, space, territory.id);
         });
         for npc in self.npcs.within_mut(space) {
@@ -316,7 +316,7 @@ impl NpcRegistry {
                 };
                 let (territory, party) = (owner.event_territory, owner.event_party);
                 let hated = owner.threat.clone();
-                let encore = owner.encore;
+                let (encore, mission) = (owner.encore, owner.mission);
                 let xyz = summon.place(owner.xyz);
                 let spawn = NpcSpawn {
                     zone_id: summon.space.zone_id(),
@@ -340,7 +340,7 @@ impl NpcRegistry {
                         fought: false,
                         came_at: Some(now),
                     });
-                    npc.encore = encore;
+                    (npc.encore, npc.mission) = (encore, mission);
                     npc.event_territory = territory;
                     npc.event_party = party;
                     if summon.member.flies {
@@ -413,13 +413,13 @@ impl NpcRegistry {
             }
         }
         for (layer, territory) in held {
-            self.in_encore(layer.encore, |world| {
+            self.in_layer(layer, |world| {
                 world.check_eliminate_trigger(layer.space, territory);
             });
         }
         if let Some(catalog) = self.catalog.clone() {
             for (layer, key) in left {
-                self.in_encore(layer.encore, |world| {
+                self.in_layer(layer, |world| {
                     world.release_from(online, &catalog, layer.space, key, now);
                 });
             }

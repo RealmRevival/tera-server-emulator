@@ -156,6 +156,7 @@ impl NpcRegistry {
             crate::game::terrain::settle(space.zone_id(), spawn.xyz)
         };
         let encore = self.events.current_encore();
+        let mission = self.events.current_mission();
         self.npcs.insert(
             id,
             SpawnedNpc {
@@ -174,6 +175,7 @@ impl NpcRegistry {
                 passive: spawn.passive,
                 patrol_points: spawn.patrol_points.clone(),
                 patrol_index: 0,
+                one_way: false,
                 next_patrol_at: None,
                 next_balloon_at: None,
                 wander_target: None,
@@ -249,8 +251,9 @@ impl NpcRegistry {
                 in_fight: false,
                 ai_switched: false,
                 recovers_at,
-                mission: None,
+                mission,
                 on_orders: false,
+                untouchable: false,
                 ordered: None,
             },
         );

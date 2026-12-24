@@ -16,7 +16,8 @@ use crate::online::Online;
 
 /// Which NPCs of a space have to do with each other. Whoever is back for a quest and those it has
 /// brought neither strike nor help nor notice the NPCs of the dungeon, and the other way round:
-/// that fight leaves the dungeon as it is (an emulator choice). What a player summons fights with
+/// that fight leaves the dungeon as it is (an emulator choice). The same holds for the scene of a
+/// Guardian Legion mission and the map around it. What a player summons fights with
 /// everybody.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct Side {
@@ -46,10 +47,7 @@ impl Side {
     /// The side of `kind`, who is back for a quest.
     pub(super) fn of_encore(space: WorldSpace, kind: tera_datacenter::QuestNpc) -> Self {
         Self {
-            layer: Layer {
-                space,
-                encore: Some(kind),
-            },
+            layer: Layer::of_encore(space, Some(kind)),
             of_player: false,
         }
     }

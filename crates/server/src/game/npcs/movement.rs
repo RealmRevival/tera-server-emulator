@@ -347,6 +347,21 @@ impl SpawnedNpc {
         }
     }
 
+    /// The corner after this one. Past the last one of a one-way route there is none.
+    fn next_corner(&self) -> usize {
+        let next = self.patrol_index + 1;
+        if self.one_way {
+            next
+        } else {
+            next % self.patrol_points.len()
+        }
+    }
+
+    /// Whether a one-way route lies before it.
+    pub(super) fn has_way_to_go(&self) -> bool {
+        self.one_way && self.patrol_index < self.patrol_points.len()
+    }
+
     fn patrol(&mut self, online: &Online, now: Instant) {
         let Some(&target) = self.patrol_points.get(self.patrol_index) else {
             return;
@@ -366,7 +381,7 @@ impl SpawnedNpc {
         let step = distance_per_tick(speed);
         let arrived = distance <= step;
         if arrived {
-            self.patrol_index = (self.patrol_index + 1) % self.patrol_points.len();
+            self.patrol_index = self.next_corner();
             // Nobody rests at the corners of a route.
             self.next_patrol_at = self.passive.then(|| now + CORNER_REST);
         }
@@ -384,7 +399,7 @@ impl SpawnedNpc {
         if !arrived && dist_sq_2d(from, self.xyz) < 1.0 {
             // It stands at a wall: it rests and tries the next corner instead of going on
             // against it.
-            self.patrol_index = (self.patrol_index + 1) % self.patrol_points.len();
+            self.patrol_index = self.next_corner();
             self.next_patrol_at = Some(now + CORNER_REST);
             self.stop_moving(online);
             return;
@@ -394,7 +409,7 @@ impl SpawnedNpc {
             from,
             target,
             speed,
-            if arrived && self.passive {
+            if arrived && (self.passive || self.one_way && !self.has_way_to_go()) {
                 NPC_MOVE_STOP
             } else {
                 NPC_MOVE_WALK

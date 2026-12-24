@@ -154,9 +154,9 @@ fn every_fight_begins_with_its_one_time_steps() {
 /// Lets the fight of `boss` fill territory 2 again.
 fn call_again(scene: &mut Scene, boss: u64) {
     let catalog = scene.registry.catalog.clone().unwrap();
-    let encore = scene.registry.npcs[&boss].encore;
+    let layer = scene.registry.npcs[&boss].layer();
     let online = scene.players.lock();
-    scene.registry.in_encore(encore, |world| {
+    scene.registry.in_layer(layer, |world| {
         world.spawn_territory(&online, &catalog, SPACE, 2);
     });
 }

@@ -31,6 +31,15 @@ fn scene_catalog() -> RuntimeCatalog {
 
 /// The boss, its device and the given world content.
 pub(in crate::game::npcs) fn catalog_with(world: &str) -> RuntimeCatalog {
+    let immunity = format!(
+        r#"[{{"Id":{IMMUNITY},"DurationMs":15000,"IsBuff":true,
+            "Immunity":10}}]"#
+    );
+    catalog_of(world, &immunity)
+}
+
+/// The same with abnormalities of its own.
+pub(in crate::game::npcs) fn catalog_of(world: &str, abnormalities: &str) -> RuntimeCatalog {
     let directory = tempfile::tempdir().unwrap();
     let write = |name: &str, content: &str| {
         std::fs::write(directory.path().join(name), content).unwrap();
@@ -38,13 +47,7 @@ pub(in crate::game::npcs) fn catalog_with(world: &str) -> RuntimeCatalog {
     write("teleports.json", "[]");
     write("work_objects.json", "[]");
     write("quests.json", "[]");
-    write(
-        "abnormalities.json",
-        &format!(
-            r#"[{{"Id":{IMMUNITY},"DurationMs":15000,"IsBuff":true,
-                "Immunity":10}}]"#
-        ),
-    );
+    write("abnormalities.json", abnormalities);
     write(
         "npc_skills.json",
         r#"[{"HuntingZoneId":88,"TemplateId":5000,"Skills":[

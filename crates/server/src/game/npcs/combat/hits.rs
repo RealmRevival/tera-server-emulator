@@ -51,7 +51,6 @@ pub(super) fn resolve_attack_hit(
             let at = [target.x, target.y, target.z];
             let sees = target.visible_npcs.contains(&npc_gid);
             let exposed = npc.can_reach(target)
-                && npc.mission.is_none_or(|it| target.takes_part_in(it))
                 && (sees || npc.out_of_view(at))
                 && !target
                     .skill_hit_invincibility
@@ -711,8 +710,9 @@ pub(super) fn npc_hits<'a>(
     catalog: Option<&'a tera_datacenter::RuntimeCatalog>,
 ) -> Vec<crate::npcs::fights::PendingNpcHit> {
     let for_owner = impact.shot && impact.own_side.is_some();
-    // What acts on orders is there for the players only.
-    if impact.launch.is_some() || for_owner || npc.on_orders {
+    // What acts on orders is there for the players only, but may do something to itself.
+    let for_players = npc.on_orders && impact.own_side != Some(OwnSide::Caster);
+    if impact.launch.is_some() || for_owner || for_players {
         return Vec::new();
     }
     let center = attack.center_at(impact.at);

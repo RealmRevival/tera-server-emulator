@@ -320,13 +320,8 @@ mod tests {
         assert_eq!(catalog.merchant_pays(46_734, None).unwrap_or(0), 0);
         assert!(!catalog.items.is_tradable(46_734));
         // Points of the Guardian Legion: each asks for two missions of its own, and only the
-        // training of 98334 is there.
-        for (request, open) in [
-            (98332, false),
-            (98333, false),
-            (98334, true),
-            (98342, false),
-        ] {
+        // flying ones are not there yet.
+        for (request, open) in [(98332, true), (98333, true), (98334, true), (98342, false)] {
             assert_eq!(!closed.contains(&request), open, "{request}");
         }
         // Pit of Petrax has an entrance, but asks for level 99.

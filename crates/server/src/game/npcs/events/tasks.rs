@@ -8,11 +8,12 @@ impl NpcRegistry {
         &mut self,
         online: &mut Online,
         catalog: &RuntimeCatalog,
-        (space, mission): (WorldSpace, Option<usize>),
+        space: WorldSpace,
         action: &DungeonEventAction,
         now: Instant,
     ) {
         let layer = self.events.layer(space);
+        let mission = layer.mission;
         if layer.encore.is_some() && belongs_to_dungeon(action) {
             return;
         }
@@ -21,7 +22,7 @@ impl NpcRegistry {
                 self.event_message(online, (space, mission), message);
             }
             DungeonEventAction::Abnormality(abnormality) => {
-                self.event_abnormality(online, catalog, space, abnormality, now);
+                self.event_abnormality(online, catalog, (space, mission), abnormality, now);
             }
             DungeonEventAction::Spawn(territory) => {
                 self.spawn_territory(online, catalog, space, *territory);
@@ -198,6 +199,21 @@ impl NpcRegistry {
                     self.advance_mission(online, catalog, mission, *by);
                 }
             }
+            DungeonEventAction::MissionHealth(step) => {
+                if let Some(mission) = mission {
+                    self.watch_health(online, catalog, mission, step);
+                }
+            }
+            DungeonEventAction::MissionStart(place) => {
+                if let Some(mission) = mission {
+                    self.move_mission_start(mission, *place);
+                }
+            }
+            DungeonEventAction::MissionRevive(place) => {
+                if let Some(mission) = mission {
+                    self.move_mission_revive(online, mission, *place);
+                }
+            }
             DungeonEventAction::Dialog(id) => {
                 if let Ok(frame) = (S_EVENT_DIALOG { Dialog: *id }).encode() {
                     for player in audience(online, space, mission) {
@@ -304,7 +320,7 @@ impl NpcRegistry {
         &mut self,
         online: &Online,
         catalog: &RuntimeCatalog,
-        space: WorldSpace,
+        (space, mission): (WorldSpace, Option<usize>),
         abnormality: &EventAbnormality,
         now: Instant,
     ) {
@@ -315,7 +331,8 @@ impl NpcRegistry {
                 self.lend(online, layer, abnormality, duration_ms, now);
                 return;
             }
-            for player in online.players.within(space) {
+            let alive = |player: &&crate::online::Player| player.hp > 0 || !abnormality.alive_only;
+            for player in audience(online, space, mission).filter(alive) {
                 // From now on it is the dungeon's.
                 self.end_loan(online, space, player.id, abnormality.id);
                 if abnormality.remove {

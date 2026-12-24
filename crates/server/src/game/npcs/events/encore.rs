@@ -39,15 +39,16 @@ impl SpawnedNpc {
 }
 
 impl NpcRegistry {
-    /// Does `what` in the layer of the fight of `encore`, or in that of the dungeon.
-    pub(in crate::game::npcs) fn in_encore<R>(
+    /// Does `what` as something that belongs to `layer`.
+    pub(in crate::game::npcs) fn in_layer<R>(
         &mut self,
-        encore: Option<QuestNpc>,
+        layer: Layer,
         what: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let before = std::mem::replace(&mut self.events.encore, encore);
+        let before = self.events.layer(layer.space);
+        self.events.enter(layer);
         let result = what(self);
-        self.events.encore = before;
+        self.events.enter(before);
         result
     }
 

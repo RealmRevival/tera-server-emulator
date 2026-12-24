@@ -634,7 +634,9 @@ fn play_return(
                     })
                     .collect();
                 for group in groups {
-                    registry.in_encore(Some(kind), |world| world.queue_group(space, group));
+                    registry.in_layer(Layer::of_encore(space, Some(kind)), |world| {
+                        world.queue_group(space, group)
+                    });
                 }
                 let mut online = players.lock();
                 let now = Instant::now();

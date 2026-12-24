@@ -74,8 +74,8 @@ pub use dungeon_events::{
     GaugeCompare, NpcHpTrigger, QuestStep, gauge_key,
 };
 pub use dungeon_events::{
-    FieldMission, GuideChange, MissionGuide, MissionPlace, MissionPoint, MissionPointToggle,
-    MissionSchedule, NpcSkillOrder,
+    FieldMission, GuideChange, MissionGuide, MissionHealth, MissionPlace, MissionPoint,
+    MissionPointToggle, MissionSchedule, NpcSkillOrder,
 };
 pub use dynamic_geo::{DynamicGeo, GeoDoor, GeoShuttle, ShuttleStop};
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};

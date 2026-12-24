@@ -32,8 +32,18 @@ pub struct FieldMission {
     /// Ordinary monsters that leave its area while it runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clears: Vec<EventNpc>,
+    /// Those of its scene that nobody can strike (`invincible`): flags, whirlwinds, helpers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untouchable: Vec<EventNpc>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<MissionPoint>,
+    /// What the monster whose health is the progress carries, by the number of those who take
+    /// part: the first for one, and the last for as many as there are and more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub balance: Vec<u32>,
+    /// Where those who die in it get up, with all of their health.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revive: Option<MissionPlace>,
     pub events: Vec<DungeonEvent>,
     pub territories: Vec<EventTerritory>,
 }
@@ -76,13 +86,42 @@ pub struct MissionPlace {
     pub heading: i16,
 }
 
-/// Points for whoever gets `abnormality` from the scene while the entry is on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+/// A way to earn points while it is on: `points` for whoever gets `abnormality` from the scene,
+/// or `damage` points for each point of health a player takes from its monsters.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MissionPoint {
     pub id: u32,
+    #[serde(default, skip_serializing_if = "is_no_abnormality")]
     pub abnormality: u32,
+    #[serde(default, skip_serializing_if = "is_no_points")]
     pub points: i64,
+    #[serde(default, skip_serializing_if = "is_no_rate")]
+    pub damage: f64,
+}
+
+fn is_no_abnormality(value: &u32) -> bool {
+    *value == 0
+}
+
+fn is_no_points(value: &i64) -> bool {
+    *value == 0
+}
+
+fn is_no_rate(value: &f64) -> bool {
+    *value == 0.0
+}
+
+/// The progress goes up by `by` until `npc` has lost all of its health, beside others whose health
+/// counts already; 0 is all that is missing. Without an NPC, none of theirs counts from now on,
+/// and other steps bring it up by `by` at most.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissionHealth {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npc: Option<EventNpc>,
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub by: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -154,13 +193,6 @@ impl DungeonEvents {
     pub fn of_mission(&self, mission: usize) -> impl Iterator<Item = (usize, &DungeonEvent)> {
         let events = self.by_mission.get(mission).cloned().unwrap_or_default();
         events.map(|index| (index, &self.events[index]))
-    }
-
-    /// The mission an event belongs to.
-    pub fn mission_of(&self, event: usize) -> Option<usize> {
-        self.by_mission
-            .iter()
-            .position(|events| events.contains(&event))
     }
 }
 

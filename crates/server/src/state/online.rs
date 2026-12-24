@@ -106,10 +106,16 @@ pub struct MissionSeat {
     pub mission: usize,
     /// Its map and number.
     pub place: (i32, i32),
+    /// Where it lets those who died get up now.
+    pub revive: Option<tera_datacenter::MissionPlace>,
     /// The abnormalities the scene has given it since the last look.
     pub marks: Vec<u32>,
     /// Points its session has not been told of yet.
     pub points: i64,
+    /// What damage has earned beyond whole points.
+    pub part: f64,
+    /// When its session was told last.
+    pub settled: Option<tokio::time::Instant>,
 }
 
 impl MissionSeat {
@@ -117,8 +123,11 @@ impl MissionSeat {
         Self {
             mission,
             place,
+            revive: None,
             marks: Vec::new(),
             points: 0,
+            part: 0.0,
+            settled: None,
         }
     }
 }
