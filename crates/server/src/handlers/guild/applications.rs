@@ -30,7 +30,7 @@ impl Hall<'_> {
     pub(super) fn question(&self, player: i32, guild: i32) -> io::Result<Frames> {
         let may = self
             .store
-            .may_apply(player, guild, limits(), unix_now())
+            .may_apply(player, guild, limits(), self.now())
             .map_err(io::Error::other)?;
         if let Err(refusal) = may {
             return refusal_message(refusal);
@@ -57,7 +57,7 @@ impl Hall<'_> {
         let waited = self.applied(player)?;
         let applied = self
             .store
-            .apply_to_guild(player, guild, &message, limits(), unix_now())
+            .apply_to_guild(player, guild, &message, limits(), self.now())
             .map_err(io::Error::other)?;
         match applied {
             Err(refusal) => return refusal_message(refusal),
@@ -94,7 +94,7 @@ impl Hall<'_> {
     pub(super) fn application_count(&self, guild: i32, reader: i32) -> io::Result<Vec<u8>> {
         let count = self
             .store
-            .guild_application_count(guild, reader, unix_now());
+            .guild_application_count(guild, reader, self.now());
         S_GUILD_APPLY_COUNT {
             Applications: count.map_err(io::Error::other)?,
         }
@@ -107,7 +107,7 @@ impl Hall<'_> {
         let Some(guild) = self.store.guild_of(player).map_err(io::Error::other)? else {
             return Ok(Vec::new());
         };
-        let open = self.store.guild_applications(guild, player, unix_now());
+        let open = self.store.guild_applications(guild, player, self.now());
         let open = open.map_err(io::Error::other)?;
         let pages = open.len().div_ceil(PER_PAGE).max(1);
         let page = usize::try_from(page).unwrap_or(1).clamp(1, pages);
@@ -139,7 +139,7 @@ impl Hall<'_> {
         let mut applied = self.applied(applicant)?;
         let decided = self
             .store
-            .decide_application(decider, applicant, accept, limits(), unix_now())
+            .decide_application(decider, applicant, accept, limits(), self.now())
             .map_err(io::Error::other)?;
         let guild = match decided {
             Ok(guild) => guild,

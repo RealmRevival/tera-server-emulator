@@ -616,11 +616,10 @@ CREATE TABLE IF NOT EXISTS guild_adverts (
     registered INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_guild_adverts ON guild_adverts(registered);
--- The emblem of a guild. Without a picture it was taken away; `number` goes on counting, because
--- clients know a picture by its name.
+-- The emblem of a guild. Without a picture it was taken away. Clients know a picture by a name
+-- made of the guild and the time of the upload.
 CREATE TABLE IF NOT EXISTS guild_emblems (
     guild_id INTEGER PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
-    number INTEGER NOT NULL,
     picture BLOB,
     uploaded INTEGER NOT NULL
 );

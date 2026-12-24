@@ -16,30 +16,64 @@ const GREY: u32 = 2;
 /// The largest emblem: 256 colours and transparency.
 const MOST_BYTES: usize = 16 + 4 + 3 * 256 + 4 + PIXELS + 4 + 3 * PIXELS / 8;
 
-impl Hall<'_> {
-    /// The leader uploads an emblem, or takes the present one away with an empty upload.
-    pub(super) fn set_emblem(
-        &mut self,
-        player: i32,
-        picture: &[u8],
-        uploads: bool,
-    ) -> io::Result<Frames> {
-        let set = if picture.is_empty() {
-            self.store.remove_own_guild_emblem(player)
-        } else if !is_emblem(picture) {
-            return system_message("SMT_GUILD_SYMBOL_CANT_REG_IMAGE", &[]);
-        } else if !uploads {
-            return system_message("SMT_GUILDSETTING_FAIL_MSG", &[]);
-        } else {
-            self.store.set_guild_emblem(player, picture, unix_now())
-        };
-        match set.map_err(io::Error::other)? {
-            Ok(guild) => {
-                self.show_emblem(guild)?;
-                system_message("SMT_GUILDSETTING_SUCCESS_MSG", &[])
+/// The leader uploads an emblem, or takes the present one away with an empty upload.
+pub(super) async fn upload(ctx: &ServerContext, player: i32, data: Vec<u8>) -> io::Result<Frames> {
+    let refused = || system_message("SMT_GUILDSETTING_FAIL_MSG", &[]);
+    if data.is_empty() {
+        return in_hall(ctx, move |hall| {
+            let removed = hall.store.remove_own_guild_emblem(player);
+            match removed.map_err(io::Error::other)? {
+                // Nobody has to hear of an emblem that was not there.
+                Ok(None) => Ok(Vec::new()),
+                Ok(Some(guild)) => hall.new_emblem(guild),
+                Err(_) => refused(),
             }
-            Err(_) => system_message("SMT_GUILDSETTING_FAIL_MSG", &[]),
+        })
+        .await;
+    }
+    // Everybody else waits for the store, so the picture is looked at before.
+    if !is_emblem(&data) {
+        return system_message("SMT_GUILD_SYMBOL_CANT_REG_IMAGE", &[]);
+    }
+    if !ctx.guild_emblems {
+        return refused();
+    }
+    in_hall(ctx, move |hall| {
+        let now = hall.now();
+        let set = hall.store.set_guild_emblem(player, &data, now);
+        match set.map_err(io::Error::other)? {
+            Ok(guild) => hall.new_emblem(guild),
+            Err(_) => refused(),
         }
+    })
+    .await
+}
+
+/// A picture goes only to who asks for it. Without an answer the client shows none and asks for
+/// its next one. Who asks faster than any client gets nothing either.
+pub(super) async fn picture(ctx: &ServerContext, player: i32, name: String) -> io::Result<Frames> {
+    if !ctx.players.lock().guilds.take_picture(player) {
+        return Ok(Vec::new());
+    }
+    let wanted = name.clone();
+    let picture = with_database(ctx.db.clone(), move |store| {
+        store.guild_emblem(&wanted).map_err(io::Error::other)
+    })
+    .await?;
+    let frame = |data| {
+        S_IMAGE_DATA {
+            Name: name,
+            Data: data,
+        }
+        .encode()
+    };
+    picture.map(frame).into_iter().collect()
+}
+
+impl Hall<'_> {
+    fn new_emblem(&self, guild: i32) -> io::Result<Frames> {
+        self.show_emblem(guild)?;
+        system_message("SMT_GUILDSETTING_SUCCESS_MSG", &[])
     }
 
     /// Shows the present emblem of `guild` to its members and to those who see one of them.
@@ -52,20 +86,6 @@ impl Hall<'_> {
             self.show_name(member)?;
         }
         self.show_guild(&guild)
-    }
-
-    /// A picture goes only to who asks for it. Without an answer the client shows none.
-    pub(super) fn picture(&self, name: &str) -> io::Result<Frames> {
-        let picture = self.store.guild_emblem(name).map_err(io::Error::other)?;
-        let frame = |data| {
-            let name = name.into();
-            S_IMAGE_DATA {
-                Name: name,
-                Data: data,
-            }
-            .encode()
-        };
-        picture.map(frame).into_iter().collect()
     }
 }
 

@@ -31,7 +31,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Kezzel's Gorge can be entered from level 68 on, and its Vanguard request is handed out.
 - Boosts do what they say: more experience and gold from monsters, more gold from quests, more reputation, skill advancement and EP experience, likelier loot, and faster crafting with Midnight Oil and Artisan Potions. Humans, Castanics and Barakas are faster at the craft of their race.
 - Parties of three or more vote before they kick a member or end, and any member can ask for a kick.
-- Guild masters upload an emblem that everybody sees. A server can switch uploads off, and /@remove_guildlogo takes an emblem away.
+- Guild masters upload an emblem that everybody sees, also in the character list. A server can switch uploads off, and /@remove_guildlogo takes an emblem away.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

@@ -264,6 +264,13 @@ packet S_IMAGE_DATA {
     bytes Data;
 }
 
+# The emblem beside a character in the list, with the two numbers of the request.
+packet S_GET_USER_GUILD_LOGO {
+    bytes Data;
+    int32 PlayerId;
+    int32 GuildLogo;
+}
+
 packet S_REQUEST_INVITE_GUILD_TAG {
     int32 Invitations;
 }
@@ -366,6 +373,11 @@ packet C_REQUEST_GUILD_WANTED_WRITING_LIST_PAGE {
 # The emblem as the client's picture format; empty to take it away.
 packet C_UPDATE_GUILD_LOGO {
     bytes Data;
+}
+
+packet C_GET_USER_GUILD_LOGO {
+    int32 PlayerId;
+    int32 GuildLogo;
 }
 
 # Asks for a picture whose name another packet carried, such as `S_GUILD_NAME.Emblem`.

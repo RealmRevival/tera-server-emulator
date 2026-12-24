@@ -42,10 +42,29 @@ pub async fn dispatch(
                     let coins = db.coins(entry.Id).map_err(io::Error::other)?;
                     entry.AdventureCoins = coins.amount as u32;
                     entry.MaxAdventureCoins = coins.most as u32;
+                    entry.GuildLogo = db.lobby_emblem(entry.Id).map_err(io::Error::other)?;
                 }
                 S_GET_USER_LIST {
                     Characters: characters,
                     ..Default::default()
+                }
+                .encode()?
+            }
+            opcode::C_GET_USER_GUILD_LOGO => {
+                let C_GET_USER_GUILD_LOGO {
+                    PlayerId,
+                    GuildLogo,
+                } = C_GET_USER_GUILD_LOGO::decode(&packet)?;
+                let picture = db
+                    .lobby_emblem_picture(&account, PlayerId, GuildLogo)
+                    .map_err(io::Error::other)?;
+                let Some(picture) = picture else {
+                    return Ok(None);
+                };
+                S_GET_USER_GUILD_LOGO {
+                    Data: picture,
+                    PlayerId,
+                    GuildLogo,
                 }
                 .encode()?
             }

@@ -9,6 +9,7 @@ use std::{
     collections::{HashMap, VecDeque},
     io,
     sync::Arc,
+    time::Duration,
 };
 use tokio::time::Instant;
 
@@ -28,6 +29,10 @@ pub(crate) const ONLINE: i32 = 0;
 pub(crate) const OFFLINE: i32 = 2;
 /// Frames kept for a player whose mailbox is full.
 const WAITING_LIMIT: usize = 1_024;
+/// How often a client asks for a picture, and how many requests may come together after a delay
+/// on the way (an emulator choice).
+const PICTURE_PAUSE: Duration = Duration::from_millis(50);
+const PICTURES_AT_ONCE: u32 = 100;
 
 /// A logged-in character. It stays through travel, when the player is in no zone.
 struct Session {
@@ -44,6 +49,8 @@ struct Session {
     search: GuildSearch,
     /// When its last search was answered.
     searched: Option<tokio::time::Instant>,
+    /// Up to when the pictures it asked for would have kept a client busy.
+    pictures: Instant,
 }
 
 impl Session {
@@ -88,6 +95,7 @@ impl Guilds {
                 proposed: None,
                 search: GuildSearch::default(),
                 searched: None,
+                pictures: Instant::now(),
             },
         );
     }
@@ -129,6 +137,20 @@ impl Guilds {
         if let Some(session) = self.sessions.get_mut(&id) {
             session.searched = Some(tokio::time::Instant::now());
         }
+    }
+
+    /// Counts a picture the character asks for; `false` when it asked for more than a client does.
+    pub(crate) fn take_picture(&mut self, id: i32) -> bool {
+        let Some(session) = self.sessions.get_mut(&id) else {
+            return false;
+        };
+        let now = Instant::now();
+        let busy = session.pictures.max(now);
+        let free = busy < now + PICTURE_PAUSE * PICTURES_AT_ONCE;
+        if free {
+            session.pictures = busy + PICTURE_PAUSE;
+        }
+        free
     }
 
     pub(crate) fn tell(&mut self, id: i32, frames: &[Vec<u8>]) {

@@ -75,7 +75,9 @@ struct LobbyEntry {
     int32 Laurel = -1;
     pad<18> Reserved;
     int32 Slot;
-    pad<13> GuildAwakeningSalesAndPet;
+    # The client asks for the picture of each number once (C_GET_USER_GUILD_LOGO); 0 without one.
+    int32 GuildLogo;
+    pad<9> AwakeningSalesAndPet;
     float ItemLevel;
     uint32 AdventureCoins = 1400;
     uint32 MaxAdventureCoins = 1400;

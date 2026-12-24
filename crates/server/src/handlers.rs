@@ -576,6 +576,7 @@ impl Registry {
             C_LOBBY_REFRESH_ACTPOINT => LobbyCoinsPacket => Lobby,
             C_CAN_CREATE_USER => CanCreateUserPacket => Lobby,
             C_CHECK_USERNAME => C_CHECK_USERNAME => Lobby,
+            C_GET_USER_GUILD_LOGO => C_GET_USER_GUILD_LOGO => Lobby,
             C_STR_EVALUATE_LIST => C_STR_EVALUATE_LIST => Lobby,
             C_CREATE_USER => C_CREATE_USER => Lobby,
             C_DELETE_USER => DeleteUserPacket => Lobby,

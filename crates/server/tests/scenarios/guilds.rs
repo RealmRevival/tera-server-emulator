@@ -1356,6 +1356,77 @@ async fn emblem_over(client: &mut TestClient, id: i32, name: &str) {
     }
 }
 
+fn pass(world: &GuildWorld, seconds: i64) {
+    let clock = world.db.lock().clock();
+    clock.set(clock.now() + seconds);
+}
+
+/// The name of the only emblem, once it is stored.
+fn emblem_name(world: &GuildWorld) -> String {
+    let read = |db: &rusqlite::Connection| {
+        db.query_row(
+            "SELECT 'guildlogo_' || guild_id || '_' || uploaded FROM guild_emblems",
+            [],
+            |row| row.get(0),
+        )
+    };
+    read(&rusqlite::Connection::open(world.temp.path().join("test.db")).unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn pictures_come_as_fast_as_a_client_asks_and_no_faster() {
+    let world = GuildWorld::host(2).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    alice.send(C_UPDATE_GUILD_LOGO { Data: emblem(7) }).await;
+    read_message(&mut alice, "SMT_GUILDSETTING_SUCCESS_MSG", &[]).await;
+    let ask = || C_REQUEST_IMAGE_DATA {
+        Name: emblem_name(&world),
+    };
+    let request = ask();
+    for _ in 0..400 {
+        boris.send(request.clone()).await;
+    }
+    let pictures = |frames: Vec<Vec<u8>>| {
+        let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+        codes.filter(|&code| code == opcode::S_IMAGE_DATA).count()
+    };
+    let first = pictures(boris.frames_so_far().await);
+    assert!((100..200).contains(&first), "{first}");
+    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+    for _ in 0..20 {
+        boris.send(request.clone()).await;
+    }
+    assert_eq!(pictures(boris.frames_so_far().await), 20);
+    world.end(vec![alice, boris]).await;
+}
+
+#[tokio::test]
+async fn the_character_list_shows_the_emblem() {
+    let world = GuildWorld::host(2).await;
+    let (mut alice, mut boris) = world.wolves().await;
+    alice.send(C_UPDATE_GUILD_LOGO { Data: emblem(7) }).await;
+    read_message(&mut alice, "SMT_GUILDSETTING_SUCCESS_MSG", &[]).await;
+    send_empty(&mut boris, opcode::C_RETURN_TO_LOBBY).await;
+    while field_u16(&boris.read().await, 2).unwrap() != opcode::S_RETURN_TO_LOBBY {}
+    send_empty(&mut boris, opcode::C_GET_USER_LIST).await;
+    let list = boris.receive_next::<S_GET_USER_LIST>().await;
+    let own = &list.Characters[0];
+    assert!(own.GuildLogo > 0);
+    // Another account's character and an old number get no answer.
+    for (id, number) in [(1, own.GuildLogo), (2, 1), (2, own.GuildLogo)] {
+        boris
+            .send(C_GET_USER_GUILD_LOGO {
+                PlayerId: id,
+                GuildLogo: number,
+            })
+            .await;
+    }
+    let shown = boris.receive_next::<S_GET_USER_GUILD_LOGO>().await;
+    assert_eq!((shown.PlayerId, shown.GuildLogo), (2, own.GuildLogo));
+    assert_eq!(shown.Data, emblem(7));
+    world.end(vec![alice, boris]).await;
+}
+
 #[tokio::test]
 async fn the_leader_gives_the_guild_an_emblem_that_others_fetch() {
     let world = GuildWorld::host(4).await;
@@ -1409,6 +1480,8 @@ async fn the_leader_gives_the_guild_an_emblem_that_others_fetch() {
     // Not again at once. Taking it away works at any time, and nobody gets the old picture.
     alice.send(upload(emblem(9))).await;
     read_message(&mut alice, failed, &[]).await;
+    boris.frames_so_far().await;
+    let mut told = 0;
     // The client's own request for it: an offset to nothing.
     let remove = frame(opcode::C_UPDATE_GUILD_LOGO, &[8, 0, 0, 0]).unwrap();
     alice.write(remove).await;
@@ -1419,10 +1492,26 @@ async fn the_leader_gives_the_guild_an_emblem_that_others_fetch() {
         assert_ne!(field_u16(&frame, 2).unwrap(), opcode::S_IMAGE_DATA);
     }
 
+    // Nobody hears of an emblem that is taken away again.
+    for _ in 0..3 {
+        alice.send(upload(Vec::new())).await;
+    }
+    ping_through(&mut alice).await;
+    for frame in boris.frames_so_far().await {
+        if field_u16(&frame, 2).unwrap() == opcode::S_GUILD_INFO {
+            let info = S_GUILD_INFO::decode(&frame).unwrap();
+            assert!(info.Emblem.is_empty(), "the second one was refused");
+            told += 1;
+        }
+    }
+    assert_eq!(told, 1);
+
     // A GM takes the next one away.
-    world.sql("UPDATE guild_emblems SET uploaded = 0");
+    pass(&world, 600);
     alice.send(upload(emblem(9))).await;
-    let next = format!("{}2", name.strip_suffix('1').unwrap());
+    ping_through(&mut alice).await;
+    let next = emblem_name(&world);
+    assert_ne!(next, name);
     emblem_over(&mut clara, 1, &next).await;
     clara
         .send(C_CHAT {
@@ -1433,9 +1522,10 @@ async fn the_leader_gives_the_guild_an_emblem_that_others_fetch() {
     emblem_over(&mut clara, 1, "").await;
 
     // The end of the guild takes the emblem along.
-    world.sql("UPDATE guild_emblems SET uploaded = 0");
+    pass(&world, 600);
     alice.send(upload(emblem(5))).await;
-    let last = format!("{}3", name.strip_suffix('1').unwrap());
+    ping_through(&mut alice).await;
+    let last = emblem_name(&world);
     emblem_over(&mut clara, 1, &last).await;
     send_empty(&mut alice, opcode::C_DESTROY_GUILD).await;
     emblem_over(&mut clara, 1, "").await;
@@ -1453,7 +1543,7 @@ async fn a_server_can_do_without_new_emblems() {
     alice.send(C_UPDATE_GUILD_LOGO { Data: emblem(7) }).await;
     read_message(&mut alice, "SMT_GUILDSETTING_FAIL_MSG", &[]).await;
     // One from before is still sent, and the leader can take it away.
-    world.sql("INSERT INTO guild_emblems SELECT id, 3, x'01', 0 FROM guilds");
+    world.sql("INSERT INTO guild_emblems SELECT id, x'01', 3 FROM guilds");
     let own: i32 = rusqlite::Connection::open(world.temp.path().join("test.db"))
         .unwrap()
         .query_row("SELECT id FROM guilds", [], |row| row.get(0))

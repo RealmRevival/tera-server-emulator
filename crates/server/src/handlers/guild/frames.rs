@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What the client is shown of a guild.
 
-use std::{
-    io,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::io;
 
 use tera_database::{Guild, GuildMember, GuildRank};
 use tera_datacenter::GuildRules;
@@ -17,12 +14,6 @@ pub(super) const CHANGED: i32 = 0;
 /// Members in one `S_GUILD_MEMBER_LIST`.
 const MEMBERS_PER_PAGE: usize = 31;
 const INVITATIONS_PER_PAGE: usize = 8;
-
-pub(super) fn unix_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs() as i64)
-}
 
 /// The guild as `viewer` sees it. Whoever is no member gets what the page of a guild shows, and
 /// nothing of what the guild keeps to itself: announcement, ranks and their rights, funds,
@@ -89,9 +80,9 @@ pub(super) fn members(
     guild: &Guild,
     rules: &GuildRules,
     guilds: &Guilds,
+    now: i64,
     open: bool,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let now = unix_now();
     let accounts = guild.accounts();
     let pages = guild.members.chunks(MEMBERS_PER_PAGE);
     let last = pages.len().saturating_sub(1);
@@ -291,7 +282,7 @@ mod tests {
         assert_eq!((number(&frame, 118), number(&frame, 122)), (-1, -1));
         assert_eq!(number(&frame, 147), 2);
 
-        let page = members(&guild, &rules, &guilds, true).unwrap().remove(0);
+        let page = members(&guild, &rules, &guilds, 0, true).unwrap().remove(0);
         assert_eq!(tail(&page, &[6, 8, 10]), 71);
         assert_eq!((number(&page, 12), number(&page, 48)), (7, 2));
         assert_eq!(page[68..71], [1, 1, 1]);
@@ -314,7 +305,7 @@ mod tests {
     #[test]
     fn long_lists_come_in_pages() {
         let (rules, guilds) = (GuildRules::default(), Guilds::default());
-        let pages: Vec<_> = members(&guild(63), &rules, &guilds, false)
+        let pages: Vec<_> = members(&guild(63), &rules, &guilds, 0, false)
             .unwrap()
             .iter()
             .map(|page| S_GUILD_MEMBER_LIST::decode(page).unwrap())
