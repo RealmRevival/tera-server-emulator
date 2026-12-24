@@ -1217,3 +1217,27 @@ fn a_monster_says_what_its_work_says() {
     assert_eq!(heard[0].Message, "@monsterBehavior:206");
     assert_eq!(heard[0].Source, fight.npc().game_id);
 }
+
+#[test]
+fn an_object_acts_from_its_place_unless_its_works_walk() {
+    // The player stands 400 units away; the skill reaches 50.
+    let after = |object: bool, walks: bool| {
+        let mut burst = work(1, &[]);
+        (burst.probability, burst.distance_rate) = (1.0, 0.1);
+        burst.walks_into_reach = walks;
+        let mut fight = Fight::new(vec![burst], Vec::new());
+        fight.npc().template.obstacle = object;
+        fight.npc().add_aggro(1, 100.0);
+        let from = fight.npc().xyz;
+        fight.players.lock().players.get_mut(&1).unwrap().x = from[0] + 400.0;
+        assert_eq!(fight.begun(1), [1]);
+        (fight.npc().xyz[0] - from[0], fight.npc().is_rooted())
+    };
+    // A curse or a crystal works from where it stands, however far away its target is.
+    assert_eq!(after(true, false), (0.0, true));
+    // A wave of fire goes after its target, and so does a monster.
+    for (object, walks) in [(true, true), (false, true), (false, false)] {
+        let (way, rooted) = after(object, walks);
+        assert!(way > 300.0 && !rooted, "{object} {walks}: {way}");
+    }
+}

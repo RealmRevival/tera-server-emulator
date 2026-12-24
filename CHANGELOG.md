@@ -164,6 +164,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Charges cost MP with each level they reach, and reach it at the time the game shows.
 - Unsheathe and Jump Smash of the Slayer and Gust Arrow of the Archer fire the shot of the level they have reached.
 - Valkyries take half the damage from falls.
+- Bosses in 21 dungeons start events they had left out, such as the eggs in 9055 and the rings of Manglemore, and switches, crystals and dice in dungeons do something.
 
 ## [0.6.0-alpha] - 2026-12-23
 
