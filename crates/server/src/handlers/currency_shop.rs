@@ -18,7 +18,9 @@ use tera_datacenter::{QuestNpc, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    achievements, inventory, merchant,
+    achievements,
+    handlers::interactions::has_walked_away,
+    inventory, merchant,
     persistence::{Database, with_database},
     social::{system_chat, system_message},
     world::{StackRef, Visit},
@@ -28,29 +30,12 @@ const TOKEN_CONTRACT: i32 = 20;
 const POINT_CONTRACT: i32 = 49;
 /// The most stacks one basket holds.
 const MAX_STACKS: u32 = 18;
-/// Moving this far from where a token was used closes its shop.
-const TOKEN_RANGE: f32 = 200.0;
 static NEXT_ID: AtomicI32 = AtomicI32::new(80_000);
 
 fn contract_type(currency: Currency) -> i32 {
     match currency {
         Currency::Token(_) => TOKEN_CONTRACT,
         Currency::Reputation(_) => POINT_CONTRACT,
-    }
-}
-
-/// Where a shop is and how far away it still trades.
-#[derive(Clone, Copy)]
-pub(crate) struct Place {
-    pub zone: i32,
-    pub xyz: [f32; 3],
-    pub range: f32,
-}
-
-impl Place {
-    fn holds(&self, (zone, xyz): (i32, [f32; 3])) -> bool {
-        let apart = self.xyz.iter().zip(xyz).map(|(a, b)| (a - b).powi(2));
-        zone == self.zone && apart.sum::<f32>() <= self.range.powi(2)
     }
 }
 
@@ -132,7 +117,8 @@ pub(crate) struct OpenShop {
     /// The open contract. A purchase ends it, and the client then asks for the next one.
     contract: Option<i32>,
     goods: Goods,
-    place: Place,
+    /// Where the player stood.
+    opened_at: (i32, [f32; 3]),
     basket: Basket,
 }
 
@@ -367,13 +353,8 @@ pub(crate) async fn use_token(
     }
     let shop = tera_assets::token_shop(token);
     if let Some(goods) = shop.and_then(|shop| Goods::on_offer(catalog, shop)) {
-        let (zone, xyz) = visit.location();
-        let place = Place {
-            zone,
-            xyz,
-            range: TOKEN_RANGE,
-        };
-        return begin(db, catalog, visit, goods, place).await;
+        let here = visit.location();
+        return begin(db, catalog, visit, goods, here).await;
     }
     if shop.is_some() {
         return system_chat("The shop for this token is closed: its event is over.");
@@ -395,16 +376,16 @@ pub(crate) async fn use_token(
     })
 }
 
-/// Opens `shop` at the merchant that stands at `place`.
+/// Opens `shop` at its merchant.
 pub(crate) async fn at_merchant(
     db: Database,
     catalog: &RuntimeCatalog,
     visit: &mut Visit,
     shop: &CurrencyShop,
-    place: Place,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let here = visit.location();
     match Goods::on_offer(catalog, shop) {
-        Some(goods) => begin(db, catalog, visit, goods, place).await,
+        Some(goods) => begin(db, catalog, visit, goods, here).await,
         None => system_chat("This merchant has nothing to sell yet."),
     }
 }
@@ -415,7 +396,7 @@ async fn begin(
     catalog: &RuntimeCatalog,
     visit: &mut Visit,
     goods: Goods,
-    place: Place,
+    opened_at: (i32, [f32; 3]),
 ) -> io::Result<Vec<Vec<u8>>> {
     let held = held(db, catalog, visit, goods.currency).await?;
     let mut frames = merchant::cancel_all(visit)?;
@@ -434,7 +415,7 @@ async fn begin(
     let shop = OpenShop {
         contract: Some(contract),
         goods,
-        place,
+        opened_at,
         basket: Basket::default(),
     };
     frames.push(shop.sell_list(game_id, contract, held)?);
@@ -463,9 +444,8 @@ pub(crate) fn cancel(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
 
 /// Ends the contract once the player has moved away from the shop.
 pub(crate) fn close_if_outside(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    let location = visit.location();
     match &visit.contracts.currency_shop {
-        Some(shop) if !shop.place.holds(location) => cancel(visit),
+        Some(shop) if has_walked_away(visit, shop.opened_at) => cancel(visit),
         _ => Ok(Vec::new()),
     }
 }
@@ -555,8 +535,8 @@ pub(crate) async fn dispatch(
             return Ok(Some(Vec::new()));
         }
         // It stays where it was, wherever the player has gone since.
-        let (goods, place) = (shop.goods.clone(), shop.place);
-        return begin(db, &catalog, visit, goods, place).await.map(Some);
+        let (goods, opened_at) = (shop.goods.clone(), shop.opened_at);
+        return begin(db, &catalog, visit, goods, opened_at).await.map(Some);
     }
     let own = user == game_id || matches!(wish, Wish::Leave);
     if shop.contract != Some(contract) || !own {
@@ -697,19 +677,6 @@ mod tests {
     fn xx_shop() -> Goods {
         let shop = tera_assets::token_shop(98309).unwrap();
         Goods::on_offer(&RuntimeCatalog::default(), shop).unwrap()
-    }
-
-    #[test]
-    fn a_shop_trades_only_near_its_place() {
-        let place = Place {
-            zone: 7031,
-            xyz: [100.0, 0.0, 0.0],
-            range: 350.0,
-        };
-        assert!(place.holds((7031, [450.0, 0.0, 0.0])));
-        assert!(!place.holds((7031, [451.0, 0.0, 0.0])));
-        assert!(!place.holds((7031, [100.0, 0.0, 351.0])));
-        assert!(!place.holds((7005, [100.0, 0.0, 0.0])));
     }
 
     #[test]

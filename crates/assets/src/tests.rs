@@ -85,6 +85,14 @@ fn tables_parse_and_cover_every_class_and_level() {
         (1.0, 1.0)
     );
     assert_eq!(party_level_gap(30, 22), 0.4);
+    let reach = |zone, npc| {
+        let reach = talk_reach(zone, npc);
+        (reach.distance, reach.height, reach.offset)
+    };
+    assert_eq!(reach(63, 1001), (180.0, 150.0, [0.0; 3]));
+    assert_eq!(reach(230, 1023), (160.0, 320.0, [0.0; 3]));
+    assert_eq!(reach(783, 1504), (500.0, 150.0, [0.0; 3]));
+    assert_eq!(reach(237, 1102), (180.0, 150.0, [633.0, -478.0, 1241.0]));
     assert!(party_level_gap(70, 1) < 0.001);
     assert_eq!([1, 2, 5, 6].map(party_exp_bonus), [0.0, 0.2, 1.0, 0.0]);
     assert_eq!(second_hit_delay_ms(10_111, 240_101), 500);

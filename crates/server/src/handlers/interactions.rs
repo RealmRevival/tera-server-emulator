@@ -11,8 +11,28 @@ use crate::{session::ServerContext, world::Visit};
 /// Whether a player at `xyz` reaches `target`: within `distance` over the ground and 150 units up
 /// or down. Whole units count for the height.
 pub(crate) fn within_reach(xyz: [f32; 3], target: [f32; 3], distance: f32) -> bool {
+    let height = tera_assets::constant("interact_height") as f32;
+    within(xyz, target, (distance, height))
+}
+
+fn within(xyz: [f32; 3], target: [f32; 3], (distance, height): (f32, f32)) -> bool {
     let [dx, dy, dz] = std::array::from_fn(|axis| target[axis] - xyz[axis]);
-    dx.hypot(dy) <= distance && dz.trunc().abs() <= tera_assets::constant("interact_height") as f32
+    dx.hypot(dy) <= distance && dz.trunc().abs() <= height
+}
+
+/// Whether a player at `xyz` can talk to `npc`, which stands at `place`.
+pub(crate) fn reaches_npc(xyz: [f32; 3], npc: tera_datacenter::QuestNpc, place: [f32; 3]) -> bool {
+    let reach = tera_assets::talk_reach(npc.hunting_zone_id, npc.template_id);
+    let middle = std::array::from_fn(|axis| place[axis] + reach.offset[axis]);
+    within(xyz, middle, (reach.distance, reach.height))
+}
+
+/// Whether the player has gone so far from where a window of an NPC or a token `opened` that it
+/// closes. Heights do not count.
+pub(crate) fn has_walked_away(visit: &Visit, opened: (i32, [f32; 3])) -> bool {
+    let ((zone, xyz), (opened_in, from)) = (visit.location(), opened);
+    let distance = (xyz[0] - from[0]).hypot(xyz[1] - from[1]);
+    zone != opened_in || distance >= tera_assets::constant("contract_distance") as f32
 }
 
 pub fn dispatch(

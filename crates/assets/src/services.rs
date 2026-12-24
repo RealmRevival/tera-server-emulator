@@ -36,6 +36,42 @@ pub fn dungeon_rules() -> &'static [DungeonRule] {
     })
 }
 
+/// From where players reach an NPC to talk to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TalkReach {
+    /// Over the ground.
+    pub distance: f32,
+    /// Up or down.
+    pub height: f32,
+    /// The middle of it, seen from the place of the NPC.
+    pub offset: [f32; 3],
+}
+
+/// The reach of an NPC (`services/talk_reach.tsv`), which few have of their own.
+pub fn talk_reach(hunting_zone: u16, template: u32) -> TalkReach {
+    static TABLE: OnceLock<HashMap<(u16, u32), TalkReach>> = OnceLock::new();
+    let usual = TalkReach {
+        distance: crate::constant("interact_npc_distance") as f32,
+        height: crate::constant("interact_height") as f32,
+        offset: [0.0; 3],
+    };
+    let table = TABLE.get_or_init(|| {
+        let or = |own: f32, usual: f32| if own > 0.0 { own } else { usual };
+        rows(crate::tables::TALK_REACH)
+            .map(|row| {
+                let reach = TalkReach {
+                    distance: or(row.get(2), usual.distance),
+                    height: or(row.get(3), usual.height),
+                    offset: [row.get(4), row.get(5), row.get(6)],
+                };
+                ((row.get(0), row.get(1)), reach)
+            })
+            .collect()
+    });
+    let own = table.get(&(hunting_zone, template));
+    own.copied().unwrap_or(usual)
+}
+
 /// The entry rules of `continent_id`, if it is a dungeon with any.
 pub fn dungeon_rule(continent_id: i32) -> Option<DungeonRule> {
     dungeon_rules()

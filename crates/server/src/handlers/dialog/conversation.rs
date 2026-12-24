@@ -51,7 +51,7 @@ pub async fn dispatch(
         else {
             return Ok(Vec::new());
         };
-        if !Dialogs::source_in_range(&catalog, source, zone, xyz) {
+        if !Dialogs::source_in_range(&catalog, (source, contact), zone, xyz) {
             return Ok(Vec::new());
         }
         // GF can target the floating arrow with F instead of the visual actor below it.
@@ -238,7 +238,7 @@ pub async fn dispatch(
                 .actors
                 .iter()
                 .any(|actor| actor.game_id == current.actor && actor.npc == current.npc)
-            || !Dialogs::source_in_range(&catalog, current.source, zone, xyz)
+            || !Dialogs::source_in_range(&catalog, (current.source, current.npc), zone, xyz)
         {
             return Ok(Vec::new());
         }
@@ -271,18 +271,12 @@ pub async fn dispatch(
                 }
                 Choice::CurrencyShop => {
                     let npc = dialog.npc;
-                    if let ActorSource::WorldNpc { zone, xyz } = dialog.source
+                    if matches!(dialog.source, ActorSource::WorldNpc { .. })
                         && let Some(shop) =
                             tera_assets::merchant_shop(npc.hunting_zone_id, npc.template_id)
                     {
-                        let place = currency_shop::Place {
-                            zone,
-                            xyz,
-                            range: NPC_RANGE,
-                        };
                         frames.extend(
-                            currency_shop::at_merchant(db.clone(), &catalog, visit, shop, place)
-                                .await?,
+                            currency_shop::at_merchant(db.clone(), &catalog, visit, shop).await?,
                         );
                     }
                 }

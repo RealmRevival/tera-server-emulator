@@ -171,6 +171,7 @@ tables! {
     BOX_CHANCES => "services/box_chances.tsv",
     BOX_GOODS => "services/box_goods.tsv",
     ADVENTURE_COIN_ITEMS => "services/adventure_coin_items.tsv",
+    TALK_REACH => "services/talk_reach.tsv",
     DUNGEON_PLACES => "services/dungeon_places.tsv",
     ACHIEVEMENT_ANY_CONDITION => "progression/achievement_any_condition.tsv",
     ACHIEVEMENT_TARGETS => "progression/achievement_targets.tsv",

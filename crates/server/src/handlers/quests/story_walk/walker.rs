@@ -22,6 +22,12 @@ pub(super) struct Way {
 /// Every place an NPC may stand, by template.
 pub(super) type Placements = HashMap<QuestNpc, Vec<Place>>;
 
+/// Where a player stands to talk to `npc` at `xyz`: a giant may stand far below.
+fn talks_from(npc: QuestNpc, xyz: [f32; 3]) -> [f32; 3] {
+    let reach = tera_assets::talk_reach(npc.hunting_zone_id, npc.template_id);
+    std::array::from_fn(|axis| xyz[axis] + reach.offset[axis])
+}
+
 pub(super) struct Walker {
     pub(super) db: Database,
     pub(super) catalog: Arc<RuntimeCatalog>,
@@ -752,7 +758,7 @@ impl Walker {
                 continue;
             }
             if let Some((id, xyz)) = self.find(npc) {
-                self.go((place.0, xyz)).await?;
+                self.go((place.0, talks_from(npc, xyz))).await?;
                 return Ok(id);
             }
         }
@@ -774,7 +780,7 @@ impl Walker {
             }
             if let Some((id, xyz)) = self.find(npc) {
                 let map = self.visit.location().0;
-                self.go((map, xyz)).await?;
+                self.go((map, talks_from(npc, xyz))).await?;
                 self.notes.insert(format!(
                     "{}/{}: {name} comes by an event of map {map}",
                     self.at.0, self.at.1

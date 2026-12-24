@@ -29,7 +29,9 @@ use tera_datacenter::{
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
-    actors, inventory, merchant,
+    actors,
+    handlers::interactions::reaches_npc,
+    inventory, merchant,
     npcs::{WorldNpcs, WorldSpace},
     persistence::{Database, with_database},
     progression::calculate_progression,
@@ -85,8 +87,9 @@ struct DialogActor {
     source: ActorSource,
 }
 
-/// How far from an NPC of the world a player can still talk to it and trade.
-const NPC_RANGE: f32 = 350.0;
+/// How far from a floating arrow a player still reaches the objective below it (an emulator
+/// choice).
+const ARROW_RANGE: f32 = 350.0;
 
 #[derive(Clone, Copy)]
 enum Choice {
@@ -373,7 +376,7 @@ impl Dialogs {
 
     fn source_in_range(
         catalog: &RuntimeCatalog,
-        source: ActorSource,
+        (source, npc): (ActorSource, QuestNpc),
         zone: i32,
         xyz: [f32; 3],
     ) -> bool {
@@ -401,12 +404,11 @@ impl Dialogs {
                 if npc_zone != zone {
                     return false;
                 }
-                let delta = npc_xyz
-                    .into_iter()
-                    .zip(xyz)
-                    .map(|(a, b)| (a - b).powi(2))
-                    .sum::<f32>();
-                delta <= NPC_RANGE * NPC_RANGE
+                let template = catalog.combat.npc(npc);
+                if template.is_some_and(crate::npcs::is_objective_arrow) {
+                    return tera_datacenter::distance_squared(npc_xyz, xyz) <= ARROW_RANGE.powi(2);
+                }
+                reaches_npc(xyz, npc, npc_xyz)
             }
         }
     }
@@ -467,11 +469,9 @@ impl Dialogs {
         user: u64,
         (zone, xyz): (i32, [f32; 3]),
     ) -> io::Result<Vec<Vec<u8>>> {
-        if self
-            .active
-            .as_ref()
-            .is_some_and(|dialog| !Self::source_in_range(catalog, dialog.source, zone, xyz))
-        {
+        if self.active.as_ref().is_some_and(|dialog| {
+            !Self::source_in_range(catalog, (dialog.source, dialog.npc), zone, xyz)
+        }) {
             return self.close(user);
         }
         Ok(Vec::new())

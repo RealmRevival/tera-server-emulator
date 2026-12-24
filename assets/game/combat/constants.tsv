@@ -17,6 +17,7 @@ companion_energy_sec	60
 companion_least_energy	0.1
 companion_loot_range	400
 companion_switches	3
+contract_distance	200
 critical_damage_rate	1
 critical_heal_chance	0.1
 critical_heal_power	1.5
@@ -57,6 +58,7 @@ hp_recovery_interval_ms	3000
 hp_recovery_rate	0.005
 interact_collect_distance	70
 interact_height	150
+interact_npc_distance	180
 interact_work_object_distance	100
 loot_despawn_sec	60
 loot_distance	90
