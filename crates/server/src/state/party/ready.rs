@@ -3,10 +3,8 @@
 //! ready; the others are asked. Every answer goes to the whole party, and the check ends when
 //! all have answered or after [`CHECK_TIME`]. Whoever does not answer or leaves is not ready.
 
-use std::{
-    io,
-    time::{Duration, Instant},
-};
+use std::{io, time::Duration};
+use tokio::time::Instant;
 
 use tera_protocol::{packets::*, wire::Packet};
 

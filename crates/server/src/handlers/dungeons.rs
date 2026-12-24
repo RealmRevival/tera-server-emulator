@@ -239,7 +239,7 @@ pub async fn on_arrival(
         Err(closed) => {
             let over = npcs
                 .lock()
-                .starts_over_in(visit.world_space(), std::time::Instant::now());
+                .starts_over_in(visit.world_space(), tokio::time::Instant::now());
             let quest = waiting_quest(db.clone(), &catalog, owner, zone).await?;
             let told = closed_until(closed, over, quest.as_deref());
             return refuse(db, visit, system_chat(&told)?).await;

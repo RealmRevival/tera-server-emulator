@@ -21,15 +21,11 @@ use crate::game::{
     hp_change::{FixedChange, ends_fight},
     target_condition::Subject,
 };
-use std::{
-    cmp::Reverse,
-    collections::BinaryHeap,
-    f32::consts::PI,
-    time::{Duration, Instant},
-};
+use std::{cmp::Reverse, collections::BinaryHeap, f32::consts::PI, time::Duration};
 use tera_datacenter::NpcAiAction;
 use tera_datacenter::{AreasAt, NpcAttackSkill, NpcLaunch, OwnSide, SkillArea};
 use tera_protocol::{packets::*, wire::Packet};
+use tokio::time::Instant;
 
 pub struct ActiveNpcAttack {
     /// Zone of the attacker, whose ground and walls its areas meet.

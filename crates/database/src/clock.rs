@@ -8,7 +8,7 @@ use crate::Store;
 use rusqlite::{OptionalExtension, Result, functions::FunctionFlags, params};
 use std::{
     sync::{Arc, Mutex, PoisonError},
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// The longest pause between two runs that is believed at once.
@@ -21,28 +21,36 @@ const PROOF_S: i64 = 6 * 3_600;
 #[derive(Clone)]
 pub struct Clock(Arc<Mutex<State>>);
 
+/// Counts the time that passes, from any point on.
+type Counter = Arc<dyn Fn() -> Duration + Send + Sync>;
+
 struct State {
+    counter: Counter,
     /// Unix seconds at `since`.
     time: i64,
     /// How many seconds the server had run, in all its runs, at `since`.
     ran: i64,
-    /// `None` while the clock stands still.
-    since: Option<Instant>,
+    /// The counter at that moment; `None` while the clock stands still.
+    since: Option<Duration>,
 }
 
 impl State {
     fn passed(&self) -> i64 {
-        self.since
-            .map_or(0, |since| since.elapsed().as_secs() as i64)
+        self.since.map_or(0, |since| {
+            (self.counter)().saturating_sub(since).as_secs() as i64
+        })
     }
 }
 
 impl Clock {
     pub(crate) fn new() -> Self {
+        let started = Instant::now();
+        let counter: Counter = Arc::new(move || started.elapsed());
         Self(Arc::new(Mutex::new(State {
             time: computer_time(),
             ran: 0,
-            since: Some(Instant::now()),
+            since: Some(counter()),
+            counter,
         })))
     }
 
@@ -55,14 +63,38 @@ impl Clock {
         self.with(|state| state.time + state.passed())
     }
 
+    /// The time in Unix milliseconds.
+    pub fn now_ms(&self) -> i64 {
+        self.with(|state| {
+            let passed = state.since.map_or(Duration::ZERO, |since| {
+                (state.counter)().saturating_sub(since)
+            });
+            state.time * 1_000 + passed.as_millis() as i64
+        })
+    }
+
     /// How many seconds the server has run, in all its runs. No clock can change it.
     pub fn ran(&self) -> i64 {
         self.with(|state| state.ran + state.passed())
     }
 
     fn start(&self, time: i64, ran: i64) {
-        let since = Some(Instant::now());
-        self.with(|state| *state = State { time, ran, since });
+        self.with(|state| {
+            let since = Some((state.counter)());
+            (state.time, state.ran, state.since) = (time, ran, since);
+        });
+    }
+
+    /// Goes on from the present time by `counter`, the clock of whoever uses the store: what ends
+    /// here and what ends there then ends together.
+    pub fn count_by(&self, counter: impl Fn() -> Duration + Send + Sync + 'static) {
+        self.with(|state| {
+            let passed = state.passed();
+            state.time += passed;
+            state.ran += passed;
+            state.since = state.since.map(|_| counter());
+            state.counter = Arc::new(counter);
+        });
     }
 
     /// Goes on from `time`.
@@ -73,13 +105,7 @@ impl Clock {
     /// Stands still at `time` until it is set. For tests.
     pub fn stop(&self, time: i64) {
         let ran = self.ran();
-        self.with(|state| {
-            *state = State {
-                time,
-                ran,
-                since: None,
-            }
-        });
+        self.with(|state| (state.time, state.ran, state.since) = (time, ran, None));
     }
 }
 
@@ -132,6 +158,12 @@ impl Store {
     /// client shows a wrong rest for everything that ends.
     pub fn clock(&self) -> Clock {
         self.clock.clone()
+    }
+
+    /// Leaves it to the computer when changes reach the disk. A crash of the computer may lose or
+    /// break the file, so this is for tests, whose files go anyway.
+    pub fn write_carelessly(&self) -> Result<()> {
+        self.connection.execute_batch("PRAGMA synchronous=OFF;")
     }
 
     /// Starts the time of this run. From here on jumps of the computer clock change nothing.

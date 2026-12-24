@@ -1178,7 +1178,7 @@ pub(in crate::game::combat) async fn play_skill(
             .as_ref()
             .and_then(|skill| skill.hit_invincibility.as_ref())
             .map(|window| {
-                let now = now_stage.into_std();
+                let now = now_stage;
                 crate::online::SkillHitWindow {
                     time: (now
                         + Duration::from_millis(scale_ms(window.start_ms as i32, speed) as u64))

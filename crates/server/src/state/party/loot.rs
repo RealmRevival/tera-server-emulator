@@ -11,7 +11,8 @@
 //! Money is divided among the members in range. Quest items and drops that act on pickup go to
 //! whoever takes them. When the reservation of a drop ends, anyone may take it.
 
-use std::{io, time::Instant};
+use std::io;
+use tokio::time::Instant;
 
 use tera_assets::{PolishingSource, constant};
 use tera_datacenter::ItemCatalog;

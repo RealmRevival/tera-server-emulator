@@ -5,7 +5,8 @@
 //! view radius, and a monster they strike fights back. Players keep precedence: a monster a
 //! player engages turns to that player.
 
-use std::{collections::HashMap, time::Instant};
+use std::collections::HashMap;
+use tokio::time::Instant;
 
 use tera_protocol::{packets::*, wire::Packet};
 
@@ -139,7 +140,7 @@ impl SpawnedNpc {
 impl NpcRegistry {
     /// Living NPCs of the spaces players are in.
     pub(super) fn snapshot(&self, occupied: impl Fn(WorldSpace) -> bool) -> NpcIndex {
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         self.npcs
             .awake()
             .filter(|npc| npc.alive && occupied(npc.space))

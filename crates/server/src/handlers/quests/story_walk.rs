@@ -151,7 +151,7 @@ fn report(title: &str, lines: impl IntoIterator<Item = String>) -> String {
 #[test]
 #[ignore = "requires a local GF catalog"]
 fn the_main_story_can_be_played() {
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     let catalog = load_catalog();
     let places = Arc::new(placements(&catalog));
     let number = |name| std::env::var(name).ok().and_then(|text| text.parse().ok());

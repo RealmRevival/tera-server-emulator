@@ -2,11 +2,8 @@
 //! Founding a guild (contract 10): the founder's party is asked, the first yes founds the
 //! guild, and every later yes joins it.
 
-use std::{
-    collections::BTreeMap,
-    io,
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, io, time::Duration};
+use tokio::time::Instant;
 
 use tera_protocol::{packets::*, wire::Packet};
 

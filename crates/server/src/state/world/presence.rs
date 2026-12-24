@@ -32,10 +32,7 @@ impl Visit {
     /// Whether the player has attacked, or a monster has hurt it or its party, since `moment`.
     pub fn has_fought_since(&self, moment: tokio::time::Instant) -> bool {
         let hurt = self.take_pve_damaged_at(false);
-        let last = self
-            .combat
-            .attacked_at
-            .max(hurt.map(tokio::time::Instant::from_std));
+        let last = self.combat.attacked_at.max(hurt);
         self.combat.in_combat() && last.is_some_and(|last| last >= moment)
     }
 

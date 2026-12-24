@@ -73,7 +73,7 @@ async fn connected_skills_follow_category_and_abnormality_rules() {
 
     // A press within 250 ms of the opener's end still continues the chain. When the whole way
     // from the opener's request to the answer took longer, the press may have come too late.
-    let asked = std::time::Instant::now();
+    let asked = tokio::time::Instant::now();
     client.send(cast(11_200)).await;
     client.receive_next::<S_ACTION_STAGE>().await;
     client.receive_next::<S_ACTION_END>().await;

@@ -40,3 +40,9 @@ tera-crypto = { path = "crates/crypto" }
 tera-database = { path = "crates/database" }
 tera-datacenter = { path = "crates/datacenter" }
 tera-protocol = { path = "crates/protocol" }
+
+# Reading the tables of the world takes seconds without this, and many tests do it.
+[profile.dev.package.tera-assets]
+opt-level = 3
+[profile.dev.package.tera-datacenter]
+opt-level = 3

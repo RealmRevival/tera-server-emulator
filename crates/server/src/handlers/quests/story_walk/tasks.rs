@@ -660,7 +660,7 @@ impl Walker {
     }
 
     pub(super) async fn play(&mut self, id: i32) {
-        let started = std::time::Instant::now();
+        let started = tokio::time::Instant::now();
         self.play_quest(id).await;
         if started.elapsed().as_secs() > 4 {
             self.slow.push(format!("{id}: {:?}", started.elapsed()));

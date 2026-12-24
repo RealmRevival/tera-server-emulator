@@ -4,11 +4,8 @@
 //! members (`C_REPLY_INTER_PARTY_MAKE`). It is asked before the pool makes new parties, and
 //! nobody else can match it meanwhile.
 
-use std::{
-    collections::HashSet,
-    io,
-    time::{Duration, Instant},
-};
+use std::{collections::HashSet, io, time::Duration};
+use tokio::time::Instant;
 
 use tera_datacenter::{Composition, RoleCounts};
 use tera_protocol::{packets::*, wire::Packet};

@@ -53,7 +53,7 @@ impl NpcRegistry {
         if npc.space != space || !npc.alive {
             return None;
         }
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         let abnormalities = npc
             .abnormalities
             .iter()

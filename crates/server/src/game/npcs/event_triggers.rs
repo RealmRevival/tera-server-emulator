@@ -182,7 +182,7 @@ impl NpcRegistry {
         key: QuestNpc,
         party: Option<super::events::PartyKey>,
     ) {
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         for npc in self.npcs.within_mut(space) {
             let member = npc.alive
                 && npc

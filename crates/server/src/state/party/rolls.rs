@@ -9,8 +9,9 @@
 use std::{
     collections::{HashMap, VecDeque},
     io,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use tokio::time::Instant;
 
 use tera_assets::constant;
 use tera_protocol::{packets::*, wire::Packet};

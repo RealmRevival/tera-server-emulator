@@ -144,6 +144,8 @@ async fn host_test_world_reporting(
     connections: usize,
     fallback_report: Option<PathBuf>,
 ) -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    common::simulate_time();
+    db.lock().write_carelessly().unwrap();
     let mut config = ServerConfig::new(db, catalog).unwrap();
     config.name = "Test".into();
     config.solo_zones.extend(solo_zone);

@@ -182,7 +182,7 @@ async fn a_charge_held_to_its_end_goes_off_by_itself() {
          "AttackRange":90.0,"Impacts":[{"DelayMs":100,"TargetingId":-1,"Power":10.0,
          "Areas":[{"Radius":90.0,"MaxTargets":20,"Atk":1.0}]}]}]"#;
     with_mob(5, 70.0, (charge, "[]"), |mut client, mob| async move {
-        let started = std::time::Instant::now();
+        let started = tokio::time::Instant::now();
         client
             .send(C_PRESS_SKILL {
                 SkillId: (1 << 28) | 90_100,

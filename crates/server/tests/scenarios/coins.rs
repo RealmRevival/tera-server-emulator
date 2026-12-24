@@ -680,9 +680,11 @@ async fn a_stance_brought_along_is_no_fight_of_the_run() {
         })
         .await;
     assert_eq!(alice.receive_next::<S_USER_STATUS>().await.Status, 1);
+    // Else she would swing in the very moment she enters.
+    tokio::time::sleep(Duration::from_millis(1)).await;
     enter(&mut alice).await;
     for _ in 0..3 {
-        assert!(told(&alice.frames_so_far().await).is_empty());
+        assert_eq!(told(&alice.frames_so_far().await), []);
     }
     assert_eq!((world.coins(), world.entries()), (MOST, 0));
     let frames = swing_until(&mut alice, opcode::S_PLAYER_CHANGE_ACTPOINT).await;

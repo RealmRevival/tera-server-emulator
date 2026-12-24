@@ -113,7 +113,10 @@ impl Store {
         schema::check(&db, path)?;
         let saved_copy = upgrade::set_aside(&mut db, path)?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
-        db.execute_batch(schema::SCHEMA)?;
+        // All tables or none, and the disk is waited for once.
+        let tx = db.transaction()?;
+        tx.execute_batch(schema::SCHEMA)?;
+        tx.commit()?;
         // Any change to a quest journal table bumps the version, so callers holding a copy
         // of a journal know when to read it again without taking the store lock.
         let journal_version = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));

@@ -345,8 +345,8 @@ impl Caster {
     }
 
     async fn wait(&mut self, time: Duration) {
-        let until = std::time::Instant::now() + time;
-        while std::time::Instant::now() < until {
+        let until = tokio::time::Instant::now() + time;
+        while tokio::time::Instant::now() < until {
             tokio::time::sleep(TICK).await;
             self.sync().await;
         }
@@ -354,7 +354,7 @@ impl Caster {
 
     /// Lets the action and all it sent out end.
     async fn settle(&mut self) {
-        let start = std::time::Instant::now();
+        let start = tokio::time::Instant::now();
         loop {
             tokio::time::sleep(TICK).await;
             self.sync().await;

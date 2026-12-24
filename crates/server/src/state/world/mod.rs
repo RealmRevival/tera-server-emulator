@@ -20,7 +20,7 @@ use std::{
     collections::{HashMap, HashSet},
     io,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tera_assets::CancelCondition;
 use tera_database::{Selected, SettingsOwner};
@@ -31,6 +31,7 @@ use tera_protocol::{
     wire::{Packet, Record},
 };
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
 use crate::inventory::crystals::{self, Loss, Ward};
 

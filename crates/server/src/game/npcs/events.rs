@@ -20,8 +20,9 @@ pub(super) use waves::PartyKey;
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use tokio::time::Instant;
 
 use tera_assets::effects::AbnormalityEffectType;
 use tera_datacenter::{

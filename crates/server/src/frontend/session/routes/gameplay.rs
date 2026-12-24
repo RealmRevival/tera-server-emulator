@@ -57,7 +57,7 @@ pub(super) async fn npc_dialog(
                         .as_ref()
                         .map(std::sync::Arc::downgrade)
                         .unwrap_or_default(),
-                    std::time::Instant::now(),
+                    tokio::time::Instant::now(),
                 );
             } else {
                 // A quest actor exists only for this player.

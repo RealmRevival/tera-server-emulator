@@ -2,11 +2,12 @@
 
 use super::{NpcStatus, Online, SpawnedNpc, WorldSpace, debug_passive, dist_sq_3d, heading_toward};
 use crate::online::Player;
-use std::{collections::HashMap, time::Instant};
+use std::collections::HashMap;
 use tera_protocol::{
     packets::{S_NPC_AI_EVENT, S_NPC_TARGET_USER},
     wire::Packet,
 };
+use tokio::time::Instant;
 
 const NPC_AI_EVENT_CAUTION: i32 = 4;
 

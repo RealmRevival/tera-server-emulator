@@ -230,7 +230,7 @@ async fn falling_below_a_floating_island_recalls_to_its_landing() {
     // Falling 2,000 above the baseline at 600 a second crosses it in about 3.3 s: the recall
     // comes then even though the client stops reporting.
     alice.send(report(6_000.0)).await;
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     alice.send(report(5_500.0)).await;
     let back = alice.receive_next::<S_INSTANT_MOVE>().await;
     assert_eq!(back.Z, 13_381.0);

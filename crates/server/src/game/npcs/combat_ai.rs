@@ -6,8 +6,9 @@ use std::{
     cell::Cell,
     collections::{HashMap, VecDeque},
     f32::consts::PI,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use tokio::time::Instant;
 
 use tera_datacenter::{
     NpcAiAction, NpcAiCondition, NpcAiMove, PICK_FIRST, PICK_RANDOM, RuntimeCatalog,
@@ -251,7 +252,7 @@ impl AiWorld<'_> {
     fn player_in_reaction(&self, char_id: i32) -> bool {
         self.online
             .and_then(|online| online.players.get(&char_id))
-            .is_some_and(|player| player.reacting(std::time::Instant::now()).is_some())
+            .is_some_and(|player| player.reacting(tokio::time::Instant::now()).is_some())
     }
 
     fn player_view(&self, origin: [f32; 3], char_id: i32) -> Option<TargetView> {

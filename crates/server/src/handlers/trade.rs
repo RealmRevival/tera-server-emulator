@@ -2,7 +2,8 @@
 //! Trade requests: contract 3 and the trade window. The trade itself lives in
 //! `state/trade.rs`, the exchange in `Store::settle_trade`.
 
-use std::{io, sync::Arc, time::Instant};
+use std::{io, sync::Arc};
+use tokio::time::Instant;
 
 use tera_database::{Container, TradeItem};
 use tera_datacenter::RuntimeCatalog;

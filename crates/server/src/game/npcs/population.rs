@@ -6,7 +6,8 @@
 //! comes, one of its dead is due to come back, or anything changes in it. NPCs without viewers
 //! stand still anyway, so nobody can tell.
 
-use std::{collections::HashMap, ops::Index, time::Instant};
+use std::{collections::HashMap, ops::Index};
+use tokio::time::Instant;
 
 use super::{NpcStatus, SpawnedNpc, WorldSpace};
 

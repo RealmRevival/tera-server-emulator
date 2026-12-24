@@ -8,11 +8,12 @@ use super::{
 use std::{
     collections::{HashMap, HashSet},
     sync::atomic::Ordering,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tera_database::SavedQuest;
 use tera_datacenter::{Applicant, NpcSpawn, RuntimeCatalog, WorkNpcSpawn};
 use tera_protocol::packets::S_SPAWN_NPC;
+use tokio::time::Instant;
 
 const NPC_SPAWN_GRACE: Duration = Duration::from_millis(1_500);
 

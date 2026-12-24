@@ -135,7 +135,7 @@ async fn a_timer_counts_down_on_the_screen_and_starts_its_event() {
         .unwrap();
     let (address, server) = host_test_world(db, Arc::new(catalog), None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
-    let entered = std::time::Instant::now();
+    let entered = tokio::time::Instant::now();
     move_to(&mut client, 16400.0).await;
     let timer = client.receive_next::<S_CONTENTS_TIMER>().await;
     let seen = (timer.Shown, timer.Total, timer.Seconds, timer.Direction);

@@ -11,7 +11,8 @@
 //! holds the target. There is no immunity time after a knockdown: only the reaction itself
 //! protects some bodies for a moment.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use tokio::time::Instant;
 
 use tera_assets::ReactionDirection;
 use tera_datacenter::{AreaReaction, BodyReaction, NpcSize, PUSHED_MOTION, RuntimeCatalog};

@@ -25,7 +25,7 @@ impl Visit {
             damage_rate: self.damage_while_casting(skill_template(active.skill_id)),
             skill_id: active.skill_id,
             action_id: active.action_id,
-            started: active.started_at.into_std(),
+            started: active.started_at,
             speed: active.speed,
             gets_up,
             motion: active.motion.clone(),
@@ -76,7 +76,7 @@ impl Visit {
 
     fn untold_reaction(&self) -> bool {
         self.reacting()
-            .is_some_and(|it| self.combat.reaction_ends != Some(it.ends.into()))
+            .is_some_and(|it| self.combat.reaction_ends != Some(it.ends))
     }
 
     /// The stagger or knockdown under way.
@@ -107,7 +107,7 @@ pub fn reacted(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let Some(reaction) = visit.reacting() else {
         return Ok(Vec::new());
     };
-    let ends = Some(reaction.ends.into());
+    let ends = Some(reaction.ends);
     if visit.combat.reaction_ends == ends {
         return Ok(Vec::new());
     }

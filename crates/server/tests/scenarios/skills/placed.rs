@@ -2,7 +2,7 @@
 //! Projectiles a skill puts down, repeated targetings and rules around landed hits.
 
 use super::*;
-use std::time::Instant;
+use tokio::time::Instant;
 
 const MOB: &str = "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
      827\t5017\t300930\t2\t500000\t1.0\t0\tGhilliedhu\n";

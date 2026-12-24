@@ -75,10 +75,10 @@ pub struct Player {
     pub in_combat: bool,
     /// When an NPC last damaged this player (PvE damage-taken time); it
     /// starts and holds the combat stance. Cleared when the stance ends.
-    pub pve_damaged_at: Option<std::time::Instant>,
+    pub pve_damaged_at: Option<tokio::time::Instant>,
     /// When the player's combat stance last ended; older shared party damage cannot restart
     /// it.
-    pub pve_cleared_at: Option<std::time::Instant>,
+    pub pve_cleared_at: Option<tokio::time::Instant>,
     /// The skills the player started recently, newest last, for the NPC AI's skill category
     /// selectors.
     pub recent_skills: std::collections::VecDeque<SkillUse>,
@@ -93,8 +93,8 @@ pub struct Player {
 #[derive(Clone)]
 pub struct SkillUse {
     pub categories: Vec<i32>,
-    pub started: std::time::Instant,
-    pub ends: std::time::Instant,
+    pub started: tokio::time::Instant,
+    pub ends: tokio::time::Instant,
 }
 
 impl Player {
@@ -107,7 +107,7 @@ impl Player {
     const SKILL_MEMORY: usize = 8;
 
     pub fn record_skill(&mut self, categories: Vec<i32>, duration: std::time::Duration) {
-        let started = std::time::Instant::now();
+        let started = tokio::time::Instant::now();
         if self.recent_skills.len() == Self::SKILL_MEMORY {
             self.recent_skills.pop_front();
         }
@@ -124,8 +124,8 @@ impl Player {
         &self,
         category: i32,
         within: Option<u32>,
-        since: Option<std::time::Instant>,
-        now: std::time::Instant,
+        since: Option<tokio::time::Instant>,
+        now: tokio::time::Instant,
     ) -> bool {
         match within {
             None => self
@@ -155,7 +155,7 @@ pub struct DamageCount {
 pub struct PlayerAction {
     pub skill_id: u64,
     pub action_id: u32,
-    pub started: std::time::Instant,
+    pub started: tokio::time::Instant,
     pub speed: f32,
     /// It gets the player up from a knockdown.
     pub gets_up: bool,
@@ -169,7 +169,7 @@ pub struct PlayerAction {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ReactionGauge {
     points: u32,
-    gained: Option<std::time::Instant>,
+    gained: Option<tokio::time::Instant>,
 }
 
 impl ReactionGauge {
@@ -178,7 +178,7 @@ impl ReactionGauge {
     const RESET: std::time::Duration = std::time::Duration::from_secs(10);
 
     /// Adds `points` and tells whether the gauge is full, which empties it.
-    pub fn fill(&mut self, points: u32, now: std::time::Instant) -> bool {
+    pub fn fill(&mut self, points: u32, now: tokio::time::Instant) -> bool {
         if self.gained.is_some_and(|at| now >= at + Self::RESET) {
             self.points = 0;
         }
@@ -226,7 +226,7 @@ pub struct BlockStance {
 pub enum PerfectStance {
     #[default]
     Never,
-    Until(std::time::Instant),
+    Until(tokio::time::Instant),
     Always,
 }
 
@@ -271,12 +271,12 @@ impl BlockStance {
 
 #[derive(Clone)]
 pub struct SkillHitWindow {
-    pub time: std::ops::Range<std::time::Instant>,
+    pub time: std::ops::Range<tokio::time::Instant>,
     pub exception_categories: Vec<i32>,
 }
 
 impl SkillHitWindow {
-    pub fn blocks(&self, impact: std::time::Instant, categories: &[i32]) -> bool {
+    pub fn blocks(&self, impact: tokio::time::Instant, categories: &[i32]) -> bool {
         self.time.contains(&impact)
             && !categories
                 .iter()
@@ -460,7 +460,7 @@ impl Player {
     /// Multiplier on the damage the player takes because of the skill it plays: the share of the
     /// skill itself, and what passivities make of it.
     pub fn damage_while_casting(&self) -> f64 {
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         self.action.as_ref().map_or(1.0, |action| {
             action.damage_rate * action.own_damage_share(self.template_id(), now)
         })
@@ -473,7 +473,7 @@ impl PlayerAction {
     }
 
     /// Milliseconds of the skill at normal speed that have passed.
-    fn elapsed_ms(&self, now: std::time::Instant) -> f64 {
+    fn elapsed_ms(&self, now: tokio::time::Instant) -> f64 {
         now.saturating_duration_since(self.started).as_secs_f64() * 1_000.0 * f64::from(self.speed)
     }
 
@@ -482,7 +482,7 @@ impl PlayerAction {
     }
 
     /// What the skill by itself makes of the damage its caster takes at `now`.
-    fn own_damage_share(&self, template_id: u32, now: std::time::Instant) -> f64 {
+    fn own_damage_share(&self, template_id: u32, now: tokio::time::Instant) -> f64 {
         let taken = tera_assets::skill_damage_taken(template_id, self.template());
         taken.map_or(1.0, |taken| {
             let elapsed = self.elapsed_ms(now);
@@ -621,13 +621,13 @@ impl Player {
     }
 
     /// The reaction under way.
-    pub fn reacting(&self, now: std::time::Instant) -> Option<&Reaction> {
+    pub fn reacting(&self, now: tokio::time::Instant) -> Option<&Reaction> {
         self.reaction.as_ref().filter(|it| it.is_running(now))
     }
 
     /// Where the player is at `now`. Its session stores the way a skill carries it only when it
     /// needs it, so `x`, `y` and `z` may still be where the skill began.
-    pub(crate) fn place(&self, now: std::time::Instant) -> [f32; 3] {
+    pub(crate) fn place(&self, now: tokio::time::Instant) -> [f32; 3] {
         self.action
             .as_ref()
             .and_then(|action| {
@@ -638,12 +638,12 @@ impl Player {
     }
 
     /// Puts the player at its [`place`](Self::place), where a hit finds it.
-    pub(crate) fn follow_action(&mut self, now: std::time::Instant) {
+    pub(crate) fn follow_action(&mut self, now: tokio::time::Instant) {
         [self.x, self.y, self.z] = self.place(now);
     }
 
     /// Whether a knockdown holds the player.
-    pub fn is_down(&self, now: std::time::Instant) -> bool {
+    pub fn is_down(&self, now: tokio::time::Instant) -> bool {
         self.reacting(now).is_some_and(|it| it.knockdown)
     }
 
@@ -656,7 +656,7 @@ impl Player {
     }
 
     /// Whether what the player does, or an earlier reaction, protects it from every push.
-    fn withstands(&self, push: &Push<'_>, now: std::time::Instant) -> bool {
+    fn withstands(&self, push: &Push<'_>, now: tokio::time::Instant) -> bool {
         let action = self.action.as_ref();
         action.is_some_and(|action| action.gets_up)
             || (!push.area.ignores_protection
@@ -679,7 +679,7 @@ impl Player {
         catalog: &tera_datacenter::RuntimeCatalog,
         push: &Push<'_>,
         mini: bool,
-        now: std::time::Instant,
+        now: tokio::time::Instant,
     ) -> reactions::Odds {
         let own = tera_assets::class_reactions(self.class);
         let guard = self
@@ -746,7 +746,7 @@ impl Player {
         push: &Push<'_>,
         roll: &mut impl crate::damage::Roll,
     ) -> Option<Reaction> {
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         let down = self.is_down(now);
         let resisted = self.action.as_ref().map_or(10, |action| {
             action.guard(self.template_id()).gauge_resistance
@@ -774,7 +774,7 @@ impl Player {
         push: &Push<'_>,
         roll: &mut impl crate::damage::Roll,
     ) -> Option<Reaction> {
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         let held = self.reacting(now);
         if push.area.mini_motion == 0
             || (held.is_some() && !reactions::Slide::may_cut(push.area, held))
@@ -803,7 +803,7 @@ impl Player {
         push: &Push<'_>,
         motion: u8,
         knockdown: bool,
-        now: std::time::Instant,
+        now: tokio::time::Instant,
     ) -> Option<Reaction> {
         let body = catalog.combat.reaction(false, self.template_id(), motion)?;
         let at = [self.x, self.y, self.z];

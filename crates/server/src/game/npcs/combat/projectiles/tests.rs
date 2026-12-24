@@ -323,7 +323,7 @@ fn a_block_faces_the_place_a_projectile_was_thrown_from() {
             player.action = Some(crate::online::PlayerAction {
                 skill_id: 77,
                 action_id: 1,
-                started: std::time::Instant::now(),
+                started: tokio::time::Instant::now(),
                 speed: 1.0,
                 gets_up: false,
                 damage_rate: 1.0,

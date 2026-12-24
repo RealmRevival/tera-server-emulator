@@ -1241,7 +1241,7 @@ async fn a_player_looks_through_offers_four_times_a_second_at_most() {
             ask(&mut alice, opcode::C_TRADE_BROKER_CLOSE).await;
             open(&mut alice, npc).await;
         }
-        let before = sent.replace(std::time::Instant::now());
+        let before = sent.replace(tokio::time::Instant::now());
         alice.write(request.unwrap()).await;
         while field_u16(&alice.read().await, 2).unwrap() != answer {}
         if let Some(before) = before {

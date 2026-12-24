@@ -114,7 +114,7 @@ async fn an_abnormality_comes_after_its_delay_and_another_resets_a_cooldown() {
     let started = client.receive_next::<S_START_COOLTIME_SKILL>().await;
     assert_eq!(started.Milliseconds, 20_000);
     client.receive_next::<S_ACTION_STAGE>().await;
-    let begun = std::time::Instant::now();
+    let begun = tokio::time::Instant::now();
     assert_eq!(
         client.receive_next::<S_ABNORMALITY_BEGIN>().await.Id,
         900_001

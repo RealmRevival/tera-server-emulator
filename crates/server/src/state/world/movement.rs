@@ -24,7 +24,7 @@ impl Visit {
             return Ok(None);
         };
         let zone = self.state.zone;
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         let free = |from, to| crate::game::terrain::thrown_reaches(zone, from, to);
         if !reaction.accept(id, seq, xyz, now, free) {
             return Ok(None);
@@ -398,7 +398,7 @@ impl Visit {
         } else if self.movement_checks {
             // The run speed is only worked out when a window is measured.
             let mut check = std::mem::take(&mut self.speed_check);
-            let verdict = check.sample(xyz, std::time::Instant::now(), || {
+            let verdict = check.sample(xyz, tokio::time::Instant::now(), || {
                 f64::from(self.run_speed())
             });
             self.speed_check = check;
@@ -425,7 +425,7 @@ impl Visit {
             let start = self.state.xyz;
             let _ = self
                 .speed_check
-                .sample(start, std::time::Instant::now(), || 0.0);
+                .sample(start, tokio::time::Instant::now(), || 0.0);
         }
         Ok(())
     }

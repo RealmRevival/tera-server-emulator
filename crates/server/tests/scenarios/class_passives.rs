@@ -77,7 +77,7 @@ async fn a_hit_shortens_another_cooldown_once_however_many_it_strikes() {
     ];
     let (_temp, mut client, _, server) = before_a_target(0, &files).await;
     assert_eq!(cast(&mut client, SCYTHE, 0).await.hits.len(), 2);
-    let begun = std::time::Instant::now();
+    let begun = tokio::time::Instant::now();
     client
         .send(C_START_SKILL {
             SkillId: action(DRAW),

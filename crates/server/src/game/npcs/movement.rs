@@ -5,11 +5,12 @@
 use crate::game::terrain::{self, Search, Step};
 
 use super::{NpcStatus, Online, SpawnedNpc, dist_sq_2d, dist_sq_3d, heading_toward};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tera_protocol::{
     packets::{S_NPC_LOCATION, S_QUEST_BALLOON, S_SOCIAL},
     wire::Packet,
 };
+use tokio::time::Instant;
 
 /// How often a blocked chase searches a way around (emulator choice).
 /// A monster runs home so much faster than it chases.

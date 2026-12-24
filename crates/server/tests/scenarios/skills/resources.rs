@@ -87,7 +87,7 @@ struct Pool {
     left: i32,
     ticks: u32,
     /// Before the first roll was sent, with which the clock of the recovery starts.
-    spent_at: std::time::Instant,
+    spent_at: tokio::time::Instant,
 }
 
 impl Pool {
@@ -169,7 +169,7 @@ async fn castanic_running_buff_and_warrior_roll_use_separate_resources() {
     let mut pool = Pool {
         left: 1500,
         ticks: 0,
-        spent_at: std::time::Instant::now(),
+        spent_at: tokio::time::Instant::now(),
     };
     let mut rolls = 0;
     loop {

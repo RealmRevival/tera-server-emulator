@@ -294,7 +294,7 @@ mod tests {
             let role = if player % 9 == 0 { Healer } else { Damage };
             pool.add(unit(vec![player], &[role], &['a']));
         }
-        let start = std::time::Instant::now();
+        let start = tokio::time::Instant::now();
         assert_eq!(matched(&mut pool, &['a']), None);
         assert!(start.elapsed() < std::time::Duration::from_secs(1));
     }

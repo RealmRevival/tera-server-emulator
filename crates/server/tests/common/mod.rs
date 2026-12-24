@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! Encrypted loopback client for integration and in-crate scenario tests.
-use std::{
-    io,
-    time::{Duration, Instant},
-};
+use std::{io, time::Duration};
 use tera_crypto::Session;
 use tera_protocol::{field_u16, frame, opcode, packets::*, wire::Packet};
+use tokio::time::Instant;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -28,6 +26,18 @@ fn is_shared_node(packet: &[u8]) -> bool {
 /// How long the client waits for the next frame. Only a server that stays silent runs into
 /// it, so it leaves room for busy machines.
 const RESPONSE_DEADLINE: Duration = Duration::from_secs(30);
+
+/// Lets the time of this test's runtime jump to the next timer whenever nothing else is left to
+/// do, so waiting costs nothing. Server and client share that clock. Tests on several threads
+/// keep the real one.
+pub fn simulate_time() {
+    thread_local!(static SIMULATED: std::cell::Cell<Option<tokio::runtime::Id>> = const { std::cell::Cell::new(None) });
+    let runtime = tokio::runtime::Handle::current();
+    let single = runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread;
+    if single && SIMULATED.replace(Some(runtime.id())) != Some(runtime.id()) {
+        tokio::time::pause();
+    }
+}
 
 pub async fn read_frame(
     stream: &mut TcpStream,

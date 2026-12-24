@@ -6,7 +6,7 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use tera_assets::{GiftBag, constant, gift_bags, node_kind, node_sets};
@@ -100,13 +100,6 @@ impl Production {
     }
 }
 
-fn unix_millis() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
-}
-
 impl Gathering {
     pub async fn load(
         db: Database,
@@ -124,13 +117,12 @@ impl Gathering {
                 ..Default::default()
             });
         }
-        let cooldowns: HashMap<_, _> = with_database(db, move |db| {
-            db.gathering_cooldowns(owner).map_err(io::Error::other)
+        let (cooldowns, now_ms) = with_database(db, move |db| {
+            let cooldowns = db.gathering_cooldowns(owner).map_err(io::Error::other)?;
+            Ok((cooldowns, db.clock().now_ms()))
         })
-        .await?
-        .into_iter()
-        .collect();
-        let now_ms = unix_millis();
+        .await?;
+        let cooldowns: HashMap<_, _> = cooldowns.into_iter().collect();
         let nodes = rules
             .iter()
             .map(|&rule| {
@@ -835,8 +827,8 @@ pub async fn tick(
             }
             let rule = node.rule;
             let (item, amount) = rule.reward();
-            let now_ms = unix_millis();
             let (granted, slots) = with_database(db.clone(), move |db| {
+                let now_ms = db.clock().now_ms();
                 let before = inventory::bag_snapshot(db, owner)?;
                 let granted = db
                     .harvest(

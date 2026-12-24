@@ -6,10 +6,8 @@
 //! ends after the same time (both emulator choices). While a member who comes back loads the
 //! world the time stands still, up to [`loading_limit`] in one absence.
 
-use std::{
-    io,
-    time::{Duration, Instant},
-};
+use std::{io, time::Duration};
+use tokio::time::Instant;
 
 use tera_protocol::{packets::*, wire::Packet};
 

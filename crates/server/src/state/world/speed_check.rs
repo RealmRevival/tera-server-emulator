@@ -6,7 +6,8 @@
 //! back at the window's first position and disconnects them.
 //! Teleports and skill starts measure and clear the window first, so their jumps never count.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use tokio::time::Instant;
 
 /// Samples a window holds before it is measured.
 const WINDOW: usize = 32;

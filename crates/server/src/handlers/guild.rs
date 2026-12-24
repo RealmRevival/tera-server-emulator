@@ -7,7 +7,8 @@
 mod frames;
 mod manage;
 
-use std::{io, sync::Arc, time::Instant};
+use std::{io, sync::Arc};
+use tokio::time::Instant;
 
 use tera_database::{Departure, Guild, GuildLimits, GuildRefusal, NewGuild, Store};
 use tera_datacenter::{GuildRules, RuntimeCatalog};

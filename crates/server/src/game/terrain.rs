@@ -12,8 +12,9 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
-    time::{Duration, Instant},
+    time::Duration,
 };
+use tokio::time::Instant;
 
 use parking_lot::Mutex;
 use tera_datacenter::terrain::{

@@ -4,8 +4,8 @@ use parking_lot::Mutex;
 use std::{
     io::{self, BufWriter, Write},
     path::Path,
-    time::Instant,
 };
+use tokio::time::Instant;
 
 use crate::npcs::WorldSpace;
 

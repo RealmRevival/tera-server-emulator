@@ -22,8 +22,9 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     io,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use tokio::time::Instant;
 
 use tera_protocol::{opcode, packets::*, wire::Packet};
 

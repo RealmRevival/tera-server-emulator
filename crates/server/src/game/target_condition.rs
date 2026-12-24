@@ -31,7 +31,7 @@ impl<'a> Subject<'a> {
                 .map(|(&id, _)| id)
                 .collect(),
             staggered: player
-                .reacting(std::time::Instant::now())
+                .reacting(tokio::time::Instant::now())
                 .is_some_and(|reaction| !reaction.knockdown),
             catalog,
         }

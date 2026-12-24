@@ -6,8 +6,9 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use tokio::time::Instant;
 
 use tera_protocol::{packets::*, wire::Packet};
 

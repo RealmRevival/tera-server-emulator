@@ -2,6 +2,9 @@
 
 ## Latest changes
 
+- **2026-12-24 the scenarios run on simulated time (`tests/common`, `tests/scenarios/main.rs`, `crates/database/src/clock.rs`; no catalog rebuild)**: 601 scenarios take 20 to 30 s instead of 200. `host_test_world` pauses the clock of the test's runtime, and it jumps to the next timer whenever nothing else is left to do.
+  - The server, the store and the tests share that clock: use `tokio::time::Instant`, or `Clock::now`/`now_ms` of the store for lasting times, never `std::time::Instant` or `SystemTime`, for whatever a rule waits for.
+  - Tests on several threads keep the real clock. Test stores do not wait for the disk (`Store::write_carelessly`), and a new database gets all its tables in one transaction.
 - **2026-12-23 release `v0.6.0-alpha`: #149 to #158 are on `main` and checked with a catalog of format 141**: the ignored tests passed but one, `emun_damages_a_player_engaged_enemy_in_shadetree`: it looked for the monsters in the stages kept by hand, and the events of the map bring them now. Databases of all seven releases open. An EP item tells only of the points that fit below the limit (`handlers/ep.rs`). The figures in `ROADMAP.md` are new.
 - **2026-12-23 a test holds the gear and potions of the main story (`cache/journal/supplies_tests.rs`; no catalog rebuild)**: `gf_the_main_story_keeps_every_class_in_gear_and_potions` (ignored, needs a local GF catalog) lets every class walk the story from level 11 to 64 with what quests give. Weapon and armour are at most 7 item levels behind (at 20 the armour, at 49 the weapon), and one potion from a quest or a merchant heals at least a fifth of the life without gear.
   - The level an item asks for is `ItemMetadata::wearers`, not its item level: from 58 on the story gives weapons of item level 72 to 84.

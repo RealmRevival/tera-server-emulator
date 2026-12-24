@@ -12,8 +12,8 @@ use std::{
     io::{self, LineWriter, Write},
     path::Path,
     sync::OnceLock,
-    time::Instant,
 };
+use tokio::time::Instant;
 
 use tera_protocol::opcode;
 

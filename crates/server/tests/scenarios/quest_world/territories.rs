@@ -286,7 +286,7 @@ async fn an_escort_returns_after_a_map_change_without_getting_its_time_back() {
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db, catalog, None, 1).await;
     let mut client = TestClient::connect(address, "first", 1).await;
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     let escort = client.receive_next::<S_SPAWN_NPC>().await;
     assert_eq!(escort.TemplateId, 900);
 
@@ -340,7 +340,7 @@ async fn a_defence_completes_when_its_time_runs_out() {
     .unwrap();
     let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     let mut client = TestClient::connect(address, "first", 1).await;
     assert_eq!(client.receive_next::<S_DELETE_QUEST>().await.Id, 7002);
     assert!(started.elapsed() >= Duration::from_secs(1));

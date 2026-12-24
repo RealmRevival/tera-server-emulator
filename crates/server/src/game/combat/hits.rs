@@ -127,8 +127,8 @@ pub(super) async fn resolve_skill_hits(
     strike: Strike,
     timing: Option<(
         &crate::timing::Trace,
-        std::time::Instant,
-        std::time::Instant,
+        tokio::time::Instant,
+        tokio::time::Instant,
     )>,
 ) -> io::Result<Vec<Vec<u8>>> {
     let Strike {
@@ -686,7 +686,7 @@ pub(super) async fn resolve_skill_hits(
             } else {
                 None
             };
-            (outcome, air, timing.map(|_| std::time::Instant::now()))
+            (outcome, air, timing.map(|_| tokio::time::Instant::now()))
         };
         reached = true;
         visit.combat.pve_dealt_at = Some(tokio::time::Instant::now());

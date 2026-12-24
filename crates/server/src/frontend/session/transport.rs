@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use std::{io, time::Instant};
+use std::io;
 use tera_crypto::Session;
 use tera_protocol::{
     OpcodeMap, field_u16, invalid, opcode,
     packets::{S_LOAD_TOPO, S_START_ACTION_SCRIPT},
     wire::Packet,
 };
+use tokio::time::Instant;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpStream,

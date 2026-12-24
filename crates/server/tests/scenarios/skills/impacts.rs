@@ -44,7 +44,7 @@ async fn contact_area_at_cast_start_does_not_hit_a_target_in_skill_range() {
     let mut client = TestClient::connect(address, "first", 1).await;
     let mob = client.receive::<S_SPAWN_NPC>().await;
 
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     client
         .send(C_START_SKILL {
             SkillId: (1u64 << 28) | 10100,
@@ -127,7 +127,7 @@ async fn projectile_hits_the_first_npc_on_its_path_when_it_arrives() {
         }],
         ..Default::default()
     };
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     client.send(fire(16700.0, 1253.0)).await;
     client.receive_next::<S_ACTION_STAGE>().await;
     let hit = client.receive_next::<S_EACH_SKILL_RESULT>().await;
@@ -247,8 +247,8 @@ async fn shoot(at: &[(i32, i32)], named: Option<&[usize]>, cut: bool) -> Vec<usi
             })
             .await;
     }
-    let wait = std::time::Instant::now() + Duration::from_millis(1_400);
-    while std::time::Instant::now() < wait {
+    let wait = tokio::time::Instant::now() + Duration::from_millis(1_400);
+    while tokio::time::Instant::now() < wait {
         tokio::time::sleep(Duration::from_millis(50)).await;
         client
             .write(frame(opcode::C_REQUEST_GAMESTAT_PING, &[]).unwrap())

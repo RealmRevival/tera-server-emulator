@@ -5,7 +5,8 @@
 //! abnormalities. A block costs stamina for each hit; a hit it cannot pay for breaks the guard.
 //! Allies struck by the same attack inside the zone of the block share its protection.
 
-use std::{collections::BTreeMap, time::Instant};
+use std::collections::BTreeMap;
+use tokio::time::Instant;
 
 use tera_datacenter::SkillArea;
 

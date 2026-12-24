@@ -250,18 +250,18 @@ async fn configured_gathering_checks_attempt_ownership_and_restores_cooldown_on_
     companions::left_world(&db, "first", 1).await;
     // Most of the minute passes.
     let left = Duration::from_millis(500);
-    let ready = std::time::SystemTime::now() + left;
-    let ready_ms = ready.duration_since(std::time::UNIX_EPOCH).unwrap();
+    let clock = db.lock().clock();
+    let ready = clock.now_ms() + left.as_millis() as i64;
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute(
             "UPDATE character_gathering SET ready_at = ?1 WHERE character_id = 1",
-            [ready_ms.as_millis() as i64],
+            [ready],
         )
         .unwrap();
     let mut alice = TestClient::connect(address, "first", 1).await;
     let respawn = alice.receive::<S_SPAWN_COLLECTION>().await;
-    assert!(std::time::SystemTime::now() >= ready);
+    assert!(clock.now_ms() >= ready);
     assert_ne!(respawn.GameId, owned.GameId);
     drop(alice);
     drop(boris);

@@ -7,8 +7,9 @@
 use std::{
     collections::{HashMap, HashSet},
     io,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use tokio::time::Instant;
 
 use tera_datacenter::{Composition, MatchRole};
 use tera_protocol::{packets::*, wire::Packet};

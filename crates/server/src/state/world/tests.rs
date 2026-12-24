@@ -297,7 +297,7 @@ async fn a_reaction_that_found_the_mailbox_full_still_ends_the_skill() {
             attacker_heading: 0,
             direction: 1,
         };
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         player.reaction = Some(crate::game::reactions::Reaction::new(&body, &cause, now));
         player.interrupt();
         assert!(
@@ -316,7 +316,7 @@ async fn a_reaction_that_found_the_mailbox_full_still_ends_the_skill() {
     while visit
         .last_reaction(false)
         .unwrap()
-        .is_running(std::time::Instant::now())
+        .is_running(tokio::time::Instant::now())
     {
         let catalog = Arc::new(RuntimeCatalog::default());
         frames.extend(
@@ -373,7 +373,7 @@ fn push_along(visit: &mut Visit, lasts_ms: u64) -> [f32; 3] {
             attacker_heading: 0,
             direction: 0,
         };
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         player.reaction = Some(crate::game::reactions::Reaction::new(&body, &cause, now));
         at
     };
@@ -455,7 +455,7 @@ async fn a_skill_a_hit_has_cut_does_not_end_again_before_the_session_hears_of_th
             attacker_heading: 0,
             direction: 1,
         };
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         player.reaction = Some(crate::game::reactions::Reaction::new(&body, &cause, now));
         player.interrupt();
         let told = player.work_mailbox.try_send(online::WorkEvent::Reacted);
@@ -1126,7 +1126,7 @@ async fn a_player_who_flies_out_of_a_fight_is_at_peace_for_the_others() {
     let players = online::Players::default();
     let (db, mut visit) =
         entered_with(&dir, &players, r#"[{"Id":201809,"DurationMs":60000}]"#).await;
-    let struck = Some(std::time::Instant::now());
+    let struck = Some(tokio::time::Instant::now());
     players.lock().players.get_mut(&1).unwrap().pve_damaged_at = struck;
     let npcs = crate::npcs::WorldNpcs::default();
     crate::combat::tick(db, Arc::default(), npcs, &mut visit, None)
@@ -1718,7 +1718,7 @@ async fn an_ally_ends_a_knockdown() {
             attacker_heading: 0,
             direction: 1,
         };
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now();
         player.reaction = Some(crate::game::reactions::Reaction::new(&body, &cause, now));
     }
     crate::combat::reacted(&mut visit).unwrap();
@@ -2088,7 +2088,7 @@ async fn an_item_that_ends_in_a_fight_stays_until_the_fight_is_over() {
         let bag = tera_database::Container::Inventory;
         db.lock().items(1, bag).unwrap().len()
     };
-    let struck = Some(std::time::Instant::now());
+    let struck = Some(tokio::time::Instant::now());
     players.lock().players.get_mut(&1).unwrap().pve_damaged_at = struck;
     let npcs = crate::npcs::WorldNpcs::default();
     crate::combat::tick(db.clone(), Arc::default(), npcs, &mut visit, None)

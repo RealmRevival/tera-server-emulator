@@ -58,7 +58,7 @@ pub(super) struct Walker {
     /// The maps a teleporter, a flight or a door leads to.
     pub(super) open_maps: Arc<BTreeSet<i32>>,
     /// The time of the simulated world, ahead of the real one.
-    pub(super) now: std::time::Instant,
+    pub(super) now: tokio::time::Instant,
     /// The skills each actor played.
     pub(super) skills: HashMap<u64, BTreeSet<u32>>,
 }
@@ -148,7 +148,7 @@ impl Walker {
             needed,
             people,
             open_maps,
-            now: std::time::Instant::now(),
+            now: tokio::time::Instant::now(),
             skills: HashMap::new(),
         };
         walker.npcs.lock().attach_catalog(walker.catalog.clone());

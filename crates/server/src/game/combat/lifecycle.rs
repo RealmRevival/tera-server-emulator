@@ -238,7 +238,7 @@ pub async fn tick(
                         target: hit.target,
                         at: hit.due_at,
                     },
-                    timing.map(|trace| (trace, hit.due_at.into_std(), std::time::Instant::now())),
+                    timing.map(|trace| (trace, hit.due_at, tokio::time::Instant::now())),
                 )
                 .await?,
             );
@@ -395,9 +395,7 @@ pub fn update_stance(npcs: &WorldNpcs, visit: &mut Visit) -> io::Result<Vec<Vec<
     let now = tokio::time::Instant::now();
     let timeout = combat_timeout_pve();
     visit.share_pve_damage();
-    let damaged_at = visit
-        .take_pve_damaged_at(false)
-        .map(tokio::time::Instant::from_std);
+    let damaged_at = visit.take_pve_damaged_at(false);
     let recent = visit
         .combat
         .pve_dealt_at
@@ -515,7 +513,7 @@ pub(super) fn summon_for_skill(
             catalog,
             space,
             request,
-            std::time::Instant::now(),
+            tokio::time::Instant::now(),
         )
     };
     if spawned.is_none() {

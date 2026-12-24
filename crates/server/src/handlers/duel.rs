@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Duel requests: contract 11 and `C_DUEL_CANCEL`. The duel itself lives in `state/duel.rs`.
 
-use std::{io, time::Instant};
+use std::io;
+use tokio::time::Instant;
 
 use tera_protocol::{opcode, packets::*, wire::Packet};
 

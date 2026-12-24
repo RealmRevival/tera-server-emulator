@@ -214,6 +214,8 @@ async fn run(
     let sim_parties = parties.clone();
     let mut sim_close = closing.subscribe();
     let clock = db.lock().clock();
+    let started = tokio::time::Instant::now();
+    clock.count_by(move || started.elapsed());
     let sim_task = tokio::spawn(async move {
         // The accelerated scenario clock omits automatic regeneration.
         let tick_ms = if limit.is_some() { 80 } else { NPC_TICK_MS };
@@ -230,7 +232,7 @@ async fn run(
             tokio::select! {
                 _ = async {
                     if let Some(at) = impact_at {
-                        tokio::time::sleep_until(at.into()).await;
+                        tokio::time::sleep_until(at).await;
                     } else {
                         std::future::pending::<()>().await;
                     }
@@ -246,7 +248,7 @@ async fn run(
                     let lock = emu_telemetry::scope!("npc.lock_npcs");
                     let mut npcs = sim_npcs.lock();
                     lock.stop();
-                    let dispatch = sim_timing.as_ref().map(|_| std::time::Instant::now());
+                    let dispatch = sim_timing.as_ref().map(|_| tokio::time::Instant::now());
                     npcs.tick(&sim_players, &sim_fallbacks, sim_timing.as_deref());
                     let hp_regen = ticks.is_multiple_of(hp_regen_ticks);
                     let mp_regen = ticks.is_multiple_of(u64::from(vitals::USER_HEARTBEAT_MS) / NPC_TICK_MS);
@@ -254,11 +256,11 @@ async fn run(
                         let _regen = emu_telemetry::scope!("npc.regenerate_vitals");
                         npcs.regenerate_vitals(&sim_players, hp_regen, mp_regen);
                     }
-                    let applied = dispatch.map(|_| std::time::Instant::now());
+                    let applied = dispatch.map(|_| tokio::time::Instant::now());
                     drop(npcs);
                     {
                         let mut online = sim_players.lock();
-                        let now = std::time::Instant::now();
+                        let now = tokio::time::Instant::now();
                         let _ = online.tick_duels(now);
                         let _ = online.tick_trades(now);
                         let _ = online.expire_foundings(now);
@@ -270,7 +272,7 @@ async fn run(
                         let ended_copies;
                         let unclaimed = {
                             let mut parties = sim_parties.lock();
-                            let now = std::time::Instant::now();
+                            let now = tokio::time::Instant::now();
                             let _ = parties.expire_invites(now);
                             let _ = parties.expire_checks(now);
                             let _ = parties.end_runs(now);
@@ -294,7 +296,7 @@ async fn run(
                         }
                     }
                     if let Some(((trace, dispatch), applied)) = sim_timing.as_ref().zip(dispatch).zip(applied) {
-                        trace.record(timing::Sample { event: "npc_tick", space: None, due: due.into_std(), dispatch, applied });
+                        trace.record(timing::Sample { event: "npc_tick", space: None, due, dispatch, applied });
                     }
                 }
                 _ = sim_close.changed() => break,

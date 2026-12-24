@@ -26,8 +26,9 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     io,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
+use tokio::time::Instant;
 
 use tera_datacenter::{QuestNpc, RuntimeCatalog, SkillAnimSeq};
 use tera_protocol::{

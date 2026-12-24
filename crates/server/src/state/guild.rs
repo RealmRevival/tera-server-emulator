@@ -9,8 +9,8 @@ use std::{
     collections::{HashMap, VecDeque},
     io,
     sync::Arc,
-    time::Instant,
 };
+use tokio::time::Instant;
 
 use tera_database::{GuildMember, GuildTag};
 use tera_protocol::{packets::*, wire::Packet};

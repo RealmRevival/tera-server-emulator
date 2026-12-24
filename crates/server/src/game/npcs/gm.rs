@@ -2,7 +2,7 @@
 //! NPC changes for GM commands: spawning, killing, removing, enraging, calming, pausing and
 //! territory spawns around the GM.
 
-use std::time::Instant;
+use tokio::time::Instant;
 
 use tera_datacenter::{NpcSpawn, QuestNpc, RuntimeCatalog};
 use tera_protocol::{packets::S_DESPAWN_NPC, wire::Packet};
