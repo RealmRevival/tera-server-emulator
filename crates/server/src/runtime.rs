@@ -331,6 +331,7 @@ async fn run(
                         if !ended_copies.is_empty() {
                             let numbers: Vec<u64> =
                                 ended_copies.iter().map(|copy| copy.number).collect();
+                            sim_players.lock().nodes.forget(&ended_copies);
                             let mut npcs = sim_npcs.lock();
                             ended_copies.into_iter().for_each(|copy| npcs.forget_copy(copy));
                             drop(npcs);

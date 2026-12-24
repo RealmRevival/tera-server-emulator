@@ -72,7 +72,9 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - A boss whose death clears a dungeon does not come back until the dungeon begins anew.
 - A dungeon run is paid once and lasts as long as the dungeon is kept, however long you were outside. Whoever had paid and not finished when the server restarts gets in once more for it on the same day.
 - Monsters of a dungeon stay dead until the dungeon begins anew, except for a few that come back after a time of their own.
-- Whoever has paid a dungeon run may finish it, also after a kick or when the party ends.
+- Whoever has paid a dungeon run may finish it, also after a kick, when the party ends or with a new party that has no such dungeon.
+- The plants and ores of a dungeon stand in every copy. One you have gathered takes 12 hours to come back, also in a new copy.
+- Places in dungeons and battlegrounds can no longer be saved, and those saved before lead nowhere.
 - Hunts in dungeons that ask for more monsters than stand there can be finished in one visit: the monsters come back until the hunt is done, without loot or experience.
 
 ### Fixed
@@ -106,6 +108,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The list of blocked players shows the right level and class.
 - Private chat channels no longer end when you teleport, and /chat no longer makes a channel by a typing error.
 - Many monsters lose their patience with players who only run: after a while they rage and come after you much faster for an attack.
+- A dungeon run paid before a restart of the server no longer gives another one for nothing on a later day.
 - "Reset all instances" begins your dungeons anew, in a party after a vote. It no longer gives back the entries of the day.
 - In dungeons without a price and a daily limit, a boss killed too early comes back for the quest that asks for it.
 

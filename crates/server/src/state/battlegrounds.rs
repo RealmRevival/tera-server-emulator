@@ -19,7 +19,7 @@ use tokio::time::Instant;
 use crate::{
     npcs::WorldSpace,
     online::{Online, Player, WorkEvent, game_id},
-    party::{CopyId, CopyKind, Directory},
+    party::{CopyId, Directory},
     social::system_message,
 };
 use queue::{Patience, Unit};
@@ -742,6 +742,7 @@ impl Online {
             if goes_on {
                 self.battlegrounds.matches.insert(copy, it);
             } else {
+                parties.end_match(copy);
                 self.battlegrounds.ended.push(copy);
             }
         }
@@ -801,7 +802,7 @@ impl Online {
                 parties.gm_make_party(leader.clone(), others.to_vec())?;
             }
         }
-        let copy = parties.new_copy(CopyKind::Battleground);
+        let copy = parties.open_match();
         let out = no_longer_waiting(&[field.id])?;
         let ready = S_BATTLE_FIELD_ENTRANCE_INFO { Id: field.id }.encode()?;
         for &id in teams.iter().flatten() {

@@ -582,3 +582,26 @@ async fn a_victory_finishes_the_request_for_it() {
     drop((alice, boris));
     world.end().await;
 }
+
+/// A GM looks at a match and is part of it as little as of a dungeon.
+#[tokio::test]
+async fn a_gm_visits_a_player_in_a_match() {
+    let world = setup()
+        .character("third", "Clara", 0)
+        .level(70)
+        .host(3)
+        .await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    let mut clara = TestClient::connect(world.address, "third", 3).await;
+    pair_up(&mut alice, &mut boris).await;
+    let (_, message) = gm::run(&mut clara, "/@goto Alice").await;
+    assert!(message.contains("Teleporting to Alice"), "{message}");
+    kit::arrive(&mut clara).await;
+    let frames = frames_within(&mut clara, Duration::from_secs(2)).await;
+    let seen = all::<S_SPAWN_USER>(&frames);
+    assert!(seen.iter().any(|user| user.GameId == player_game_id(1)));
+    assert!(all::<S_ENTER_DUNGEON>(&frames).is_empty());
+    assert!(all::<S_LOAD_TOPO>(&frames).is_empty(), "she stays");
+    drop((alice, boris, clara));
+    world.end().await;
+}

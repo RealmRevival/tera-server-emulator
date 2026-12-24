@@ -238,6 +238,107 @@ fn a_new_party_plays_the_dungeon_somebody_stands_in_or_its_leader_had() {
     assert_ne!(go(&mut all, 1, PRIVATE), Some(story));
 }
 
+/// Alice has paid a run and stands outside. Boris leads the party she comes into, or she joins his.
+#[test]
+fn a_paid_run_comes_along_into_a_party_without_one() {
+    for (joins, cleared) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut all = Directory::default();
+        let hers = go(&mut all, 1, PARTY).unwrap();
+        all.note_entry(1, PARTY);
+        all.note_paid(1, hers.number, true);
+        if cleared {
+            all.note_cleared(1, hers.number);
+        }
+        go(&mut all, 1, FIELD);
+        if joins {
+            make_party(&mut all, &[2, 3]);
+            let id = all.group(2).unwrap();
+            all.join_party(id, 1);
+            all.groups.get_mut(&id).unwrap().push(player(1).0);
+        } else {
+            make_party(&mut all, &[2, 1]);
+        }
+        // Whoever comes first, both play there. What is cleared is no reason to go back.
+        let his = go(&mut all, 2, PARTY).unwrap();
+        assert_eq!(his == hers, !cleared, "joins: {joins}");
+        assert_eq!(go(&mut all, 1, PARTY), Some(his));
+    }
+}
+
+/// Alice has paid beside Clara, who plays on alone, so her new party leaves that one alone. She may
+/// go back herself.
+#[test]
+fn who_has_paid_beside_somebody_goes_back_alone() {
+    let mut all = Directory::default();
+    make_party(&mut all, &[1, 3]);
+    let ours = go(&mut all, 1, PARTY).unwrap();
+    go(&mut all, 3, PARTY);
+    for id in [1, 3] {
+        all.note_entry(id, PARTY);
+        all.note_paid(id, ours.number, true);
+    }
+    all.forget(1).unwrap();
+    go(&mut all, 1, FIELD);
+    make_party(&mut all, &[2, 1]);
+    assert_eq!(all.copy_of(2, PARTY), None);
+    assert_eq!(go(&mut all, 1, PARTY), Some(ours));
+}
+
+#[test]
+fn a_matched_run_takes_nobody_the_other_dungeon_it_has_paid() {
+    let mut all = Directory::default();
+    let other = go(&mut all, 1, PARTY + 1).unwrap();
+    all.note_entry(1, PARTY + 1);
+    all.note_paid(1, other.number, true);
+    go(&mut all, 1, FIELD);
+    let content = super::super::Content {
+        dungeon: PARTY,
+        free_roles: false,
+    };
+    let (alice, _inbox, _work) = player(1);
+    let alone = vec![(alice, tera_datacenter::MatchRole::Damage)];
+    assert!(all.start_run(alone, content, 3).unwrap());
+    assert_eq!(go(&mut all, 1, PARTY + 1), Some(other));
+}
+
+/// Five have paid in a dungeon for five and stay when their party ends. Alice stands there with
+/// them and forms another one.
+#[test]
+fn a_full_copy_takes_in_only_who_has_paid_there() {
+    let mut all = Directory::default();
+    make_party(&mut all, &[1, 2, 3, 4, 5]);
+    let copy = go(&mut all, 1, PARTY).unwrap();
+    for id in 1..=5 {
+        assert_eq!(go(&mut all, id, PARTY), Some(copy));
+        assert!(!all.is_full_for(id, PARTY));
+        all.note_entry(id, PARTY);
+        all.note_paid(id, copy.number, true);
+    }
+    all.dissolve(all.group(1).unwrap()).unwrap();
+    make_party(&mut all, &[1, 6, 7]);
+    assert_eq!(all.copy_of(6, PARTY), Some((copy, false)));
+    assert!(all.is_full_for(6, PARTY));
+    // She makes room for Fay, and has a place all the same, which Gil has not.
+    go(&mut all, 1, FIELD);
+    assert!(!all.is_full_for(6, PARTY));
+    assert_eq!(go(&mut all, 6, PARTY), Some(copy));
+    all.note_entry(6, PARTY);
+    assert!(!all.is_full_for(1, PARTY));
+    assert!(all.is_full_for(7, PARTY));
+}
+
+#[test]
+fn a_gm_visits_a_match_until_it_is_over() {
+    const RING: i32 = 115;
+    let mut all = Directory::default();
+    let copy = all.open_match();
+    assert!(all.visit_copy(1, RING, copy));
+    assert_eq!(go(&mut all, 1, RING), Some(copy));
+    all.end_match(copy);
+    assert!(!all.visit_copy(1, RING, copy));
+    assert!(!all.is_guest(1, RING));
+}
+
 #[test]
 fn a_new_party_leaves_alone_who_plays_in_the_dungeon_of_its_leader() {
     let mut all = Directory::default();
@@ -870,8 +971,9 @@ struct Model {
     offline: BTreeSet<i32>,
     /// Where everybody stands: the dungeon, the copy, and whether it has arrived there.
     at: BTreeMap<i32, (i32, u64)>,
-    /// What the store knows: whose run in which copy is paid.
+    /// What the store knows: whose run in which copy is paid, and which of these are cleared.
     paid: BTreeSet<(i32, u64)>,
+    cleared: BTreeSet<(i32, u64)>,
 }
 
 #[derive(Default)]
@@ -882,6 +984,7 @@ struct Told {
     lost_to_others: BTreeSet<u64>,
     rights: BTreeSet<i32>,
     paid: BTreeSet<i32>,
+    cleared: BTreeSet<i32>,
     given_up: BTreeSet<i32>,
     arrived: BTreeSet<i32>,
     inside: BTreeSet<i32>,
@@ -902,10 +1005,21 @@ impl Told {
         self.inside.contains(&one) || self.held.contains(&one)
     }
 
+    /// Whether `one` has paid here for something it can still do.
+    fn owes(&self, one: i32) -> bool {
+        self.paid.contains(&one) && !self.cleared.contains(&one)
+    }
+
+    fn only_holds(&self, members: &[i32]) -> bool {
+        let mut there = self.inside.iter().chain(&self.held);
+        there.all(|one| members.contains(one))
+    }
+
     fn done_with(&mut self, one: i32) {
         for set in [
             &mut self.rights,
             &mut self.paid,
+            &mut self.cleared,
             &mut self.given_up,
             &mut self.arrived,
         ] {
@@ -981,8 +1095,32 @@ impl Model {
                     copy.rights.contains(&one) && !self.others_play(id, copy)
                 })
             };
-            self.parties[&id].iter().find_map(own)
+            let brought = self.parties[&id].iter().find_map(own);
+            // The party has none: what it has paid with others is still good.
+            brought.or_else(|| of(&|copy| copy.owes(one)))
         })
+    }
+
+    /// The copies of `dungeon` in which `one` has a paid run left, if its party has no dungeon of
+    /// this kind and none of the members stands in one.
+    fn owed(&self, one: i32, dungeon: i32) -> Vec<u64> {
+        let all = || {
+            self.copies
+                .iter()
+                .filter(|(_, copy)| copy.dungeon == dungeon)
+        };
+        let Some(id) = self.party(one).filter(|id| !self.runs.contains_key(id)) else {
+            return Vec::new();
+        };
+        let members = &self.parties[&id];
+        let has = |copy: &Told| {
+            copy.claims.contains(&id) || members.iter().any(|&member| copy.holds(member))
+        };
+        if all().any(|(_, copy)| has(copy)) {
+            return Vec::new();
+        }
+        let owed = all().filter(|(_, copy)| copy.owes(one));
+        owed.map(|(&number, _)| number).collect()
     }
 
     /// `one` is not where it was any more.
@@ -1071,6 +1209,16 @@ impl Model {
         {
             copy.rights.insert(one);
             copy.paid.insert(one);
+            if self.cleared.contains(&(one, number)) {
+                copy.cleared.insert(one);
+            }
+        }
+    }
+
+    fn clears(&mut self, one: i32, number: u64) {
+        self.cleared.insert((one, number));
+        if let Some(copy) = self.copies.get_mut(&number) {
+            copy.cleared.insert(one);
         }
     }
 
@@ -1106,9 +1254,11 @@ impl Model {
             });
             let taken = stands.or_else(|| {
                 let own = copies().find(|(_, copy)| copy.rights.contains(&members[0]));
-                own.filter(|(_, copy)| {
-                    let mut there = copy.inside.iter().chain(&copy.held);
-                    there.all(|one| members.contains(one))
+                own.filter(|(_, copy)| copy.only_holds(members))
+            });
+            let taken = taken.or_else(|| {
+                members.iter().find_map(|&one| {
+                    copies().find(|(_, copy)| copy.owes(one) && copy.only_holds(members))
                 })
             });
             if let Some(number) = taken.map(|(&number, _)| number) {
@@ -1123,9 +1273,17 @@ impl Model {
             let mut copies = self.copies.values_mut();
             let has = |copy: &Told| copy.dungeon == dungeon && copy.claims.contains(&id);
             if !copies.any(|copy| has(copy)) {
-                let own = self.copies.iter().find(|(_, copy)| {
+                let everybody = [&self.parties[&id][..], &[one]].concat();
+                let copies = || {
+                    let copies = self.copies.iter();
+                    copies.filter(move |(_, copy)| copy.dungeon == dungeon)
+                };
+                let stands = copies().find(|(_, copy)| {
                     let brings = copy.rights.contains(&one) && copy.holds(one);
-                    copy.dungeon == dungeon && brings && !self.others_play(id, copy)
+                    brings && !self.others_play(id, copy)
+                });
+                let own = stands.or_else(|| {
+                    copies().find(|(_, copy)| copy.owes(one) && copy.only_holds(&everybody))
                 });
                 if let Some(number) = own.map(|(&number, _)| number) {
                     self.copies.get_mut(&number).unwrap().claims.insert(id);
@@ -1318,7 +1476,7 @@ fn play(seed: u64) {
             .map(|(&one, &at)| (one, at, model.party(one)))
             .collect();
         let (one, other) = (1 + roll(PLAYERS) as i32, 1 + roll(PLAYERS) as i32);
-        let action = roll(21);
+        let action = roll(22);
         log.push((action, one, other));
         let last =
             |log: &[(u64, i32, i32)]| format!("{seed}: {:?}", &log[log.len().saturating_sub(14)..]);
@@ -1335,6 +1493,7 @@ fn play(seed: u64) {
                     zone = FIELD;
                 }
                 let told = (zone != FIELD).then(|| model.comes_into(one, zone));
+                let owed = model.owed(one, zone);
                 let copy = go(&mut all, one, zone);
                 match told {
                     None => assert_eq!(copy, None),
@@ -1363,6 +1522,11 @@ fn play(seed: u64) {
                     let same = copy.map(|copy| copy.number);
                     assert_eq!(same, Some(number), "{}: pays twice", last(&log));
                 }
+                // Nor does anybody pay again for having changed the party.
+                if !owed.is_empty() {
+                    let same = copy.is_some_and(|copy| owed.contains(&copy.number));
+                    assert!(same, "{}: pays again", last(&log));
+                }
                 model.goes(one, zone, copy.map(|copy| copy.number), true);
                 if roll(6) > 0 {
                     if zone != FIELD {
@@ -1372,6 +1536,9 @@ fn play(seed: u64) {
                     let paid = copy.filter(|copy| model.paid.contains(&(one, copy.number)));
                     if let Some(copy) = paid {
                         all.note_paid(one, copy.number, false);
+                        if model.cleared.contains(&(one, copy.number)) {
+                            all.note_cleared(one, copy.number);
+                        }
                     }
                 }
             }
@@ -1381,6 +1548,15 @@ fn play(seed: u64) {
                 {
                     all.note_paid(one, copy, true);
                     model.pays(one, copy);
+                }
+            }
+            21 if there => {
+                if let Some(&(_, copy)) = model.at.get(&one)
+                    && model.may(one, copy)
+                    && model.paid.contains(&(one, copy))
+                {
+                    all.note_cleared(one, copy);
+                    model.clears(one, copy);
                 }
             }
             8 | 9 if one != other && there && !model.offline.contains(&other) => {
@@ -1467,6 +1643,9 @@ fn play(seed: u64) {
                     model.arrives(one);
                     if model.paid.contains(&(one, number)) {
                         all.note_paid(one, number, false);
+                        if model.cleared.contains(&(one, number)) {
+                            all.note_cleared(one, number);
+                        }
                     }
                 }
             }

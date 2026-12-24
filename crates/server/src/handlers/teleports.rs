@@ -41,6 +41,9 @@ pub async fn dispatch(
         opcode::C_ADD_TELEPORT_TO_POS_LIST => {
             let request = C_ADD_TELEPORT_TO_POS_LIST::decode(packet)?;
             let (zone, xyz) = visit.location();
+            if is_unsaved(visit, zone) {
+                return system_message("SMT_TELEPORT_CANNOT_ADD_IN_COMBAT_OR_PEGASUS", &[]);
+            }
             let name = request.Name.trim().chars().take(32).collect::<String>();
             let position = SavedPosition { zone, xyz, name };
             let added = with_database(db.clone(), move |store| {
@@ -92,7 +95,10 @@ pub async fn dispatch(
             if visit.vitals().hp <= 0 || visit.airborne() {
                 return Ok(Vec::new());
             }
-            if target.zone != visit.location().0 && confined(db.clone(), visit).await? {
+            // Older servers saved places in dungeons, too.
+            if is_unsaved(visit, target.zone)
+                || target.zone != visit.location().0 && confined(db.clone(), visit).await?
+            {
                 return system_message("SMT_TOWN_TELEPORT_CANT_USE", &[]);
             }
             travel(db, visit, target.zone, target.xyz, visit.heading()).await
@@ -116,6 +122,17 @@ pub async fn dispatch(
         }
         _ => Ok(Vec::new()),
     }
+}
+
+/// Whether nobody saves a place on the continent `zone`: a dungeon or battleground, or another
+/// map of which everybody has a copy. It would lead past everything in a new copy.
+fn is_unsaved(visit: &Visit, zone: i32) -> bool {
+    let fought = |zone| {
+        tera_assets::battlegrounds()
+            .iter()
+            .any(|field| field.continent == zone)
+    };
+    tera_assets::dungeon_place(zone).is_some() || visit.is_copied(zone) || fought(zone)
 }
 
 /// The saved position list, sent after every change and on request.

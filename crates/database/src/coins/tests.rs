@@ -464,3 +464,27 @@ fn a_level_with_a_higher_maximum_fills_every_purse() {
     let after = [300, 1_400, 1_500, 2_500].map(|before| held(&mut store, before));
     assert_eq!(after, [2_000, 2_000, 2_000, 2_500]);
 }
+
+/// What was paid before a restart is good for one entry on its own day. Whoever pays again on the
+/// next day gets nothing more for it.
+#[test]
+fn a_run_of_the_day_before_a_restart_gives_nothing_after_the_next_payment() {
+    let mut store = begun();
+    store.add_coins(1, 1_000).unwrap();
+    let day = SEEN.div_euclid(DAY);
+    let run = |copy, day| RunTerms {
+        copy,
+        day,
+        daily_limit: 1,
+        ..TERMS
+    };
+    assert_eq!(enters(&mut store, 1, &run(1, day)), Ok(Run::default()));
+    assert_eq!(pays(&mut store, &run(1, day)), Some(40));
+    store.carry_runs_over().unwrap();
+    let tomorrow = day + 1;
+    assert_eq!(enters(&mut store, 1, &run(1, tomorrow)), Ok(Run::default()));
+    assert_eq!(pays(&mut store, &run(1, tomorrow)), Some(40));
+    // The entry of that day is used up.
+    let another = enters(&mut store, 1, &run(2, tomorrow));
+    assert_eq!(another, Err(RunBar::NoEntries));
+}

@@ -403,3 +403,117 @@ async fn a_party_votes_to_begin_its_dungeons_anew() {
     drop((alice, boris));
     server.await.unwrap();
 }
+
+/// A place in a dungeon would lead past everything in the next copy.
+#[tokio::test]
+async fn nobody_saves_a_place_in_a_dungeon() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    // One that an older server has saved.
+    let old = tera_database::SavedPosition {
+        zone: DUNGEON,
+        xyz: [22_984.0, -130_320.0, 12_251.0],
+        name: "Boss".into(),
+    };
+    assert!(db.lock().add_teleport_position(1, &old, 15).unwrap());
+    let (address, server) = host_test_world(db.clone(), Arc::new(dungeon()), None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    alice.send(C_TELEPORT_TO_POS::default()).await;
+    told(&mut alice, "SMT_TOWN_TELEPORT_CANT_USE").await;
+    go(&mut alice, INSIDE).await;
+    let here = C_ADD_TELEPORT_TO_POS_LIST {
+        Name: "Here".into(),
+    };
+    alice.send(here).await;
+    told(&mut alice, "SMT_TELEPORT_CANNOT_ADD_IN_COMBAT_OR_PEGASUS").await;
+    // Nor does it lead about inside.
+    alice.send(C_TELEPORT_TO_POS::default()).await;
+    told(&mut alice, "SMT_TOWN_TELEPORT_CANT_USE").await;
+    assert_eq!(db.lock().teleport_positions(1).unwrap(), [old]);
+    drop(alice);
+    server.await.unwrap();
+}
+
+/// Five are in the dungeon when their party ends, and all may stay. Whom Alice invites then finds
+/// no place there until she makes one.
+#[tokio::test]
+async fn a_dungeon_with_five_in_it_takes_in_nobody_else() {
+    let mut setup = Setup::new();
+    let names = ["Alice", "Boris", "Clara", "Doran", "Erik", "Fay"];
+    let accounts = ["first", "second", "third", "fourth", "fifth", "sixth"];
+    for at in 2..6 {
+        setup = setup.character(accounts[at], names[at], 0);
+    }
+    let world = setup.level(70).host(6).await;
+    let mut clients = Vec::new();
+    for (at, account) in accounts.into_iter().enumerate() {
+        clients.push(TestClient::connect(world.address, account, at as i32 + 1).await);
+    }
+    let mut fay = clients.pop().unwrap();
+    let (alice, others) = clients.split_first_mut().unwrap();
+    for (guest, name) in others.iter_mut().zip(&names[1..]) {
+        form_party(alice, guest, name).await;
+    }
+    go(alice, INSIDE).await;
+    for guest in others.iter_mut() {
+        go(guest, INSIDE).await;
+        guest.receive_next::<S_ENTER_DUNGEON>().await;
+    }
+    alice.send(C_DISMISS_PARTY {}).await;
+    for guest in others {
+        guest.receive_next::<S_VOTE_DISMISS_PARTY>().await;
+        guest.send(C_VOTE_DISMISS_PARTY { Agrees: true }).await;
+    }
+    alice.receive_next::<S_LEAVE_PARTY>().await;
+    form_party(alice, &mut fay, "Fay").await;
+    go(&mut fay, INSIDE).await;
+    told(&mut fay, "SMT_ENTER_FAILED_REASON_UNIONPARTY_MEMBER_OVER").await;
+    assert_ne!(fay.receive_next::<S_LOAD_TOPO>().await.Zone, DUNGEON);
+    load(&mut fay).await;
+    go(alice, OUTSIDE).await;
+    go(&mut fay, INSIDE).await;
+    fay.receive_next::<S_ENTER_DUNGEON>().await;
+    assert_eq!(seen(&mut fay).await.len(), 4);
+    drop((clients, fay));
+    world.end().await;
+}
+
+/// The nodes around the client that stand on `place`, once it has looked around.
+async fn on_place(client: &mut TestClient, place: [f32; 3]) -> Vec<S_SPAWN_COLLECTION> {
+    let frames = frames_within(client, Duration::from_secs(2)).await;
+    let mut nodes = all::<S_SPAWN_COLLECTION>(&frames);
+    nodes.retain(|node| [node.X, node.Y, node.Z] == place);
+    nodes
+}
+
+/// Every copy of a dungeon has its plants. A new copy does not bring back the one that Alice has
+/// gathered, but Boris finds it in his.
+#[tokio::test]
+async fn plants_grow_in_dungeons_and_no_reset_brings_them_back() {
+    const GARDEN: i32 = 9920;
+    let plant = tera_assets::node_sets(GARDEN)[0].places[0].xyz;
+    let beside = format!("{GARDEN} {} {} {}", plant[0] + 30.0, plant[1], plant[2]);
+    // It asks for good gear. Each step of a sword counts for five levels here.
+    let swords = "INSERT INTO inventory_items (character_id,item_id,container,slot,amount,enchant)
+        SELECT id,30000,14,1,1,120 FROM characters";
+    let world = Setup::new().level(70).sql(swords).host(2).await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    go(&mut alice, &beside).await;
+    let node = on_place(&mut alice, plant).await.remove(0);
+    let start = C_COLLECTION_PICKSTART {
+        GameId: node.GameId,
+    };
+    alice.send(start).await;
+    assert_eq!(alice.receive_next::<S_COLLECTION_PICKEND>().await.Type, 3);
+    go(&mut alice, OUTSIDE).await;
+    alice.send(C_RESET_ALL_DUNGEON {}).await;
+    told(&mut alice, "SMT_RESET_DUNGEON_GET_OUT").await;
+    for client in [&mut alice, &mut boris] {
+        go(client, &beside).await;
+    }
+    assert!(on_place(&mut alice, plant).await.is_empty());
+    let his = on_place(&mut boris, plant).await;
+    assert!(his.len() == 1 && his[0].GameId != node.GameId);
+    drop((alice, boris));
+    world.end().await;
+}

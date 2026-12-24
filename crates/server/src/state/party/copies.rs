@@ -9,7 +9,10 @@
 //!    else a new one. To arrive in another copy ends the right in the older one.
 //! 3. **Party.** It has one copy of a dungeon. It takes the one a member stands in, when it forms,
 //!    when that member joins, or when somebody enters. If nobody stands in one when it forms, it
-//!    takes the one its leader has a right in, unless somebody else is in there. Two parties may
+//!    takes the one its leader has a right in, unless somebody else is in there. Without any of
+//!    these it takes the one in which a member has paid a run and not cleared it, unless somebody
+//!    else is in there; that member gets back into it alone even then. So nobody pays twice for
+//!    having joined a party that has no such dungeon. Two parties may
 //!    have the same one, if somebody who has a right in it has changed the party: whichever comes
 //!    first has it, and the other one gets a new one. Whoever of the other one is inside stays, and
 //!    whoever has paid there comes back into it, so only these may meet another party.
@@ -20,6 +23,9 @@
 //! 5. **End.** A copy ends when nobody stands in it and either nobody has a right in it or the
 //!    time of its dungeon is over (`keep_min` in `services/dungeon_places.tsv`). Whoever loses the
 //!    connection stands there for some minutes more ([`Departure::Lost`]).
+//!
+//! A full copy takes in nobody who has not paid in it: when parties change, those of the old one
+//! may still stand there ([`Directory::is_full_for`]).
 //!
 //! A dungeon made for one player has a copy for each, also in a party. The run of a matched party
 //! has a copy of its own (`matched.rs`). In a dungeon without `keep_min` everybody meets.
@@ -90,6 +96,8 @@ struct Copy {
     rights: HashSet<i32>,
     /// Who has paid a run in it.
     paid: HashSet<i32>,
+    /// Whose paid run there is cleared.
+    cleared: HashSet<i32>,
     /// Whose right ends with the step out.
     lapsing: HashSet<i32>,
     /// Who has arrived in it and in no other one since.
@@ -113,9 +121,16 @@ impl Copy {
     }
 
     /// Nothing connects `player` with it any more, but for its party.
+    /// Whether nobody but these is in it.
+    fn holds_only(&self, players: &[i32]) -> bool {
+        let mut there = self.inside.iter().chain(self.held.keys());
+        there.all(|one| players.contains(one))
+    }
+
     fn forget(&mut self, player: i32) {
         self.rights.remove(&player);
         self.paid.remove(&player);
+        self.cleared.remove(&player);
         self.lapsing.remove(&player);
         self.been.remove(&player);
     }
@@ -134,6 +149,8 @@ pub(super) struct Copies {
     lost: HashMap<i32, Instant>,
     /// The copies in which players have left the world.
     left: HashMap<i32, CopyId>,
+    /// Those of the battleground matches under way.
+    matches: HashSet<CopyId>,
 }
 
 fn keep_time(dungeon: i32) -> Duration {
@@ -291,9 +308,10 @@ impl Directory {
                 .or_else(|| {
                     let mut members = self.groups[&id].iter();
                     let free = |copy: &&Copy| self.is_free_for(id, copy);
-                    let all = all.filter(free);
+                    let all = all.clone().filter(free);
                     members.find_map(|member| all.clone().find(|copy| brings(copy, member.id)))
-                }),
+                })
+                .or_else(|| all.find(|copy| has_bought(copy, player))),
         }?;
         Some((copy.id, copy.been.contains(&player)))
     }
@@ -321,9 +339,32 @@ impl Directory {
         }
     }
 
-    /// Whether `copy` is one of these, and has not ended.
+    /// The run of `player` in the copy with this number is cleared.
+    pub fn note_cleared(&mut self, player: i32, number: u64) {
+        let mut all = self.copies.all.iter_mut();
+        if let Some(copy) = all.find(|copy| copy.id.number == number) {
+            copy.cleared.insert(player);
+        }
+    }
+
+    /// Whether the copy of `zone` that `player` comes into, or is in without having arrived, has
+    /// as many players as may be there together. Whoever has paid in it gets in all the same (an
+    /// emulator choice).
+    pub fn is_full_for(&self, player: i32, zone: i32) -> bool {
+        let copy = self.copy_of(player, zone);
+        let copy = copy.and_then(|(copy, _)| self.copies.get(copy));
+        let copy = copy.filter(|copy| copy.id.kind == CopyKind::Party);
+        copy.is_some_and(|copy| {
+            let there = copy.been.iter().filter(|&&one| copy.holds(one));
+            let most = tera_assets::raid_dungeon(zone).unwrap_or(super::LIMIT);
+            !copy.paid.contains(&player)
+                && there.filter(|&&one| one != player).count() >= most.max(super::LIMIT)
+        })
+    }
+
+    /// Whether `copy` is one of these or that of a match, and has not ended.
     pub(super) fn has_copy(&self, copy: CopyId) -> bool {
-        self.copies.get(copy).is_some()
+        self.copies.get(copy).is_some() || self.copies.matches.contains(&copy)
     }
 
     /// A GM goes to somebody who is in `copy` on continent `zone`: it comes into the same one.
@@ -346,9 +387,17 @@ impl Directory {
         self.guest_copy(player, zone).is_some()
     }
 
-    /// A copy whose owner says itself who comes into it and when it ends.
-    pub(crate) fn new_copy(&mut self, kind: CopyKind) -> CopyId {
-        self.copies.next(kind)
+    /// The copy of a new match in a battleground, which says itself who comes into it.
+    pub(crate) fn open_match(&mut self) -> CopyId {
+        let copy = self.copies.next(CopyKind::Battleground);
+        self.copies.matches.insert(copy);
+        copy
+    }
+
+    /// The match in `copy` is over, and nobody comes into it any more.
+    pub(crate) fn end_match(&mut self, copy: CopyId) {
+        self.copies.matches.remove(&copy);
+        self.forget_guests(&[copy]);
     }
 
     /// Whether `player`, who stands in `copy` of `zone`, has no right to be there.
@@ -418,6 +467,7 @@ impl Directory {
             parties: party.into_iter().collect(),
             former: BTreeSet::new(),
             paid: HashSet::new(),
+            cleared: HashSet::new(),
             rights: party.is_none().then_some(player).into_iter().collect(),
             lapsing: HashSet::new(),
             been: HashSet::new(),
@@ -486,21 +536,27 @@ impl Directory {
         let dungeons: BTreeSet<i32> = self.copies.all.iter().map(|copy| copy.dungeon).collect();
         for dungeon in dungeons {
             let all = self.copies.all.iter();
-            let mut all = all.filter(|copy| copy.dungeon == dungeon);
+            let all = all.filter(|copy| copy.dungeon == dungeon);
             let mut order = members.iter();
             let stands = order.find_map(|&one| {
                 let mut all = all.clone();
                 all.find(|copy| brings(copy, one) && self.is_free_for(id, copy))
             });
             let leads = || {
-                all.find(|copy| {
-                    let mut there = copy.inside.iter().chain(copy.held.keys());
+                all.clone().find(|copy| {
                     copy.id.kind == CopyKind::Party
                         && members.first().is_some_and(|one| copy.rights.contains(one))
-                        && there.all(|one| members.contains(one))
+                        && copy.holds_only(members)
                 })
             };
-            let taken = stands.or_else(leads).map(|copy| copy.id);
+            let bought = || {
+                members.iter().find_map(|&one| {
+                    let mut all = all.clone();
+                    all.find(|copy| has_bought(copy, one) && copy.holds_only(members))
+                })
+            };
+            let taken = stands.or_else(leads).or_else(bought);
+            let taken = taken.map(|copy| copy.id);
             let mut all = self.copies.all.iter_mut();
             if let Some(copy) = all.find(|copy| Some(copy.id) == taken) {
                 copy.parties.insert(id);
@@ -508,21 +564,29 @@ impl Directory {
         }
     }
 
-    /// `player` joins party `id` and brings the dungeon it stands in, if the party has none.
+    /// `player` joins party `id` and brings the dungeon it stands in, or else the one in which it
+    /// has paid a run and not cleared it, if the party has none.
     pub(super) fn join_party(&mut self, id: u64, player: i32) {
         let all = self.copies.all.iter();
         let known: HashSet<i32> = all
             .filter(|copy| copy.parties.contains(&id))
             .map(|copy| copy.dungeon)
             .collect();
+        let mut members = vec![player];
+        members.extend(self.groups.get(&id).into_iter().flatten().map(|one| one.id));
         let all = self.copies.all.iter();
-        let brought: Vec<CopyId> = all
-            .filter(|copy| brings(copy, player) && !known.contains(&copy.dungeon))
-            .filter(|copy| self.is_free_for(id, copy))
-            .map(|copy| copy.id)
-            .collect();
+        let all = all.filter(|copy| !known.contains(&copy.dungeon));
+        let stands = all
+            .clone()
+            .filter(|copy| brings(copy, player) && self.is_free_for(id, copy));
+        let bought = all.filter(|copy| has_bought(copy, player) && copy.holds_only(&members));
+        // One of each dungeon, and the one it stands in before the other.
+        let mut brought: HashMap<i32, CopyId> = HashMap::new();
+        for copy in stands.chain(bought) {
+            brought.entry(copy.dungeon).or_insert(copy.id);
+        }
         for copy in &mut self.copies.all {
-            if brought.contains(&copy.id) {
+            if brought.get(&copy.dungeon) == Some(&copy.id) {
                 copy.parties.insert(id);
             }
         }
@@ -687,6 +751,13 @@ impl Directory {
 /// Whether `player` stands in `copy` with a right of its own, so that its party may take it.
 fn brings(copy: &Copy, player: i32) -> bool {
     copy.id.kind == CopyKind::Party && copy.rights.contains(&player) && copy.holds(player)
+}
+
+/// Whether `player` has paid a run in `copy` that it can still finish.
+fn has_bought(copy: &Copy, player: i32) -> bool {
+    copy.id.kind == CopyKind::Party
+        && copy.paid.contains(&player)
+        && !copy.cleared.contains(&player)
 }
 
 #[cfg(test)]

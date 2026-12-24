@@ -36,6 +36,8 @@ use crate::{
 
 /// "You can't enter the dungeon at the moment."
 const LEVEL_REFUSED: &str = "SMT_CANT_ENTER_TO_RESTRICTED_DUNGEON";
+/// What a player reads for whom a dungeon has no place.
+const FULL: &str = "SMT_ENTER_FAILED_REASON_UNIONPARTY_MEMBER_OVER";
 
 /// The day whose entries count, by the clock of the store: days since 1970, in UTC.
 pub(crate) fn today(clock: &Clock) -> i64 {
@@ -120,6 +122,9 @@ pub(crate) async fn refusal(
     if let Some(reason) = visit.raid_refusal(zone) {
         return system_message(reason, &[]).map(Some);
     }
+    if visit.finds_full(zone) {
+        return system_message(FULL, &[]).map(Some);
+    }
     let owner = visit.character().Id;
     let Some(terms) = terms_for(catalog, visit, (zone, visit.run_key(zone))) else {
         return Ok(None);
@@ -145,6 +150,9 @@ pub async fn on_arrival(
     let arrived = visit.arrived_by_travel && before != zone;
     // A GM who looks after somebody needs no level and pays nothing.
     if visit.is_guest_here() {
+        if tera_assets::dungeon_place(zone).is_none() {
+            return Ok(Vec::new());
+        }
         let arrival = S_ENTER_DUNGEON {
             Id: zone as u32,
             ..Default::default()
@@ -190,6 +198,9 @@ pub async fn on_arrival(
             let reason = format!("This dungeon needs item level {}.", rule.min_item_level);
             return refuse(db, visit, system_chat(&reason)?).await;
         }
+    }
+    if arrived && visit.finds_full(zone) {
+        return refuse(db, visit, system_message(FULL, &[])?).await;
     }
     let copy = visit.run_key(zone);
     let frames = enter(db, &catalog, visit, copy).await?;
@@ -254,6 +265,9 @@ pub(crate) async fn enter(
     if step.run.paid {
         visit.note_paid(copy, has_cost(&terms, &step));
     }
+    if step.run.cleared {
+        visit.note_cleared(copy);
+    }
     let mut frames = Vec::new();
     let announced = copy != 0 || tera_assets::dungeon_rule(zone).is_some() || terms.coins > 0;
     if visit.arrived_by_travel && announced {
@@ -267,7 +281,11 @@ pub(crate) async fn enter(
 
 /// Whether the run has just taken coins or an entry of the day.
 fn has_cost(terms: &RunTerms, step: &tera_database::RunStep) -> bool {
-    step.paid.is_some() && (terms.coins > 0 || terms.daily_limit > 0)
+    step.paid.is_some() && costs(terms)
+}
+
+fn costs(terms: &RunTerms) -> bool {
+    terms.coins > 0 || terms.daily_limit > 0
 }
 
 /// Shows what the run took.
@@ -353,9 +371,11 @@ pub(crate) async fn before_kill(
     if run.zone == 0 || run.zone != visit.location().0 {
         return Ok((Vec::new(), true));
     }
-    // It pays only quests, so it begins no run for those who have not fought.
+    // It pays only quests, so it begins no run for those who have not fought. They get their
+    // credit where a run costs nothing.
     if share.encore && !share.struck && run.is_due() {
-        return Ok((Vec::new(), false));
+        let terms = terms_for(catalog, visit, (run.zone, run.copy));
+        return Ok((Vec::new(), !terms.is_some_and(|terms| costs(&terms))));
     }
     let clear = tera_assets::dungeon_clear(run.zone, npc.hunting_zone_id, npc.template_id);
     let (frames, paid) = match run.is_due() {
@@ -478,6 +498,7 @@ pub async fn on_kill(db: Database, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>
         visit.dungeon_run.zone,
         visit.dungeon_run.copy,
     );
+    visit.note_cleared(copy);
     let clears = with_database(db, move |store| {
         store
             .record_dungeon_clear(owner, zone, copy)

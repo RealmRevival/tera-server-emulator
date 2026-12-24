@@ -265,6 +265,12 @@ fn pay(tx: &Transaction<'_>, owner: i32, terms: &RunTerms) -> Result<(Run, Coins
          ON CONFLICT(character_id,continent_id) DO UPDATE SET day=?3,entries=?4",
     )?
     .execute(params![owner, terms.continent, terms.day, used + 1])?;
+    // What it had paid before a restart was good for that day alone. The entry of today would
+    // make it look new.
+    tx.prepare_cached(
+        "DELETE FROM character_dungeon_runs WHERE character_id=?1 AND continent_id=?2 AND copy=0",
+    )?
+    .execute(params![owner, terms.continent])?;
     begin_run(tx, owner, terms)?;
     tx.prepare_cached(
         "UPDATE character_dungeon_runs SET paid_at=server_ran()

@@ -196,7 +196,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Items that do not stack take one slot each, and stacks end at the client's size; then the same for merging stacks in the bank, and `ItemData@slotLimit`.
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
-- [ ] Copies of dungeons: two parties in the same dungeon who do not meet, "Reset all instances" alone and with the vote of a party, and the way out of a dungeon after leaving the party.
+- [ ] Copies of dungeons: two parties in the same dungeon who do not meet, "Reset all instances" alone and with the vote of a party, and the way out of a dungeon after leaving the party. Then join a party after paying alone, and look for the plants in 9920 before and after a reset.
 - [ ] The companion window: adopting a store pet, the list, summoning, swapping and dismissing, its return after a map change and login, and the view from a second client. Then the switch for Auto-Loot, the energy that falls, and food by a right click.
 - [ ] Clothes of partners: put a piece on a partner that is out by a right click and by dragging it into the window, agree to the question, look at it from a second client, and take it off again.
 - [ ] The look of companions: use a Companion Appearance Change Voucher, choose two companions, and look at the result in the list, beside the player and from a second client.

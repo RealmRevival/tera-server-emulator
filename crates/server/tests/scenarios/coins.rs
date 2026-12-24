@@ -7,6 +7,8 @@ use tera_database::Container;
 
 /// Bastion of Lok, where its list of an NPC leads to, and its last monster.
 const LOK: i32 = 9087;
+/// A dungeon that takes neither coins nor an entry of the day.
+const FREE: i32 = 3017;
 /// The last dungeon of the main story. An event brings its boss.
 const END: i32 = 3011;
 const DOOR: [f32; 3] = [76_339.0, 583.0, 310.0];
@@ -44,6 +46,11 @@ const QUESTS: &str = r#"[{"QuestId":800001,"IsMission":false,"Title":"Bastion of
     {"QuestId":5003,"IsMission":false,"Title":"Guards","Tasks":[
     {"Id":1,"NextId":2,"Kind":2,"Objectives":[
         {"Targets":[{"HuntingZoneId":487,"TemplateId":102}],"RequiredCount":4}]},
+    {"Id":2,"Kind":1,"Objectives":[
+        {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":1}]}]},
+    {"QuestId":5004,"IsMission":false,"Title":"Free Guards","Tasks":[
+    {"Id":1,"NextId":2,"Kind":2,"Objectives":[
+        {"Targets":[{"HuntingZoneId":3017,"TemplateId":102}],"RequiredCount":4}]},
     {"Id":2,"Kind":1,"Objectives":[
         {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":1}]}]},
     {"QuestId":5002,"IsMission":true,"Title":"An End to War","Tasks":[
@@ -178,6 +185,8 @@ impl World {
                 {{"zoneId": {ARENA}, "trigger": "initialize", "tasks": [
                     {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}},
                 {{"zoneId": {CANYON}, "trigger": "initialize", "tasks": [
+                    {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}},
+                {{"zoneId": {FREE}, "trigger": "initialize", "tasks": [
                     {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}},
                 {{"zoneId": {END}, "trigger": "initialize", "tasks": [
                     {{"action": {{"spawn": 77}}}}]}}],
@@ -540,6 +549,81 @@ async fn one_that_comes_back_for_a_hunt_costs_who_stands_by_nothing() {
     let frames = boris.frames_so_far().await;
     assert!(told(&frames).is_empty());
     assert_eq!(world.db.lock().coins(2).unwrap().amount, MOST);
+    drop((alice, boris));
+    world.server.await.unwrap();
+}
+
+/// Alice hunts in a dungeon that costs nothing. Boris comes after the first kill and only stands by:
+/// one that comes back counts for his hunt as well.
+#[tokio::test]
+async fn who_stands_by_in_a_free_dungeon_has_a_share_in_one_that_comes_back() {
+    let world = World::with(MOST, &[(FREE, (3017, 102))], 1, 2).await;
+    let quest = tera_database::QuestStart {
+        id: 5004,
+        step: 1,
+        target_count: 4,
+    };
+    for owner in [1, 2] {
+        assert!(world.db.lock().accept_quest(owner, quest).unwrap());
+    }
+    let progress = |owner| {
+        let journal = world.db.lock().quest_journal(owner).unwrap();
+        journal.iter().find(|row| row.id == 5004).unwrap().progress
+    };
+    let mut alice = world.alice().await;
+    let mut boris = world.enter("second", 2).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    go(&mut alice, FREE, DOOR).await;
+    swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
+    alice.frames_so_far().await;
+    assert_eq!((progress(1), progress(2)), (1, 0));
+    go(&mut boris, FREE, DOOR).await;
+    tokio::time::sleep(Duration::from_millis(5_300)).await;
+    swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
+    alice.frames_so_far().await;
+    boris.frames_so_far().await;
+    assert_eq!((progress(1), progress(2)), (2, 1));
+    drop((alice, boris));
+    world.server.await.unwrap();
+}
+
+/// Alice has paid alone and stands outside when Boris takes her into his party. They play what she
+/// has paid.
+#[tokio::test]
+async fn who_joins_a_party_from_outside_does_not_pay_again() {
+    let world = World::with(MOST, &[(CANYON, GUARDIAN)], 100_000_000, 2).await;
+    let mut alice = world.alice().await;
+    let mut boris = world.enter("second", 2).await;
+    go(&mut alice, CANYON, DOOR).await;
+    alice.receive_next::<S_PLAYER_CHANGE_ACTPOINT>().await;
+    go(&mut alice, 5, OUTSIDE).await;
+    alice.frames_so_far().await;
+    form_party_of(&mut boris, "Boris", &mut alice, "Alice").await;
+    go(&mut boris, CANYON, DOOR).await;
+    boris.receive_next::<S_PLAYER_CHANGE_ACTPOINT>().await;
+    go(&mut alice, CANYON, DOOR).await;
+    let spawned = all::<S_SPAWN_USER>(&alice.frames_so_far().await);
+    assert_eq!(spawned.len(), 1, "both are in one");
+    assert_eq!((world.coins(), world.entries()), (60, 2));
+    drop((alice, boris));
+    world.server.await.unwrap();
+}
+
+/// What Alice has cleared stays behind: the new party gets a dungeon with all its monsters.
+#[tokio::test]
+async fn a_cleared_run_does_not_come_along_into_a_party() {
+    let world = World::with(MOST, &[(CANYON, GUARDIAN)], 1, 2).await;
+    let mut alice = world.alice().await;
+    let mut boris = world.enter("second", 2).await;
+    go(&mut alice, CANYON, DOOR).await;
+    swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
+    go(&mut alice, 5, OUTSIDE).await;
+    alice.frames_so_far().await;
+    assert_eq!(world.db.lock().dungeon_clears(1).unwrap(), [(CANYON, 1)]);
+    form_party_of(&mut boris, "Boris", &mut alice, "Alice").await;
+    go(&mut boris, CANYON, DOOR).await;
+    swing_until(&mut boris, opcode::S_EACH_SKILL_RESULT).await;
+    assert_eq!(world.db.lock().dungeon_clears(2).unwrap(), [(CANYON, 1)]);
     drop((alice, boris));
     world.server.await.unwrap();
 }

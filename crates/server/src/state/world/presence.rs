@@ -254,6 +254,23 @@ impl Visit {
         self.parties.lock().note_paid(player, copy, now);
     }
 
+    /// The character has cleared its run in the copy with this number.
+    pub(crate) fn note_cleared(&self, copy: u64) {
+        let player = self.character().Id;
+        self.parties.lock().note_cleared(player, copy);
+    }
+
+    /// Whether the dungeon `zone` has no place for the character; see
+    /// [`crate::party::Directory::is_full_for`].
+    pub(crate) fn finds_full(&self, zone: i32) -> bool {
+        self.parties.lock().is_full_for(self.character().Id, zone)
+    }
+
+    /// Whether everybody comes into some copy of `zone`.
+    pub(crate) fn is_copied(&self, zone: i32) -> bool {
+        self.parties.lock().is_copied(zone)
+    }
+
     /// The character has arrived in the dungeon it is in.
     pub(crate) fn note_run_entry(&self) {
         let id = self.character().Id;
