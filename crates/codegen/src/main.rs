@@ -4,10 +4,13 @@
 //!
 //! `tera-codegen progress` writes the per-system protocol progress into `README.md` and
 //! `docs/OPCODE_REGISTRY.md`. `--check` exits with an error when either file is stale.
+//!
+//! `tera-codegen real-data` runs the tests that CI cannot: those on a catalog of the client.
 
 mod commands;
 mod gameplay;
 mod protocol_report;
+mod real_data;
 mod routes;
 mod schema;
 mod systems;
@@ -101,8 +104,12 @@ fn main() -> ExitCode {
         .unwrap_or_else(|| PathBuf::from("."));
     let result = match args.first().map(String::as_str) {
         Some("progress") => progress(&root, args.iter().any(|arg| arg == "--check")),
+        Some("real-data") => real_data::run(&root, &args[1..]),
         _ => {
-            eprintln!("usage: tera-codegen progress [--check]");
+            eprintln!(
+                "usage: tera-codegen progress [--check]\n       \
+                 tera-codegen real-data [--datacenter FILE | --catalog DIRECTORY]"
+            );
             return ExitCode::from(2);
         }
     };
