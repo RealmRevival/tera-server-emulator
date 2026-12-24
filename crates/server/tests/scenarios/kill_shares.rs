@@ -42,6 +42,112 @@ async fn kill(client: &mut TestClient) -> Vec<Vec<u8>> {
     frames
 }
 
+/// A monster that two fresh characters need several blows for, with forty things to find.
+fn quarry() -> Setup {
+    let loot = |item: i32| {
+        format!(r#"{{"ItemId":{item},"MinAmount":1,"MaxAmount":1,"ChanceBasisPoints":10000}}"#)
+    };
+    let loot: Vec<String> = (700..740).map(loot).collect();
+    let npc = format!(
+        r#"{{"Npcs":[{{"Npc":{{"HuntingZoneId":9,"TemplateId":502}},"Name":"Quarry","Level":20,
+            "MaxHp":{QUARRY_HP},"Exp":100000,"Loot":[{}],
+            "Spawns":[{{"ZoneId":5,"X":16280.0,"Y":1253.0,"Z":-4410.0}}]}}]}}"#,
+        loot.join(",")
+    );
+    hunt().file("gameplay.json", npc).level(20)
+}
+
+const QUARRY_HP: i64 = 10_000;
+
+/// `client`, player `id`, strikes once. Returns the HP it took.
+async fn strike(client: &mut TestClient, id: i32) -> (i64, Vec<Vec<u8>>) {
+    client.frames_so_far().await;
+    let blow = C_START_SKILL {
+        SkillId: action(10100),
+        X: 16260.0,
+        Y: 1253.0,
+        Z: -4410.0,
+        DestX: 16280.0,
+        DestY: 1253.0,
+        DestZ: -4410.0,
+        ..Default::default()
+    };
+    client.send(blow).await;
+    let mut frames = Vec::new();
+    loop {
+        let frame = client.read().await;
+        let ended = field_u16(&frame, 2).unwrap() == opcode::S_ACTION_END
+            && S_ACTION_END::decode(&frame).unwrap().GameId == player_game_id(id);
+        frames.push(frame);
+        if ended {
+            break;
+        }
+    }
+    frames.extend(client.frames_so_far().await);
+    let hits = all::<S_EACH_SKILL_RESULT>(&frames);
+    let own = hits.iter().filter(|hit| hit.Source == player_game_id(id));
+    (own.map(|hit| hit.Value).sum(), frames)
+}
+
+fn is_over(frames: &[Vec<u8>]) -> bool {
+    all::<S_DESPAWN_NPC>(frames)
+        .iter()
+        .any(|gone| gone.Type == 5)
+}
+
+/// Boris strikes the monster first and Alice, a stranger, kills it. Meanwhile Boris may leave.
+/// Returns what Boris took, and what Alice and Boris saw of the death.
+async fn stolen(leaves: bool) -> (i64, Vec<Vec<u8>>, Vec<Vec<u8>>) {
+    let world = quarry()
+        .sql("UPDATE characters SET level=20;")
+        .host(2)
+        .await;
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    let (first, _) = strike(&mut boris, 2).await;
+    assert!(first > 0 && first < QUARRY_HP, "{first}");
+    let mut boris = if leaves {
+        drop(boris);
+        alice.receive_next::<S_DESPAWN_USER>().await;
+        None
+    } else {
+        Some(boris)
+    };
+    let mut frames = Vec::new();
+    while !is_over(&frames) {
+        frames = strike(&mut alice, 1).await.1;
+    }
+    let other = match &mut boris {
+        Some(boris) => boris.frames_after(&mut alice).await,
+        None => Vec::new(),
+    };
+    drop((alice, boris));
+    world.end().await;
+    (first, frames, other)
+}
+
+#[tokio::test]
+async fn whoever_strikes_first_owns_the_kill_of_a_stranger() {
+    let (dealt, alice, boris) = stolen(false).await;
+    assert_eq!(gained(&alice), None);
+    assert_eq!(gained(&boris), Some(100_000 * dealt / QUARRY_HP));
+    let drops = all::<S_SPAWN_DROPITEM>(&boris);
+    assert!(!drops.is_empty() && drops.len() < 40, "{}", drops.len());
+    for drop in drops {
+        let owners: Vec<u32> = drop.Owners.iter().map(|owner| owner.PlayerId).collect();
+        assert_eq!((owners, drop.OwnerName.as_str()), (vec![2], "Boris"));
+    }
+}
+
+#[tokio::test]
+async fn the_next_follows_an_owner_who_has_left() {
+    let (dealt, alice, _) = stolen(true).await;
+    let rest = QUARRY_HP - dealt;
+    assert_eq!(gained(&alice), Some(100_000 * rest / QUARRY_HP));
+    let drops = all::<S_SPAWN_DROPITEM>(&alice);
+    assert!(!drops.is_empty());
+    assert!(drops.iter().all(|drop| drop.Owners[0].PlayerId == 1));
+}
+
 /// The experience in `frames`, if any came.
 fn gained(frames: &[Vec<u8>]) -> Option<i64> {
     let news: Vec<S_PLAYER_CHANGE_EXP> = all(frames);

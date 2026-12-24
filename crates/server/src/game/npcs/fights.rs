@@ -258,7 +258,7 @@ impl NpcRegistry {
         }
         npc.hp -= applied;
         npc.last_player_attacker = Some(recoil.player);
-        npc.hitters.insert(recoil.player);
+        npc.tally.strike_indirectly(recoil.player, applied);
         if let Ok(frame) = (S_CREATURE_CHANGE_HP {
             CurHp: npc.hp,
             MaxHp: npc.max_hp,
@@ -285,6 +285,7 @@ impl NpcRegistry {
         let Some(attacker) = self.npcs.get(&hit.attacker) else {
             return;
         };
+        let summoner = attacker.player_owner.as_ref().map(|owner| owner.char_id);
         let (space, attacker_template, attacker_ally) = (
             attacker.space,
             attacker.template.key.skill_lender().template_id,
@@ -394,6 +395,12 @@ impl NpcRegistry {
             left.min((target.hp - floor).max(0))
         };
         target.hp -= applied;
+        // What a summon takes counts for its player.
+        match summoner {
+            _ if applied <= 0 || hit.attacker == hit.target => {}
+            Some(player) => target.tally.strike_indirectly(player, applied),
+            None => target.tally.struck_by_npc(applied),
+        }
         if target.hp > 0
             && let Some(catalog) = catalog.as_deref()
         {

@@ -78,7 +78,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 - [ ] Cubes on desktop: buy a Warlord cube, put five pieces of jewellery in, watch the result, and close the window halfway; the window of a noctenium refiner. Then the chances of the 24 cubes with several lists (`docs/STATUS.md`).
 - [ ] Boxes on desktop: the window with one and with several boxes, a full bag, a box without a window. Boxes without known chances (21 of quests, two others) and boxes with a choice stay shut; rare finds are not announced yet.
 - [ ] What nothing can use yet and shops hold back: recipes, scrolls for gear nobody can get (`services/point_shops.tsv`).
-- [ ] Without a party the last hit gets the kill. Check who should: whoever struck first, or whoever dealt most.
+- [ ] Who owns a kill, with two clients: one strikes a monster first, a stranger finishes it. Experience, loot and quest credit go to the first, less by what the stranger took.
 - [x] Champions' Skyring (37, 38), the frame for all battlegrounds of rounds.
 - [x] The shop for Bellicarium credits, watching the team when dead, and ratings.
 - [ ] Battlegrounds on desktop: prompt, doors, clock, scoreboard, result, watching when dead, and the shop.

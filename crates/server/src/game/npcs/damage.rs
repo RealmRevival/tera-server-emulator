@@ -86,6 +86,7 @@ impl NpcRegistry {
     ) -> Option<DamageResult> {
         let source = AggroSource {
             char_id: attacker_char_id,
+            party: None,
             xyz: [f32::NAN; 3],
             skill_categories: &[],
             scale: 1.0,
@@ -208,7 +209,8 @@ impl NpcRegistry {
         npc.last_player_attacker = Some(attacker_char_id);
         npc.hp -= applied_damage;
         if applied_damage > 0 {
-            npc.hitters.insert(attacker_char_id);
+            npc.tally
+                .strike(attacker_char_id, source.party, applied_damage);
         }
         let killed = npc.hp == 0;
         // Ambient spawns are only non-aggressive: like any monster without
@@ -262,10 +264,10 @@ impl NpcRegistry {
             enraged,
             remaining_enrage_ms,
             cancelled_attack,
-            hitters: if killed {
-                std::mem::take(&mut npc.hitters)
+            tally: if killed {
+                std::mem::take(&mut npc.tally)
             } else {
-                HashSet::new()
+                Default::default()
             },
             encore: npc.encore.is_some(),
         };
@@ -314,6 +316,8 @@ impl NpcRegistry {
     ) -> Landed {
         let mut landed = Landed::default();
         let id = skill.id;
+        let summoner = self.npcs.get(&skill.source);
+        let summoner = summoner.and_then(|npc| Some(npc.player_owner.as_ref()?.char_id));
         let Some(catalog) = self.catalog.clone() else {
             return landed;
         };
@@ -359,6 +363,9 @@ impl NpcRegistry {
             crate::abnormality_rules::stretched(duration_ms, scale),
             by,
         );
+        if let Some(player) = summoner {
+            npc.owe_to(skill.source, player);
+        }
         landed
     }
 

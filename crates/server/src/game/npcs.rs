@@ -54,6 +54,8 @@ mod records;
 pub use reactions::{CHAIN_NEAR, CHAIN_REACH, Dragged, area_reaction};
 mod spawn;
 mod summons;
+mod tally;
+pub use tally::{Kill, Reward, Striker, Tally};
 
 pub use aggro::AggroSource;
 use combat::ActiveNpcAttack;
@@ -295,8 +297,10 @@ pub struct SpawnedNpc {
     abnormality_levels: HashMap<u32, u32>,
     /// What ended abnormalities leave behind, started once the current change is complete.
     abnormality_follow_ups: Vec<tera_datacenter::FollowUp>,
-    /// HP changes of abnormalities that have just begun, with their stacks.
-    hp_changes: Vec<(tera_datacenter::HpChange, u32)>,
+    /// HP changes of abnormalities that have just begun, with their stacks and their caster.
+    hp_changes: Vec<(tera_datacenter::HpChange, u32, Option<u64>)>,
+    /// The game IDs of those who put the running abnormalities on.
+    abnormality_casters: HashMap<u32, u64>,
     shield: NpcShield,
     /// Damage taken since those abnormalities began that end after a certain amount.
     abnormality_damage: HashMap<u32, i64>,
@@ -353,8 +357,8 @@ pub struct SpawnedNpc {
     dialog_partners: HashMap<i32, fights::DialogPartner>,
     /// The last player who hit the NPC, credited when another NPC lands the killing blow.
     last_player_attacker: Option<i32>,
-    /// The players who took HP from the NPC in this fight. They share the credit for its death.
-    hitters: HashSet<i32>,
+    /// Who took how much HP from the NPC in this fight.
+    tally: Tally,
     /// Speed of the active walk/run movement if the client is currently moving this NPC.
     moving_speed: Option<i16>,
     /// The NPC whose `dynamicSpawn` work summoned this one; a summon never respawns.
@@ -544,7 +548,7 @@ impl SpawnedNpc {
     pub(super) fn leave_combat(&mut self, online: &Online) {
         self.in_fight = false;
         self.decoy = None;
-        self.hitters.clear();
+        self.tally.clear();
         self.clear_aggro();
         self.end_anger();
         self.route = Default::default();
@@ -701,8 +705,8 @@ pub struct DamageResult {
     pub enraged: bool,
     pub remaining_enrage_ms: i32,
     pub cancelled_attack: Option<CancelledNpcAttack>,
-    /// Who took HP from the NPC, once it is dead.
-    pub hitters: HashSet<i32>,
+    /// The fight against the NPC, once it is dead.
+    pub tally: Tally,
     /// It gives nothing but credit for quests.
     pub encore: bool,
 }

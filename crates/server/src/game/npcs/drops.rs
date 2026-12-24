@@ -39,10 +39,18 @@ impl NpcRegistry {
     ) -> io::Result<Vec<Vec<u8>>> {
         let crate::world::KillScene {
             space,
-            owners,
+            finders: owners,
             loot_chance: chance,
+            reward,
             ..
         } = scene;
+        // Who took only a part of the HP finds things as much less often.
+        let part = reward.loot;
+        let gap = tera_assets::LevelGap {
+            gold: gap.gold * part,
+            items: gap.items * part,
+            ..gap
+        };
         let (space, chance) = (*space, *chance);
         if owners.players.is_empty() {
             return Ok(Vec::new());
@@ -54,13 +62,9 @@ impl NpcRegistry {
                     continue;
                 }
                 let roll = (self.next_rand() % 10_000) as u32;
-                if roll
-                    >= likelier(
-                        rule.chance_basis_points,
-                        chance,
-                        rule.item_id == GOLD_ITEM_ID,
-                    )
-                {
+                let gold = rule.item_id == GOLD_ITEM_ID;
+                let likely = likelier(rule.chance_basis_points, chance, gold);
+                if roll >= (f64::from(likely) * part) as u32 {
                     continue;
                 }
                 let span = (rule.max_amount - rule.min_amount + 1) as u64;
