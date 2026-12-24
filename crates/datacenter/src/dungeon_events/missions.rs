@@ -34,6 +34,13 @@ pub struct FieldMission {
     pub clears: Vec<EventNpc>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<MissionPoint>,
+    /// What the monster whose health is the progress carries, by the number of those who take
+    /// part: the first for one, and the last for as many as there are and more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub balance: Vec<u32>,
+    /// Where those who die in it get up, with all of their health.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revive: Option<MissionPlace>,
     pub events: Vec<DungeonEvent>,
     pub territories: Vec<EventTerritory>,
 }
@@ -76,13 +83,41 @@ pub struct MissionPlace {
     pub heading: i16,
 }
 
-/// Points for whoever gets `abnormality` from the scene while the entry is on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+/// A way to earn points while it is on: `points` for whoever gets `abnormality` from the scene,
+/// or `damage` points for each point of health a player takes from its monsters.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MissionPoint {
     pub id: u32,
+    #[serde(default, skip_serializing_if = "is_no_abnormality")]
     pub abnormality: u32,
+    #[serde(default, skip_serializing_if = "is_no_points")]
     pub points: i64,
+    #[serde(default, skip_serializing_if = "is_no_rate")]
+    pub damage: f64,
+}
+
+fn is_no_abnormality(value: &u32) -> bool {
+    *value == 0
+}
+
+fn is_no_points(value: &i64) -> bool {
+    *value == 0
+}
+
+fn is_no_rate(value: &f64) -> bool {
+    *value == 0.0
+}
+
+/// The progress goes up by `by` until `npc` has lost all of its health; 0 is all that is missing.
+/// Without an NPC it stays where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MissionHealth {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npc: Option<EventNpc>,
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub by: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]

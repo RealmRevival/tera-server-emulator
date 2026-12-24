@@ -282,8 +282,16 @@ impl NpcRegistry {
                 continue;
             }
             if npc.on_orders {
+                npc.advance_attack(
+                    &mut online,
+                    now,
+                    impact_deadlines.is_some(),
+                    next_hit_id,
+                    (&npc_index, npc_hits, recoils, launched),
+                    (catalog.as_deref(), timing),
+                );
                 if npc.ordered.is_some() {
-                    // The next order cuts what is left of the last skill.
+                    // The next order cuts what is left of the last skill, but not what was due.
                     npc.drop_attack();
                     let near = by_space.get(&npc.space).into_iter().flatten();
                     let near = near.map(|&(id, xyz)| (id, xyz, dist_sq_2d(xyz, npc.xyz)));
@@ -297,15 +305,6 @@ impl NpcRegistry {
                             fallback_usage,
                         );
                     }
-                } else {
-                    npc.advance_attack(
-                        &mut online,
-                        now,
-                        impact_deadlines.is_some(),
-                        next_hit_id,
-                        (&npc_index, npc_hits, recoils, launched),
-                        (catalog.as_deref(), timing),
-                    );
                 }
                 continue;
             }

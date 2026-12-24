@@ -110,6 +110,10 @@ pub struct MissionSeat {
     pub marks: Vec<u32>,
     /// Points its session has not been told of yet.
     pub points: i64,
+    /// What damage has earned beyond whole points.
+    pub part: f64,
+    /// When its session was told last.
+    pub settled: Option<tokio::time::Instant>,
 }
 
 impl MissionSeat {
@@ -119,6 +123,8 @@ impl MissionSeat {
             place,
             marks: Vec::new(),
             points: 0,
+            part: 0.0,
+            settled: None,
         }
     }
 }

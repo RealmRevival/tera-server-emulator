@@ -58,7 +58,9 @@ impl Visit {
         }
         let id = self.state.character.Id;
         let mut online = self.online.lock();
-        if let Some(player) = online.players.get(&id) {
+        if let Some(player) = online.players.get_mut(&id) {
+            // Whoever travels out of a mission gets the points of its last blows.
+            player.settle_mission_points();
             self.state.character.Hp = player.hp;
             self.state.character.Mp = player.mp;
             if !endings.is_empty() {
@@ -152,6 +154,13 @@ impl Visit {
 
     pub fn world_space(&self) -> WorldSpace {
         WorldSpace::for_player(&self.online.lock(), self.state.zone, self.character().Id)
+    }
+
+    /// The map and place where the Guardian Legion mission it takes part in lets it get up.
+    pub(crate) fn mission_revive(&self) -> Option<(i32, tera_datacenter::MissionPlace)> {
+        let online = self.online.lock();
+        let player = online.players.get(&self.character().Id)?;
+        crate::npcs::NpcRegistry::revive_place(&self.catalog, player)
     }
 
     /// Whether the character is in the copy of a dungeon that belongs to its matched party.

@@ -8,6 +8,8 @@ use tera_database::Container;
 
 const MISSION: (i32, i32) = (5, 2);
 const MIDDLE: [f32; 3] = [16_280.0, 1_253.0, -4_410.0];
+/// Where the dead of the mission get up.
+const RESTING: [f32; 3] = [15_480.0, 1_253.0, -4_410.0];
 const BOX: u32 = 98_582;
 const LEGION: i32 = 611;
 /// Asks for four claimed rewards, like the quests of the missions.
@@ -70,11 +72,13 @@ fn answers(answers: &[(bool, usize)]) -> String {
 fn mission(steps: &str) -> String {
     let (x, y, z) = (MIDDLE[0], MIDDLE[1], MIDDLE[2]);
     let (west, east, south, north) = (x - 900.0, x + 900.0, y - 900.0, y + 900.0);
+    let resting = RESTING[0];
     format!(
         r#"{{"fieldMissions":[{{"zoneId":5,"id":2,"area":70,"minLevel":65,"maxLevel":70,
             "members":15,"teleportMembers":10,"lastsS":330,"staysS":30,
             "schedule":{{"group":1,"place":0,"places":1,"everyS":990,"firstS":31536000}},
             "start":{{"x":{x:?},"y":{y:?},"z":{z:?}}},
+            "revive":{{"x":{resting:?},"y":{y:?},"z":{z:?}}},
             "points":[{{"id":1,"abnormality":623004,"points":100000}}],
             "events":[{{"zoneId":5,"trigger":"initialize","tasks":[
                 {{"action":{{"missionPoint":{{"id":1,"on":true}}}}}},
@@ -291,6 +295,27 @@ async fn a_full_bag_leaves_the_reward_for_later() {
     assert_eq!(last(&claim(&mut alice).await), (0, 1, 1));
     let items = world.db.lock().items(1, Container::Inventory).unwrap();
     assert!(items.iter().any(|row| row.template == BOX));
+    drop(alice);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn who_dies_in_a_mission_gets_up_whole_at_its_place() {
+    let world = world(&answers(&[(true, 1)])).host(1).await;
+    let (mut alice, _) = enter(&world, 1).await;
+    go(&mut alice, 5, MIDDLE).await;
+    play(&mut alice, 5).await;
+    console(&mut alice, "/@killme").await;
+    frames_within(&mut alice, Duration::from_secs(5)).await;
+    alice.send(C_REVIVE_NOW::default()).await;
+    let stats = alice.receive_next::<S_PLAYER_STAT_UPDATE>().await;
+    assert_eq!(stats.Hp, stats.MaxHp);
+    let place = alice.receive_next::<S_LOAD_TOPO>().await;
+    assert_eq!((place.Zone, [place.X, place.Y, place.Z]), (5, RESTING));
+    // It takes part again from there.
+    arrive(&mut alice).await;
+    let frames = frames_within(&mut alice, Duration::from_secs(2)).await;
+    assert_eq!(all::<S_FIELD_EVENT_ON_ENTER>(&frames).len(), 1);
     drop(alice);
     world.end().await;
 }

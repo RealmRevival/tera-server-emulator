@@ -163,6 +163,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/point_shops.tsv` | Goods of the shops for reputation points in shop order: reputation, menu (window title, `MenuList`), tab (`StrSheet_Npc`), item, whether the tab is known or inferred, and why an item is held back, if it is. Prices and grades come from the client data |
 | `services/merchant_token_shops.tsv` | Goods of merchants that take a token which opens no shop itself: token, menu, tab, item, price in tokens, and why an item is held back, if it is. Only goods that the client has and names are listed |
 | `services/shop_npcs.tsv` | Merchants that take something else than gold, and the menu of their shop |
+| `services/guardian_class_rates.tsv` | How much the damage of a class counts for points of Guardian Legion missions; 1 for the others |
 | `services/guardian_rewards.tsv` | What a reward for points of Guardian Legion missions holds, by level. Its price and how many there are a day stand in `combat/constants.tsv` (`guardian_reward_points`, `guardian_rewards_a_day`); GF ships neither |
 | `services/reputation_merchants_place.tsv` | Where the button of the request window leads, and from which level on |
 | `services/trade_broker.tsv` | Fees and limits of the trade broker, each with its certainty. The client data names the fees and the limit of offers without their values; a text of the client names the three days of the average price |

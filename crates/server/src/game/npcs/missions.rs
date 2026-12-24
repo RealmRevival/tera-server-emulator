@@ -10,11 +10,14 @@
 //! - Ordinary monsters the mission names leave its area and come back afterwards. Nothing else of
 //!   the area is touched: no villagers, no monsters quests or events have brought, no plants.
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+    collections::{BTreeSet, HashMap},
+    time::Duration,
+};
 
 use tera_datacenter::{
-    DungeonEventAction, DungeonEventTrigger, FieldMission, GuideChange, MissionGuide, MissionPlace,
-    RuntimeCatalog,
+    DungeonEventAction, DungeonEventTrigger, FieldMission, GuideChange, MissionGuide,
+    MissionHealth, MissionPlace, QuestNpc, RuntimeCatalog,
 };
 use tera_protocol::{packets::*, sysmsg, wire::Packet};
 use tokio::time::Instant;
@@ -24,10 +27,14 @@ use crate::online::{MissionSeat, Online, Player, WorkEvent};
 
 /// The whole progress of a mission.
 const WHOLE: i32 = 100_000;
+/// The least change of the progress players hear of, but for the last one.
+const STEP: i32 = WHOLE / 100;
 /// Time between two looks at who stands in the area.
 const LOOK: Duration = Duration::from_millis(500);
 /// From so many seconds before the end on, the map calls a mission nearly over.
 const SOON_S: u64 = 30;
+/// Time between two savings of the points of a player.
+const SETTLE: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(super) struct Missions {
@@ -49,10 +56,27 @@ struct Running {
     guides: BTreeSet<i32>,
     /// The ways to earn points that are on.
     points: BTreeSet<u32>,
+    /// The monster whose lost health is the progress.
+    health: Option<Watched>,
+    /// The progress players have heard of.
+    told: i32,
+    /// The health each player has taken from the monsters since the last tick, as it counts for
+    /// points.
+    damage: HashMap<i32, f64>,
     /// Its time is up; the scene stays a little longer.
     over: bool,
     /// The ordinary monsters that have left.
     aside: Vec<SpawnedNpc>,
+}
+
+/// The progress goes from `from` up by `by` while the monster loses its health.
+#[derive(Clone, Copy)]
+struct Watched {
+    npc: QuestNpc,
+    from: i32,
+    by: i32,
+    /// The share it has lost.
+    lost: f64,
 }
 
 /// A mission as the map shows it.
@@ -84,6 +108,22 @@ impl Missions {
 
     fn of(&mut self, mission: usize) -> Option<&mut Running> {
         self.running.iter_mut().find(|it| it.mission == mission)
+    }
+
+    /// A player has taken `damage` health from a monster of `mission`, which has the share `left`
+    /// now. Of the damage `rate` counts for points.
+    pub(super) fn struck(
+        &mut self,
+        (mission, npc): (usize, QuestNpc),
+        (player, damage, rate): (i32, i64, f64),
+        left: f64,
+    ) {
+        if let Some(running) = self.of(mission).filter(|it| !it.over) {
+            *running.damage.entry(player).or_default() += damage as f64 * rate;
+            if let Some(watched) = running.health.as_mut().filter(|it| it.npc == npc) {
+                watched.lost = 1.0 - left;
+            }
+        }
     }
 }
 
@@ -198,11 +238,13 @@ impl NpcRegistry {
         if self.missions.running.is_empty() {
             return;
         }
-        self.pay_members(online, catalog);
+        self.pay_members(online, catalog, now);
+        self.follow_health(online, catalog);
         let looks = self.missions.looked_at.is_none_or(|at| now >= at + LOOK);
         if looks {
             self.missions.looked_at = Some(now);
             self.look_for_members(online, catalog, now);
+            self.balance_monsters(online, catalog, now);
         }
         self.pass_mission_time(online, catalog, now);
     }
@@ -232,6 +274,9 @@ impl NpcRegistry {
             progress: 0,
             guides: BTreeSet::new(),
             points: BTreeSet::new(),
+            health: None,
+            told: 0,
+            damage: HashMap::new(),
             over: false,
             aside,
         });
@@ -315,11 +360,14 @@ impl NpcRegistry {
     }
 
     /// Gives those who take part the points for what the scene has done to them.
-    fn pay_members(&mut self, online: &mut Online, catalog: &RuntimeCatalog) {
+    fn pay_members(&mut self, online: &mut Online, catalog: &RuntimeCatalog, now: Instant) {
         let missions = catalog.combat.dungeon_events().missions();
-        for running in &self.missions.running {
+        for running in &mut self.missions.running {
             let rules = &missions[running.mission];
+            let damage = std::mem::take(&mut running.damage);
             let on = |id: u32| running.points.contains(&id);
+            let ways = rules.points.iter().filter(|way| on(way.id));
+            let rate: f64 = ways.map(|way| way.damage).sum();
             for id in &running.members {
                 let Some(player) = online.players.get_mut(id) else {
                     continue;
@@ -332,7 +380,71 @@ impl NpcRegistry {
                     let ways = ways.filter(|way| way.abnormality == mark && on(way.id));
                     seat.points += ways.map(|way| way.points).sum::<i64>();
                 }
-                player.settle_mission_points();
+                if let Some(damage) = damage.get(id) {
+                    let class = tera_assets::guardian_class_rate(player.class);
+                    seat.part += damage * rate * class;
+                    seat.points += seat.part as i64;
+                    seat.part = seat.part.fract();
+                }
+                // Whoever strikes all the time has its points saved once a second.
+                let rests = seat.settled.is_some_and(|at| now < at + SETTLE);
+                if seat.points > 0 && !rests {
+                    seat.settled = Some(now);
+                    player.settle_mission_points();
+                }
+            }
+        }
+    }
+
+    /// Lets the progress follow the health of the monster it is about.
+    fn follow_health(&mut self, online: &Online, catalog: &RuntimeCatalog) {
+        let changed = self.missions.running.iter().filter_map(|running| {
+            let watched = running.health?;
+            let gained = f64::from(watched.by) * watched.lost.clamp(0.0, 1.0);
+            let progress = watched.from + gained.round() as i32;
+            (progress != running.progress).then_some((running.mission, progress))
+        });
+        for (mission, progress) in changed.collect::<Vec<_>>() {
+            self.set_progress(online, catalog, mission, progress);
+        }
+    }
+
+    /// Gives the monster whose health is the progress what fits the number of those who take
+    /// part: with more of them each strikes for less, and as much of it counts for points.
+    fn balance_monsters(&mut self, online: &Online, catalog: &RuntimeCatalog, now: Instant) {
+        let missions = catalog.combat.dungeon_events().missions();
+        for running in &mut self.missions.running {
+            let balance = &missions[running.mission].balance;
+            let Some(watched) = &mut running.health else {
+                continue;
+            };
+            for npc in self.npcs.within_mut(running.space) {
+                if !npc.alive
+                    || npc.mission != Some(running.mission)
+                    || npc.template.key != watched.npc
+                {
+                    continue;
+                }
+                // It may have healed, when nobody was left to fight.
+                watched.lost = 1.0 - npc.health_share();
+                let place = running.members.len().clamp(1, balance.len().max(1)) - 1;
+                let Some(&wanted) = balance.get(place) else {
+                    continue;
+                };
+                if npc.running(now).any(|id| id == wanted) {
+                    continue;
+                }
+                let by = super::events::Applied {
+                    catalog,
+                    now,
+                    source: npc.game_id,
+                    caster: None,
+                    strength: 1.0,
+                };
+                let lasts = catalog.abnormality_duration(wanted).unwrap_or(0);
+                for frame in npc.apply_abnormality(wanted, lasts, by) {
+                    npc.broadcast(online, &frame);
+                }
             }
         }
     }
@@ -459,10 +571,13 @@ impl NpcRegistry {
         for territory in brought {
             self.despawn_territory(online, catalog, running.space, territory);
         }
-        // They come back like any monster that was killed.
+        // They come back like any monster that was killed. One that was dead before comes no
+        // sooner than it would have.
         for mut npc in running.aside {
-            npc.alive = false;
-            npc.respawn_at = Some(now);
+            if npc.alive {
+                npc.alive = false;
+                npc.respawn_at = Some(now);
+            }
             self.npcs.insert(npc.game_id, npc);
         }
         super::events::notify_space(online, running.space, || WorkEvent::RefreshNpcs);
@@ -535,16 +650,59 @@ impl NpcRegistry {
         mission: usize,
         by: i32,
     ) {
+        if let Some(running) = self.missions.of(mission) {
+            let progress = running.progress.saturating_add(by);
+            self.set_progress(online, catalog, mission, progress);
+        }
+    }
+
+    /// Lets the progress follow the health of an NPC from here on, or leaves it where it is.
+    pub(super) fn watch_health(
+        &mut self,
+        online: &Online,
+        catalog: &RuntimeCatalog,
+        mission: usize,
+        step: &MissionHealth,
+    ) {
+        // What the last one has lost counts before the next one begins.
+        self.follow_health(online, catalog);
+        let Some(running) = self.missions.of(mission) else {
+            return;
+        };
+        let missing = WHOLE - running.progress;
+        running.health = step.npc.map(|npc| Watched {
+            npc: npc.key(),
+            from: running.progress,
+            by: if step.by > 0 {
+                step.by.min(missing)
+            } else {
+                missing
+            },
+            lost: 0.0,
+        });
+    }
+
+    fn set_progress(
+        &mut self,
+        online: &Online,
+        catalog: &RuntimeCatalog,
+        mission: usize,
+        progress: i32,
+    ) {
         let Some(running) = self.missions.of(mission) else {
             return;
         };
         let before = running.progress;
-        running.progress = before.saturating_add(by).clamp(0, WHOLE);
+        running.progress = progress.clamp(0, WHOLE);
         if running.progress == before {
             return;
         }
-        send(online, &running.members, running.progress_frame());
-        if running.progress == WHOLE {
+        let done = running.progress == WHOLE;
+        if done || (running.progress - running.told).abs() >= STEP {
+            running.told = running.progress;
+            send(online, &running.members, running.progress_frame());
+        }
+        if done {
             let frame = notice("SMT_FIELD_EVENT_COMPLETE");
             send(online, &running.members, frame);
         }
@@ -556,6 +714,14 @@ impl NpcRegistry {
                 self.events.queue_once(space, index);
             }
         }
+    }
+
+    /// Where a player who died in a mission gets up.
+    pub fn revive_place(catalog: &RuntimeCatalog, player: &Player) -> Option<(i32, MissionPlace)> {
+        let seat = player.mission.as_ref()?;
+        let missions = catalog.combat.dungeon_events().missions();
+        let rules = missions.get(seat.mission)?;
+        Some((rules.zone_id, rules.revive?))
     }
 
     /// The missions the map shows.
@@ -628,6 +794,18 @@ impl NpcRegistry {
 }
 
 impl SpawnedNpc {
+    /// Whether it leaves `player` alone, for the player takes no part in its mission and has not
+    /// struck it either.
+    pub(super) fn spares(&self, player: &Player) -> bool {
+        self.mission.is_some_and(|mission| {
+            !player.takes_part_in(mission) && (self.on_orders || !self.hitters.contains(&player.id))
+        })
+    }
+
+    fn health_share(&self) -> f64 {
+        self.hp.max(0) as f64 / self.max_hp.max(1) as f64
+    }
+
     /// A monster that stands in the world by itself: nothing and nobody has brought it.
     fn is_ordinary(&self) -> bool {
         !self.template.is_villager

@@ -169,6 +169,15 @@ impl NpcRegistry {
         } else {
             left.min(npc.hp)
         };
+        // What it carries at the blow decides, so before a killed one loses all of it.
+        let points = npc.mission.map(|mission| {
+            let catalog = self.catalog.as_deref();
+            let rates = catalog.into_iter().flat_map(|catalog| {
+                npc.running(now)
+                    .filter_map(|id| catalog.abnormality_mission_rate(id))
+            });
+            (mission, rates.product::<f64>())
+        });
         npc.last_player_attacker = Some(attacker_char_id);
         npc.hp -= applied_damage;
         if applied_damage > 0 {
@@ -234,6 +243,11 @@ impl NpcRegistry {
         let (event_territory, npc_key) = (npc.event_territory, npc.template.key);
         let event_party = npc.event_party;
         if applied_damage > 0 {
+            if let Some((mission, rate)) = points {
+                let left = result.hp.max(0) as f64 / result.max_hp.max(1) as f64;
+                let blow = (attacker_char_id, applied_damage, rate);
+                self.missions.struck((mission, npc_key), blow, left);
+            }
             self.check_hp_triggers(npc_id);
         }
         if killed {

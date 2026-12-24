@@ -20,8 +20,8 @@ const FENCE_DRIFT: f32 = 300.0;
 
 mod missions;
 pub use missions::{
-    FieldMission, GuideChange, MissionGuide, MissionPlace, MissionPoint, MissionPointToggle,
-    MissionSchedule, NpcSkillOrder,
+    FieldMission, GuideChange, MissionGuide, MissionHealth, MissionPlace, MissionPoint,
+    MissionPointToggle, MissionSchedule, NpcSkillOrder,
 };
 
 /// One event group of a zone (continent) and the tasks it runs in order.
@@ -265,6 +265,9 @@ pub enum DungeonEventAction {
     MissionPoint(MissionPointToggle),
     /// Adds to the progress of a mission, whose whole is 100,000 (`progress`).
     MissionProgress(i32),
+    /// Lets the progress of a mission follow the lost health of an NPC from now on, or leaves it
+    /// as it is (`progressType`).
+    MissionHealth(MissionHealth),
     /// Shows those who take part in a mission a line of the client's dialogue sheet
     /// (`eventDialog`).
     Dialog(i32),
@@ -352,7 +355,8 @@ pub struct EventMessage {
 }
 
 /// An `abnormality` task: begins (or with `remove`, ends) the abnormality on the matching NPCs,
-/// or on every player of the space when `npc` is absent.
+/// or on every player of the space when `npc` is absent. A step of a mission reaches those who
+/// take part.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventAbnormality {
@@ -361,6 +365,9 @@ pub struct EventAbnormality {
     pub npc: Option<EventNpc>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub remove: bool,
+    /// `aliveOnly`: dead players do not get it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub alive_only: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

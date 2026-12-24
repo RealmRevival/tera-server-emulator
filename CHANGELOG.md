@@ -56,6 +56,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Cards: register fragments in the collection book, equip completed cards for their bonuses, choose sets, and take the rewards of the book. The fusion window makes better fragments from others, and its mileage points pay in a shop of their own. The quest "Collecting Cards" at level 11 shows how it works.
 - Card fragments come from more plants, essences and fish, and from the reputation shops in Highwatch and Exodor.
 - Every party has a dungeon of its own, whatever way it comes in, and so has every player without one. Nobody shares it with strangers any more.
+- Two hunts of the Guardian Legion: in "Eyes Wide Open" and "Crack the Crustacean" up to 15 players fight bosses for points by their own damage, however many come along. The dead get up right there.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

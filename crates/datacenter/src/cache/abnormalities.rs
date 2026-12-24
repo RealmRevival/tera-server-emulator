@@ -472,6 +472,15 @@ impl RuntimeCatalog {
         Some((category, self.abnormalities.get(&id)?.weak_arc?))
     }
 
+    /// How much of the health a creature with abnormality `id` loses counts for the points of a
+    /// Guardian Legion mission (effect 325).
+    pub fn abnormality_mission_rate(&self, id: u32) -> Option<f64> {
+        const MISSION_RATE: u32 = 325;
+        let mut values = self.abnormality_tooltip_values(id).iter();
+        let found = values.find(|value| value.effect_type == MISSION_RATE);
+        found.map(|value| f64::from(value.value))
+    }
+
     /// The first value that abnormality `id` has for `effect`.
     pub fn abnormality_effect_value(
         &self,
