@@ -265,6 +265,16 @@ fn read_items(
                     items.identified_drops.insert(id);
                 }
             }
+            if row.flag("dualOptionAble") {
+                items.second_sets.insert(id);
+            }
+            if row.flag("isMaterialEquip") {
+                items.merge_materials.insert(id);
+            }
+            let lines = row.number("combineOptionValue");
+            if lines > 0 {
+                items.merge_limits.entry(id).or_insert(lines);
+            }
             if row.flag("optionResetDisable") {
                 items.fixed_options.insert(id);
             }

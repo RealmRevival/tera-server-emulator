@@ -222,6 +222,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         ep,
         ep_reset,
         fusion,
+        gear,
         travel: _,
         pegasus_map: _,
         merchant: _,
@@ -262,6 +263,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
             crate::handlers::cards::fusion::CONTRACT,
             fusion.map(|open| open.id),
         ),
+        (gear.map_or(0, |open| open.kind), gear.map(|open| open.id)),
     ] {
         if let Some(id) = open {
             frames.push(enchanting::cancelled(visit, kind, id)?);

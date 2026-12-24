@@ -836,3 +836,105 @@ packet S_RANDOM_OPTION_CHANGE_USE_TOKEN {
     int32 ItemId;
     uint64 DbId;
 }
+
+# A token turns a piece of gear into another one, contract 85. Both are instances in the bag.
+packet C_REQUEST_EQUIPMENT_INHERITANCE {
+    int32 ContractId;
+    uint64 TokenId;
+    uint64 DbId;
+}
+
+# The kind of the new piece.
+packet S_RESULT_EQUIPMENT_INHERITANCE {
+    int64 ItemId;
+    uint64 DbId;
+}
+
+# The price of a second option set for this kind of gear.
+packet C_REQUEST_OPEN_DUAL_OPTION_MATERIAL_INFO {
+    int32 ItemId;
+}
+
+struct SecondSetMaterial {
+    int32 Id;
+    int32 Amount;
+}
+
+packet S_OPEN_DUAL_OPTION_MATERIAL_INFO {
+    array<SecondSetMaterial> Materials;
+    int64 Money;
+}
+
+# Contract 86.
+packet C_REQUEST_OPEN_DUAL_OPTION {
+    int32 ContractId;
+    uint64 DbId;
+}
+
+packet S_RESULT_OPEN_DUAL_OPTION {
+    int64 ItemId;
+    uint64 DbId;
+}
+
+# Contract 87. Sets are numbered from 0 on.
+packet C_REQUEST_CHANGE_DUAL_OPTION_IDX {
+    int32 ContractId;
+    uint64 DbId;
+    int32 Set;
+}
+
+# The client reads the new set only.
+packet S_RESULT_CHANGE_DUAL_OPTION_IDX {
+    uint64 DbId;
+    int32 Before;
+    int32 Set;
+    bool Success;
+}
+
+# One piece of gear gives its lines to another, contract 96. The target is the piece that stays.
+packet C_REGISTER_COMBINE_ITEM {
+    stamp Stamp;
+    int32 ContractId;
+    bool IsTarget;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+struct MergedLine {
+    int32 Id;
+}
+
+packet S_REGISTER_COMBINE_ITEM {
+    array<MergedLine> Lines;
+    int32 ContractId;
+    bool IsTarget;
+    uint64 DbId;
+    int32 ItemId;
+    int64 Money;
+}
+
+packet C_UNREGISTER_COMBINE_ITEM {
+    int32 ContractId;
+    bool IsTarget;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet S_UNREGISTER_COMBINE_ITEM {
+    int32 ContractId;
+    bool IsTarget;
+    uint64 DbId;
+    int32 ItemId;
+}
+
+packet C_COMBINE_ITEM {
+    stamp Stamp;
+    int32 ContractId;
+}
+
+packet S_RESULT_COMBINE_ITEM {
+    array<MergedLine> Lines;
+    int32 ContractId;
+    uint64 DbId;
+    int32 ItemId;
+}

@@ -87,6 +87,7 @@ fn entry(item: &Item, owner: i32, catalog: &RuntimeCatalog) -> PaperdollItem {
     let details = ItemDetails(item);
     let [first, second, third, fourth, fifth] = details.sockets();
     PaperdollItem {
+        MergedPassivities: details.merged(),
         PassivitySets: details.option_sets(catalog),
         PassivitySet: details.active_set(),
         ExtraPassivitySets: details.extra_sets(),

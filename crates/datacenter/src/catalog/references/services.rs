@@ -26,7 +26,7 @@ pub(super) fn check(
     index: &Index,
     findings: &mut Vec<MissingReference>,
 ) -> io::Result<()> {
-    count("service tables", 29, manifest.service_tables.len())?;
+    count("service tables", 30, manifest.service_tables.len())?;
     for (name, file, field) in [
         ("inventory_expansion", "inventory_expansion.json", "Id"),
         ("flight_paths", "flight_paths.json", "Id"),
@@ -98,6 +98,22 @@ pub(super) fn check(
             for &(item, _) in &group.results {
                 named(token.item, "Results", item);
             }
+        }
+    }
+    let conversions = service(directory, manifest, "conversions", "conversions.json")?;
+    let known: Vec<crate::Conversion> = read_json(directory, conversions.name)?;
+    conversions.count(known.len())?;
+    let mut keys = Keys::new();
+    for conversion in &known {
+        let key = id(conversion.token);
+        conversions.unique(&mut keys, key)?;
+        let pairs = conversion.pairs.iter().flat_map(|(&from, &to)| [from, to]);
+        for item in pairs.chain([conversion.token]) {
+            reference(
+                findings,
+                (conversions.name, key, "Items"),
+                ("item index", id(item), &index.items),
+            );
         }
     }
     let boxes = service(directory, manifest, "boxes", "boxes.json")?;

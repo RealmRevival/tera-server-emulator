@@ -14,6 +14,7 @@ mod cards;
 pub(crate) mod character_services;
 pub(crate) mod combat_skills;
 mod companion_growth;
+mod conversions;
 mod dungeon_matching;
 mod ep;
 pub(crate) mod field_coverage;

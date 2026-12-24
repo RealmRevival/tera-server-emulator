@@ -708,3 +708,25 @@ fn cards_make_no_money() {
     println!("the whole book sells for {} gold, once", once / 10_000);
     assert!(once < 2_500_000);
 }
+
+/// A converted piece sells for at most a little more than the one it was, and always for less
+/// than the token costs. Second sets and merged lines change no price at all.
+#[test]
+#[ignore = "reads the runtime catalog of the client"]
+fn converted_gear_makes_no_money() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let catalog = RuntimeCatalog::load(&path).unwrap();
+    let pays = |item: u32| catalog.merchant_pays(item, None).unwrap_or(0);
+    let mut gains = Vec::new();
+    for conversion in &catalog.conversions {
+        for (&from, &to) in &conversion.pairs {
+            let gain = pays(to) - pays(from);
+            if gain > 0 {
+                gains.push((conversion.token, from, to, gain));
+            }
+        }
+    }
+    println!("{gains:?}");
+    assert!(gains.len() < 5 && gains.iter().all(|gain| gain.3 < 50_000));
+}

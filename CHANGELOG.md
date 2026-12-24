@@ -58,6 +58,9 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Every party has a dungeon of its own, whatever way it comes in, and so has every player without one. Nobody shares it with strangers any more.
 - Two hunts of the Guardian Legion: in "Eyes Wide Open" and "Crack the Crustacean" up to 15 players fight bosses for points by their own damage, however many come along. The dead get up right there.
 - Three more missions of the Guardian Legion: lead a supply cart through ambushes in "Bad Day at Bleakrock", and fight with up to 30 players in "Shadow of the Gutrends" and "Escape from Balder's Refuge", every 11 minutes one of them.
+- Tokens turn gear into another piece: amplifiers, morphers, resizers and hammers do their work on belts, rings, earrings, necklaces, circlets and brooches, and the enchantment stays.
+- Gear can have a second set of options for gold, and you switch between both sets out of a fight.
+- Blighted and other material gear gives its options to a better piece of the same kind.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.

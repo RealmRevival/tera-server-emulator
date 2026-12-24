@@ -61,6 +61,7 @@ mod fallback_usage;
 mod fishing;
 mod fixed_damage;
 mod friends;
+mod gear;
 mod glyphs;
 mod gm;
 mod guardian;

@@ -117,6 +117,9 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `progression/ep_daily_limits.tsv` | EP experience of a day at each EP level. Beyond it a little less and less is gained |
 | `progression/ep_enchant.tsv` | The share of an EP level that enchanting gear of a rank to a level gives |
 | `progression/card_fusion.tsv` | How the fusions of card fragments turn out, by their number in the client data: the chance of a success, the fragments it gives, the chance and size of a jackpot, and how often a success of a season is one of its cards. The amounts are Confirmed by GF's texts and data; the chances are emulator choices, since GF calls them only "low" and "high" |
+| `progression/gear_conversions.tsv` | Tokens that turn gear into another piece: how often they work, and whether bound gear stays bound. GF ships the tokens, the pieces and what stays on them; these two columns are Inferred for GF |
+| `progression/second_set_prices.tsv` | Money that opens the second set of options, by part of the body and rank. GF ships which gear can have one; the prices are Inferred for GF |
+| `progression/merging_prices.tsv` | Money for giving the options of one piece of gear to a better one, by part (jewellery by its category) and rank of the better one. GF ships which gear takes how many lines and which gives them; the prices are Inferred for GF |
 | `progression/ep_items.tsv` | What items do to enhancement points: `points` for good, `exp`, a fresh `daily_limit`, or `clear_page` for the page of perks in use. GF ships the kind of each item (`combatItemType`), the amounts are in its texts or curated |
 | `progression/ep_monsters.tsv` | EP experience of monsters that do not follow the rule for their size (large ones give `ep_large_monster`, others none) |
 | `progression/skill_polishing_exp.tsv` | Total skill polishing experience at which each level ends, from level 0, and the points the level gives |

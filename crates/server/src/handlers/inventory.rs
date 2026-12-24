@@ -152,6 +152,7 @@ impl Inventory<'_> {
                 .into_iter()
                 .map(|item| InventoryItemEntry {
                     Crystals: ItemDetails(&item).crystals(),
+                    MergedPassivities: ItemDetails(&item).merged(),
                     PassivitySets: ItemDetails(&item).option_sets(&self.catalog),
                     PassivitySet: ItemDetails(&item).active_set(),
                     ExtraPassivitySets: ItemDetails(&item).extra_sets(),
@@ -297,6 +298,7 @@ impl Inventory<'_> {
         let etching = ItemDetails(&item).etching(now);
         S_SHOW_ITEM_TOOLTIP {
             Crystals: ItemDetails(&item).crystals(),
+            MergedPassivities: ItemDetails(&item).merged(),
             PassivitySets: ItemDetails(&item).option_sets(&self.catalog),
             PassivitySet: ItemDetails(&item).active_set(),
             ExtraPassivitySets: ItemDetails(&item).extra_sets(),
