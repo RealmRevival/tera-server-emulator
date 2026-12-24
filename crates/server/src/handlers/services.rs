@@ -103,11 +103,7 @@ pub async fn dispatch(
             let request = C_DUNGEON_CLEAR_COUNT_LIST::decode(packet)?;
             crate::dungeons::clear_counts(db, visit, &request.Name).await
         }
-        // "Reset all instances" ends the copies of dungeons somebody has, not the entries of the
-        // day. Nobody has any but matched parties, and theirs end by themselves.
-        opcode::C_RESET_ALL_DUNGEON => {
-            crate::social::system_message("SMT_YOU_CANT_RESET_DUNGEON_NO_NOTHING", &[])
-        }
+        opcode::C_RESET_ALL_DUNGEON => visit.reset_dungeons(),
         opcode::C_PLAY_TIME => {
             let id = visit.character().Id;
             let before = with_database(db, move |db| db.play_time(id).map_err(io::Error::other));

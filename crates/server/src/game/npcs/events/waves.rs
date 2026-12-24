@@ -165,18 +165,38 @@ impl NpcRegistry {
         self.events.running = running;
     }
 
+    /// The NPC of `place` comes back at `at`.
+    pub(super) fn bring_back(
+        &mut self,
+        space: WorldSpace,
+        territory: u32,
+        place: EventTerritoryNpc,
+        at: Instant,
+    ) {
+        self.events.respawns.push(Respawn {
+            at,
+            space,
+            territory,
+            place,
+            at_peace: false,
+        });
+    }
+
     /// Notes when an NPC that just died comes back. Members of a party that spawns together
     /// come back together, once the last of them is dead.
     pub(super) fn queue_event_respawn(&mut self, npc_id: u64) {
         let Some(npc) = self.npcs.get(&npc_id) else {
             return;
         };
-        let (Some(at), Some(territory), Some(place)) =
-            (npc.respawn_at, npc.event_territory, npc.event_place)
-        else {
+        let (Some(territory), Some(place)) = (npc.event_territory, npc.event_place) else {
             return;
         };
         let space = npc.space;
+        let Some(at) = npc.respawn_at else {
+            let fallen = self.events.fallen.entry((space, territory)).or_default();
+            fallen.push(place);
+            return;
+        };
         let mut back = vec![place];
         if place.respawn.is_some_and(|respawn| respawn.party) {
             let party = npc.event_party;
@@ -191,23 +211,13 @@ impl NpcRegistry {
             back = party_places(catalog, territory, party);
         }
         for place in back {
-            self.events.respawns.push(Respawn {
-                at,
-                space,
-                territory,
-                place,
-                at_peace: false,
-            });
+            self.bring_back(space, territory, place, at);
         }
     }
 
     /// A party that spawns together went home with members missing: they are back after the
     /// party's respawn time, unless it fights again by then.
     pub(in crate::game::npcs) fn revive_party(&mut self, party: PartyKey, now: Instant) {
-        // In the copy of a matched party nobody comes back.
-        if matches!(party.space, WorldSpace::Party(..)) {
-            return;
-        }
         let member = self
             .npcs
             .within(party.space)
@@ -245,6 +255,9 @@ impl NpcRegistry {
         self.events.respawns = waiting;
         let mut changed = HashSet::new();
         for respawn in due {
+            if self.is_spent(respawn.space, respawn.place.npc.key()) {
+                continue;
+            }
             let events = catalog.combat.dungeon_events();
             let Some(territory) = events.territory(respawn.territory) else {
                 continue;
@@ -283,6 +296,7 @@ impl NpcRegistry {
         self.events
             .respawns
             .retain(|respawn| (respawn.space, respawn.territory) != (space, territory));
+        self.events.fallen.remove(&(space, territory));
     }
 
     /// Puts one NPC on `place`; returns its game ID.

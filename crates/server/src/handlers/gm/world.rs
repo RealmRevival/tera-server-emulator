@@ -169,6 +169,12 @@ pub(super) async fn run(
             let Some(target) = crate::online::find_player(&ctx.players, name) else {
                 return Ok(Outcome::fail(format!("{name} is not online.")));
             };
+            if let Some(copy) = target.instance
+                && !ctx.parties.lock().visit_copy(owner, target.zone, copy)
+            {
+                let ends = format!("The dungeon {} is in has just ended.", target.name);
+                return Ok(Outcome::fail(ends));
+            }
             let frames = crate::teleports::travel(
                 ctx.db.clone(),
                 visit,
@@ -176,7 +182,11 @@ pub(super) async fn run(
                 [target.x, target.y, target.z],
                 target.heading,
             )
-            .await?;
+            .await;
+            if frames.is_err() {
+                ctx.parties.lock().cancel_visit(owner);
+            }
+            let frames = frames?;
             Ok(Outcome::done(
                 format!("Teleporting to {}.", target.name),
                 frames,

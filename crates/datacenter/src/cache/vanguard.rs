@@ -205,28 +205,20 @@ impl RuntimeCatalog {
         open.iter().map(|&place| &self.vanguard.requests[place])
     }
 
-    /// How many kills of `npc` a request that is handed out asks for, if one does. In a dungeon no
-    /// more of them count in one run, or a single payment would pay such a request many times:
-    /// what clears a dungeon is not always what its requests ask for.
-    pub fn requested_kills(&self, npc: QuestNpc) -> Option<u32> {
-        let wanted = self.requested_kills.get_or_init(|| {
-            let mut wanted = HashMap::new();
+    /// Whether a request that is handed out asks for kills of `npc`. In a dungeon it does not come
+    /// back, or a single payment would pay such a request many times: what clears a dungeon is not
+    /// always what its requests ask for.
+    pub fn is_requested(&self, npc: QuestNpc) -> bool {
+        let requested = self.requested.get_or_init(|| {
             let quests = self.open_requests().map(|request| request.quest_id);
-            for task in quests
+            quests
                 .filter_map(|id| self.quest(id))
                 .flat_map(|quest| quest.tasks())
-            {
-                if task.kind() == TaskKind::Kill {
-                    let count = task.target_count().unwrap_or(1).max(1) as u32;
-                    for npc in task.target_npcs() {
-                        let most = wanted.entry(npc).or_insert(count);
-                        *most = count.max(*most);
-                    }
-                }
-            }
-            wanted
+                .filter(|task| task.kind() == TaskKind::Kill)
+                .flat_map(|task| task.target_npcs())
+                .collect()
         });
-        wanted.get(&npc).copied()
+        requested.contains(&npc)
     }
 
     /// Whether every objective is a hunt for a monster that players can meet for the request, or
@@ -381,13 +373,12 @@ mod tests {
         for (continent, zone, asked) in [(9087, 487, 101), (9087, 487, 3006), (9025, 425, 8005)] {
             assert!(combat.npcs_met(continent).contains(&npc(zone, asked)));
         }
-        assert_eq!(catalog.requested_kills(npc(487, 101)), Some(1));
+        assert!(catalog.is_requested(npc(487, 101)));
         assert!(tera_assets::dungeon_clear(9087, 487, 101).is_none());
-        // Every kill that a request in a dungeon pays for counts only so often in a run.
         for request in catalog.open_requests() {
             let quest = catalog.quest(request.quest_id).unwrap();
             for npc in quest.tasks()[0].target_npcs() {
-                assert!(catalog.requested_kills(npc).is_some(), "{}", request.id);
+                assert!(catalog.is_requested(npc), "{}", request.id);
             }
         }
         // Celestial Arena lets a character in twice a day.

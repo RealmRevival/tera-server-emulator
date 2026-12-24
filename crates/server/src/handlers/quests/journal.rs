@@ -544,6 +544,8 @@ pub async fn dispatch(
         visit.quest.hidden_tracked.remove(&id);
         visit.quest.abandoned.insert(id);
         visit.quest.given_up.insert(id, when);
+        // Taken again, it needs the scenes of its dungeons once more.
+        visit.give_up_dungeons(tera_assets::quest_dungeons(id));
         frames.push(
             S_DELETE_QUEST {
                 Id: id as u32,

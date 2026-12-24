@@ -1191,7 +1191,7 @@ async fn leaving_in_the_moment_of_death_saves_no_crystal() {
         if seen {
             assert!(visit.settle_death() && !visit.settle_death(), "once");
         }
-        visit.close().await;
+        visit.close(crate::party::Departure::Meant).await;
         let store = db.lock();
         let ring = store.items(1, Container::Equipment).unwrap().remove(0);
         assert_eq!(
@@ -2040,7 +2040,7 @@ async fn party_experience_on_its_way_survives_a_logout() {
         let gained = online::WorkEvent::PolishingExp(exp);
         assert!(mailbox.try_send(gained).is_ok());
     }
-    visit.close().await;
+    visit.close(crate::party::Departure::Meant).await;
     assert_eq!(db.lock().skill_polishing(1).unwrap().exp, 1_200);
 }
 

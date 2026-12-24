@@ -3,6 +3,7 @@ use super::{
     routes::{self, Outcome},
     transport::{accept_keys, read_frame_into, send_frame, send_work_frames},
 };
+use crate::party::Departure;
 use crate::{
     combat, consumables, dialog, gathering, gm, handlers, handlers::name_cards::SeenPlayers,
     inventory::crystals, npcs, online, party, persistence, quests, seat, social,
@@ -50,8 +51,8 @@ pub(crate) struct ServerContext {
 
 impl ServerContext {
     /// Ends a character's visit; party drops on their way to it go back on the ground.
-    pub(super) async fn close_visit(&self, visit: world::Visit) {
-        let drops = visit.close().await;
+    pub(super) async fn close_visit(&self, visit: world::Visit, departure: Departure) {
+        let drops = visit.close(departure).await;
         if !drops.is_empty() {
             let mut npcs = self.npcs.lock();
             for drop in drops {
@@ -163,7 +164,7 @@ pub(super) struct Session {
 impl Drop for Session {
     fn drop(&mut self) {
         if let Some(visit) = &self.visit {
-            self.npcs.lock().cleanup_solo(visit.character().Id);
+            self.npcs.lock().forget_player(visit.character().Id);
         }
     }
 }
@@ -386,8 +387,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     let zone = zone.unwrap_or(active.location().0);
                                     crate::teleports::travel(ctx.db.clone(), active, zone, xyz, heading).await?
                                 }
-                                online::WorkEvent::DungeonClosed(zone) => {
-                                    if active.location().0 == zone {
+                                online::WorkEvent::DungeonLost(zone) => {
+                                    if active.location().0 == zone && active.vitals().hp > 0 {
                                         crate::dungeons::leave(ctx.db.clone(), active).await?
                                     } else {
                                         Vec::new()
@@ -704,8 +705,8 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
     }
     .await;
     if let Some(visit) = session.visit.take() {
-        ctx.npcs.lock().cleanup_solo(visit.character().Id);
-        ctx.close_visit(visit).await;
+        ctx.npcs.lock().forget_player(visit.character().Id);
+        ctx.close_visit(visit, Departure::Lost).await;
     }
     result
 }

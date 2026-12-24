@@ -128,6 +128,16 @@ fn upgrade(store: &mut tera_database::Store) -> tera_database::StoreResult<()> {
     Ok(())
 }
 
+/// Forgets the runs in copies of dungeons that have ended.
+async fn forget_runs(db: crate::persistence::Database, copies: Vec<u64>) {
+    let forgotten = crate::persistence::with_database(db, move |store| {
+        store.forget_copies(&copies).map_err(std::io::Error::other)
+    });
+    if let Err(error) = forgotten.await {
+        tracing::warn!("Could not forget the runs of dungeons that have ended: {error}");
+    }
+}
+
 /// Tells the operator who can reach the server, unless only this computer can.
 fn warn_about_address(address: SocketAddr) {
     if !address.ip().to_canonical().is_loopback() {
@@ -185,13 +195,9 @@ async fn run(
     } = config;
     let fallback_usage = Arc::new(fallbacks::Usage::default());
     let players = online::Players::default();
-    players.lock().solo_zones = solo_zones;
-    {
-        let mut online = players.lock();
-        online.solo_zones.extend(catalog.encounter_zones());
-        online.solo_zones.extend(tera_assets::private_dungeons());
-    }
     let parties = party::Parties::default();
+    let private = solo_zones.into_iter().chain(catalog.encounter_zones());
+    parties.lock().make_private(private);
     let world_npcs = npcs::WorldNpcs::default();
     if impact_deadlines {
         world_npcs.lock().enable_impact_deadlines();
@@ -214,8 +220,13 @@ async fn run(
     let sim_fallbacks = fallback_usage.clone();
     let sim_timing = timing.clone();
     let sim_parties = parties.clone();
+    let sim_db = db.clone();
     let mut sim_close = closing.subscribe();
-    let clock = db.lock().clock();
+    let clock = {
+        let mut store = db.lock();
+        store.carry_runs_over().map_err(std::io::Error::other)?;
+        store.clock()
+    };
     // GF asks for one player of each team at least.
     let patience = (!full_battlegrounds)
         .then(|| Duration::from_secs_f64(tera_assets::constant("battleground_patience_sec")));
@@ -285,6 +296,11 @@ async fn run(
                             let online = sim_players.lock();
                             let inside = |copy| online.instances.values().any(|&(_, known)| known == copy);
                             ended_copies = parties.take_ended_copies(inside);
+                            let out = parties.strangers(&online, now);
+                            for player in out.iter().filter_map(|id| online.players.get(id)) {
+                                let lost = online::WorkEvent::DungeonLost(player.zone);
+                                let _ = player.work_mailbox.try_send(lost);
+                            }
                             drop(online);
                             parties
                                 .expire_rolls(&sim_players.lock(), now)
@@ -301,7 +317,7 @@ async fn run(
                                     tracing::warn!("Battlegrounds: {error}");
                                 }
                                 let doors = online.battlegrounds.take_doors();
-                                let inside: std::collections::HashSet<u64> =
+                                let inside: std::collections::HashSet<party::CopyId> =
                                     online.instances.values().map(|&(_, copy)| copy).collect();
                                 let ended = online.battlegrounds.take_ended(|copy| inside.contains(&copy));
                                 (doors, ended)
@@ -313,8 +329,12 @@ async fn run(
                             ended_matches.into_iter().for_each(|copy| npcs.forget_copy(copy));
                         }
                         if !ended_copies.is_empty() {
+                            let numbers: Vec<u64> =
+                                ended_copies.iter().map(|copy| copy.number).collect();
                             let mut npcs = sim_npcs.lock();
                             ended_copies.into_iter().for_each(|copy| npcs.forget_copy(copy));
+                            drop(npcs);
+                            tokio::spawn(forget_runs(sim_db.clone(), numbers));
                         }
                         if !unclaimed.is_empty() {
                             let mut npcs = sim_npcs.lock();

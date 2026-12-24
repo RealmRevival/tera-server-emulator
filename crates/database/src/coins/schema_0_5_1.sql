@@ -1,0 +1,521 @@
+-- The schema of release 0.5.1, for the test of databases that come from it.
+-- SPDX-License-Identifier: AGPL-3.0-only
+CREATE TABLE IF NOT EXISTS inventory_items (
+    db_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    character_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    container INTEGER NOT NULL DEFAULT 0,
+    slot INTEGER NOT NULL,
+    amount INTEGER NOT NULL DEFAULT 1,
+    enchant INTEGER NOT NULL DEFAULT 0,
+    soulbound INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS inventory_pockets (
+    owner INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    filter INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS inventory_sizes (
+    owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    container INTEGER NOT NULL,
+    slots INTEGER NOT NULL,
+    gold_expansions INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(owner,container)
+);
+CREATE TABLE IF NOT EXISTS equipment_presets (
+    owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    preset INTEGER NOT NULL,
+    slot INTEGER NOT NULL,
+    instance INTEGER NOT NULL,
+    PRIMARY KEY(owner,preset,slot)
+);
+CREATE TABLE IF NOT EXISTS equipment_wear (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    wear INTEGER NOT NULL CHECK(wear BETWEEN 1 AND 100)
+);
+CREATE TABLE IF NOT EXISTS item_upgrades (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    failure_bonus INTEGER NOT NULL DEFAULT 0 CHECK(failure_bonus BETWEEN 0 AND 10000),
+    damaged INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS item_crystals (
+    instance INTEGER NOT NULL REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    socket INTEGER NOT NULL CHECK(socket BETWEEN 0 AND 4),
+    item_id INTEGER NOT NULL CHECK(item_id > 0),
+    bound INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(instance,socket)
+);
+-- Sets 0 and 1 are rolled, set 2 holds merged lines.
+CREATE TABLE IF NOT EXISTS item_options (
+    instance INTEGER NOT NULL REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    set_index INTEGER NOT NULL CHECK(set_index BETWEEN 0 AND 2),
+    line INTEGER NOT NULL,
+    passivity INTEGER NOT NULL,
+    PRIMARY KEY(instance,set_index,line)
+);
+CREATE TABLE IF NOT EXISTS item_traits (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    active_set INTEGER NOT NULL DEFAULT 0 CHECK(active_set BETWEEN 0 AND 1),
+    extra_sets INTEGER NOT NULL DEFAULT 0,
+    unidentified INTEGER NOT NULL DEFAULT 0,
+    masterwork INTEGER,
+    bound_to INTEGER NOT NULL DEFAULT 0
+);
+-- When an item ends, in Unix seconds. An item without a row lasts for good.
+CREATE TABLE IF NOT EXISTS item_ends (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    ends_at INTEGER NOT NULL
+);
+-- Items that have ended. They belong to nobody (character 0) and wait here for a while, in case
+-- the clock was wrong. `ran_at` is the running time of the server at which they came.
+CREATE TABLE IF NOT EXISTS ended_items (
+    instance INTEGER PRIMARY KEY REFERENCES inventory_items(db_id) ON DELETE CASCADE,
+    owner INTEGER NOT NULL,
+    ran_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ended_items_owner ON ended_items(owner);
+-- The latest time the server knows of, in Unix seconds, the seconds it has run so far, and a later
+-- time that the computer's clock claimed and no second start has confirmed.
+CREATE TABLE IF NOT EXISTS server_time (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    seen_at INTEGER NOT NULL,
+    ran INTEGER NOT NULL,
+    claimed INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_inventory_char ON inventory_items(character_id, container, slot);
+CREATE TABLE IF NOT EXISTS inventory_seeded (character_id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS equipment_seeded (character_id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS owned_companions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    template INTEGER NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    level INTEGER NOT NULL DEFAULT 1,
+    exp INTEGER NOT NULL DEFAULT 0,
+    energy INTEGER NOT NULL,
+    fellowship INTEGER NOT NULL DEFAULT 1,
+    expires_at INTEGER NOT NULL DEFAULT 0,
+    slot_order INTEGER NOT NULL DEFAULT -1,
+    active INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_companions_char ON owned_companions(character_id);
+CREATE TABLE IF NOT EXISTS character_dungeon_entries (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    continent_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    entries INTEGER NOT NULL,
+    PRIMARY KEY (character_id, continent_id)
+);
+-- Counted reports of Vanguard requests in the day and week with these numbers.
+CREATE TABLE IF NOT EXISTS character_requests (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    day INTEGER NOT NULL,
+    dungeons INTEGER NOT NULL DEFAULT 0,
+    battlegrounds INTEGER NOT NULL DEFAULT 0,
+    fields INTEGER NOT NULL DEFAULT 0,
+    week INTEGER NOT NULL,
+    week_reports INTEGER NOT NULL DEFAULT 0,
+    bonus_paid INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS character_request_reports (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    quest_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id)
+);
+CREATE TABLE IF NOT EXISTS character_tracked_requests (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    quest_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id)
+);
+CREATE TABLE IF NOT EXISTS character_reputations (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    reputation_id INTEGER NOT NULL,
+    points INTEGER NOT NULL CHECK(points >= 0),
+    PRIMARY KEY (character_id, reputation_id)
+);
+CREATE TABLE IF NOT EXISTS character_dungeon_clears (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    continent_id INTEGER NOT NULL,
+    clears INTEGER NOT NULL,
+    PRIMARY KEY (character_id, continent_id)
+);
+CREATE TABLE IF NOT EXISTS character_teleport_positions (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    zone_id INTEGER NOT NULL,
+    x REAL NOT NULL,
+    y REAL NOT NULL,
+    z REAL NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (character_id, slot)
+);
+CREATE TABLE IF NOT EXISTS character_gathering (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    node_id INTEGER NOT NULL,
+    ready_at INTEGER NOT NULL,
+    PRIMARY KEY (character_id, node_id)
+);
+-- Offers of the trade broker, running or sold (`sold_at`) but not settled by both sides. The item
+-- belongs to nobody (character 0) until it is handed over; what it is stays here for the lists.
+CREATE TABLE IF NOT EXISTS broker_offers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    seller INTEGER NOT NULL,
+    seller_name TEXT NOT NULL,
+    instance INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    enchant INTEGER NOT NULL,
+    masterwork INTEGER NOT NULL DEFAULT 0,
+    price INTEGER NOT NULL,
+    registered_at INTEGER NOT NULL,
+    buyer INTEGER,
+    paid INTEGER,
+    sold_at INTEGER,
+    seller_settled INTEGER NOT NULL DEFAULT 0,
+    buyer_settled INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_broker_offers_seller ON broker_offers(seller, sold_at);
+CREATE INDEX IF NOT EXISTS idx_broker_offers_buyer ON broker_offers(buyer);
+CREATE INDEX IF NOT EXISTS idx_broker_offers_running ON broker_offers(item_id) WHERE sold_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_broker_offers_age ON broker_offers(registered_at) WHERE sold_at IS NULL;
+-- Sales of the trade broker, for its list of past sales and the average price.
+CREATE TABLE IF NOT EXISTS broker_history (
+    id INTEGER PRIMARY KEY,
+    seller INTEGER NOT NULL,
+    seller_name TEXT NOT NULL,
+    instance INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    enchant INTEGER NOT NULL,
+    masterwork INTEGER NOT NULL,
+    unidentified INTEGER NOT NULL,
+    price INTEGER NOT NULL,
+    sold_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_broker_history_item ON broker_history(item_id, sold_at);
+CREATE INDEX IF NOT EXISTS idx_broker_history_age ON broker_history(sold_at);
+
+CREATE TABLE IF NOT EXISTS character_learned_skills (
+    character_id INTEGER NOT NULL,
+    skill_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, skill_id)
+);
+-- When a skill learned for some days ends, in Unix seconds.
+CREATE TABLE IF NOT EXISTS skill_ends (
+    character_id INTEGER NOT NULL,
+    skill_id INTEGER NOT NULL,
+    ends_at INTEGER NOT NULL,
+    PRIMARY KEY (character_id, skill_id),
+    FOREIGN KEY (character_id, skill_id)
+        REFERENCES character_learned_skills(character_id, skill_id) ON DELETE CASCADE
+);
+-- Skills that have ended, like `ended_items`.
+CREATE TABLE IF NOT EXISTS ended_skills (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    skill_id INTEGER NOT NULL,
+    ends_at INTEGER NOT NULL,
+    ran_at INTEGER NOT NULL,
+    PRIMARY KEY (character_id, skill_id)
+);
+-- Skill polishing: total experience, and the level or options of each polishing.
+CREATE TABLE IF NOT EXISTS character_polishing_exp (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    exp INTEGER NOT NULL CHECK(exp >= 0)
+);
+CREATE TABLE IF NOT EXISTS character_skill_polishing (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    polishing_id INTEGER NOT NULL,
+    effect_id INTEGER NOT NULL,
+    active INTEGER NOT NULL,
+    PRIMARY KEY (character_id, polishing_id, effect_id)
+);
+CREATE TABLE IF NOT EXISTS character_client_settings (
+    character_id INTEGER PRIMARY KEY,
+    settings_blob BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS account_client_settings (
+    account_name TEXT PRIMARY KEY,
+    settings_blob BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS character_active_crests (
+    character_id INTEGER NOT NULL,
+    crest_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, crest_id)
+);
+-- Tutorial tips a character asked not to see again (C_SIMPLE_TIP_DONT_REPEAT).
+CREATE TABLE IF NOT EXISTS character_hidden_tips (
+    character_id INTEGER NOT NULL,
+    tip_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, tip_id)
+);
+
+CREATE TABLE IF NOT EXISTS character_visited_sections (
+    character_id INTEGER NOT NULL,
+    map_id INTEGER NOT NULL,
+    guard_id INTEGER NOT NULL,
+    section_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, map_id, guard_id, section_id)
+);
+
+CREATE TABLE IF NOT EXISTS characters (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_name TEXT NOT NULL,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    gender INTEGER NOT NULL,
+    race INTEGER NOT NULL,
+    class INTEGER NOT NULL,
+    appearance BLOB NOT NULL,
+    details BLOB NOT NULL,
+    shape BLOB NOT NULL,
+    appearance2 INTEGER NOT NULL DEFAULT 100,
+    level INTEGER NOT NULL DEFAULT 1,
+    exp INTEGER NOT NULL DEFAULT 0,
+    hp INTEGER NOT NULL DEFAULT 5000,
+    mp INTEGER NOT NULL DEFAULT 2000,
+    money INTEGER NOT NULL DEFAULT 100000,
+    world_id INTEGER NOT NULL DEFAULT 1,
+    guard_id INTEGER NOT NULL DEFAULT 2,
+    section_id INTEGER NOT NULL DEFAULT 8,
+    zone_id INTEGER NOT NULL DEFAULT 5,
+    x REAL NOT NULL DEFAULT 16260.0,
+    y REAL NOT NULL DEFAULT 1253.0,
+    z REAL NOT NULL DEFAULT -4410.0,
+    heading INTEGER NOT NULL DEFAULT 0,
+    lobby_slot INTEGER NOT NULL DEFAULT 1,
+    last_logout_time INTEGER NOT NULL DEFAULT 0,
+    created_at_unix INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_characters_account ON characters(account_name);
+
+CREATE TABLE IF NOT EXISTS character_vaults (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    money INTEGER NOT NULL DEFAULT 0 CHECK(money >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS character_friends (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    character_id INTEGER NOT NULL,
+    friend_name TEXT NOT NULL COLLATE NOCASE,
+    UNIQUE(character_id, friend_name)
+);
+CREATE INDEX IF NOT EXISTS idx_friends_char ON character_friends(character_id);
+-- Kind (0 friends, 1 the owner asked, 2 the owner was asked) and the owner's note. A friend
+-- without a row is an accepted one without a note.
+CREATE TABLE IF NOT EXISTS character_friend_details (
+    friend_id INTEGER PRIMARY KEY REFERENCES character_friends(id) ON DELETE CASCADE,
+    kind INTEGER NOT NULL DEFAULT 0,
+    memo TEXT NOT NULL DEFAULT ''
+);
+-- Friend requests to one player on the last day the character asked them.
+CREATE TABLE IF NOT EXISTS character_friend_asks (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    target_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    day INTEGER NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY(character_id, target_id)
+);
+CREATE TABLE IF NOT EXISTS character_friend_groups (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY(character_id, id)
+);
+CREATE TABLE IF NOT EXISTS character_friend_group_members (
+    friend_id INTEGER PRIMARY KEY REFERENCES character_friends(id) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL,
+    group_id INTEGER NOT NULL,
+    FOREIGN KEY(character_id, group_id)
+        REFERENCES character_friend_groups(character_id, id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS character_descriptions (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    text TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS character_blocked_users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    character_id INTEGER NOT NULL,
+    blocked_name TEXT NOT NULL COLLATE NOCASE,
+    UNIQUE(character_id, blocked_name)
+);
+CREATE INDEX IF NOT EXISTS idx_blocked_char ON character_blocked_users(character_id);
+
+CREATE TABLE IF NOT EXISTS character_quests (
+    character_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    step INTEGER NOT NULL DEFAULT 1,
+    progress INTEGER NOT NULL DEFAULT 0,
+    target_count INTEGER NOT NULL DEFAULT 3,
+    completed INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (character_id, quest_id)
+);
+CREATE TABLE IF NOT EXISTS character_hidden_quests (
+    character_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id)
+);
+
+CREATE TABLE IF NOT EXISTS quest_objective_progress (
+    character_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    task_id INTEGER NOT NULL,
+    objective_index INTEGER NOT NULL,
+    progress INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id, task_id, objective_index)
+);
+CREATE TABLE IF NOT EXISTS quest_completion_times (
+    character_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    completion_time INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id)
+);
+CREATE TABLE IF NOT EXISTS quest_terminal_tasks (
+    character_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    task_id INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id),
+    FOREIGN KEY (character_id, quest_id)
+        REFERENCES character_quests (character_id, quest_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS quest_repeat_counts (
+    character_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    repeats INTEGER NOT NULL,
+    PRIMARY KEY (character_id, quest_id)
+);
+CREATE TABLE IF NOT EXISTS character_parcels (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    character_id INTEGER NOT NULL,
+    recipient TEXT NOT NULL,
+    -- 0 for mail from the system; the recipient itself when its own items come back.
+    sender_id INTEGER NOT NULL DEFAULT 0,
+    sender TEXT NOT NULL,
+    -- The sender still has it among the sent mails.
+    sender_lists INTEGER NOT NULL DEFAULT 0,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    money INTEGER NOT NULL DEFAULT 0,
+    status INTEGER NOT NULL DEFAULT 0,
+    was_read INTEGER NOT NULL DEFAULT 0,
+    sent_at INTEGER NOT NULL
+);
+-- What was attached. While the contents wait, the instances lie in the recipient's mail container.
+CREATE TABLE IF NOT EXISTS parcel_items (
+    parcel INTEGER NOT NULL REFERENCES character_parcels(id) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    instance INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    enchant INTEGER NOT NULL,
+    PRIMARY KEY (parcel, slot)
+);
+CREATE INDEX IF NOT EXISTS idx_parcels_char ON character_parcels(character_id);
+CREATE INDEX IF NOT EXISTS idx_parcels_sender ON character_parcels(sender_id);
+CREATE INDEX IF NOT EXISTS idx_parcels_sent ON character_parcels(sent_at);
+CREATE TABLE IF NOT EXISTS character_achievement_events (
+    character_id INTEGER NOT NULL,
+    template_id INTEGER NOT NULL,
+    param INTEGER NOT NULL,
+    value INTEGER NOT NULL,
+    PRIMARY KEY (character_id, template_id, param)
+);
+CREATE TABLE IF NOT EXISTS character_achievements (
+    character_id INTEGER NOT NULL,
+    achievement_id INTEGER NOT NULL,
+    completion_time INTEGER NOT NULL,
+    PRIMARY KEY (character_id, achievement_id)
+);
+CREATE TABLE IF NOT EXISTS character_titles (
+    character_id INTEGER PRIMARY KEY,
+    title INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS character_abnormalities (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    abnormality_id INTEGER NOT NULL,
+    remaining_ms INTEGER NOT NULL,
+    stacks INTEGER NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (character_id, abnormality_id)
+);
+-- A guild keeps its leader: the leader's character cannot be deleted.
+CREATE TABLE IF NOT EXISTS guilds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    -- The name in lower case of any script; SQLite folds ASCII letters only.
+    name_key TEXT NOT NULL UNIQUE,
+    leader_id INTEGER NOT NULL UNIQUE REFERENCES characters(id),
+    level INTEGER NOT NULL DEFAULT 1,
+    exp INTEGER NOT NULL DEFAULT 0,
+    funds INTEGER NOT NULL DEFAULT 0,
+    announcement TEXT NOT NULL DEFAULT '',
+    founded INTEGER NOT NULL
+);
+-- Rank 1 is the leader's, rank 2 the one new members get.
+CREATE TABLE IF NOT EXISTS guild_ranks (
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    authority INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, id)
+);
+CREATE TABLE IF NOT EXISTS guild_members (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    rank_id INTEGER NOT NULL,
+    FOREIGN KEY (guild_id, rank_id) REFERENCES guild_ranks(guild_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_guild_members ON guild_members(guild_id);
+CREATE TABLE IF NOT EXISTS guild_invitations (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    guild_id INTEGER NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    inviter_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    PRIMARY KEY (character_id, guild_id)
+);
+-- When a character last left a guild or was removed from one.
+CREATE TABLE IF NOT EXISTS guild_departures (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    left_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS character_passivity_cooldowns (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    passivity_id INTEGER NOT NULL,
+    remaining_ms INTEGER NOT NULL,
+    PRIMARY KEY (character_id, passivity_id)
+);
+-- Adventure coins. Without a row a character has all its level holds. `since` is the time from
+-- which on the next ones grow, `most` the maximum at that time.
+CREATE TABLE IF NOT EXISTS character_coins (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    coins INTEGER NOT NULL,
+    since INTEGER NOT NULL,
+    most INTEGER NOT NULL
+);
+-- A new level fills the coins, whatever gave it. Those above the maximum stay.
+CREATE TRIGGER IF NOT EXISTS level_fills_coins AFTER UPDATE OF level ON characters
+WHEN NEW.level > OLD.level
+BEGIN
+    DELETE FROM character_coins WHERE character_id = NEW.id AND coins <= most;
+END;
+-- The dungeon runs a character is on or was on, by copy of the dungeon (0 is the shared one).
+-- `paid_at` and `left_at` are running times of the server, NULL before the payment and while the
+-- character is inside.
+CREATE TABLE IF NOT EXISTS character_dungeon_runs (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    continent_id INTEGER NOT NULL,
+    copy INTEGER NOT NULL,
+    paid_at INTEGER,
+    cleared INTEGER NOT NULL,
+    left_at INTEGER,
+    PRIMARY KEY (character_id, continent_id, copy)
+);
+-- The kills of a run that count only so often.
+CREATE TABLE IF NOT EXISTS character_dungeon_run_kills (
+    character_id INTEGER NOT NULL,
+    continent_id INTEGER NOT NULL,
+    copy INTEGER NOT NULL,
+    hunting_zone_id INTEGER NOT NULL,
+    template_id INTEGER NOT NULL,
+    kills INTEGER NOT NULL,
+    PRIMARY KEY (character_id, continent_id, copy, hunting_zone_id, template_id),
+    FOREIGN KEY (character_id, continent_id, copy)
+        REFERENCES character_dungeon_runs(character_id, continent_id, copy) ON DELETE CASCADE
+);

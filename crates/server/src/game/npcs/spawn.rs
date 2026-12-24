@@ -15,6 +15,8 @@ use tera_datacenter::{Applicant, NpcSpawn, RuntimeCatalog, WorkNpcSpawn};
 use tera_protocol::packets::S_SPAWN_NPC;
 use tokio::time::Instant;
 
+use crate::party::CopyKind;
+
 const NPC_SPAWN_GRACE: Duration = Duration::from_millis(1_500);
 
 impl SpawnedNpc {
@@ -325,7 +327,7 @@ impl NpcRegistry {
         self.ensure_space(space, catalog);
         let mut result = NpcVisibility::default();
         let now = tokio::time::Instant::now();
-        if matches!(space, WorldSpace::Solo(..)) {
+        if space.is_for(CopyKind::Private) {
             self.sync_encounters(space, catalog, known, already_visible, &mut result, now);
         }
         let viewer = Viewer::new(catalog, known, who);
@@ -344,7 +346,7 @@ impl NpcRegistry {
                 if already_visible.remove(&npc.game_id) {
                     // Quest phases are per viewer. A player leaving a phase must not
                     // interrupt an attack against someone still watching the shared NPC.
-                    if matches!(space, WorldSpace::Solo(..)) {
+                    if space.is_for(CopyKind::Private) {
                         npc.alert_target = None;
                         npc.aggro_target = None;
                         npc.active_attack = None;

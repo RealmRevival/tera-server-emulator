@@ -285,7 +285,7 @@ pub(super) async fn system(
         opcode::C_EXIT => {
             if let Some(visit) = session.visit.take() {
                 session.out.takeover = None;
-                ctx.close_visit(visit).await;
+                ctx.close_visit(visit, Departure::Meant).await;
             }
             vec![
                 S_PREPARE_EXIT::default().encode()?,

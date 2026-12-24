@@ -128,7 +128,7 @@ pub(crate) async fn return_and_revive(
             crate::teleports::travel(db, visit, point.continent, point.xyz, heading).await?,
         );
         // The dungeon run goes on: no new entry, and its kills still count.
-        visit.reviving_here = point.continent == zone;
+        visit.reviving_here = visit.location().0 == zone;
     }
     Ok(frames)
 }

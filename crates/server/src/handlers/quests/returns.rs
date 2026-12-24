@@ -4,9 +4,8 @@
 //! into a new copy in the middle of the quest would find nobody. The other way round, a quest that
 //! went back while its copy goes on would wait for a scene that has been played.
 //!
-//! A copy of the player's own ends when it leaves. The one everybody shares starts over a while
-//! after the last player has left it, and until then the quest stays where it is. GF names the
-//! quests each dungeon restores (`RestoreTargetQuest`) but not the task they go back to.
+//! A copy ends some time after the last player has left it, in most dungeons of the story at once
+//! (`party/copies.rs`). Until then the quest stays where it is. GF names the quests each dungeon restores (`RestoreTargetQuest`) but not the task they go back to.
 
 use std::io;
 
@@ -20,7 +19,7 @@ use crate::{
 };
 
 /// Before the player enters the map it loads, by travel or by logging in: sends the quests back
-/// whose dungeon has started over since the player was in it. What the tasks in between took comes
+/// whose copy of the dungeon has ended since the player was in it. What the tasks in between took comes
 /// back, and what they gave is taken, since they give it again.
 pub async fn on_load(
     db: Database,
@@ -29,7 +28,6 @@ pub async fn on_load(
     visit: &Visit,
 ) -> io::Result<()> {
     let (zone, owner) = (visit.location().0, visit.character().Id);
-    npcs.lock().enter_copy(visit.world_space(), owner);
     let read = db.clone();
     let rows = with_database(read, move |store| {
         store.quest_journal(owner).map_err(io::Error::other)
@@ -39,8 +37,9 @@ pub async fn on_load(
     for row in rows.iter().filter(|row| !row.completed && row.step > 0) {
         let dungeons = tera_assets::quest_dungeons(row.id);
         let keeps = |dungeon: i32| {
-            let space = WorldSpace::for_player(&visit.online().lock(), dungeon, owner);
-            npcs.lock().keeps(space, owner)
+            visit.copy_in(dungeon).is_some_and(|(copy, been)| {
+                been && npcs.lock().has_begun(WorldSpace::Copy(dungeon, copy))
+            })
         };
         let goes_on = if dungeons.contains(&zone) {
             keeps(zone)
@@ -108,6 +107,7 @@ pub async fn on_load(
             step: task.id,
             target_count,
         };
+        visit.forget_visits(dungeons);
         back.push((row.step, start, items));
     }
     if back.is_empty() {

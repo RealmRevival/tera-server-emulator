@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 
 use super::super::{NpcRegistry, WorldSpace};
 use crate::online::{Player, Players};
+use crate::party::CopyId;
 
 const ZONE: i32 = 9099;
 const GUARD: QuestNpc = QuestNpc {
@@ -404,7 +405,7 @@ fn stepstone_catalog() -> RuntimeCatalog {
 #[ignore = "requires a locally generated GF 115.02 catalog"]
 fn emun_damages_a_player_engaged_enemy_in_shadetree() {
     let catalog = Arc::new(stepstone_catalog());
-    let space = WorldSpace::Solo(9828, 1);
+    let space = WorldSpace::Copy(9828, CopyId::private(1));
     let mut registry = NpcRegistry::default();
     registry.attach_catalog(catalog.clone());
     let quest = tera_database::SavedQuest {

@@ -7,13 +7,12 @@
 mod abnormalities;
 pub(super) use abnormalities::Applied;
 pub(in crate::game::npcs) use abnormalities::Repeat;
+mod clears;
 mod death;
 mod gauges;
 mod tasks;
 mod territory;
 mod timers;
-mod visits;
-pub(crate) use visits::{Admission, CLOSES_SOON};
 mod waves;
 pub(super) use waves::PartyKey;
 
@@ -66,8 +65,12 @@ pub(super) struct EventRuntime {
     respawns: Vec<waves::Respawn>,
     /// Where the random placements of a territory start, by zone; see [`waves`].
     starts: HashMap<(i32, u32), [f32; 3]>,
-    /// Who is in the shared dungeons, and which of them are cleared.
-    visits: HashMap<WorldSpace, visits::Visits>,
+    /// NPCs of event territories that are dead for good, by territory.
+    fallen: HashMap<(WorldSpace, u32), Vec<tera_datacenter::EventTerritoryNpc>>,
+    /// Tasks of players that have brought their monsters back: space, player, quest and task.
+    renewed: HashSet<(WorldSpace, i32, i32, i32)>,
+    /// The NPCs that clear a dungeon or that a request asks for, once they are dead.
+    spent: HashMap<WorldSpace, clears::Spent>,
     /// How far a party placed in formation stands from its own places.
     formations: HashMap<PartyKey, [f32; 3]>,
     /// Player-driven triggers and kill counters.
@@ -105,7 +108,9 @@ impl EventRuntime {
         self.cleared.retain(|(space, _)| !gone(*space));
         self.removals.retain(|(space, _), _| !gone(*space));
         self.respawns.retain(|respawn| !gone(respawn.space));
-        self.visits.retain(|space, _| !gone(*space));
+        self.fallen.retain(|(space, _), _| !gone(*space));
+        self.renewed.retain(|(space, ..)| !gone(*space));
+        self.spent.retain(|space, _| !gone(*space));
         self.formations.retain(|party, _| !gone(party.space));
         self.gauges.retain(|(space, _), _| !gone(*space));
         self.abnormal_territories.retain(|(space, _)| !gone(*space));
@@ -262,7 +267,6 @@ impl NpcRegistry {
             return;
         };
         self.run_missions(online, &catalog, now);
-        self.run_visits(online, now);
         self.check_npc_states();
         self.check_player_counts(online);
         self.update_geo(online, now);

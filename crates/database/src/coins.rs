@@ -41,7 +41,7 @@ pub enum CoinItem {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RunTerms {
     pub continent: i32,
-    /// Which copy of the dungeon: 0 for the one everybody shares.
+    /// Which copy of the dungeon; 0 for one that is not made yet.
     pub copy: u64,
     /// Days since 1970, and the entries of a day; 0 for no limit.
     pub day: i64,
@@ -49,19 +49,6 @@ pub struct RunTerms {
     pub coins: i32,
     /// Whether the run is paid on entry instead of when its first fight begins.
     pub on_entry: bool,
-    /// How many seconds a character may stay outside before its run ends.
-    pub keep_s: i64,
-    /// How many seconds after its payment a run ends in any case.
-    pub most_s: i64,
-}
-
-/// A kill of an NPC that counts only so often in a run: the one that clears the dungeon, or one
-/// that something is paid for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RunKill {
-    pub hunting_zone: u16,
-    pub template: u32,
-    pub most: u32,
 }
 
 /// Why a run cannot begin.
@@ -74,25 +61,16 @@ pub enum RunBar {
 /// A run a character is on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Run {
-    /// It is paid, and ends in so many seconds; `None` before that.
-    pub ends_in: Option<i64>,
+    pub paid: bool,
     pub cleared: bool,
 }
 
-impl Run {
-    pub fn paid(&self) -> bool {
-        self.ends_in.is_some()
-    }
-}
-
-/// A run after a payment or a kill.
+/// A run after a payment.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RunStep {
     pub run: Run,
     /// The coins left when it was paid just now.
     pub paid: Option<Coins>,
-    /// How often the NPC of the [`RunKill`] has died in this run.
-    pub kills: u32,
 }
 
 /// The coins of a character as they lie in the store.
@@ -200,52 +178,50 @@ fn save(tx: &Transaction<'_>, owner: i32, purse: Purse) -> Result<Coins> {
     Ok(purse.coins())
 }
 
-struct RunRow {
-    run: Run,
-    /// The character left it so many seconds ago; `None` while it is inside.
-    outside_s: Option<i64>,
-}
-
-/// The row of `owner` for the copy of `terms`. A run that is over by its age is not paid.
-fn run_row(tx: &Transaction<'_>, owner: i32, terms: &RunTerms) -> Result<Option<RunRow>> {
+/// The run of `owner` in the copy of `terms`.
+fn run_in(tx: &Transaction<'_>, owner: i32, terms: &RunTerms) -> Result<Option<Run>> {
     tx.prepare_cached(
-        "SELECT paid_at+?4-server_ran(),cleared,server_ran()-left_at FROM character_dungeon_runs
+        "SELECT paid_at IS NOT NULL,cleared FROM character_dungeon_runs
          WHERE character_id=?1 AND continent_id=?2 AND copy=?3",
     )?
-    .query_row(
-        params![owner, terms.continent, terms.copy as i64, terms.most_s],
-        |row| {
-            Ok(RunRow {
-                run: Run {
-                    ends_in: row.get::<_, Option<i64>>(0)?.filter(|&left| left > 0),
-                    cleared: row.get(1)?,
-                },
-                outside_s: row.get(2)?,
-            })
-        },
-    )
+    .query_row(params![owner, terms.continent, terms.copy as i64], |row| {
+        Ok(Run {
+            paid: row.get(0)?,
+            cleared: row.get(1)?,
+        })
+    })
     .optional()
 }
 
-/// The run `owner` goes back into when it enters the dungeon of `terms`. See
-/// [`Store::enter_run`].
-fn current_run(
-    tx: &Transaction<'_>,
-    owner: i32,
-    terms: &RunTerms,
-    again: Option<bool>,
-) -> Result<Option<Run>> {
-    let same = run_row(tx, owner, terms)?.filter(|row| {
-        let goes_on = match row.outside_s {
-            None => true,
-            Some(outside) => !row.run.cleared && outside <= terms.keep_s,
-        };
-        again.unwrap_or(goes_on)
-    });
-    Ok(same.map(|row| row.run))
+/// Whether `owner` has a paid run left that ended with the server; see
+/// [`Store::carry_runs_over`]. It holds for the day of the payment.
+fn has_paid_before(tx: &Transaction<'_>, owner: i32, terms: &RunTerms) -> Result<bool> {
+    tx.prepare_cached(
+        "SELECT EXISTS(SELECT 1 FROM character_dungeon_runs
+             JOIN character_dungeon_entries USING (character_id,continent_id)
+             WHERE character_id=?1 AND continent_id=?2 AND copy=0 AND day=?3
+             AND paid_at IS NOT NULL AND NOT cleared)",
+    )?
+    .query_row(params![owner, terms.continent, terms.day], |row| row.get(0))
 }
 
-/// Begins a run that is not paid, without the kills of the last one.
+/// The run `owner` goes on with when it enters the copy of `terms`.
+fn current_run(tx: &Transaction<'_>, owner: i32, terms: &RunTerms) -> Result<Option<Run>> {
+    let known = match terms.copy {
+        0 => None,
+        _ => run_in(tx, owner, terms)?,
+    };
+    if known.is_some() {
+        return Ok(known);
+    }
+    let paid = has_paid_before(tx, owner, terms)?;
+    Ok(paid.then_some(Run {
+        paid,
+        cleared: false,
+    }))
+}
+
+/// Begins a run that is not paid.
 fn begin_run(tx: &Transaction<'_>, owner: i32, terms: &RunTerms) -> Result<()> {
     let key = params![owner, terms.continent, terms.copy as i64];
     tx.prepare_cached(
@@ -296,7 +272,7 @@ fn pay(tx: &Transaction<'_>, owner: i32, terms: &RunTerms) -> Result<(Run, Coins
     )?
     .execute(params![owner, terms.continent, terms.copy as i64])?;
     let run = Run {
-        ends_in: Some(terms.most_s),
+        paid: true,
         cleared: false,
     };
     let coins = match purse(tx, owner)? {
@@ -380,48 +356,67 @@ impl Store {
         Ok(CoinItem::Used(coins))
     }
 
+    /// The server starts, and the copies of its last time are gone. Whoever had paid its last run
+    /// in a dungeon and not cleared it enters that dungeon once more for it on the same day (an
+    /// emulator choice); all other runs are forgotten.
+    pub fn carry_runs_over(&mut self) -> Result<()> {
+        let today = self.clock.now().div_euclid(86_400);
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM character_dungeon_runs AS run WHERE paid_at IS NULL OR EXISTS(
+                 SELECT 1 FROM character_dungeon_runs AS other
+                 WHERE other.character_id=run.character_id
+                 AND other.continent_id=run.continent_id
+                 AND (other.paid_at,other.copy)>(run.paid_at,run.copy))",
+            [],
+        )?;
+        tx.execute(
+            "DELETE FROM character_dungeon_runs AS run WHERE cleared OR NOT EXISTS(
+                 SELECT 1 FROM character_dungeon_entries AS entry
+                 WHERE entry.character_id=run.character_id
+                 AND entry.continent_id=run.continent_id AND entry.day=?1)",
+            [today],
+        )?;
+        tx.execute("UPDATE character_dungeon_runs SET copy=0", [])?;
+        tx.commit()
+    }
+
     /// What keeps `owner` from a run now; nothing keeps it from going back into its paid one.
-    /// `again` as for [`Self::enter_run`].
-    pub fn run_bar(
-        &mut self,
-        owner: i32,
-        terms: &RunTerms,
-        again: Option<bool>,
-    ) -> Result<Option<RunBar>> {
+    pub fn run_bar(&mut self, owner: i32, terms: &RunTerms) -> Result<Option<RunBar>> {
         let tx = self.connection.transaction()?;
-        match current_run(&tx, owner, terms, again)? {
-            Some(run) if run.paid() => Ok(None),
+        match current_run(&tx, owner, terms)? {
+            Some(run) if run.paid => Ok(None),
             _ => bar(&tx, owner, terms),
         }
     }
 
-    /// Brings `owner` into a dungeon: back into its run, or into a new one, which is paid now
-    /// or with [`Self::pay_run`].
-    ///
-    /// Without `again` a run goes on while the character stays inside, also through a relog, and
-    /// for a while after it has left, but not once it is cleared. A party with a copy of its own
-    /// says it instead: `Some(true)` goes on with the run in that copy, if the character has one,
-    /// and `Some(false)` begins one.
+    /// Brings `owner` into a copy of a dungeon: back onto its run there, however long it was
+    /// outside, or onto a new one, which is paid now or with [`Self::pay_run`].
     pub fn enter_run(
         &mut self,
         owner: i32,
         terms: &RunTerms,
-        again: Option<bool>,
     ) -> Result<std::result::Result<RunStep, RunBar>> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // Those nobody can go back into.
-        tx.prepare_cached(
-            "DELETE FROM character_dungeon_runs WHERE character_id=?1 AND left_at<=server_ran()-?2",
-        )?
-        .execute(params![owner, terms.most_s])?;
-        let current = current_run(&tx, owner, terms, again)?;
+        let current = current_run(&tx, owner, terms)?;
         let mut step = RunStep {
             run: current.unwrap_or_default(),
             ..Default::default()
         };
-        if !step.run.paid() {
+        if step.run.paid {
+            // The one from before the restart, if there is one, belongs to this copy now.
+            if run_in(&tx, owner, terms)?.is_none() {
+                tx.prepare_cached(
+                    "UPDATE character_dungeon_runs SET copy=?3
+                     WHERE character_id=?1 AND continent_id=?2 AND copy=0",
+                )?
+                .execute(params![owner, terms.continent, terms.copy as i64])?;
+            }
+        } else {
             if let Some(bar) = bar(&tx, owner, terms)? {
                 return Ok(Err(bar));
             }
@@ -433,51 +428,24 @@ impl Store {
                 step.run = Run::default();
             }
         }
-        tx.prepare_cached(
-            "UPDATE character_dungeon_runs SET left_at=NULL
-             WHERE character_id=?1 AND continent_id=?2 AND copy=?3",
-        )?
-        .execute(params![owner, terms.continent, terms.copy as i64])?;
         tx.commit()?;
         Ok(Ok(step))
     }
 
     /// Pays the run `owner` is on, once: the coins and the entry of the day, both or neither.
-    /// Also counts `kill`: when its NPC has died as often as it may in this run, the kill belongs
-    /// to the next one, which is paid at once. Nothing counts in a run that cannot be paid.
     pub fn pay_run(
         &mut self,
         owner: i32,
         terms: &RunTerms,
-        kill: Option<RunKill>,
     ) -> Result<std::result::Result<RunStep, RunBar>> {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut step = RunStep {
-            run: run_row(&tx, owner, terms)?.map_or(Run::default(), |row| row.run),
-            ..Default::default()
+            run: run_in(&tx, owner, terms)?.unwrap_or_default(),
+            paid: None,
         };
-        if let Some(kill) = kill {
-            step.kills = tx
-                .prepare_cached(
-                    "SELECT kills FROM character_dungeon_run_kills WHERE character_id=?1
-                     AND continent_id=?2 AND copy=?3 AND hunting_zone_id=?4 AND template_id=?5",
-                )?
-                .query_row(
-                    params![
-                        owner,
-                        terms.continent,
-                        terms.copy as i64,
-                        kill.hunting_zone,
-                        kill.template
-                    ],
-                    |row| row.get(0),
-                )
-                .optional()?
-                .unwrap_or(0);
-        }
-        if !step.run.paid() || kill.is_some_and(|kill| step.kills >= kill.most.max(1)) {
+        if !step.run.paid {
             if let Some(bar) = bar(&tx, owner, terms)? {
                 return Ok(Err(bar));
             }
@@ -485,38 +453,22 @@ impl Store {
             step = RunStep {
                 run,
                 paid: Some(coins),
-                kills: 0,
             };
-        }
-        if let Some(kill) = kill {
-            step.kills += 1;
-            tx.prepare_cached(
-                "INSERT INTO character_dungeon_run_kills
-                 (character_id,continent_id,copy,hunting_zone_id,template_id,kills)
-                 VALUES (?1,?2,?3,?4,?5,1)
-                 ON CONFLICT DO UPDATE SET kills=kills+1",
-            )?
-            .execute(params![
-                owner,
-                terms.continent,
-                terms.copy as i64,
-                kill.hunting_zone,
-                kill.template
-            ])?;
         }
         tx.commit()?;
         Ok(Ok(step))
     }
 
-    /// `owner` is no longer in the dungeon of its run.
-    pub fn leave_run(&self, owner: i32) -> Result<()> {
-        self.connection
-            .prepare_cached(
-                "UPDATE character_dungeon_runs SET left_at=server_ran()
-                 WHERE character_id=?1 AND left_at IS NULL",
-            )?
-            .execute([owner])?;
-        Ok(())
+    /// These copies have ended, and with them everybody's runs in them.
+    pub fn forget_copies(&mut self, copies: &[u64]) -> Result<()> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for &copy in copies {
+            tx.prepare_cached("DELETE FROM character_dungeon_runs WHERE copy=?1 AND copy<>0")?
+                .execute([copy as i64])?;
+        }
+        tx.commit()
     }
 
     /// Ends the runs of `owner`, for GM commands.

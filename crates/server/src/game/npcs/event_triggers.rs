@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use tera_datacenter::{DungeonEventTrigger, EventNpc, EventNpcState, QuestNpc};
 
 use super::{NpcRegistry, NpcStatus, WorldSpace};
+use crate::party::CopyKind;
 
 /// Per-space state of the player-driven triggers and kill counters.
 #[derive(Default)]
@@ -68,7 +69,7 @@ impl NpcRegistry {
         char_id: i32,
         steps: &[(i32, i32)],
     ) -> bool {
-        if !matches!(space, WorldSpace::Solo(..)) {
+        if !space.is_for(CopyKind::Private) {
             return false;
         }
         let triggers = &mut self.events.triggers;
@@ -98,6 +99,7 @@ impl NpcRegistry {
                     matches!(trigger, DungeonEventTrigger::QuestProgress(step)
                         if step.quest == quest && step.task == task)
                 });
+                self.renew_monsters(space, char_id, (quest, task));
             }
         }
     }
@@ -209,7 +211,7 @@ impl NpcRegistry {
             self.check_eliminate_trigger(space, territory);
         }
         self.notify_party_death(space, key, party);
-        self.note_clear(space, key);
+        self.note_spent(space, key);
         let reached: Vec<(String, u32)> = self
             .events
             .triggers

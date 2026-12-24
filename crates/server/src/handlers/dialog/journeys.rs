@@ -109,7 +109,6 @@ pub(super) fn open_list(
 pub(super) async fn depart(
     db: Database,
     catalog: &RuntimeCatalog,
-    npcs: &crate::npcs::WorldNpcs,
     visit: &mut Visit,
     entry: TeleportEntry,
 ) -> io::Result<Vec<Vec<u8>>> {
@@ -131,7 +130,7 @@ pub(super) async fn depart(
     }
     // Whoever cannot begin a run need not go there first.
     if let Some(refusal) =
-        crate::dungeons::refusal(db.clone(), catalog, npcs, visit, destination.continent).await?
+        crate::dungeons::refusal(db.clone(), catalog, visit, destination.continent).await?
     {
         return Ok(refusal);
     }

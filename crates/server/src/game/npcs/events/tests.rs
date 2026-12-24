@@ -9,6 +9,7 @@ use tokio::sync::mpsc;
 
 use super::super::{NpcRegistry, WorldSpace};
 use crate::online::{Player, Players, WorkEvent};
+use crate::party::CopyId;
 
 pub(in crate::game::npcs) const ZONE: i32 = 9088;
 pub(in crate::game::npcs) const BOSS: QuestNpc = QuestNpc {
@@ -55,7 +56,8 @@ pub(in crate::game::npcs) fn catalog_with(world: &str) -> RuntimeCatalog {
         "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n\
          88\t5000\t51\t5\t4000\t1\t0\tPredator\n\
          88\t6000\t52\t10\t6000\t1\t0\tDevice\n\
-         444\t2000\t51\t5\t4000\t1\t0\tClear boss\n",
+         444\t2000\t51\t5\t4000\t1\t0\tClear boss\n\
+         444\t2001\t51\t5\t4000\t1\t0\tGuard\n",
     );
     write(
         "spawns.tsv",
@@ -155,6 +157,14 @@ pub(in crate::game::npcs) fn player(
     }
 }
 
+/// `player` in the copy that `space` is.
+fn inside(space: WorldSpace, player: Player) -> Player {
+    Player {
+        instance: space.copy(),
+        ..player
+    }
+}
+
 fn find(registry: &NpcRegistry, key: QuestNpc) -> Option<u64> {
     registry
         .npcs
@@ -201,7 +211,7 @@ fn tick_until(
 #[test]
 fn a_health_trigger_plays_the_scripted_phase_and_the_device_death_kills_the_boss() {
     let catalog = Arc::new(scene_catalog());
-    let space = WorldSpace::Solo(ZONE, 1);
+    let space = WorldSpace::Copy(ZONE, CopyId::private(1));
     let mut registry = NpcRegistry::default();
     registry.attach_catalog(catalog.clone());
     registry.ensure_space(space, &catalog);
@@ -212,7 +222,7 @@ fn a_health_trigger_plays_the_scripted_phase_and_the_device_death_kills_the_boss
     players
         .lock()
         .players
-        .insert(1, player(&registry, mailbox, work));
+        .insert(1, inside(space, player(&registry, mailbox, work)));
 
     // Above 80% the boss only attacks; the hit draws its attention.
     let hit = registry.apply_damage(space, boss, 1, 400).unwrap();
@@ -314,7 +324,7 @@ fn quest_progress_territory_npc_state_and_kill_count_triggers_start_their_groups
         ]
     }"#,
     ));
-    let space = WorldSpace::Solo(ZONE, 1);
+    let space = WorldSpace::Copy(ZONE, CopyId::private(1));
     let mut registry = NpcRegistry::default();
     registry.attach_catalog(catalog.clone());
     registry.ensure_space(space, &catalog);
@@ -324,7 +334,7 @@ fn quest_progress_territory_npc_state_and_kill_count_triggers_start_their_groups
     players
         .lock()
         .players
-        .insert(1, player(&registry, mailbox, work));
+        .insert(1, inside(space, player(&registry, mailbox, work)));
     let flag = |registry: &NpcRegistry, name: &str| {
         registry
             .events
@@ -385,7 +395,7 @@ fn a_territory_spawn_tops_up_instead_of_doubling_placed_npcs() {
             {"npc": {"huntingZoneId": 88, "templateId": 6000}, "x": 300.0, "y": 0.0, "z": 0.0,
                 "heading": 0}]}]}"#,
     ));
-    let space = WorldSpace::Solo(ZONE, 1);
+    let space = WorldSpace::Copy(ZONE, CopyId::private(1));
     let mut registry = NpcRegistry::default();
     registry.attach_catalog(catalog.clone());
     registry.ensure_space(space, &catalog);
@@ -422,7 +432,7 @@ fn event_only_territory_suppresses_static_spawn_until_event_fires() {
             }]
         }"#,
     ));
-    let space = WorldSpace::Solo(ZONE, 1);
+    let space = WorldSpace::Copy(ZONE, CopyId::private(1));
     let mut registry = NpcRegistry::default();
     registry.attach_catalog(catalog.clone());
     registry.ensure_space(space, &catalog);
@@ -831,7 +841,7 @@ fn the_last_runner_ends_the_immunity_of_fulminar() {
 fn a_skill_starts_an_event_that_strengthens_its_caster() {
     use crate::npcs::gifts::{Aftermath, DueGift};
     let catalog = Arc::new(scene_catalog());
-    let space = WorldSpace::Solo(ZONE, 1);
+    let space = WorldSpace::Copy(ZONE, CopyId::private(1));
     let mut registry = NpcRegistry::default();
     registry.attach_catalog(catalog.clone());
     registry.ensure_space(space, &catalog);
@@ -897,7 +907,7 @@ fn a_helper_that_leaves_alive_frees_those_its_death_would_free() {
             {"id": 8800110, "npcs": [{"npc": {"huntingZoneId": 88, "templateId": 6000},
                 "x": 420.0, "y": 0.0, "z": 0.0, "heading": 0}]}]}"#;
     let catalog = Arc::new(catalog_with(scene));
-    let space = WorldSpace::Solo(ZONE, 1);
+    let space = WorldSpace::Copy(ZONE, CopyId::private(1));
     let mut registry = NpcRegistry::default();
     registry.attach_catalog(catalog.clone());
     registry.ensure_space(space, &catalog);

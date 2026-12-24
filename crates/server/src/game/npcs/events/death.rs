@@ -134,16 +134,11 @@ impl SpawnedNpc {
         self.abnormality_strength.clear();
         self.clear_aggro();
         self.end_anger();
-        // In the copy of a matched party nobody comes back: it is played once.
-        let once = matches!(self.space, WorldSpace::Party(..));
-        if once {
-            self.respawn_at = None;
-        } else if self.encounter.is_none()
-            && self.event_territory.is_none()
-            && self.summoner.is_none()
-        {
-            let respawn_ms = self.template.behavior.respawn_ms.max(100);
-            self.respawn_at = Some(now + Duration::from_millis(respawn_ms));
+        if self.encounter.is_none() && self.event_territory.is_none() && self.summoner.is_none() {
+            let usual_ms = self.template.behavior.respawn_ms;
+            let roll = || crate::damage::Roll::unit(&mut self.wander_rng);
+            let after = clears::respawn_ms(self.space, self.template.key, usual_ms, roll);
+            self.respawn_at = after.map(|ms| now + Duration::from_millis(ms));
         } else if let Some(respawn) = self.event_place.and_then(|place| place.respawn) {
             let roll = crate::damage::Roll::unit(&mut self.wander_rng);
             self.respawn_at = Some(now + Duration::from_millis(respawn.delay_ms(roll)));

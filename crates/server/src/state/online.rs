@@ -25,7 +25,7 @@ pub struct Player {
     pub name: String,
     pub zone: i32,
     /// The copy of a dungeon it is in, of those that belong to matched parties.
-    pub instance: Option<u64>,
+    pub instance: Option<crate::party::CopyId>,
     pub level: i32,
     pub x: f32,
     pub y: f32,
@@ -528,7 +528,8 @@ pub enum WorkEvent {
         heading: i16,
     },
     /// The dungeon in this continent closes: who is still inside has to leave.
-    DungeonClosed(i32),
+    /// The dungeon on this continent does not belong to the player any more.
+    DungeonLost(i32),
     /// Another player or a GM offers this player a teleport (`S_ASK_TELEPORT`).
     TeleportOffer {
         from: String,
@@ -1003,10 +1004,8 @@ pub(crate) struct Presence {
 #[derive(Default)]
 pub struct Online {
     pub players: Crowd,
-    pub solo_zones: BTreeSet<i32>,
-    /// Characters in the copy of a dungeon that belongs to their matched party: its continent
-    /// and number.
-    pub instances: HashMap<i32, (i32, u64)>,
+    /// The copy of a dungeon each character is in or loads the map of, with its continent.
+    pub instances: HashMap<i32, (i32, crate::party::CopyId)>,
     /// Password-protected chat rooms (`C_JOIN_PRIVATE_CHANNEL`).
     pub private_channels: crate::channels::PrivateChannels,
     /// What friends see of the characters that play.
@@ -1043,9 +1042,7 @@ impl Online {
     }
 
     pub fn same_space(&self, first: &Player, second: &Player) -> bool {
-        first.zone == second.zone
-            && first.instance == second.instance
-            && (first.instance.is_some() || !self.solo_zones.contains(&first.zone))
+        first.zone == second.zone && first.instance == second.instance
     }
 
     /// The character logs out: it leaves its chat channels, and friends forget its state.

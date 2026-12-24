@@ -2,6 +2,7 @@
 //! What other players and the NPC simulation see of this player.
 
 use super::*;
+use crate::party::{CopyId, CopyKind};
 
 /// A party member that shares a kill, and where it hears of it.
 #[derive(Clone)]
@@ -155,7 +156,7 @@ impl Visit {
 
     /// Whether the character is in the copy of a dungeon that belongs to its matched party.
     pub(crate) fn in_party_dungeon(&self) -> bool {
-        matches!(self.world_space(), WorldSpace::Party(..))
+        self.world_space().is_for(CopyKind::Matched)
     }
 
     /// Whether the character stands in a battleground match.
@@ -178,14 +179,81 @@ impl Visit {
         }
     }
 
-    /// The copy of `dungeon` that belongs to the character's matched party, and whether the
-    /// character has been on the party's run before.
-    pub(crate) fn copy_in(&self, dungeon: i32) -> Option<(u64, bool)> {
+    /// Whether the character is in a copy of a dungeon that it would not come back into, because
+    /// its party has changed.
+    pub(crate) fn is_stranger_here(&self) -> bool {
+        let (id, zone) = (self.character().Id, self.state.zone);
+        let copy = self.world_space().copy();
+        copy.is_some_and(|copy| self.parties.lock().is_stranger(id, zone, copy))
+    }
+
+    /// Whether the character is a GM in the dungeon of somebody else.
+    pub(crate) fn is_guest_here(&self) -> bool {
+        let (id, zone) = (self.character().Id, self.state.zone);
+        self.parties.lock().is_guest(id, zone)
+    }
+
+    /// A quest that leads into `dungeons` has gone back.
+    pub(crate) fn forget_visits(&self, dungeons: &[i32]) {
+        let id = self.character().Id;
+        self.parties.lock().forget_visits(id, dungeons);
+    }
+
+    /// The character has given up a quest that leads into `dungeons`.
+    pub(crate) fn give_up_dungeons(&self, dungeons: &[i32]) {
+        let id = self.character().Id;
+        self.parties.lock().give_up(id, dungeons);
+    }
+
+    /// The copy of `dungeon` that the character would come into, if there is one, and whether it
+    /// has been in it before.
+    pub(crate) fn copy_in(&self, dungeon: i32) -> Option<(CopyId, bool)> {
         let id = self.character().Id;
         self.parties.lock().copy_of(id, dungeon)
     }
 
-    /// The character is on the run of its matched party now.
+    /// See [`crate::party::Directory::run_key`].
+    pub(crate) fn run_key(&self, dungeon: i32) -> u64 {
+        let id = self.character().Id;
+        self.parties.lock().run_key(id, dungeon)
+    }
+
+    /// Whether the character stands in a dungeon without a copy of it, as after a login when the
+    /// copy it was in has ended.
+    pub(crate) fn lacks_copy(&self) -> bool {
+        let zone = self.state.zone;
+        self.world_space().copy().is_none() && self.parties.lock().is_copied(zone)
+    }
+
+    /// Gives the character, whose world is not loaded yet, a copy of the dungeon it stands in.
+    pub(crate) fn place_here(&self) -> io::Result<()> {
+        let (id, zone) = (self.character().Id, self.state.zone);
+        if let Some(copy) = self.parties.lock().moved(id, zone)? {
+            self.online.lock().instances.insert(id, (zone, copy));
+        }
+        Ok(())
+    }
+
+    /// Lets the time of the parties and their dungeons go on until `now`. Returns the copies that
+    /// have ended.
+    #[cfg(test)]
+    pub(crate) fn pass_time(&self, now: tokio::time::Instant) -> Vec<CopyId> {
+        let mut parties = self.parties.lock();
+        parties.end_runs(now).unwrap();
+        parties.take_ended_copies(|_| false)
+    }
+
+    /// The character wants its dungeons to begin anew.
+    pub(crate) fn reset_dungeons(&self) -> io::Result<Vec<Vec<u8>>> {
+        self.parties.lock().ask_reset(self.character().Id)
+    }
+
+    /// The character has paid its run in the copy with this number.
+    pub(crate) fn note_paid(&self, copy: u64) {
+        self.parties.lock().note_paid(self.character().Id, copy);
+    }
+
+    /// The character has arrived in the dungeon it is in.
     pub(crate) fn note_run_entry(&self) {
         let id = self.character().Id;
         self.parties.lock().note_entry(id, self.state.zone);

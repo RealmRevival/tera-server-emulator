@@ -302,7 +302,6 @@ async fn quests_go_back_outside_their_dungeons_but_not_from_the_way_out() {
         assert!(db.lock().accept_quest(1, start).unwrap());
     }
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    // The dungeon of 904 is shared: with its script it starts over.
     catalog.load_embedded_world_content().unwrap();
     let (address, server) = host_test_world(db.clone(), Arc::new(catalog), None, 1).await;
     let alice = TestClient::connect(address, "first", 1).await;
@@ -373,10 +372,7 @@ async fn an_event_gives_a_boss_another_ai_and_its_skill_ends_the_task() {
         .await;
     alice.receive_next::<S_SPAWN_ME>().await;
     gm::run(&mut alice, "/@jump_task 5602 8").await;
-    // Out and in again: the task calls for him on arrival.
-    gm::run(&mut alice, "/@teleport 5 16260 1253 -4410").await;
-    arrive(&mut alice).await;
-    alice.receive_next::<S_SPAWN_ME>().await;
+    // The task calls for him on arrival, also on one from inside.
     gm::run(&mut alice, "/@teleport 9074 69400 -100034 -9788").await;
     arrive(&mut alice).await;
     alice.receive_next::<S_SPAWN_ME>().await;
@@ -416,12 +412,13 @@ async fn an_event_gives_a_boss_another_ai_and_its_skill_ends_the_task() {
     server.await.unwrap();
 }
 
-/// Boethia of 2801: the talk to her brings both monsters of the next task, once per run.
-const SHARED: i32 = 9002;
+/// Boethia of 2801: the talk to her brings both monsters of the next task, once in a copy. The
+/// dungeon is kept for nobody outside.
+const VISIONS: i32 = 9002;
 const BOETHIA: (u16, u32) = (402, 1003);
 const RIVAL: (u16, u32) = (402, 3000);
 
-fn shared_world(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
+fn visions_world(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
     let write = |file: &str, text: &str| put(temp, file, text);
     write(
         "npcs.tsv",
@@ -455,10 +452,10 @@ fn shared_world(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
     Arc::new(catalog)
 }
 
-/// Who leaves a dungeon that everybody shares comes back into the same run: its script has been
-/// played, so the quest must not ask for it again. After a restart it has not, and the quest does.
+/// Whoever stays in its copy of a dungeon has played its script, so the quest must not ask for it
+/// again. In the next copy nobody has, and the quest does.
 #[tokio::test]
-async fn a_quest_goes_back_in_a_shared_dungeon_only_once_that_has_started_over() {
+async fn a_quest_goes_back_only_once_the_copy_of_its_dungeon_has_ended() {
     let temp = tempfile::tempdir().unwrap();
     let db = empty_inventory_fixture(&temp.path().join("test.db"));
     let start = tera_database::QuestStart {
@@ -468,10 +465,10 @@ async fn a_quest_goes_back_in_a_shared_dungeon_only_once_that_has_started_over()
     };
     assert!(db.lock().accept_quest(1, start).unwrap());
     let step = || db.lock().quest_journal(1).unwrap()[0].step;
-    let catalog = shared_world(&temp);
-    let inside = format!("/@teleport {SHARED} 52520 -69400 5212");
+    let catalog = visions_world(&temp);
+    let inside = format!("/@teleport {VISIONS} 52520 -69400 5212");
 
-    let (address, server) = host_test_world(db.clone(), catalog.clone(), None, 1).await;
+    let (address, server) = host_test_world(db.clone(), catalog, None, 2).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     gm::run(&mut alice, &inside).await;
     arrive(&mut alice).await;
@@ -481,22 +478,16 @@ async fn a_quest_goes_back_in_a_shared_dungeon_only_once_that_has_started_over()
     reach_and_meet(&mut alice, 8, RIVAL).await;
     assert_eq!(step(), 8);
 
-    // Out, as after a death, and in again: the monster still stands there.
-    gm::run(&mut alice, "/@teleport 5 16260 1253 -4410").await;
-    arrive(&mut alice).await;
-    alice.receive_next::<S_SPAWN_ME>().await;
-    assert_eq!(step(), 8);
+    // A way through the dungeon changes nothing: the monster still stands there.
     gm::run(&mut alice, &inside).await;
     arrive(&mut alice).await;
     meet(&mut alice, RIVAL).await;
     assert_eq!(step(), 8);
-    drop(alice);
-    server.await.unwrap();
 
-    // Another run: nobody has talked to her in it.
-    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
-    let mut alice = TestClient::connect(address, "first", 1).await;
-    assert_ne!(alice.entry.Zone, SHARED);
+    // Out: nobody has talked to her in the next copy.
+    gm::run(&mut alice, "/@teleport 5 16260 1253 -4410").await;
+    arrive(&mut alice).await;
+    alice.receive_next::<S_SPAWN_ME>().await;
     assert_eq!(step(), 7);
     gm::run(&mut alice, &inside).await;
     arrive(&mut alice).await;
@@ -505,6 +496,71 @@ async fn a_quest_goes_back_in_a_shared_dungeon_only_once_that_has_started_over()
     go(&mut alice, [52_540.0, -69_400.0, 5_212.0]).await;
     reach_and_meet(&mut alice, 8, RIVAL).await;
     assert_eq!(step(), 8);
+
+    // Logging out ends it as well.
+    alice.write(frame(opcode::C_EXIT, &[]).unwrap()).await;
+    alice.receive_next::<S_EXIT>().await;
+    drop(alice);
+    let mut alice = companions::relog(&db, address, "first", 1).await;
+    assert_ne!(alice.entry.Zone, VISIONS);
+    alice.frames_so_far().await;
+    assert_eq!(step(), 7);
+    drop(alice);
+    server.await.unwrap();
+}
+
+/// 46901 leads into 9069, which is kept for half an hour. Its script runs once in a copy, so
+/// whoever gives the quest up finds a new one.
+#[tokio::test]
+async fn giving_up_a_quest_renews_the_dungeon_of_it() {
+    const TOWER: i32 = 9069;
+    let temp = tempfile::tempdir().unwrap();
+    let write = |file: &str, text: &str| std::fs::write(temp.path().join(file), text).unwrap();
+    write(
+        "npcs.tsv",
+        "huntingZoneId\ttemplateId\tshapeId\tlevel\tmaxHp\tscale\tvillager\tname\n\
+         569\t1000\t300722\t10\t5200\t1.0\t0\tGuard\n",
+    );
+    write(
+        "spawns.tsv",
+        "continentId\thuntingZoneId\ttemplateId\tx\ty\tz\n\
+         9069\t569\t1000\t-32500\t-71500\t8509\n",
+    );
+    write("teleports.json", "[]");
+    write("work_objects.json", "[]");
+    write(
+        "quests.json",
+        r#"[{"QuestId":46901,"IsMission":false,"Title":"Tower","Tasks":[
+            {"Id":1,"Kind":2,"Objectives":[
+                {"Targets":[{"HuntingZoneId":569,"TemplateId":1000}],"RequiredCount":5}]}]}]"#,
+    );
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let db = empty_inventory_fixture(&temp.path().join("test.db"));
+    let quest = tera_database::QuestStart {
+        id: 46901,
+        step: 1,
+        target_count: 5,
+    };
+    assert!(db.lock().accept_quest(1, quest).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut guards = Vec::new();
+    for visit in 0..3 {
+        let inside = format!("/@teleport {TOWER} -32559 -71507 8509");
+        gm::run(&mut alice, &inside).await;
+        arrive(&mut alice).await;
+        guards.push(meet(&mut alice, (569, 1000)).await.GameId);
+        gm::run(&mut alice, "/@teleport 5 16260 1253 -4410").await;
+        arrive(&mut alice).await;
+        alice.receive_next::<S_SPAWN_ME>().await;
+        if visit == 1 {
+            let quests = vec![QuestCancelEntry { QuestId: 46901 }];
+            alice.send(C_CANCEL_QUEST { Quests: quests }).await;
+            alice.receive_next::<S_DELETE_QUEST>().await;
+        }
+    }
+    assert_eq!(guards[0], guards[1], "it is kept");
+    assert_ne!(guards[1], guards[2]);
     drop(alice);
     server.await.unwrap();
 }

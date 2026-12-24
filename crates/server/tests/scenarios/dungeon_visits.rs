@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Logging in inside a dungeon that everybody shares: only who was there before stays there.
+//! Logging in inside a dungeon: whoever still has its copy stays there.
 //! The teleporters that stand in dungeons lead out.
 
 use super::*;
 use tera_database::Container;
 
-/// 9017 with one event, which makes it start over by itself.
+/// 9017 with one event.
 fn dungeon() -> RuntimeCatalog {
     let mut catalog = RuntimeCatalog::default();
     let content = r#"{"dungeonEvents": [{"zoneId": 9017, "trigger": "initialize", "tasks": [
@@ -15,7 +15,7 @@ fn dungeon() -> RuntimeCatalog {
 }
 
 #[tokio::test]
-async fn a_login_inside_a_dungeon_that_started_over_begins_in_the_town_outside() {
+async fn a_login_without_a_copy_of_the_dungeon_begins_in_the_town_outside() {
     let temp = tempfile::tempdir().unwrap();
     let db = test_store(&temp.path().join("test.db"));
     let inside = [22_984.0, -130_320.0, 12_251.0];
@@ -35,6 +35,26 @@ async fn a_login_inside_a_dungeon_that_started_over_begins_in_the_town_outside()
     // Back at once: the dungeon is still the same.
     let alice = TestClient::connect(address, "first", 1).await;
     assert_eq!((alice.entry.Zone, alice.entry.X), (9017, inside[0]));
+    drop(alice);
+    server.await.unwrap();
+}
+
+/// 2100 ends with the last step out of it.
+#[tokio::test]
+async fn a_lost_connection_holds_a_dungeon_that_a_logout_ends() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let (address, server) = host_test_world(db, Arc::new(RuntimeCatalog::default()), None, 3).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    go(&mut alice, "2100 12345 4336 15047").await;
+    drop(alice);
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    assert_eq!(alice.entry.Zone, 2100);
+    alice.write(frame(opcode::C_EXIT, &[]).unwrap()).await;
+    alice.receive_next::<S_EXIT>().await;
+    drop(alice);
+    let alice = TestClient::connect(address, "first", 1).await;
+    assert_eq!(alice.entry.Zone, 2000);
     drop(alice);
     server.await.unwrap();
 }
@@ -246,4 +266,140 @@ async fn a_party_goes_in_without_the_member_that_is_too_low() {
             server.await.unwrap();
         }
     }
+}
+
+const DUNGEON: i32 = 9017;
+const INSIDE: &str = "9017 22984 -130320 12251";
+const OUTSIDE: &str = "5 16260 1253 -4410";
+
+/// Teleports and loads the map.
+async fn go(client: &mut TestClient, place: &str) {
+    gm::run(client, &format!("/@teleport {place}")).await;
+    load(client).await;
+}
+
+async fn load(client: &mut TestClient) {
+    client
+        .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+        .await;
+    client.receive_next::<S_SPAWN_ME>().await;
+}
+
+/// Whom the client has been shown lately.
+async fn seen(client: &mut TestClient) -> Vec<u64> {
+    let frames = client.frames_so_far().await;
+    let spawns = frames
+        .iter()
+        .filter(|frame| field_u16(frame, 2).unwrap() == S_SPAWN_USER::OPCODE);
+    spawns
+        .map(|frame| S_SPAWN_USER::decode(frame).unwrap().GameId)
+        .collect()
+}
+
+async fn told(client: &mut TestClient, name: &str) {
+    let text = tera_protocol::sysmsg::format(name, &[]);
+    loop {
+        // Whatever names it holds.
+        let message = client.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+        if message.split('\x0b').next() == Some(&text) {
+            return;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_party_shares_its_dungeon_and_whoever_leaves_it_goes_out() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let (address, server) = host_test_world(db, Arc::new(dungeon()), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+
+    // Strangers do not meet in a dungeon.
+    go(&mut alice, INSIDE).await;
+    go(&mut boris, INSIDE).await;
+    assert!(seen(&mut boris).await.is_empty() && seen(&mut alice).await.is_empty());
+    go(&mut boris, OUTSIDE).await;
+    let (_, message) = gm::run(&mut boris, "/@goto Alice").await;
+    assert!(message.contains("Teleporting to Alice"), "{message}");
+    load(&mut boris).await;
+    assert_eq!(seen(&mut boris).await, [player_game_id(1)], "but a GM does");
+    go(&mut boris, OUTSIDE).await;
+    // His own one would be as good as hers for the party, so he gives it up.
+    boris.send(C_RESET_ALL_DUNGEON {}).await;
+    told(&mut boris, "SMT_RESET_DUNGEON_GET_OUT").await;
+
+    // She invites him from inside, and he comes into hers.
+    form_party(&mut alice, &mut boris, "Boris").await;
+    go(&mut boris, INSIDE).await;
+    assert_eq!(seen(&mut boris).await, [player_game_id(1)]);
+
+    // He leaves the party, but not the dungeon. It is hers now, and he has a moment to go.
+    boris.send(C_LEAVE_PARTY::default()).await;
+    told(&mut boris, "SMT_LOST_DUNGEON_OWNERSHIP").await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let out = boris.receive_next::<S_LOAD_TOPO>().await;
+    assert_ne!(out.Zone, DUNGEON);
+    load(&mut boris).await;
+    // She has stayed all the time.
+    let frames = alice.frames_so_far().await;
+    let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+    assert_eq!(codes.filter(|&code| code == opcode::S_LOAD_TOPO).count(), 0);
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_party_votes_to_begin_its_dungeons_anew() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = test_store(&temp.path().join("test.db"));
+    let (address, server) = host_test_world(db, Arc::new(dungeon()), None, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    go(&mut alice, INSIDE).await;
+    alice.send(C_RESET_ALL_DUNGEON {}).await;
+    told(&mut alice, "SMT_DUNGEON_CANT_RESET").await;
+    go(&mut alice, OUTSIDE).await;
+    for (agrees, answer) in [
+        (false, "SMT_REJECT_VOTE_PARTY_DUNGEONRESET"),
+        (true, "SMT_RESET_DUNGEON_GET_OUT"),
+    ] {
+        alice.send(C_RESET_ALL_DUNGEON {}).await;
+        assert!(
+            alice
+                .receive_next::<S_VOTE_RESET_ALL_DUNGEON>()
+                .await
+                .Leader
+        );
+        assert!(
+            !boris
+                .receive_next::<S_VOTE_RESET_ALL_DUNGEON>()
+                .await
+                .Leader
+        );
+        boris
+            .send(C_VOTE_RESET_ALL_DUNGEON { Agrees: agrees })
+            .await;
+        // Whoever refuses knows, and the leader reads it.
+        if agrees {
+            boris.receive_next::<S_COMPLETE_VOTE>().await;
+            told(&mut boris, answer).await;
+            alice.receive_next::<S_COMPLETE_VOTE>().await;
+        } else {
+            boris
+                .receive_next::<S_CANCEL_VOTE_RESET_ALL_DUNGEON>()
+                .await;
+            alice
+                .receive_next::<S_CANCEL_VOTE_RESET_ALL_DUNGEON>()
+                .await;
+        }
+        told(&mut alice, answer).await;
+        // She may not ask again at once.
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    }
+    alice.send(C_RESET_ALL_DUNGEON {}).await;
+    told(&mut alice, "SMT_YOU_CANT_RESET_DUNGEON_NO_NOTHING").await;
+    drop((alice, boris));
+    server.await.unwrap();
 }

@@ -20,13 +20,17 @@ const ARENA_EXIT: i32 = 7031;
 /// What clears the dungeon, and what [`REQUEST`] asks for: two monsters.
 const LAST: (u16, u32) = (487, 3006);
 const ASKED: (u16, u32) = (487, 101);
+/// One that nothing is paid for.
+const OTHER: (u16, u32) = (487, 102);
 const REQUEST: i32 = 800_001;
 /// Celestial Arena is paid on entry, twice a day at most.
 const ARENA: i32 = 9830;
 const CHAMPION: (u16, u32) = (830, 2_000_104);
-/// Paid on entry as well, but everybody shares it.
-const SHARED: i32 = 9887;
+/// Paid on entry as well.
+const CANYON: i32 = 9887;
 const GUARDIAN: (u16, u32) = (887, 3006);
+/// A place in it whose revive point is inside as well.
+const DEEP: [f32; 3] = [71_500.0, 11_500.0, 0.0];
 /// Every monster drops one.
 const DROP: i32 = 777;
 
@@ -95,7 +99,7 @@ impl World {
             "adventure_coins.json",
             &format!(
                 r#"{{"Levels":[{{"Level":1,"Most":{MOST},"Growth":3}}],
-                    "Prices":{{"{LOK}":{PRICE},"{ARENA}":{PRICE},"{SHARED}":{PRICE}}}}}"#
+                    "Prices":{{"{LOK}":{PRICE},"{ARENA}":{PRICE},"{CANYON}":{PRICE}}}}}"#
             ),
         );
         write(
@@ -157,14 +161,13 @@ impl World {
         catalog
             .load_gameplay_rules(&temp.path().join("gameplay.json"))
             .unwrap();
-        // An event makes the dungeon one that starts over.
         let events = format!(
             r#"{{"dungeonEvents": [
                 {{"zoneId": {LOK}, "trigger": "initialize", "tasks": [
                     {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}},
                 {{"zoneId": {ARENA}, "trigger": "initialize", "tasks": [
                     {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}},
-                {{"zoneId": {SHARED}, "trigger": "initialize", "tasks": [
+                {{"zoneId": {CANYON}, "trigger": "initialize", "tasks": [
                     {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}}]}}"#
         );
         catalog.apply_world_content(&events).unwrap();
@@ -258,6 +261,13 @@ async fn enter(client: &mut TestClient) {
 
 const OUTSIDE: [f32; 3] = [16_260.0, 1_253.0, -4_410.0];
 
+/// Lets all dungeons of a player without a party begin anew.
+async fn reset(client: &mut TestClient) {
+    client.send(C_RESET_ALL_DUNGEON {}).await;
+    let done = tera_protocol::sysmsg::format("SMT_RESET_DUNGEON_GET_OUT", &[]);
+    while client.receive_next::<S_SYSTEM_MESSAGE>().await.Message != done {}
+}
+
 async fn swing(client: &mut TestClient) {
     let [x, y, z] = DOOR;
     client
@@ -339,31 +349,30 @@ async fn a_run_costs_coins_when_its_fight_begins_and_every_clear_ends_one() {
     }
     assert_eq!((clears(&world), world.entries()), (vec![(LOK, 1)], 1));
 
-    // The next one is there once the dungeon has started over, and that is another run.
-    drop(alice);
-    let world = world.started_again(1).await;
-    let mut alice = world.alice().await;
+    // The next one is in the next dungeon, and that is another run.
+    go(&mut alice, 5, OUTSIDE).await;
+    alice.frames_so_far().await;
+    reset(&mut alice).await;
     enter(&mut alice).await;
     let frames = swing_until(&mut alice, opcode::S_PLAYER_CHANGE_ACTPOINT).await;
     assert_eq!(told(&frames), [(20, 100)]);
     assert_eq!((clears(&world), world.entries()), (vec![(LOK, 2)], 2));
 
     // With too few nobody comes in.
-    drop(alice);
-    let world = world.started_again(1).await;
-    let mut alice = world.alice().await;
+    go(&mut alice, 5, OUTSIDE).await;
+    alice.frames_so_far().await;
+    reset(&mut alice).await;
     go(&mut alice, LOK, DOOR).await;
     alice.receive_next::<S_PLAYER_LACK_OF_ACTPOINT>().await;
     assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, EXIT);
-    assert_eq!((clears(&world), world.entries()), (vec![(LOK, 2)], 2));
-    assert_eq!(world.coins(), 20);
+    assert_eq!((world.coins(), world.entries()), (20, 2));
     drop(alice);
     world.server.await.unwrap();
 }
 
 #[tokio::test]
 async fn a_relog_and_a_way_outside_cost_no_second_time() {
-    let world = World::new(MOST, 100_000_000, 3).await;
+    let world = World::new(MOST, 100_000_000, 2).await;
     let mut alice = world.alice().await;
     enter(&mut alice).await;
     swing_until(&mut alice, opcode::S_PLAYER_CHANGE_ACTPOINT).await;
@@ -385,23 +394,36 @@ async fn a_relog_and_a_way_outside_cost_no_second_time() {
     let frames = swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
     assert_eq!(told(&frames), []);
 
-    // After a long time outside it is another run.
+    // Another dungeon is another run.
     go(&mut alice, 5, OUTSIDE).await;
     alice.frames_so_far().await;
-    let sql = "UPDATE character_dungeon_runs SET left_at=left_at-1000";
-    assert_eq!(world.sql.execute(sql, []).unwrap(), 2);
+    reset(&mut alice).await;
     enter(&mut alice).await;
     let frames = swing_until(&mut alice, opcode::S_PLAYER_CHANGE_ACTPOINT).await;
     assert_eq!(told(&frames), [(20, 100)]);
 
-    // Three hours end it inside as well. The next fight cannot be paid.
     drop(alice);
-    world.wait_for_alice().await;
-    let sql = "UPDATE character_dungeon_runs SET paid_at=paid_at-10800";
-    world.sql.execute(sql, []).unwrap();
+    world.server.await.unwrap();
+}
+
+/// 9047 may be entered three times a day. It ends with the last step out of it, and the next one,
+/// with all its monsters, takes another entry.
+#[tokio::test]
+async fn a_dungeon_that_is_not_kept_is_another_run_each_time() {
+    const SHORT: i32 = 9047;
+    let world = World::with(MOST, &[(SHORT, OTHER)], 100_000_000, 1).await;
     let mut alice = world.alice().await;
-    alice.receive_next::<S_PLAYER_LACK_OF_ACTPOINT>().await;
-    assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, EXIT);
+    for entry in 1..=3 {
+        go(&mut alice, SHORT, DOOR).await;
+        alice.receive_next::<S_ENTER_DUNGEON>().await;
+        swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
+        alice.frames_so_far().await;
+        assert_eq!(world.entries(), entry);
+        go(&mut alice, 5, OUTSIDE).await;
+        alice.receive_next::<S_SPAWN_ME>().await;
+    }
+    go(&mut alice, SHORT, DOOR).await;
+    assert_ne!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, SHORT);
     drop(alice);
     world.server.await.unwrap();
 }
@@ -464,41 +486,51 @@ async fn an_npc_leads_back_into_the_paid_copy_of_the_party() {
     world.server.await.unwrap();
 }
 
-/// A cleared dungeon takes nothing from anybody any more: who cleared it goes out and in, and
-/// others are turned away at the door.
+/// What somebody has cleared is as new for everybody else, and pays for each of them once.
 #[tokio::test]
-async fn nobody_pays_for_a_dungeon_that_others_have_cleared() {
-    let world = World::with(MOST, &[(SHARED, GUARDIAN)], 1, 2).await;
+async fn everybody_clears_a_dungeon_of_its_own() {
+    let world = World::with(MOST, &[(CANYON, GUARDIAN)], 1, 2).await;
     let mut alice = world.alice().await;
-    go(&mut alice, SHARED, DOOR).await;
+    go(&mut alice, CANYON, DOOR).await;
     alice.receive_next::<S_PLAYER_CHANGE_ACTPOINT>().await;
     swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
-    assert_eq!(world.db.lock().dungeon_clears(1).unwrap(), [(SHARED, 1)]);
+    assert_eq!(world.db.lock().dungeon_clears(1).unwrap(), [(CANYON, 1)]);
     assert_eq!((world.coins(), world.entries()), (60, 1));
 
     let mut boris = world.enter("second", 2).await;
-    console(&mut boris, &format!("/@teleport {SHARED} 76339 583 310")).await;
-    assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, SHARED);
+    // A GM who looks after her pays nothing.
+    console(&mut boris, "/@goto Alice").await;
+    assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, CANYON);
     arrive(&mut boris).await;
-    assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, EXIT);
-    assert_eq!(world.db.lock().coins(2).unwrap().amount, MOST);
+    boris.receive_next::<S_ENTER_DUNGEON>().await;
+    assert!(told(&boris.frames_so_far().await).is_empty());
+    assert_eq!(world.entries(), 1);
+    go(&mut boris, 5, OUTSIDE).await;
+    console(&mut boris, &format!("/@teleport {CANYON} 76339 583 310")).await;
+    assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, CANYON);
+    arrive(&mut boris).await;
+    boris.receive_next::<S_PLAYER_CHANGE_ACTPOINT>().await;
+    swing_until(&mut boris, opcode::S_EACH_SKILL_RESULT).await;
+    assert_eq!(world.db.lock().dungeon_clears(2).unwrap(), [(CANYON, 1)]);
+    assert_eq!(world.db.lock().coins(2).unwrap().amount, 60);
 
     go(&mut alice, 5, OUTSIDE).await;
     alice.frames_so_far().await;
-    go(&mut alice, SHARED, DOOR).await;
+    go(&mut alice, CANYON, DOOR).await;
     alice.receive_next::<S_ENTER_DUNGEON>().await;
     let frames = alice.frames_so_far().await;
     assert_eq!(told(&frames), []);
     assert!(all::<S_LOAD_TOPO>(&frames).is_empty());
-    assert_eq!((world.coins(), world.entries()), (60, 1));
+    // One entry each.
+    assert_eq!((world.coins(), world.entries()), (60, 2));
     drop((alice, boris));
     world.server.await.unwrap();
 }
 
-/// Everybody is gone and the dungeon has started over: nobody stands among its new monsters, and
-/// nobody plays them for the price of the last run.
+/// The copy has ended with the server, and nobody stands among its new monsters. Whoever had
+/// paid for it and not cleared it gets one more for that.
 #[tokio::test]
-async fn a_dungeon_that_started_over_is_another_run() {
+async fn a_restart_of_the_server_costs_nobody_a_run() {
     let world = World::new(MOST, 100_000_000, 1).await;
     let mut alice = world.alice().await;
     enter(&mut alice).await;
@@ -509,6 +541,14 @@ async fn a_dungeon_that_started_over_is_another_run() {
     let mut alice = world.alice().await;
     assert_eq!(alice.entry.Zone, EXIT);
     assert_eq!((world.coins(), world.entries()), (60, 1));
+    enter(&mut alice).await;
+    let frames = swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
+    assert_eq!(told(&frames), []);
+    assert_eq!((world.coins(), world.entries()), (60, 1));
+    // Once: the next dungeon is paid like any other.
+    go(&mut alice, 5, OUTSIDE).await;
+    alice.frames_so_far().await;
+    reset(&mut alice).await;
     enter(&mut alice).await;
     let frames = swing_until(&mut alice, opcode::S_PLAYER_CHANGE_ACTPOINT).await;
     assert_eq!(told(&frames), [(20, 100)]);
@@ -601,7 +641,7 @@ async fn report(client: &mut TestClient) -> bool {
 }
 
 #[tokio::test]
-async fn a_request_for_a_monster_that_clears_nothing_costs_a_run_each_time() {
+async fn a_request_for_a_monster_that_clears_nothing_is_done_once_in_a_run() {
     let world = World::with(MOST, &[(LOK, ASKED)], 1, 1).await;
     let mut alice = world.alice().await;
     enter(&mut alice).await;
@@ -610,11 +650,19 @@ async fn a_request_for_a_monster_that_clears_nothing_costs_a_run_each_time() {
         assert_eq!(told(&frames), [(left, 100)]);
         assert_eq!((world.coins(), world.entries()), (left, entries));
         assert!(report(&mut alice).await);
+        // It does not stand up again: the next one is in the next dungeon.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        for _ in 0..3 {
+            let frames = swing_until(&mut alice, opcode::S_ACTION_END).await;
+            assert!(all::<S_EACH_SKILL_RESULT>(&frames).is_empty());
+        }
+        go(&mut alice, 5, OUTSIDE).await;
+        alice.frames_so_far().await;
+        reset(&mut alice).await;
+        if left > PRICE {
+            enter(&mut alice).await;
+        }
     }
-    // It has come back a third time, but there is nothing left to pay the run with.
-    let frames = swing_until(&mut alice, opcode::S_PLAYER_LACK_OF_ACTPOINT).await;
-    assert!(all::<S_COMPLETE_EVENT_MATCHING_QUEST>(&frames).is_empty());
-    arrive(&mut alice).await;
     assert!(!report(&mut alice).await);
     assert!(world.db.lock().dungeon_clears(1).unwrap().is_empty());
     drop(alice);
@@ -634,14 +682,19 @@ async fn a_relog_after_the_clear_costs_nothing() {
     assert_eq!(world.db.lock().dungeon_clears(1).unwrap(), [(ARENA, 1)]);
     drop(alice);
 
-    // Its copy of the arena is gone: it comes out at the exit, and nothing is taken.
+    // Its arena is still there, and so it is after a way outside. Nothing is taken for it.
     let mut alice = world.alice().await;
+    assert_eq!(alice.entry.Zone, ARENA);
+    go(&mut alice, 5, OUTSIDE).await;
+    go(&mut alice, ARENA, DOOR).await;
+    alice.receive_next::<S_ENTER_DUNGEON>().await;
     let frames = alice.frames_so_far().await;
     assert!(all::<S_PLAYER_LACK_OF_ACTPOINT>(&frames).is_empty());
     assert!(all::<S_LOAD_TOPO>(&frames).is_empty());
-    assert_eq!(alice.entry.Zone, ARENA_EXIT);
     assert_eq!((world.coins(), world.entries()), (20, 1));
-    // Too poor for another run.
+    // Another run needs another arena, and Alice is too poor for it.
+    go(&mut alice, 5, OUTSIDE).await;
+    reset(&mut alice).await;
     go(&mut alice, ARENA, DOOR).await;
     alice.receive_next::<S_PLAYER_LACK_OF_ACTPOINT>().await;
     assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, ARENA_EXIT);
@@ -680,6 +733,116 @@ async fn a_stance_brought_along_is_no_fight_of_the_run() {
     world.server.await.unwrap();
 }
 
+/// Boris has paid his dungeon alone and brings it into the party, and Alice pays in it too. Then
+/// he leaves the party, but neither of them the dungeon.
+#[tokio::test]
+async fn who_has_paid_in_a_dungeon_stays_when_its_bringer_leaves_the_party() {
+    let world = World::with(MOST, &[(CANYON, GUARDIAN)], 100_000_000, 2).await;
+    let mut alice = world.alice().await;
+    let mut boris = world.enter("second", 2).await;
+    go(&mut boris, CANYON, DOOR).await;
+    boris.receive_next::<S_PLAYER_CHANGE_ACTPOINT>().await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    go(&mut alice, CANYON, DOOR).await;
+    alice.receive_next::<S_PLAYER_CHANGE_ACTPOINT>().await;
+    boris.send(C_LEAVE_PARTY::default()).await;
+    boris.receive_next::<S_LEAVE_PARTY>().await;
+    // Four seconds after the word whoever has to go is outside.
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    for client in [&mut alice, &mut boris] {
+        let frames = client.frames_so_far().await;
+        assert!(all::<S_LOAD_TOPO>(&frames).is_empty());
+        assert!(!says(&frames, "SMT_LOST_DUNGEON_OWNERSHIP"));
+    }
+    assert_eq!((world.coins(), world.entries()), (60, 2));
+    drop((alice, boris));
+    world.server.await.unwrap();
+}
+
+/// Boris has been in the dungeon when the party ends, and may stay. He pays his own run all the
+/// same, before anything counts.
+#[tokio::test]
+async fn who_stays_when_the_party_ends_still_pays_its_own_run() {
+    let world = World::new(MOST, 1, 2).await;
+    let mut alice = world.alice().await;
+    let mut boris = world.enter("second", 2).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    enter(&mut alice).await;
+    enter(&mut boris).await;
+    assert_eq!(world.entries(), 0);
+    alice
+        .write(frame(opcode::C_DISMISS_PARTY, &[]).unwrap())
+        .await;
+    boris.receive_next::<S_LEAVE_PARTY>().await;
+    go(&mut alice, 5, OUTSIDE).await;
+    let frames = swing_until(&mut boris, opcode::S_PLAYER_CHANGE_ACTPOINT).await;
+    assert_eq!(told(&frames), [(60, 100)]);
+    assert_eq!(world.db.lock().dungeon_clears(2).unwrap(), [(LOK, 1)]);
+    // She comes back into the same one: the monster is dead, and nothing is taken for that.
+    enter(&mut alice).await;
+    for _ in 0..3 {
+        let frames = swing_until(&mut alice, opcode::S_ACTION_END).await;
+        assert!(all::<S_EACH_SKILL_RESULT>(&frames).is_empty());
+    }
+    assert!(world.db.lock().dungeon_clears(1).unwrap().is_empty());
+    drop((alice, boris));
+    world.server.await.unwrap();
+}
+
+/// The revive point lies in the dungeon. Whoever has left the party while dead gets up there only
+/// in the same dungeon and on a run it has paid, never in a new one.
+#[tokio::test]
+async fn who_leaves_the_party_while_dead_finds_no_new_dungeon() {
+    // 3025 takes its price with the first fight, and there is none.
+    const COVE: i32 = 3025;
+    for (dungeon, place, exit) in [
+        (CANYON, DEEP, CANYON),
+        (COVE, [50_520.0, 160_844.0, 1_948.0], 7031),
+    ] {
+        let world = World::with(MOST, &[(CANYON, GUARDIAN)], 100_000_000, 2).await;
+        let mut alice = world.alice().await;
+        let mut boris = world.enter("second", 2).await;
+        form_party(&mut alice, &mut boris, "Boris").await;
+        for client in [&mut alice, &mut boris] {
+            go(client, dungeon, place).await;
+            client.receive_next::<S_ENTER_DUNGEON>().await;
+            client.frames_so_far().await;
+        }
+        let paid = (world.coins(), world.entries());
+        let revive = async |client: &mut TestClient| {
+            console(client, "/@killme").await;
+            client.receive_next::<S_SHOW_DEAD_UI>().await;
+            client.send(C_REVIVE_NOW::default()).await;
+            let zone = client.receive_next::<S_LOAD_TOPO>().await.Zone;
+            arrive(client).await;
+            client.frames_so_far().await;
+            if zone != CANYON {
+                return (zone, None);
+            }
+            // Whether it is the same one, its monster tells.
+            go(client, CANYON, DOOR).await;
+            let monsters: Vec<S_SPAWN_NPC> = all(&client.frames_so_far().await);
+            go(client, CANYON, DEEP).await;
+            client.frames_so_far().await;
+            let guardian = |npc: &&S_SPAWN_NPC| (npc.HuntingZoneId, npc.TemplateId) == GUARDIAN;
+            (zone, monsters.iter().find(guardian).map(|npc| npc.GameId))
+        };
+        // As a member of the party she gets up inside.
+        let (zone, guardian) = revive(&mut alice).await;
+        assert_eq!((zone, guardian.is_some()), (dungeon, dungeon == CANYON));
+        alice.send(C_LEAVE_PARTY::default()).await;
+        alice.receive_next::<S_LEAVE_PARTY>().await;
+        let (zone, same) = revive(&mut alice).await;
+        assert_eq!(zone, exit);
+        if zone == dungeon {
+            assert_eq!(same, guardian);
+        }
+        assert_eq!((world.coins(), world.entries()), paid);
+        drop((alice, boris));
+        world.server.await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn after_a_refused_kill_the_next_of_the_swing_counts_nothing_and_the_party_gets_the_drops() {
     let world = World::with(PRICE, &[(LOK, LAST), (LOK, ASKED)], 1, 2).await;
@@ -707,7 +870,7 @@ async fn after_a_refused_kill_the_next_of_the_swing_counts_nothing_and_the_party
         let owners: Vec<_> = drop.Owners.iter().map(|owner| owner.PlayerId).collect();
         assert!(owners.contains(&2), "{owners:?}");
     }
-    // Boris shares both kills and pays one run for them.
+    // Boris shares the kills and pays one run for both.
     assert_eq!((world.coins(), world.entries()), (0, 1));
     assert_eq!(world.db.lock().dungeon_clears(2).unwrap(), [(LOK, 1)]);
     assert!(all::<S_SPAWN_DROPITEM>(&alice.frames_so_far().await).is_empty());

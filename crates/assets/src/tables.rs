@@ -59,6 +59,7 @@ tables! {
     NPC_BORROWED_SKILLS => "combat/npc/borrowed_skills.tsv",
     NPC_STRIKE_BACK_ALLOWANCE => "combat/npc/strike_back_allowance.tsv",
     NPC_CRITICAL => "combat/npc/critical.tsv",
+    NPC_DUNGEON_RESPAWNS => "combat/npc/dungeon_respawns.tsv",
     NPC_ELITE_TIERS => "combat/npc/elite_tiers.tsv",
     NPC_FIXED_SPEED_SKILLS => "combat/npc/fixed_speed_skills.tsv",
     NPC_HP_CHANGES => "combat/npc/hp_changes.tsv",

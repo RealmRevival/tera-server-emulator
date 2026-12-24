@@ -9,7 +9,10 @@ use tokio::sync::mpsc;
 
 use super::super::tests::{BOSS, DEVICE, ZONE, catalog_with, player};
 use super::*;
-use crate::online::{Player, Players};
+use crate::{
+    online::{Player, Players},
+    party::CopyId,
+};
 
 pub(in crate::game::npcs::events) const SPACE: WorldSpace = WorldSpace::Shared(ZONE);
 const FENCE: &str =
@@ -124,11 +127,6 @@ impl Scene {
             ..Default::default()
         });
         npc.game_id
-    }
-
-    /// What the player's session is to do.
-    pub fn work(&mut self) -> &mut mpsc::Receiver<WorkEvent> {
-        &mut self.inbox.1
     }
 
     pub fn flag(&self, name: &str) -> bool {
@@ -404,7 +402,7 @@ fn npcs_come_back_alone_and_parties_together() {
 }
 
 #[test]
-fn nobody_of_an_event_comes_back_in_the_copy_of_a_matched_party() {
+fn a_matched_party_meets_those_with_a_time_again_like_everybody() {
     let alone = r#", "respawn": {"afterMs": 1000}"#;
     let together = r#", "party": 1, "respawn": {"afterMs": 1000, "party": true}"#;
     let members = [
@@ -414,7 +412,7 @@ fn nobody_of_an_event_comes_back_in_the_copy_of_a_matched_party() {
     ];
     let mut scene = Scene::new(&[], &[territory(1, "", &members)]);
     let catalog = scene.registry.catalog.clone().unwrap();
-    for (space, back) in [(WorldSpace::Party(ZONE, 7), 0), (SPACE, 3)] {
+    for (space, back) in [(WorldSpace::Copy(ZONE, CopyId::matched(7)), 3), (SPACE, 3)] {
         scene.registry.npcs.clear();
         scene.registry.fill_territory(&catalog, space, 1);
         let ids = scene.living(1);

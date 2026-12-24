@@ -410,6 +410,9 @@ pub struct DungeonPlace {
     pub exit: Option<(i32, [f32; 3], i16)>,
     /// Made for one player: everybody has a copy of its own.
     pub private: bool,
+    /// Minutes that a copy of it is kept while nobody is in it; `None` for a dungeon without
+    /// copies, in which everybody meets.
+    pub keep_min: Option<u64>,
 }
 
 /// The places of the dungeon `continent_id`, if it is known.
@@ -434,7 +437,7 @@ pub fn private_dungeons() -> impl Iterator<Item = i32> {
     private.map(|place| place.continent_id)
 }
 
-fn dungeon_places() -> &'static HashMap<i32, DungeonPlace> {
+pub(crate) fn dungeon_places() -> &'static HashMap<i32, DungeonPlace> {
     static TABLE: OnceLock<HashMap<i32, DungeonPlace>> = OnceLock::new();
     TABLE.get_or_init(|| {
         rows(crate::tables::DUNGEON_PLACES)
@@ -453,6 +456,7 @@ fn dungeon_places() -> &'static HashMap<i32, DungeonPlace> {
                         (row.get(5), xyz, heading(9))
                     }),
                     private: row.get::<u8>(10) != 0,
+                    keep_min: known(11).then(|| row.get(11)),
                 };
                 (continent_id, place)
             })

@@ -3,6 +3,7 @@
 //! abnormalities, dialogs, gathering, merchant contracts, and peer/NPC visibility.
 
 use crate::merchant::Merchant;
+use crate::party::Departure;
 use crate::{
     combat::CombatState,
     dialog::Dialogs,
@@ -195,6 +196,8 @@ pub struct Visit {
     death_settled: bool,
     /// The character died of a fall, which breaks no crystals.
     fell: bool,
+    /// How the visit ends.
+    departure: Departure,
     /// `close` already saved the character; `Drop` has nothing left to do.
     closed: bool,
 }
@@ -498,7 +501,8 @@ impl Visit {
     /// Leaves the world and saves the character on a blocking thread. Sessions end their
     /// visit this way; `Drop` only covers a visit dropped without it (tests, panics).
     /// Returns the party drops that no longer reached the session.
-    pub async fn close(mut self) -> Vec<crate::npcs::LootDrop> {
+    pub async fn close(mut self, departure: Departure) -> Vec<crate::npcs::LootDrop> {
+        self.departure = departure;
         let ward = self.crystal_ward();
         self.closed = true;
         let mut farewell = self.leave();
@@ -538,9 +542,9 @@ impl Visit {
                 self.unpublish();
                 self.state.character.Hp = self.hp_after_fall(self.state.character.Hp, max_hp);
             }
-            self.parties.lock().disconnect(id);
+            self.parties.lock().leave_world(id, self.departure);
         } else {
-            self.parties.lock().stays_away(id);
+            self.parties.lock().stays_away(id, self.departure);
         }
         {
             let mut online = self.online.lock();
@@ -808,6 +812,7 @@ impl Visit {
                 party_size: 0,
                 left_party: false,
                 dungeon_run: Default::default(),
+                departure: Departure::Lost,
                 closed: false,
             };
             visit.restore_abnormalities(abnormalities);
@@ -816,7 +821,7 @@ impl Visit {
             Ok(Some(visit))
         })
         .await
-        .inspect_err(|_| place.lock().stays_away(id))
+        .inspect_err(|_| place.lock().stays_away(id, Departure::Lost))
     }
 
     fn publish(&self) -> io::Result<()> {
@@ -937,6 +942,11 @@ impl Visit {
     /// The online players, for requests about another player.
     pub(crate) fn online(&self) -> &Players {
         &self.online
+    }
+
+    #[cfg(test)]
+    pub(crate) fn parties(&self) -> &Parties {
+        &self.parties
     }
 
     pub fn game_id(&self) -> u64 {

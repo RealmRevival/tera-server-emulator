@@ -1316,7 +1316,7 @@ mod tests {
             [],
         )
         .unwrap();
-        alice.close().await;
+        alice.close(crate::party::Departure::Meant).await;
         assert_eq!(
             all::<S_COLLECTION_PICKSTART>(&pick(&mut boris, node.GameId)).len(),
             1

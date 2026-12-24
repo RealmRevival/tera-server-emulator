@@ -200,6 +200,9 @@ pub async fn travel(
     xyz: [f32; 3],
     heading: i16,
 ) -> io::Result<Vec<Vec<u8>>> {
+    if zone == visit.location().0 && visit.is_stranger_here() {
+        return crate::dungeons::leave(db, visit).await;
+    }
     let owner = visit.character().Id;
     with_database(db, move |store| {
         store

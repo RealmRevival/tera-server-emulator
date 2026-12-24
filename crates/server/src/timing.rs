@@ -7,7 +7,7 @@ use std::{
 };
 use tokio::time::Instant;
 
-use crate::npcs::WorldSpace;
+use crate::{npcs::WorldSpace, party::CopyKind};
 
 const CAPACITY: usize = 65_536;
 
@@ -55,8 +55,11 @@ impl Trace {
             for sample in samples {
                 let (scope, zone) = match sample.space {
                     Some(WorldSpace::Shared(zone)) => ("shared", zone),
-                    Some(WorldSpace::Solo(zone, _)) => ("solo", zone),
-                    Some(WorldSpace::Party(zone, _)) => ("party", zone),
+                    Some(WorldSpace::Copy(zone, copy)) => match copy.kind {
+                        CopyKind::Private => ("solo", zone),
+                        CopyKind::Party | CopyKind::Matched => ("party", zone),
+                        CopyKind::Battleground => ("battleground", zone),
+                    },
                     None => ("global", 0),
                 };
                 writeln!(

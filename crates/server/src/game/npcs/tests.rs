@@ -236,8 +236,8 @@ fn encounter_spawns_wait_for_the_stage_and_delay_and_are_isolated() {
     catalog.load_world_content(&overlay).unwrap();
     assert_eq!(catalog.encounter_zones().collect::<Vec<_>>(), [5]);
     let mut registry = NpcRegistry::default();
-    let owner = WorldSpace::Solo(5, 1);
-    let other = WorldSpace::Solo(5, 2);
+    let owner = WorldSpace::Copy(5, CopyId::private(1));
+    let other = WorldSpace::Copy(5, CopyId::private(2));
     let mut visible = HashSet::new();
     let quest = |step| tera_database::SavedQuest {
         id: 700,
@@ -856,7 +856,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
     let mut registry = NpcRegistry::default();
     registry.enable_impact_deadlines();
     for owner in 1..=3 {
-        registry.ensure_space(WorldSpace::Solo(5, owner), &catalog);
+        registry.ensure_space(WorldSpace::Copy(5, CopyId::private(owner)), &catalog);
     }
     let (mailbox, mut inbox) = mpsc::channel(16);
     let (work_mailbox, _work_inbox) = mpsc::channel(16);
@@ -899,7 +899,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
             unseated: false,
             reaction: None,
             reaction_gauge: Default::default(),
-            instance: None,
+            instance: Some(CopyId::private(1)),
             action: None,
             skill_hit_invincibility: None,
             block: Default::default(),
@@ -921,7 +921,7 @@ fn queued_impacts_revalidate_action_and_scope_and_only_apply_once() {
     let future = now + Duration::from_secs(30);
     let queue = registry.impact_deadlines.as_mut().unwrap();
     for npc in registry.npcs.values_mut() {
-        let cancelled = npc.space == WorldSpace::Solo(5, 3);
+        let cancelled = npc.space == WorldSpace::Copy(5, CopyId::private(3));
         let areas = vec![tera_datacenter::SkillArea {
             radius: 100.0,
             angle: 360.0,
@@ -2298,7 +2298,7 @@ fn room_wide_wolf(space: WorldSpace) -> NpcRegistry {
 
 #[test]
 fn a_room_wide_area_reaches_two_hundred_players_but_only_the_living_of_its_space() {
-    let wounded = |space| {
+    let wounded = |space: WorldSpace| {
         let mut registry = room_wide_wolf(space);
         let wolf: HashSet<u64> = registry.npcs.keys().copied().collect();
         let players = Players::default();
@@ -2317,6 +2317,7 @@ fn a_room_wide_area_reaches_two_hundred_players_but_only_the_living_of_its_space
                 204 => player.x = 15_100.0,
                 205 => player.x = 20_100.0,
                 206 => player.x = 500.0,
+                150 => player.instance = space.copy(),
                 _ => {}
             }
             players.lock().players.insert(id, player);
@@ -2335,7 +2336,7 @@ fn a_room_wide_area_reaches_two_hundred_players_but_only_the_living_of_its_space
     let expected: Vec<i32> = (1..=200).chain([203]).collect();
     assert_eq!(wounded(WorldSpace::Shared(5)), expected);
     // In the instance of one player nobody else is struck.
-    assert_eq!(wounded(WorldSpace::Solo(5, 150)), [150]);
+    assert_eq!(wounded(WorldSpace::Copy(5, CopyId::private(150))), [150]);
 }
 
 /// Whether walls shelter from an ordinary area is not known, so it strikes nobody who is too
@@ -2747,7 +2748,7 @@ fn an_npc_without_ai_never_picks_a_scripted_kill() {
 }
 
 #[test]
-fn nobody_comes_back_in_the_copy_of_a_matched_party() {
+fn nobody_comes_back_in_the_copy_of_a_dungeon() {
     let temp = tempfile::tempdir().unwrap();
     let npc = format!(
         "header\n488\t18\t31\t1\t100\t1\t0\tBoss{}\t[]\n",
@@ -2758,16 +2759,20 @@ fn nobody_comes_back_in_the_copy_of_a_matched_party() {
     std::fs::write(temp.path().join("spawns.tsv"), spawn).unwrap();
     let catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
     let mut registry = NpcRegistry::default();
-    for space in [WorldSpace::Party(9088, 1), WorldSpace::Shared(9088)] {
+    for space in [
+        WorldSpace::Copy(9088, CopyId::matched(1)),
+        WorldSpace::Copy(9088, CopyId::new(2, CopyKind::Party)),
+        WorldSpace::Shared(9088),
+    ] {
         registry.ensure_space(space, &catalog);
     }
     for npc in registry.npcs.values_mut() {
         npc.die(Instant::now());
-        // The shared copy never starts over, so its monsters have to.
-        let shared = matches!(npc.space, WorldSpace::Shared(_));
-        assert_eq!(npc.respawn_at.is_some(), shared);
+        // In a world that nobody begins anew it does.
+        let comes_back = npc.space.copy().is_none();
+        assert_eq!(npc.respawn_at.is_some(), comes_back);
     }
-    assert_eq!(registry.npcs.len(), 2);
+    assert_eq!(registry.npcs.len(), 3);
 }
 
 #[test]
@@ -2781,7 +2786,7 @@ fn an_event_does_not_show_an_npc_before_its_task() {
     .unwrap();
     std::fs::write(root.join("spawns.tsv"), "header\n5\t9\t106\t0\t0\t0\n").unwrap();
     let catalog = RuntimeCatalog::from_cache(root).unwrap();
-    let space = WorldSpace::Solo(5, 1);
+    let space = WorldSpace::Copy(5, CopyId::private(1));
     let mut registry = NpcRegistry::default();
     registry.ensure_space(space, &catalog);
     let npc = registry.npcs.values_mut().next().unwrap();
@@ -2840,7 +2845,7 @@ fn an_encounter_stage_only_stands_in_for_actors_that_are_missing() {
     };
     // One player has the ally that an event brought, the other logs in after the event.
     for (character, brought) in [(1, true), (2, false)] {
-        let space = WorldSpace::Solo(5, character);
+        let space = WorldSpace::Copy(5, CopyId::private(character as u64));
         let mut registry = NpcRegistry::default();
         registry.ensure_space(space, &catalog);
         if brought {
@@ -2997,7 +3002,7 @@ fn nobody_is_in_two_places_on_stepstone() {
         "Argon Predator",
     ];
     for zone in [5, 9827, 9828, 9829] {
-        let space = WorldSpace::Solo(zone, 1);
+        let space = WorldSpace::Copy(zone, CopyId::private(1));
         let mut registry = NpcRegistry::default();
         registry.attach_catalog(catalog.clone());
         registry.ensure_space(space, &catalog);
@@ -3200,8 +3205,12 @@ fn a_helper_in_a_shared_dungeon_sees_whom_an_event_brings() {
     let catalog = RuntimeCatalog::from_cache(root).unwrap();
     for (space, brought, seen) in [
         (WorldSpace::Shared(9003), true, 1),
-        (WorldSpace::Party(9003, 7), true, 1),
-        (WorldSpace::Solo(9003, 1), true, 0),
+        (
+            WorldSpace::Copy(9003, CopyId::new(7, CopyKind::Party)),
+            true,
+            1,
+        ),
+        (WorldSpace::Copy(9003, CopyId::private(1)), true, 0),
         (WorldSpace::Shared(9003), false, 0),
     ] {
         let mut registry = NpcRegistry::default();
@@ -3226,7 +3235,7 @@ fn a_helper_in_a_shared_dungeon_sees_whom_an_event_brings() {
 fn a_map_of_its_own_starts_over_for_a_quest_that_was_given_up() {
     let mut registry = NpcRegistry::default();
     for (space, again) in [
-        (WorldSpace::Solo(5, 1), true),
+        (WorldSpace::Copy(5, CopyId::private(1)), true),
         (WorldSpace::Shared(5), false),
     ] {
         for steps in [&[(700, 3), (701, 1)][..], &[(700, 4)], &[], &[(702, 1)]] {
@@ -3236,7 +3245,7 @@ fn a_map_of_its_own_starts_over_for_a_quest_that_was_given_up() {
         assert_eq!(registry.begins_again(space, 1, &[(700, 1)]), again);
     }
     // Another player's quest is not concerned.
-    assert!(!registry.begins_again(WorldSpace::Solo(5, 2), 2, &[(700, 1)]));
+    assert!(!registry.begins_again(WorldSpace::Copy(5, CopyId::private(2)), 2, &[(700, 1)]));
 }
 
 #[test]
@@ -3273,7 +3282,7 @@ fn monsters_without_room_share_their_point() {
 #[ignore = "requires a locally generated GF 115.02 catalog"]
 fn the_battle_of_shadetree_can_be_fought_again() {
     let catalog = client_catalog();
-    let space = WorldSpace::Solo(9828, 1);
+    let space = WorldSpace::Copy(9828, CopyId::private(1));
     let players = Players::default();
     let mut registry = NpcRegistry::default();
     registry.attach_catalog(catalog.clone());

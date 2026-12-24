@@ -55,6 +55,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Vanguard requests for victories in Champions' Skyring are handed out.
 - Cards: register fragments in the collection book, equip completed cards for their bonuses, choose sets, and take the rewards of the book. The fusion window makes better fragments from others, and its mileage points pay in a shop of their own. The quest "Collecting Cards" at level 11 shows how it works.
 - Card fragments come from more plants, essences and fish, and from the reputation shops in Highwatch and Exodor.
+- Every party has a dungeon of its own, whatever way it comes in, and so has every player without one. Nobody shares it with strangers any more.
 
 ### Changed
 - 194 monsters use their own attack patterns instead of all their attacks in turn, among them Berylheart, Gulsig, Terkasia, Kelsaik and other bosses of the main story and of dungeons. Berylheart calls imps that heal: kill them on their way.
@@ -68,6 +69,10 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - A hit throws you off your mount, and slows hold the mount as well.
 - An application to a listed party lapses after 20 seconds; you can ask again then.
 - You can block up to 120 players.
+- A boss whose death clears a dungeon does not come back until the dungeon begins anew.
+- A dungeon run is paid once and lasts as long as the dungeon is kept, however long you were outside. Whoever had paid and not finished when the server restarts gets in once more for it on the same day.
+- Monsters of a dungeon stay dead until the dungeon begins anew, except for a few that come back after a time of their own.
+- Whoever has paid a dungeon run may finish it, also after a kick or when the party ends.
 
 ### Fixed
 - Trainers open the window for learning skills.
@@ -100,6 +105,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - The list of blocked players shows the right level and class.
 - Private chat channels no longer end when you teleport, and /chat no longer makes a channel by a typing error.
 - Many monsters lose their patience with players who only run: after a while they rage and come after you much faster for an attack.
+- "Reset all instances" begins your dungeons anew, in a party after a vote. It no longer gives back the entries of the day.
 
 ## [0.6.0-alpha] - 2026-12-23
 

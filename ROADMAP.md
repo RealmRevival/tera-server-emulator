@@ -20,7 +20,7 @@ Measured on a catalog built from the GF client (format 141) with the server's ow
 A test walks all 147 story quests through the server's own handlers (`the_main_story_can_be_played`). It finds no stop for any class ([details](docs/STATUS.md#the-main-story-walked-by-a-test-2026-12-23)).
 
 - [ ] Find the ways the [check of ways](docs/STATUS.md#the-ways-of-the-main-story-2026-12-23) lacks, on the desktop: 3102/6, 4602/10, 5201/9, 5205/2, 5602/5 and the shafts of 3011.
-- [ ] Players who run ahead to the last room of 9012 before task 8 of 4602 send Hasmina away and have to stay outside for three minutes. Find out whether her exit has a condition.
+- [ ] Players who run ahead to the last room of 9012 before task 8 of 4602 send Hasmina away and have to leave and come in again. Find out whether her exit has a condition.
 - [ ] Simulate the fights of the story dungeons with one player of the fitting level in common gear; the walk wins every fight.
 - [ ] Object NPCs whose repeated skill does damage (48 placed ones) stand still, and 33 repeat a skill the catalog does not have.
 - [ ] Work object 76 (60416) spawns nothing: its distances are negative.
@@ -196,6 +196,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Items that do not stack take one slot each, and stacks end at the client's size; then the same for merging stacks in the bank, and `ItemData@slotLimit`.
 - [ ] Dialog rendering, overhead markers, inventory capacity, calendar, achievements and the offline shop entry point. See [First Login and Client Panels](docs/CLIENT_UI.md).
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
+- [ ] Copies of dungeons: two parties in the same dungeon who do not meet, "Reset all instances" alone and with the vote of a party, and the way out of a dungeon after leaving the party.
 - [ ] The companion window: adopting a store pet, the list, summoning, swapping and dismissing, its return after a map change and login, and the view from a second client. Then the switch for Auto-Loot, the energy that falls, and food by a right click.
 - [ ] Clothes of partners: put a piece on a partner that is out by a right click and by dragging it into the window, agree to the question, look at it from a second client, and take it off again.
 - [ ] The look of companions: use a Companion Appearance Change Voucher, choose two companions, and look at the result in the list, beside the player and from a second client.

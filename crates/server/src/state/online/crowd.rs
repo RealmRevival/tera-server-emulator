@@ -7,7 +7,7 @@ use std::{
 };
 
 use super::Player;
-use crate::npcs::WorldSpace;
+use crate::{npcs::WorldSpace, party::CopyId};
 
 /// Reads like the map of all players. One who goes to another continent or into another copy of
 /// a dungeon leaves and is inserted again, so [`Self::within`] always knows where it is.
@@ -15,10 +15,10 @@ use crate::npcs::WorldSpace;
 pub struct Crowd {
     all: BTreeMap<i32, Player>,
     /// Who is on a continent, or in one of its copies.
-    places: HashMap<(i32, Option<u64>), BTreeSet<i32>>,
+    places: HashMap<(i32, Option<CopyId>), BTreeSet<i32>>,
 }
 
-fn place(player: &Player) -> (i32, Option<u64>) {
+fn place(player: &Player) -> (i32, Option<CopyId>) {
     (player.zone, player.instance)
 }
 
@@ -60,18 +60,8 @@ impl Crowd {
             }),
             "a player has moved without being inserted again"
         );
-        let (alone, copy) = match space {
-            WorldSpace::Shared(_) => (None, None),
-            WorldSpace::Solo(_, owner) => (Some(owner), None),
-            WorldSpace::Party(_, copy) => (None, Some(copy)),
-        };
-        let there = match alone {
-            Some(_) => None,
-            None => self.places.get(&(space.zone_id(), copy)),
-        };
-        let ids = alone
-            .into_iter()
-            .chain(there.into_iter().flatten().copied());
+        let there = self.places.get(&(space.zone_id(), space.copy()));
+        let ids = there.into_iter().flatten().copied();
         ids.filter_map(|id| self.all.get(&id))
             .filter(move |player| space.contains_player(player))
     }
@@ -95,14 +85,17 @@ mod tests {
         let ids = |crowd: &Crowd, space| -> Vec<i32> {
             crowd.within(space).map(|player| player.id).collect()
         };
-        let (open, copy) = (WorldSpace::Shared(5), WorldSpace::Party(5, 7));
+        let (open, copy) = (
+            WorldSpace::Shared(5),
+            WorldSpace::Copy(5, CopyId::matched(7)),
+        );
         for id in [3, 1, 2] {
             crowd.insert(id, crate::npcs::bench_player(id, 5));
         }
         assert_eq!(ids(&crowd, open), [1, 2, 3]);
-        assert_eq!(ids(&crowd, WorldSpace::Solo(5, 2)), [2]);
+        assert!(ids(&crowd, WorldSpace::Copy(5, CopyId::private(2))).is_empty());
         let mut second = crowd.remove(&2).unwrap();
-        second.instance = Some(7);
+        second.instance = copy.copy();
         crowd.insert(2, second);
         assert_eq!(
             (ids(&crowd, open), ids(&crowd, copy)),
@@ -110,7 +103,7 @@ mod tests {
         );
         // Without leaving first, as a relog in another place would.
         let before = crowd.insert(2, crate::npcs::bench_player(2, 6));
-        assert_eq!(before.unwrap().instance, Some(7));
+        assert_eq!(before.unwrap().instance, copy.copy());
         assert!(ids(&crowd, copy).is_empty());
         assert_eq!(ids(&crowd, WorldSpace::Shared(6)), [2]);
         assert_eq!((crowd.len(), crowd.places.len()), (3, 2));

@@ -11,25 +11,12 @@ const RULES: CoinRules = CoinRules {
 };
 const TERMS: RunTerms = RunTerms {
     continent: 9087,
-    copy: 0,
+    copy: 7,
     day: 10,
     daily_limit: 0,
     coins: 40,
     on_entry: false,
-    keep_s: 300,
-    most_s: 10_800,
 };
-/// What a request asks for, and what clears the dungeon.
-const ASKED: RunKill = RunKill {
-    hunting_zone: 487,
-    template: 101,
-    most: 1,
-};
-const LAST: RunKill = RunKill {
-    template: 3006,
-    ..ASKED
-};
-
 fn store() -> Store {
     let store = Store::open(std::path::Path::new(":memory:")).unwrap();
     store.grow_coins(|_| RULES).unwrap();
@@ -138,29 +125,29 @@ fn a_clock_that_ran_ahead_and_is_corrected_neither_takes_nor_stops_anything() {
         daily_limit: 1,
         on_entry: true,
         coins: 0,
+        copy: time as u64,
         ..TERMS
     };
-    let entry = terms(SEEN + 366 * DAY);
-    assert!(enters(&mut store, 1, &entry, None).unwrap().paid());
-    store.record_dungeon_clear(1, TERMS.continent, 0).unwrap();
-    store.leave_run(1).unwrap();
+    let entry = RunTerms {
+        copy: TERMS.copy,
+        ..terms(SEEN + 366 * DAY)
+    };
+    assert!(enters(&mut store, 1, &entry).unwrap().paid);
+    store
+        .record_dungeon_clear(1, TERMS.continent, TERMS.copy)
+        .unwrap();
 
     let right = SEEN + 2 * DAY;
     store.trust_clock_at(right).unwrap();
     assert_eq!(held(&store), 400);
     assert_eq!(store.coins(1).unwrap().grows_in, Some(180));
     // The entry of the day is not given back, and the next day is like any other.
-    let refused = store.enter_run(1, &terms(right), None).unwrap();
+    let refused = store.enter_run(1, &terms(right)).unwrap();
     assert_eq!(refused, Err(RunBar::NoEntries));
     store.start_clock_at(right + 3_600).unwrap();
     assert_eq!(held(&store), 460);
     store.start_clock_at(right + DAY).unwrap();
-    assert!(
-        store
-            .enter_run(1, &terms(right + DAY), None)
-            .unwrap()
-            .is_ok()
-    );
+    assert!(store.enter_run(1, &terms(right + DAY)).unwrap().is_ok());
     assert_eq!(held(&store), MOST);
 }
 
@@ -230,207 +217,204 @@ fn an_item_is_used_up_only_when_its_coins_have_a_place() {
 }
 
 /// The run `owner` is on after entering.
-fn enters(
-    store: &mut Store,
-    owner: i32,
-    terms: &RunTerms,
-    again: Option<bool>,
-) -> std::result::Result<Run, RunBar> {
-    let entered = store.enter_run(owner, terms, again).unwrap();
+fn enters(store: &mut Store, owner: i32, terms: &RunTerms) -> std::result::Result<Run, RunBar> {
+    let entered = store.enter_run(owner, terms).unwrap();
     entered.map(|step| step.run)
 }
 
 /// The coins it takes to go on: `None` when nothing is due.
-fn pays(store: &mut Store, terms: &RunTerms, kill: Option<RunKill>) -> Option<i32> {
+fn pays(store: &mut Store, terms: &RunTerms) -> Option<i32> {
     let before = store.coins(1).unwrap().amount;
-    let step = store.pay_run(1, terms, kill).unwrap().unwrap();
-    assert!(step.run.paid());
+    let step = store.pay_run(1, terms).unwrap().unwrap();
+    assert!(step.run.paid);
     step.paid.map(|coins| before - coins.amount)
-}
-
-/// Lets `seconds` of the server's time pass for every run.
-fn later(store: &Store, seconds: i64) {
-    let sql = "UPDATE character_dungeon_runs SET left_at=left_at-?1,paid_at=paid_at-?1";
-    store.connection.execute(sql, [seconds]).unwrap();
 }
 
 #[test]
 fn a_run_is_paid_once_when_it_begins_to_fight() {
     let mut store = store();
-    let entered = enters(&mut store, 1, &TERMS, None).unwrap();
-    assert_eq!(entered, Run::default());
+    assert_eq!(enters(&mut store, 1, &TERMS), Ok(Run::default()));
     assert!(store.dungeon_entries(1, 10).unwrap().is_empty());
     // Two fights at once.
-    assert_eq!(pays(&mut store, &TERMS, None), Some(40));
-    assert_eq!(pays(&mut store, &TERMS, None), None);
+    assert_eq!(pays(&mut store, &TERMS), Some(40));
+    assert_eq!(pays(&mut store, &TERMS), None);
     assert_eq!(store.dungeon_entries(1, 10).unwrap(), [(9087, 1)]);
-    // Back after a relog, and after a way outside.
-    assert!(enters(&mut store, 1, &TERMS, None).unwrap().paid());
-    store.leave_run(1).unwrap();
-    assert!(enters(&mut store, 1, &TERMS, None).unwrap().paid());
-    assert_eq!(pays(&mut store, &TERMS, None), None);
+    // Back after a relog or a way outside, though the entry would be of another day by now.
+    let later = RunTerms { day: 12, ..TERMS };
+    assert_eq!(store.run_bar(1, &later).unwrap(), None);
+    assert!(enters(&mut store, 1, &later).unwrap().paid);
+    assert_eq!(pays(&mut store, &later), None);
     assert_eq!(store.coins(1).unwrap().amount, 1_360);
     // Another character pays for itself.
-    assert!(!enters(&mut store, 2, &TERMS, None).unwrap().paid());
+    assert!(!enters(&mut store, 2, &TERMS).unwrap().paid);
     assert_eq!(store.coins(2).unwrap().amount, 1_400);
 }
 
 #[test]
-fn what_a_request_asks_for_counts_once_in_a_run_though_it_clears_nothing() {
+fn every_copy_of_a_dungeon_is_a_run_of_its_own() {
     let mut store = store();
-    enters(&mut store, 1, &TERMS, None).unwrap();
-    assert_eq!(pays(&mut store, &TERMS, Some(ASKED)), Some(40));
-    // Its neighbour belongs to the same run.
-    assert_eq!(pays(&mut store, &TERMS, Some(LAST)), None);
-    assert_eq!(pays(&mut store, &TERMS, Some(ASKED)), Some(40));
-    // Neither a relog nor a way outside forgets it.
-    enters(&mut store, 1, &TERMS, None).unwrap();
-    store.leave_run(1).unwrap();
-    assert!(enters(&mut store, 1, &TERMS, None).unwrap().paid());
-    assert_eq!(pays(&mut store, &TERMS, Some(ASKED)), Some(40));
-    assert_eq!(pays(&mut store, &TERMS, Some(LAST)), None);
-    let twice = RunKill {
-        template: 5,
-        most: 2,
-        ..ASKED
-    };
-    let paid = [(); 3].map(|()| pays(&mut store, &TERMS, Some(twice)));
-    assert_eq!(paid, [None, None, Some(40)]);
-    // Without coins it does not count, and changes nothing.
-    store.add_coins(1, -1_400).unwrap();
-    let kill = store.pay_run(1, &TERMS, Some(twice)).unwrap();
-    assert!(kill.is_ok(), "the second of this run");
-    for _ in 0..2 {
-        let refused = store.pay_run(1, &TERMS, Some(twice)).unwrap();
-        assert_eq!(refused, Err(RunBar::LacksCoins));
-    }
-}
-
-#[test]
-fn a_run_ends_outside_and_after_three_hours_in_any_case() {
-    let mut store = store();
-    enters(&mut store, 1, &TERMS, None).unwrap();
-    pays(&mut store, &TERMS, None);
-    store.leave_run(1).unwrap();
-    later(&store, 299);
-    assert!(enters(&mut store, 1, &TERMS, None).unwrap().paid());
-    store.leave_run(1).unwrap();
-    later(&store, 302);
-    assert!(!enters(&mut store, 1, &TERMS, None).unwrap().paid());
-
-    // Whoever comes back every few minutes, or logs out inside for days, pays again as well.
-    pays(&mut store, &TERMS, Some(ASKED));
-    for _ in 0..35 {
-        store.leave_run(1).unwrap();
-        later(&store, 299);
-        assert!(enters(&mut store, 1, &TERMS, None).unwrap().paid());
-    }
-    assert_eq!(pays(&mut store, &TERMS, None), None);
-    later(&store, 400);
-    assert_eq!(pays(&mut store, &TERMS, None), Some(40));
-    later(&store, 9 * DAY);
-    assert_eq!(enters(&mut store, 1, &TERMS, None), Ok(Run::default()));
-    // The kills of the old run are gone with it.
-    assert_eq!(pays(&mut store, &TERMS, Some(ASKED)), Some(40));
-
-    // So one entry a day is one a day.
-    let once = RunTerms {
-        continent: 9017,
-        daily_limit: 1,
-        coins: 0,
-        ..TERMS
-    };
-    enters(&mut store, 1, &once, None).unwrap();
-    pays(&mut store, &once, None);
-    later(&store, 10_800);
-    assert_eq!(enters(&mut store, 1, &once, None), Err(RunBar::NoEntries));
-}
-
-#[test]
-fn a_look_into_another_dungeon_ends_no_run() {
-    let mut store = store();
-    let other = RunTerms {
-        continent: 9088,
-        ..TERMS
-    };
-    enters(&mut store, 1, &TERMS, None).unwrap();
-    pays(&mut store, &TERMS, None);
-    for _ in 0..3 {
-        store.leave_run(1).unwrap();
-        assert!(!enters(&mut store, 1, &other, None).unwrap().paid());
-        store.leave_run(1).unwrap();
-        assert!(enters(&mut store, 1, &TERMS, None).unwrap().paid());
-    }
-    assert_eq!(store.coins(1).unwrap().amount, 1_360);
-    // Each has its own payment.
-    store.leave_run(1).unwrap();
-    enters(&mut store, 1, &other, None).unwrap();
-    assert_eq!(pays(&mut store, &other, None), Some(40));
-}
-
-#[test]
-fn a_cleared_run_goes_on_inside_and_costs_with_the_next_kill() {
-    let mut store = store();
-    let arena = RunTerms {
+    let arena = |copy| RunTerms {
         continent: 9830,
-        daily_limit: 1,
+        copy,
+        daily_limit: 2,
         on_entry: true,
         ..TERMS
     };
-    let entered = store.enter_run(1, &arena, None).unwrap().unwrap();
+    let entered = store.enter_run(1, &arena(1)).unwrap().unwrap();
     assert_eq!(entered.paid.unwrap().amount, 1_360);
-    assert_eq!(pays(&mut store, &arena, Some(LAST)), None);
-    store.record_dungeon_clear(1, 9830, 0).unwrap();
-    // A relog and a move within the dungeon take nothing and throw nobody out, though there is
-    // no entry left.
-    for _ in 0..2 {
-        let run = enters(&mut store, 1, &arena, None).unwrap();
-        assert!(run.paid() && run.cleared);
+    assert_eq!(pays(&mut store, &arena(1)), None);
+    store.record_dungeon_clear(1, 9830, 1).unwrap();
+    let second = store.enter_run(1, &arena(2)).unwrap().unwrap();
+    assert_eq!(second.paid.unwrap().amount, 1_320);
+    assert!(!second.run.cleared);
+    // Both go on for nothing, and there is no entry left for a third.
+    for (copy, cleared) in [(1, true), (2, false), (1, true)] {
+        let run = Run {
+            paid: true,
+            cleared,
+        };
+        assert_eq!(enters(&mut store, 1, &arena(copy)), Ok(run));
+        assert_eq!(pays(&mut store, &arena(copy)), None);
     }
-    assert_eq!(pays(&mut store, &arena, None), None);
-    let next = store.pay_run(1, &arena, Some(LAST)).unwrap();
-    assert_eq!(next, Err(RunBar::NoEntries));
-    // Outside it is over.
-    store.leave_run(1).unwrap();
-    assert_eq!(enters(&mut store, 1, &arena, None), Err(RunBar::NoEntries));
-    assert_eq!(store.coins(1).unwrap().amount, 1_360);
-    let tomorrow = RunTerms { day: 11, ..arena };
-    assert!(enters(&mut store, 1, &tomorrow, None).unwrap().paid());
+    for copy in [0, 3] {
+        let bar = store.run_bar(1, &arena(copy)).unwrap();
+        assert_eq!(bar, Some(RunBar::NoEntries));
+    }
+    assert_eq!(enters(&mut store, 1, &arena(3)), Err(RunBar::NoEntries));
+    assert_eq!(store.coins(1).unwrap().amount, 1_320);
+    let tomorrow = RunTerms {
+        day: 11,
+        ..arena(3)
+    };
+    assert!(enters(&mut store, 1, &tomorrow).unwrap().paid);
+}
+
+/// What is left of the runs of character 1 after a restart: whether each of these dungeons lets
+/// it into a new copy for nothing.
+fn free_after_a_restart(store: &mut Store, dungeons: [i32; 5], day: i64) -> [bool; 5] {
+    store.carry_runs_over().unwrap();
+    dungeons.map(|continent| {
+        let terms = RunTerms {
+            continent,
+            copy: 1,
+            day,
+            ..TERMS
+        };
+        enters(store, 1, &terms).unwrap().paid
+    })
 }
 
 #[test]
-fn each_copy_of_a_dungeon_has_runs_of_its_own() {
-    let mut store = store();
-    let copy = |copy| RunTerms { copy, ..TERMS };
-    enters(&mut store, 1, &TERMS, None).unwrap();
-    pays(&mut store, &TERMS, None);
-    store.leave_run(1).unwrap();
-    // The number may be that of an old copy: the party says that it is new.
-    for _ in 0..2 {
-        assert!(!enters(&mut store, 1, &copy(7), Some(false)).unwrap().paid());
-        assert_eq!(pays(&mut store, &copy(7), Some(LAST)), Some(40));
-        store.leave_run(1).unwrap();
+fn who_had_paid_and_not_cleared_before_a_restart_enters_once_for_nothing() {
+    let mut store = begun();
+    store.add_coins(1, 1_000).unwrap();
+    let day = SEEN.div_euclid(DAY);
+    let run = |continent, copy, day| RunTerms {
+        continent,
+        copy,
+        day,
+        ..TERMS
+    };
+    let [paid, cleared, unpaid, old, replaced] = [9087, 9088, 9089, 9090, 9091];
+    for terms in [
+        run(paid, 1, day),
+        run(cleared, 2, day),
+        run(old, 4, day - 1),
+        run(replaced, 5, day),
+        run(replaced, 6, day),
+    ] {
+        enters(&mut store, 1, &terms).unwrap();
+        pays(&mut store, &terms);
     }
-    later(&store, 1_000);
-    // Back in it after a long time, because others have kept it, and after its clear.
-    store.record_dungeon_clear(1, 9087, 7).unwrap();
-    assert_eq!(store.run_bar(1, &copy(7), Some(true)).unwrap(), None);
-    let run = enters(&mut store, 1, &copy(7), Some(true)).unwrap();
-    assert!(run.paid() && run.cleared);
-    assert_eq!(pays(&mut store, &copy(7), Some(LAST)), Some(40));
-    // Who has never been in a cleared copy pays there before anything counts.
-    assert_eq!(
-        enters(&mut store, 1, &copy(8), Some(true)),
-        Ok(Run::default())
-    );
-    assert_eq!(pays(&mut store, &copy(8), Some(LAST)), Some(40));
-    // The shared dungeon keeps its own row, and its clear is not that of a copy.
-    store
-        .connection
-        .execute("UPDATE character_dungeon_runs SET left_at=server_ran()", [])
-        .unwrap();
-    let shared = enters(&mut store, 1, &TERMS, None).unwrap();
-    assert!(shared.paid() && !shared.cleared);
+    enters(&mut store, 1, &run(unpaid, 3, day)).unwrap();
+    store.record_dungeon_clear(1, cleared, 2).unwrap();
+    // The last of two counts.
+    store.record_dungeon_clear(1, replaced, 6).unwrap();
+
+    let dungeons = [paid, cleared, unpaid, old, replaced];
+    store.carry_runs_over().unwrap();
+    // The run is that of the next copy, for this day.
+    let next = run(paid, 0, day);
+    assert_eq!(store.run_bar(1, &next).unwrap(), None);
+    store.add_coins(1, -9_999).unwrap();
+    assert_eq!(store.run_bar(1, &next).unwrap(), None);
+    let tomorrow = run(paid, 0, day + 1);
+    let lacks = Some(RunBar::LacksCoins);
+    assert_eq!(store.run_bar(1, &tomorrow).unwrap(), lacks);
+    store.add_coins(1, 1_400).unwrap();
+    // Another restart takes nothing from it.
+    let free = free_after_a_restart(&mut store, dungeons, day);
+    assert_eq!(free, [true, false, false, false, false]);
+    // In this copy nothing is due; the next one is paid.
+    assert_eq!(pays(&mut store, &run(paid, 1, day)), None);
+    let second = enters(&mut store, 1, &run(paid, 2, day));
+    assert_eq!(second, Ok(Run::default()));
+    // Until the next restart.
+    let free = free_after_a_restart(&mut store, dungeons, day);
+    assert_eq!(free, [true, false, false, false, false]);
+}
+
+/// A paid run in the copy of a matched party, with a kill that a request had asked for.
+#[test]
+fn a_database_of_release_0_5_1_keeps_its_runs() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("tera.db");
+    let day = SEEN.div_euclid(DAY);
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(include_str!("schema_0_5_1.sql")).unwrap();
+    old.execute_batch(&format!(
+        "INSERT INTO characters (id,account_name,name,gender,race,class,appearance,details,shape,
+             level,created_at_unix,last_logout_time)
+         VALUES (1,'Alice','Alice',0,0,0,x'',x'',x'',65,0,{SEEN});
+         INSERT INTO character_dungeon_entries (character_id,continent_id,day,entries)
+         VALUES (1,9087,{day},1);
+         INSERT INTO character_dungeon_runs VALUES (1,9087,3,100,0,NULL);
+         INSERT INTO character_dungeon_run_kills VALUES (1,9087,3,487,101,1);"
+    ))
+    .unwrap();
+    drop(old);
+    let mut store = Store::open(&path).unwrap();
+    store.grow_coins(|_| RULES).unwrap();
+    store.start_clock_at(SEEN).unwrap();
+    store.carry_runs_over().unwrap();
+    let terms = RunTerms {
+        day,
+        copy: 1,
+        ..TERMS
+    };
+    assert!(enters(&mut store, 1, &terms).unwrap().paid);
+    drop(store);
+    // Back to the old release: it finds every column it reads, and makes its table anew.
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(include_str!("schema_0_5_1.sql")).unwrap();
+    for table in ["character_dungeon_runs", "character_dungeon_run_kills"] {
+        let columns = |db: &Connection| {
+            let sql = "SELECT count(*) FROM pragma_table_info(?1)";
+            db.query_row(sql, [table], |row| row.get::<_, i32>(0))
+                .unwrap()
+        };
+        let fresh = Connection::open_in_memory().unwrap();
+        fresh
+            .execute_batch(include_str!("schema_0_5_1.sql"))
+            .unwrap();
+        assert_eq!(columns(&old), columns(&fresh), "{table}");
+    }
+}
+
+#[test]
+fn a_run_ends_with_its_copy() {
+    let mut store = store();
+    let next = RunTerms {
+        copy: TERMS.copy + 1,
+        ..TERMS
+    };
+    for terms in [TERMS, next] {
+        enters(&mut store, 1, &terms).unwrap();
+        pays(&mut store, &terms);
+    }
+    store.forget_copies(&[TERMS.copy]).unwrap();
+    assert!(!enters(&mut store, 1, &TERMS).unwrap().paid);
+    assert!(enters(&mut store, 1, &next).unwrap().paid);
 }
 
 #[test]
@@ -438,14 +422,14 @@ fn too_few_coins_or_entries_change_nothing() {
     let mut store = store();
     store.add_coins(1, -1_361).unwrap();
     let lacks = RunBar::LacksCoins;
-    assert_eq!(enters(&mut store, 1, &TERMS, None), Err(lacks));
-    assert_eq!(store.run_bar(1, &TERMS, None).unwrap(), Some(lacks));
+    assert_eq!(enters(&mut store, 1, &TERMS), Err(lacks));
+    assert_eq!(store.run_bar(1, &TERMS).unwrap(), Some(lacks));
     assert_eq!(store.coins(1).unwrap().amount, 39);
     store.add_coins(1, 1).unwrap();
-    enters(&mut store, 1, &TERMS, None).unwrap();
+    enters(&mut store, 1, &TERMS).unwrap();
     // Spent before the fight: neither the coins nor the entry.
     store.add_coins(1, -1).unwrap();
-    assert_eq!(store.pay_run(1, &TERMS, None).unwrap(), Err(lacks));
+    assert_eq!(store.pay_run(1, &TERMS).unwrap(), Err(lacks));
     assert!(store.dungeon_entries(1, 10).unwrap().is_empty());
 }
 

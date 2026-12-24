@@ -11,7 +11,7 @@ use tokio::time::Instant;
 
 use tera_protocol::{packets::*, wire::Packet};
 
-use super::{Directory, send};
+use super::{CopyId, Departure, Directory, send};
 use crate::online::Player;
 
 /// How long a place is kept that does not last.
@@ -75,8 +75,15 @@ impl Directory {
             .is_some_and(|id| self.expects_somebody(id))
     }
 
-    /// `player` leaves the world, but not its party.
+    /// `player` has lost the connection: it leaves the world, but not its party.
+    #[cfg(test)]
     pub fn disconnect(&mut self, player: i32) {
+        self.leave_world(player, Departure::Lost);
+    }
+
+    /// `player` leaves the world, but not its party.
+    pub fn leave_world(&mut self, player: i32, departure: Departure) {
+        self.step_out(player, departure);
         self.positions_sent.remove(&player);
         self.heirs.remove(&player);
         self.board.forget(player);
@@ -91,6 +98,7 @@ impl Directory {
     }
 
     fn go_absent(&mut self, player: i32) -> io::Result<()> {
+        self.end_visit(player, 0);
         self.leave_queue(player, "SMT_DUNGEONMATCHING_CANCEL2")?;
         let Some(id) = self.group(player) else {
             return Ok(());
@@ -135,15 +143,23 @@ impl Directory {
     }
 
     /// `player` is about to load the world on continent `zone`. Returns the copy of the dungeon
-    /// there that its party still has: then it stands where it was.
-    pub fn returns(&mut self, player: i32, zone: i32) -> Option<u64> {
-        let absence = self.absent.get_mut(&player)?;
-        absence.loading.get_or_insert_with(Instant::now);
-        self.enter_copy(player, zone)
+    /// there in which it has left the world, if that is still its own and it had arrived there:
+    /// then it stands where it was. Otherwise it could stand deep inside another one.
+    pub fn returns(&mut self, player: i32, zone: i32) -> Option<CopyId> {
+        if let Some(absence) = self.absent.get_mut(&player) {
+            absence.loading.get_or_insert_with(Instant::now);
+        }
+        let copy = self.take_left(player, zone);
+        if copy.is_some() && copy == self.run_of_copy(player) {
+            self.enter_copy(player, zone);
+        }
+        self.step_into(player, copy);
+        copy
     }
 
     /// `player` has not come back after all.
-    pub fn stays_away(&mut self, player: i32) {
+    pub fn stays_away(&mut self, player: i32, departure: Departure) {
+        self.step_out(player, departure);
         self.end_loading(player, Instant::now());
         let id = self.group(player).filter(|_| self.is_absent(player));
         if let Some(run) = id.and_then(|id| self.runs.get_mut(&id)) {
@@ -338,7 +354,7 @@ mod tests {
         pair(&mut parties);
         // She selects the character and goes away again.
         parties.returns(1, 5);
-        parties.stays_away(1);
+        parties.stays_away(1, Departure::Lost);
         parties.end_runs(later).unwrap();
         assert!(parties.members(1).is_empty() && parties.absent.is_empty());
         assert_eq!(parties.rejoin(alice.clone()).unwrap(), 0);
@@ -374,6 +390,7 @@ mod tests {
         parties.bind_run(id).unwrap();
         for member in [1, 2] {
             parties.moved(member, 9087).unwrap();
+            parties.note_entry(member, 9087);
         }
         let start = Instant::now();
         // Boris was inside, Clara had not entered yet. Both load for one second less than they
@@ -407,6 +424,25 @@ mod tests {
     }
 
     #[test]
+    fn a_party_that_is_offline_ends_but_not_its_dungeon() {
+        let mut parties = Directory::default();
+        let ((alice, _a, _), (boris, _b, _)) = (player(1), player(2));
+        parties.gm_make_party(alice, vec![boris]).unwrap();
+        let copy = parties.moved(2, 9087).unwrap();
+        parties.moved(1, 9087).unwrap();
+        for member in [1, 2] {
+            parties.note_entry(member, 9087);
+            parties.disconnect(member);
+        }
+        let left = Instant::now();
+        parties.end_runs(left + 2 * patience()).unwrap();
+        assert!(parties.members(1).is_empty());
+        for member in [1, 2] {
+            assert_eq!(parties.returns(member, 9087), copy);
+        }
+    }
+
+    #[test]
     fn who_loads_for_too_long_does_not_keep_the_copy_open() {
         let mut parties = Directory::default();
         let ((alice, _a, _), (boris, _b, _)) = (player(1), player(2));
@@ -420,6 +456,7 @@ mod tests {
         };
         parties.start_run(party.into(), content, 3).unwrap();
         let copy = parties.moved(2, 9087).unwrap();
+        parties.note_entry(2, 9087);
         parties.disconnect(2);
         parties.returns(2, 9087);
         let id = parties.group(2).unwrap();

@@ -199,14 +199,10 @@ impl Scene {
                 day: self.today(),
                 daily_limit: 2,
                 on_entry: true,
-                most_s: 60,
                 ..Default::default()
             };
             let mut store = self.db.lock();
-            store
-                .enter_run(owner, &terms, Some(false))
-                .unwrap()
-                .unwrap();
+            store.enter_run(owner, &terms).unwrap().unwrap();
         }
     }
 
