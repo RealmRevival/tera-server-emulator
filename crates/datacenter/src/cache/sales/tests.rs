@@ -511,3 +511,149 @@ fn nothing_free_or_cheaper_turns_into_gold_in_the_client_catalog() {
     let found = machines(pays, |_| Vec::new(), recipes, worth, &kit);
     assert!(found.is_empty(), "{}: {found:#?}", found.len());
 }
+
+/// The song for mythical gear, its boxes, the gear, its pollen and what combining makes of pollen,
+/// seals and glyphs: even with materials for no more than merchants pay for them, nothing on the
+/// way sells for more than it costs.
+#[test]
+#[ignore = "reads the runtime catalog of the client"]
+fn crafting_mythical_gear_makes_no_money() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let catalog = RuntimeCatalog::load(&path).unwrap();
+    let pays = |item| catalog.merchant_pays(item, None).unwrap_or(0) as f64;
+    let mut costs: HashMap<u32, f64> = (9_456..=9_463).map(|item| (item, pays(item))).collect();
+    let goods = tera_assets::merchant_items(183, 2_007);
+    let kit = goods.iter().find(|good| good.item_id == 90_186).unwrap();
+    costs.insert(kit.item_id, kit.buy_price as f64);
+    // Two songs, a glyph from seals, an emblem from glyphs and a crystal from pollen.
+    let mut made = recipes(&catalog);
+    made.retain(|made| {
+        made.gives
+            .iter()
+            .any(|gives| (9_456..=9_466).contains(&gives.0))
+    });
+    let mut takes: Vec<_> = made.iter().map(|made| made.takes.clone()).collect();
+    takes.sort_by_key(|takes| takes[0].0);
+    let songs = [(9_460, 7.0, 20.0), (9_462, 1.0, 8.0)];
+    let [luminous, crystal] = songs.map(|(item, n, kits)| vec![(item, n), (90_186, kits)]);
+    let [glyph, emblem, melted] = [(9_457, 8.0), (9_458, 6.0), (9_461, 3.0)].map(|one| vec![one]);
+    assert_eq!(takes, [glyph, emblem, luminous, melted, crystal]);
+    let ways = |item| exchanges_of(&catalog, item);
+    // The walk really reaches the end of the chain.
+    assert_eq!(tera_assets::token_offers(9_466).count(), 4);
+    for (chest, _) in tera_assets::token_offers(9_466) {
+        assert!(!ways(chest).is_empty(), "{chest} opens");
+        for gear in ways(chest).iter().flat_map(|open| &open.gives) {
+            let apart = ways(gear.0);
+            let mut gives = apart.iter().flat_map(|way| &way.gives);
+            assert!(gives.any(|&(good, _)| good == 9_461), "{gear:?}");
+        }
+    }
+    let found = machines(pays, ways, made, costs, &HashSet::new());
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+/// What merchants pay for `item` at most, over what it opens to, is traded in for, dismantles to
+/// and becomes. Exchanges that take anything else count as if that were free.
+fn worth(catalog: &RuntimeCatalog, item: u32, seen: &mut Vec<u32>) -> f64 {
+    let mut best = catalog.merchant_pays(item, None).unwrap_or(0) as f64;
+    if seen.contains(&item) || seen.len() > 5 {
+        return best;
+    }
+    seen.push(item);
+    for exchange in exchanges_of(catalog, item) {
+        let taken: f64 = exchange.takes[0].1;
+        let gives = exchange.gives.iter();
+        let brings: f64 = gives
+            .map(|&(good, amount)| amount * worth(catalog, good, seen))
+            .sum();
+        best = best.max((brings - exchange.price) / taken);
+    }
+    seen.pop();
+    best
+}
+
+/// Whether a player can do anything with `item`: open it, wear it, use it, sell it, take it apart
+/// or give it away as a material.
+fn is_of_use(catalog: &RuntimeCatalog, item: u32) -> bool {
+    if catalog.item_box(item).is_some() {
+        return openers().any(|(class, race, gender)| {
+            let opener = Opener {
+                class,
+                race,
+                gender,
+            };
+            match catalog.box_contents(item, opener) {
+                BoxContents::Known { fixed, draws } => {
+                    let drawn = draws.iter().flat_map(|draw| &draw.goods);
+                    let mut goods = fixed.iter().chain(drawn);
+                    goods.all(|good| good.0 != item && is_of_use(catalog, good.0))
+                }
+                _ => false,
+            }
+        });
+    }
+    let materials = (1_000..20_000)
+        .flat_map(|row| (0..15).filter_map(move |enchant| tera_assets::enchant_step(row, enchant)));
+    catalog.items.slot(item).is_some()
+        || catalog
+            .merchant_pays(item, None)
+            .is_some_and(|pays| pays > 0)
+        || catalog.decomposition(item).is_some()
+        || tera_assets::skill_polishing_item(item).is_some()
+        || tera_assets::token_offers(item).next().is_some()
+        || materials
+            .flat_map(|step| &step.materials)
+            .any(|&(material, _)| material == item)
+}
+
+#[test]
+#[ignore = "reads the runtime catalog of the client"]
+fn nothing_that_bosses_drop_is_dead_weight() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let catalog = RuntimeCatalog::load(&path).unwrap();
+    for loot in tera_assets::dungeon_loot() {
+        assert!(is_of_use(&catalog, loot.item_id), "{loot:?}");
+        // Every class, race and gender can open a chest.
+        let known = |(class, race, gender)| {
+            let opener = Opener {
+                class,
+                race,
+                gender,
+            };
+            matches!(
+                catalog.box_contents(loot.item_id, opener),
+                BoxContents::Known { .. }
+            )
+        };
+        assert!(catalog.item_box(loot.item_id).is_none() || openers().all(known));
+    }
+}
+
+#[test]
+#[ignore = "reads the runtime catalog of the client"]
+fn one_player_makes_no_money_with_what_bosses_drop() {
+    let path = std::env::var_os("TERA_TEST_CATALOG").map(std::path::PathBuf::from);
+    let path = path.unwrap_or_else(|| "../../data/game_data".into());
+    let catalog = RuntimeCatalog::load(&path).unwrap();
+    const COINS_OF_A_DAY: f64 = 1_440.0;
+    for dungeon in [9809, 9794, 3027, 9068, 3036, 9920, 3047] {
+        let coins = catalog.adventure_coins.price(dungeon);
+        assert!(coins >= 200, "{dungeon} costs {coins}");
+        let loot = tera_assets::dungeon_loot().iter().filter(|loot| {
+            tera_assets::dungeon_clear(dungeon, loot.hunting_zone_id, loot.template_id).is_some()
+        });
+        let run: f64 = loot
+            .map(|loot| {
+                let amount = f64::from(loot.min_amount + loot.max_amount) / 2.0;
+                let each = worth(&catalog, loot.item_id, &mut Vec::new());
+                f64::from(loot.drops) * loot.chance * amount * each
+            })
+            .sum();
+        let evening = run * COINS_OF_A_DAY / f64::from(coins) / 10_000.0;
+        println!("{dungeon}: {coins} coins, {evening:.1} gold an evening from its new loot");
+        assert!(evening < 100.0, "{dungeon}: {evening}");
+    }
+}

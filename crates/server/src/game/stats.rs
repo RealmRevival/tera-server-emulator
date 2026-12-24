@@ -92,28 +92,11 @@ fn slot_item_level_weight(slot: u32) -> f32 {
 }
 
 pub(crate) fn item_level(catalog: &RuntimeCatalog, equipped: &[Item]) -> f32 {
-    const TOTAL_COEFFICIENT: f32 = 6.75;
-    let mut weighted = 0.0;
-    let mut matched = false;
-    for item in equipped {
-        let weight = slot_item_level_weight(item.position.slot);
-        if weight == 0.0 {
-            continue;
-        }
-        let level =
-            tera_assets::equipment_item_level(item.template, item.enchant as i32).or_else(|| {
-                catalog
-                    .items
-                    .item_level(item.template)
-                    .map(|level| level as f32 + item.enchant as f32 * 2.0)
-            });
-        if let Some(level) = level {
-            weighted += level * weight;
-            matched = true;
-        }
-    }
-    if matched {
-        weighted / TOTAL_COEFFICIENT
+    let worn = equipped
+        .iter()
+        .map(|item| (item.position.slot, item.template, item.enchant));
+    if let Some(level) = weighted_item_level(catalog, worn) {
+        level
     } else if equipped.is_empty() {
         0.0
     } else {
@@ -123,6 +106,24 @@ pub(crate) fn item_level(catalog: &RuntimeCatalog, equipped: &[Item]) -> f32 {
                 .map(|item| 15.0 + item.enchant as f32 * 5.0)
                 .sum::<f32>()
     }
+}
+
+/// The item level of `worn` gear (slot, item, enchant); `None` when nothing in it has one.
+fn weighted_item_level(
+    catalog: &RuntimeCatalog,
+    worn: impl Iterator<Item = (u32, u32, u32)>,
+) -> Option<f32> {
+    const TOTAL_COEFFICIENT: f32 = 6.75;
+    let levels = worn.filter_map(|(slot, item, enchant)| {
+        let weight = slot_item_level_weight(slot);
+        let level = tera_assets::equipment_item_level(item, enchant as i32).or_else(|| {
+            let level = catalog.items.item_level(item)?;
+            Some(level as f32 + enchant as f32 * 2.0)
+        });
+        (weight != 0.0).then_some(level? * weight)
+    });
+    let weighted = levels.reduce(|all, level| all + level)?;
+    Some(weighted / TOTAL_COEFFICIENT)
 }
 
 #[derive(Clone, Copy, Default)]
@@ -349,6 +350,71 @@ mod tests {
         // Stacked reductions never turn the value negative.
         stats.block_scales = vec![scale(1, -1.4, &[])];
         assert_eq!(stats.block_value(&[]), 0.0);
+    }
+
+    /// A full set: weapon, body, hands and feet with `enchant`, belt and brooch, and the ring,
+    /// earring, necklace and underwear that a quest of level 65 gives.
+    fn set_level(gear: [u32; 4], enchant: u32, belt_and_brooch: [u32; 2]) -> f32 {
+        let [weapon, body, hands, feet] = gear;
+        let [belt, brooch] = belt_and_brooch;
+        let worn = [
+            (1, weapon, enchant),
+            (3, body, enchant),
+            (4, hands, enchant),
+            (5, feet, enchant),
+            (6, 89_990, 0),
+            (7, 89_990, 0),
+            (8, 89_988, 0),
+            (9, 89_988, 0),
+            (10, 89_989, 0),
+            (11, 97_913, 0),
+            (19, belt, 0),
+            (20, brooch, 0),
+        ];
+        weighted_item_level(&RuntimeCatalog::default(), worn.into_iter()).unwrap()
+    }
+
+    #[test]
+    fn the_last_sets_follow_one_another_and_open_their_dungeons() {
+        // Twin swords, cuirass, gloves and boots, the belt and brooch of a quest.
+        let quest = [89_996, 89_994];
+        let of = |gear, enchant| set_level(gear, enchant, quest);
+        let kaias_fury = [90_747, 90_859, 90_883, 90_907];
+        let kaias_soul = [98_880, 98_940, 98_960, 98_980];
+        let rare = [4_717, 4_762, 4_777, 4_792];
+        let legendary = [4_718, 4_763, 4_778, 4_793];
+        let mythical = [4_719, 4_764, 4_779, 4_794];
+        let frost_flower = [9_400, 9_415, 9_420, 9_425];
+        let best = [9_428, 9_443, 9_448, 9_453];
+        // The dungeons that came with a set ask for no more than it reaches.
+        assert!(of(kaias_soul, 0) >= 498.0 && of(kaias_soul, 9) >= 501.0);
+        assert!(of(legendary, 0) >= 504.0 && of(mythical, 12) >= 510.0);
+        assert!((512.0..513.0).contains(&of(frost_flower, 0)));
+        // The dungeons that drop the material for its next three steps.
+        for (enchant, asked) in [(3, 517.0), (6, 522.0), (9, 526.0)] {
+            let level = of(frost_flower, enchant);
+            assert!((asked..asked + 2.0).contains(&level), "+{enchant}: {level}");
+        }
+        // A better set begins above the weaker one at its best, and grades follow one another.
+        assert!(of(kaias_fury, 15) < of(kaias_soul, 0));
+        // Legendary Mahtnan beats Kaia's Soul +9 in both attack values, the rare one in one.
+        assert!(of(kaias_soul, 0) < of(rare, 0));
+        assert!(of(kaias_soul, 9) < of(legendary, 0));
+        assert!(of(mythical, 12) < of(frost_flower, 0));
+        for enchant in 0..=9 {
+            let levels = [kaias_fury, kaias_soul, rare].map(|set| of(set, enchant));
+            assert!(levels.is_sorted_by(|a, b| a < b), "+{enchant}: {levels:?}");
+        }
+        for enchant in 0..=12 {
+            let levels =
+                [rare, legendary, mythical, frost_flower, best].map(|set| of(set, enchant));
+            assert!(levels.is_sorted_by(|a, b| a < b), "+{enchant}: {levels:?}");
+        }
+        // The belt and the brooch are twins of those from raids.
+        assert_eq!(
+            of(frost_flower, 0),
+            set_level(frost_flower, 0, [89_685, 88_875])
+        );
     }
 
     #[test]

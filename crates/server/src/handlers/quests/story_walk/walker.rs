@@ -61,6 +61,8 @@ pub(super) struct Walker {
     pub(super) now: tokio::time::Instant,
     /// The skills each actor played.
     pub(super) skills: HashMap<u64, BTreeSet<u32>>,
+    /// What lies on the ground, by drop, with its item.
+    pub(super) drops: HashMap<u64, u32>,
 }
 
 impl Walker {
@@ -71,6 +73,11 @@ impl Walker {
         (class, race, gender): (i32, i32, i32),
     ) -> Self {
         let store = Store::open(&directory.join(format!("{class}-{race}-{gender}.db"))).unwrap();
+        // As the server does when it starts.
+        let items = catalog.clone();
+        store
+            .limit_stacks(move |item| items.items.max_stack(item))
+            .unwrap();
         let db = Arc::new(Mutex::new(store));
         db.lock()
             .create(
@@ -150,6 +157,7 @@ impl Walker {
             open_maps,
             now: tokio::time::Instant::now(),
             skills: HashMap::new(),
+            drops: HashMap::new(),
         };
         walker.npcs.lock().attach_catalog(walker.catalog.clone());
         walker
@@ -174,6 +182,10 @@ impl Walker {
                 S_DESPAWN_NPC::OPCODE => {
                     self.seen
                         .remove(&S_DESPAWN_NPC::decode(&bytes).unwrap().GameId);
+                }
+                S_SPAWN_DROPITEM::OPCODE => {
+                    let drop = S_SPAWN_DROPITEM::decode(&bytes).unwrap();
+                    self.drops.insert(drop.GameId, drop.Item);
                 }
                 S_SPAWN_COLLECTION::OPCODE => {
                     let node = S_SPAWN_COLLECTION::decode(&bytes).unwrap();
@@ -504,6 +516,9 @@ impl Walker {
             online::WorkEvent::Teleport { zone, xyz, heading } => {
                 let zone = zone.unwrap_or(self.visit.location().0);
                 self.visit.teleport_to(zone, xyz, heading).unwrap()
+            }
+            online::WorkEvent::DungeonClosed(zone) if zone == self.visit.location().0 => {
+                crate::dungeons::leave(db, &mut self.visit).await.unwrap()
             }
             _ => Vec::new(),
         };

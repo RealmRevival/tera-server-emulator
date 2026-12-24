@@ -8,10 +8,14 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Towns are inhabited: over 700 merchants, bankers, brokers, trainers and travel guides stand where they belong, and every large map sells potions.
 - 67 side quests from level 10 to 65 have their givers, who stood nowhere before.
 - Archers, priests and mages among the monsters shoot.
+- Frost Flower gear can be enchanted up to +12. Bosses in six dungeons from level 65 on drop the materials, along with skill scrolls and accessory chests, and Golran in Highwatch sells the lotus.
+- The Hall of the Argon Queen can be entered, and its boss drops crates with legendary gear.
+- Mythical Frost Flower gear can be crafted; its pollen is what the last three steps of enchanting take.
 
 ### Fixed
 - Trainers open the window for learning skills.
 - Find Weakness of the Archer shows the weak side of a monster, and a charged arrow or Thunderbolt from there strikes harder.
+- Kaia's Soul, Mahtnan and Frost Flower gear counts with its real strength for the item level. The gear from the level 65 quest "The Well-meaning Barakas" now opens dungeons and Vanguard requests.
 
 ## [0.6.0-alpha] - 2026-12-23
 

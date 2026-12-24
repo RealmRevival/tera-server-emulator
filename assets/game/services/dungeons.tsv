@@ -37,6 +37,7 @@ continent_id	daily_limit	min_level	min_item_level
 3035	0	0	0
 3036	1	70	484
 3037	0	0	0
+3047	0	70	526
 3102	0	70	463
 3103	0	70	473
 3104	0	0	0
@@ -88,6 +89,7 @@ continent_id	daily_limit	min_level	min_item_level
 9063	0	0	0
 9064	0	0	0
 9065	0	0	0
+9068	0	70	520
 9069	2	0	0
 9071	0	41	118
 9072	0	48	146

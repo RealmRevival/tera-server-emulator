@@ -13,10 +13,13 @@ const TRIO: i32 = 9088;
 /// Only for level 60 and higher.
 const TEMPLE: i32 = 9025;
 /// Without entries of a day and without a price; from level 60 on.
-const FREE: i32 = 9068;
+const FREE: i32 = 9029;
 /// Adventure coins of a run, and the most a character holds.
 const PRICE: i32 = 40;
 const MOST: i32 = 100;
+/// Macellarius Catacombs, whose boss drops materials.
+const CATACOMBS: i32 = 9809;
+const FRAGMENT: i32 = 9_456;
 /// Where Alice stands in the world.
 const OUTSIDE: (i32, [f32; 3]) = (5, [16_260.0, 1_253.0, -4_410.0]);
 /// The label of those who leave a matched party too early.
@@ -39,6 +42,7 @@ fn window(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
         dungeon(TEMPLE, 2, [60, 65]),
         dungeon(FREE, 2, [60, 65]),
         dungeon(LABORATORY, 2, [1, 70]),
+        dungeon(CATACOMBS, 32, [1, 70]),
     ];
     put(
         temp,
@@ -60,7 +64,7 @@ fn window(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
         "adventure_coins.json",
         format!(
             r#"{{"Levels":[{{"Level":1,"Most":{MOST},"Growth":0}}],
-                "Prices":{{"{DAILY}":{PRICE},"{TRIO}":{PRICE}}}}}"#
+                "Prices":{{"{DAILY}":{PRICE},"{TRIO}":{PRICE},"{CATACOMBS}":{PRICE}}}}}"#
         ),
     );
     put(
@@ -69,14 +73,15 @@ fn window(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
         r#"[{"TemplateId":10101,"SkillId":10100,"AttackRange":300.0,"AttackAngle":360.0,
             "DamageMultiplier":1.0,"StageDurationsMs":[100]}]"#,
     );
-    // The window offers only dungeons with an NPC that clears them. That of the trio stands at
-    // the entrance and dies of anything, the others stand far away.
+    // The window offers only dungeons with an NPC that clears them. Those of the trio and the
+    // catacombs stand at the entrance and die of anything, the others stand far away.
     let bosses = [
         (DAILY, 431, 5005),
         (HIDEOUT, 487, 3006),
         (TRIO, 488, 18),
         (TEMPLE, 425, 8005),
-        (FREE, 468, 3000),
+        (FREE, 429, 3000),
+        (CATACOMBS, 809, 6001),
     ];
     let (mut npcs, mut spawns) = (String::from("header\n"), String::from("header\n"));
     for (dungeon, zone, template) in bosses {
@@ -84,8 +89,12 @@ fn window(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
             "{zone}\t{template}\t31\t1\t1\t1\t0\tBoss{}\t[]\n",
             "\t0".repeat(12)
         );
-        let [x, y, z] = if dungeon == TRIO {
-            let [x, y, z] = tera_assets::dungeon_place(TRIO).unwrap().start.unwrap().0;
+        let [x, y, z] = if [TRIO, CATACOMBS].contains(&dungeon) {
+            let [x, y, z] = tera_assets::dungeon_place(dungeon)
+                .unwrap()
+                .start
+                .unwrap()
+                .0;
             [x + 20.0, y, z]
         } else {
             [0.0; 3]
@@ -101,7 +110,10 @@ fn window(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
             r#"[{{"Id":{DROPOUT},"DurationMs":900000,"IsBuff":false,"Kind":22439,"Level":99,"Priority":1}}]"#
         ),
     );
-    Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap())
+    let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
+    // Adds what bosses drop.
+    catalog.apply_world_content("{}").unwrap();
+    Arc::new(catalog)
 }
 
 struct Scene {
@@ -288,7 +300,7 @@ async fn a_ready_party_has_the_dungeon_to_itself_and_returns_to_where_it_came_fr
         .await;
     let ids: Vec<_> = list.Dungeons.iter().map(|dungeon| dungeon.Id).collect();
     // Neither the one for higher levels nor the one without a known entrance.
-    assert_eq!(ids, [DAILY, HIDEOUT, TRIO]);
+    assert_eq!(ids, [DAILY, HIDEOUT, TRIO, CATACOMBS]);
     let daily = &list.Dungeons[0];
     assert_eq!((daily.Status, daily.Coins), (-1, 40));
     assert_eq!((daily.EntriesDay, daily.EntriesLeftDay), (2, 2));
@@ -984,6 +996,65 @@ async fn a_cleared_copy_costs_nothing_more_and_a_relog_leads_back_into_it() {
     alice.receive_next::<S_LEAVE_PARTY>().await;
     alice.send(wish(TRIO, &[(1, DAMAGE)])).await;
     asked(&mut alice, TRIO).await;
+    drop(alice);
+    scene.server.await.unwrap();
+}
+
+#[tokio::test]
+async fn each_copy_gives_its_loot_once_and_for_coins() {
+    let scene = scene(MOST as usize / PRICE as usize + 1, true).await;
+    let mut alice = scene.alice().await;
+    let [x, y, z] = tera_assets::dungeon_place(CATACOMBS)
+        .unwrap()
+        .start
+        .unwrap()
+        .0;
+    let clears = || {
+        let clears = scene.db.lock().dungeon_clears(1).unwrap();
+        clears.first().map_or(0, |&(_, count)| count)
+    };
+    for run in 1..=MOST / PRICE {
+        alice.send(wish(CATACOMBS, &[(1, DAMAGE)])).await;
+        asked(&mut alice, CATACOMBS).await;
+        enter(&mut alice, CATACOMBS).await;
+        let mut frames = Vec::new();
+        // It goes on striking where the boss stood: nothing comes back in this copy.
+        let mut after = 0;
+        while after < 3 {
+            after += i32::from(i64::from(clears()) >= i64::from(run));
+            alice
+                .send(C_START_SKILL {
+                    SkillId: (1u64 << 28) | 10100,
+                    X: x,
+                    Y: y,
+                    Z: z,
+                    DestX: x + 20.0,
+                    DestY: y,
+                    DestZ: z,
+                    ..Default::default()
+                })
+                .await;
+            frames.extend(alice.frames_so_far().await);
+        }
+        let drops = frames
+            .iter()
+            .filter(|frame| field_u16(frame, 2).unwrap() == opcode::S_SPAWN_DROPITEM)
+            .map(|frame| S_SPAWN_DROPITEM::decode(frame).unwrap());
+        let fragments = drops.filter(|drop| drop.Item as i32 == FRAGMENT);
+        assert_eq!(fragments.count(), 3, "run {run}");
+        assert_eq!(scene.coins(1), MOST - run * PRICE);
+        console(&mut alice, "/@leave_dungeon").await;
+        assert_eq!(arrive(&mut alice).await, OUTSIDE);
+        alice.receive_next::<S_LEAVE_PARTY>().await;
+        // A new login ends the fight at once.
+        drop(alice);
+        alice = scene.alice().await;
+    }
+    // What is left does not pay for another run.
+    assert!((1..PRICE).contains(&scene.coins(1)));
+    alice.send(wish(CATACOMBS, &[(1, DAMAGE)])).await;
+    alice.receive_next::<S_PLAYER_LACK_OF_ACTPOINT>().await;
+    assert_eq!(i64::from(clears()), i64::from(MOST / PRICE));
     drop(alice);
     scene.server.await.unwrap();
 }

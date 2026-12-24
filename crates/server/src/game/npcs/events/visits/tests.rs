@@ -159,6 +159,59 @@ fn a_killed_clear_boss_is_not_brought_again() {
     }
 }
 
+/// The boss stands in the dungeon by itself and would be back after its time.
+#[test]
+fn a_clear_boss_that_stands_there_stays_dead_until_the_next_run() {
+    let temp = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(temp.path().join(name), text).unwrap();
+    write("teleports.json", "[]");
+    write("work_objects.json", "[]");
+    write("quests.json", "[]");
+    write(
+        "npcs.tsv",
+        "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\n\
+         444\t2000\t51\t5\t4000\t1\t0\tClear boss\n\
+         444\t2001\t51\t5\t4000\t1\t0\tGuard\n",
+    );
+    write(
+        "spawns.tsv",
+        "continent_id\thunting_zone_id\ttemplate_id\tx\ty\tz\n\
+         9044\t444\t2000\t0\t0\t0\n9044\t444\t2001\t50\t0\t0\n",
+    );
+    let world = r#"{"dungeonEvents": [{"zoneId": 9044, "trigger": "initialize", "tasks": []}]}"#;
+    // Without events a dungeon that everybody shares never starts over.
+    for (world, space, stays_dead) in [
+        (world, WorldSpace::Shared(9044), true),
+        (world, WorldSpace::Solo(9044, 1), true),
+        ("{}", WorldSpace::Shared(9044), false),
+    ] {
+        let mut catalog = tera_datacenter::RuntimeCatalog::from_cache(temp.path()).unwrap();
+        catalog.apply_world_content(world).unwrap();
+        let catalog = Arc::new(catalog);
+        let mut registry = NpcRegistry::default();
+        registry.attach_catalog(catalog.clone());
+        registry.ensure_space(space, &catalog);
+        let (players, now) = (crate::online::Players::default(), Instant::now());
+        let ids: Vec<u64> = registry.npcs.values().map(|npc| npc.game_id).collect();
+        assert_eq!(ids.len(), 2);
+        for id in ids {
+            registry.kill_npc(&players.lock(), id, None, now);
+        }
+        let back = |registry: &NpcRegistry| {
+            let back = registry.npcs.values();
+            let back = back.filter(|npc| npc.alive || npc.respawn_at.is_some());
+            let mut back: Vec<_> = back.map(|npc| npc.template.key.template_id).collect();
+            back.sort_unstable();
+            back
+        };
+        let expected: &[u32] = if stays_dead { &[2001] } else { &[2000, 2001] };
+        assert_eq!(back(&registry), expected, "{space:?}");
+        registry.forget_spaces(|_| true);
+        registry.ensure_space(space, &catalog);
+        assert_eq!(back(&registry), [2000, 2001]);
+    }
+}
+
 #[test]
 fn the_death_of_its_boss_clears_a_dungeon() {
     let world = r#"{"dungeonEvents": [{"zoneId": 9044, "trigger": "initialize", "tasks": []}]}"#;

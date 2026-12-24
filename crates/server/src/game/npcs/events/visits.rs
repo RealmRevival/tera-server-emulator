@@ -150,7 +150,18 @@ impl NpcRegistry {
         let visits = self.events.visits.entry(space).or_default();
         let kills = visits.kills.entry(npc).or_default();
         *kills += 1;
-        visits.just_cleared |= starts_over && *kills >= clear.kill_count;
+        let cleared = *kills >= clear.kill_count;
+        visits.just_cleared |= starts_over && cleared;
+        // It does not come back by itself either, or it would start another fight, and the
+        // dungeon would never close. A place that everybody shares and that never starts over
+        // would lose it for good.
+        let renewed = starts_over || !matches!(space, WorldSpace::Shared(_));
+        if cleared && renewed {
+            let there = self.npcs.within_mut(space);
+            for dead in there.filter(|one| !one.alive && one.template.key == npc) {
+                dead.respawn_at = None;
+            }
+        }
     }
 
     /// Whether the NPC has died as often as the clear of its dungeon asks. No spawn step brings

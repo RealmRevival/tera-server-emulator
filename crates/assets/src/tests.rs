@@ -245,6 +245,89 @@ fn equipment_item_level_follows_level_table_and_enchant_steps() {
     assert!((plus_12 - (448.0 + 10.0 * 0.9 + 2.0 * 1.1)).abs() < 1e-3);
 }
 
+/// The texts of the items name the dungeons that give them.
+#[test]
+fn bosses_drop_what_the_texts_name_their_dungeon_for() {
+    let sources: [(u32, &[i32]); 12] = [
+        (9_456, &[9809, 9794, 3027]),
+        (9_457, &[3027]),
+        (9_458, &[9068, 3036]),
+        (9_459, &[9920, 3047]),
+        (90_187, &[9809, 9794]),
+        (90_188, &[3027, 9068, 3036, 9920, 3047]),
+        (98_666, &[9809, 9794, 3027]),
+        (98_668, &[9809, 9794, 3027]),
+        // Crates of legendary Frost Flower, by the official notes.
+        (9_485, &[3047]),
+        (9_486, &[3047]),
+        (9_487, &[3047]),
+        (9_488, &[3047]),
+    ];
+    let clears = |loot: &DungeonLoot, dungeon| {
+        dungeon_clear(dungeon, loot.hunting_zone_id, loot.template_id).is_some()
+    };
+    for (item, dungeons) in sources {
+        for &dungeon in dungeons {
+            let drops = |loot: &&DungeonLoot| loot.item_id == item && clears(loot, dungeon);
+            assert_eq!(dungeon_loot().iter().filter(drops).count(), 1, "{item}");
+        }
+    }
+    for loot in dungeon_loot() {
+        let known = sources.iter().find(|(item, _)| *item == loot.item_id);
+        let dungeons = known.map_or(&[9809, 9794, 3027][..], |(_, dungeons)| *dungeons);
+        let from = dungeons.iter().filter(|&&dungeon| clears(loot, dungeon));
+        assert_eq!(from.count(), 1, "{loot:?}");
+        assert!(loot.drops > 0 && loot.chance > 0.0 && loot.chance <= 1.0);
+        assert!(loot.min_amount > 0 && loot.min_amount <= loot.max_amount);
+    }
+    // The Development Merchant of Highwatch asks for what the client says.
+    let lotus = merchant_items(183, 2005);
+    let lotus = lotus.iter().find(|it| it.item_id == 9_463).unwrap();
+    assert_eq!(lotus.buy_price, 9_345_795);
+}
+
+/// Mythical Frost Flower is crafted: the smith of Highwatch sells what it takes, at the prices of
+/// the client, and each song buys one of four boxes.
+#[test]
+fn songs_buy_the_boxes_of_mythical_gear() {
+    let goods = merchant_items(183, 2007);
+    let price = |item| goods.iter().find(|it| it.item_id == item);
+    let price = |item| price(item).map(|it| it.buy_price);
+    for design in [9_464, 9_465] {
+        assert_eq!(price(design), Some(300_000_000));
+    }
+    assert_eq!(price(90_186), Some(4_672_898));
+    for (song, boxes) in [(9_466, 9_468..=9_471), (9_467, 9_472..=9_475)] {
+        let offers: Vec<_> = token_offers(song).collect();
+        assert_eq!(offers, boxes.map(|item| (item, 1)).collect::<Vec<_>>());
+    }
+}
+
+/// The client ships how many kinds of material a step of Frost Flower takes, and the texts of
+/// the materials name their steps.
+#[test]
+fn every_step_of_frost_flower_takes_the_materials_its_texts_name() {
+    const VITALITY: u32 = 9_456;
+    const LUMINOUS: u32 = 9_460;
+    const MAGNIFICENT: u32 = 9_461;
+    const LOTUS: u32 = 9_463;
+    for row in 1_137..=1_140 {
+        for enchant in 0..12 {
+            let step = enchant_step(row, enchant).unwrap();
+            let pollen = if enchant < 9 { LUMINOUS } else { MAGNIFICENT };
+            let mut wanted = vec![VITALITY, pollen, LOTUS];
+            // Stamina Seal, Victory Glyph, Prestige Emblem.
+            wanted.extend((enchant >= 3).then(|| 9_456 + enchant / 3));
+            let mut taken: Vec<u32> = step.materials.iter().map(|it| it.0).collect();
+            wanted.sort_unstable();
+            taken.sort_unstable();
+            assert_eq!(taken, wanted, "row {row}, +{enchant}");
+            assert_eq!((step.level_loss, step.damage), (0.0, 0.0));
+        }
+        assert!(enchant_step(row, 12).is_none());
+    }
+}
+
 #[test]
 fn world_merchants_sell_their_configured_lists() {
     // Aldrey, Tiarania's general store: lists 1601 and 1602 of menu 59901.
@@ -284,7 +367,7 @@ fn tokens_open_the_shop_that_takes_them() {
             assert_eq!(*prices.entry(item).or_insert(price), price);
         }
     }
-    assert_eq!((shops, rows), (254, 5_060));
+    assert_eq!((shops, rows), (256, 5_068));
     // Costumes from the free store are dismantled into these; what they bought sells for gold.
     assert_eq!(token_shop(202452), None);
 

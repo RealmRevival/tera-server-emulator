@@ -44,6 +44,38 @@ pub fn dungeon_rule(continent_id: i32) -> Option<DungeonRule> {
         .copied()
 }
 
+/// What a boss drops besides its ordinary loot (`services/dungeon_loot.tsv`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DungeonLoot {
+    pub hunting_zone_id: u16,
+    pub template_id: u32,
+    pub item_id: u32,
+    /// How many times it is drawn. Each draw that wins lies on the ground by itself, so a party
+    /// can share them.
+    pub drops: u32,
+    /// Chance of each draw, up to 1.
+    pub chance: f64,
+    pub min_amount: i32,
+    pub max_amount: i32,
+}
+
+pub fn dungeon_loot() -> &'static [DungeonLoot] {
+    static TABLE: OnceLock<Vec<DungeonLoot>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        rows(crate::tables::DUNGEON_LOOT)
+            .map(|row| DungeonLoot {
+                hunting_zone_id: row.get(0),
+                template_id: row.get(1),
+                item_id: row.get(2),
+                drops: row.get(3),
+                chance: row.get(4),
+                min_amount: row.get(5),
+                max_amount: row.get(6),
+            })
+            .collect()
+    })
+}
+
 /// Whether a run in the dungeon `continent_id` is paid on entry instead of when its first fight
 /// begins (`services/dungeons_paid_on_entry.tsv`).
 pub fn pays_on_entry(continent_id: i32) -> bool {

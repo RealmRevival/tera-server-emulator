@@ -160,6 +160,7 @@ tables! {
     TRADE_BROKER => "services/trade_broker.tsv",
     DUNGEONS => "services/dungeons.tsv",
     DUNGEON_CLEARS => "services/dungeon_clears.tsv",
+    DUNGEON_LOOT => "services/dungeon_loot.tsv",
     DUNGEONS_PAID_ON_ENTRY => "services/dungeons_paid_on_entry.tsv",
     BOX_CHANCES => "services/box_chances.tsv",
     BOX_GOODS => "services/box_goods.tsv",

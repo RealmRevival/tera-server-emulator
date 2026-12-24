@@ -271,9 +271,9 @@ mod tests {
         let offered: Vec<i32> = catalog.offered_dungeons().map(|one| one.id).collect();
         println!("{} offered: {offered:?}", offered.len());
         // Nobody knows where they begin, or Serena, who starts the events of 9047, is nowhere.
-        for closed in [3047, 3105, 3109, 3209, 9047] {
+        for closed in [3105, 3109, 3209, 9047] {
             assert!(!offered.contains(&closed), "{closed}");
         }
-        assert!(offered.len() >= 18);
+        assert!(offered.contains(&3047) && offered.len() >= 19);
     }
 }
