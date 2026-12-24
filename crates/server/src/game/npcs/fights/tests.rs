@@ -304,10 +304,9 @@ fn a_stunned_guard_makes_no_move_until_the_stun_ends() {
         .push((70000, stun_ends));
     while Instant::now() < stun_ends {
         registry.tick(&players, &usage, None);
-        assert_eq!(
-            registry.npcs[&guard].npc_target, None,
-            "stunned guard acted"
-        );
+        // The stun may have ended since the loop looked, and then the guard may act.
+        let acted = registry.npcs[&guard].npc_target.is_some();
+        assert!(!acted || Instant::now() >= stun_ends, "stunned guard acted");
         std::thread::sleep(Duration::from_millis(10));
     }
     let deadline = Instant::now() + Duration::from_secs(4);
