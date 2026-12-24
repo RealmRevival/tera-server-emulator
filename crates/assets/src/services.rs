@@ -724,6 +724,19 @@ pub fn board(hunting_zone_id: u16, template_id: u32) -> Option<(i32, &'static st
     table.get(&(hunting_zone_id, template_id)).copied()
 }
 
+/// Who else hears that gear of `rank` has reached the level `enchant`: everybody (`true`), those
+/// on the same map (`false`) or nobody (`progression/enchant_news.tsv`).
+pub fn enchant_news(rank: i32, enchant: i32) -> Option<bool> {
+    static TABLE: OnceLock<Vec<(i32, i32, bool)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::ENCHANT_NEWS)
+            .map(|row| (row.get(0), row.get(1), row.get::<u8>(2) != 0))
+            .collect()
+    });
+    let known = table.iter().rev().find(|(from, _, _)| *from <= rank);
+    known.and_then(|&(_, level, everywhere)| (enchant >= level).then_some(everywhere))
+}
+
 /// What an NPC gives back to a player for money.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Restored {

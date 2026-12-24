@@ -185,6 +185,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `services/pocket_filters.tsv` | Which filter of an extra pocket wants the items of a category (GF `PocketGetFilterInfo`) |
 | `services/pocket_tickets.tsv` | The items that open an extra pocket (GF `ItemData@combatItemType` `INC_POCKET`) |
 | `services/boards.tsv` | The NPCs that are notice boards, which board each of them shows (GF `BoardData`), and its name |
+| `progression/enchant_news.tsv` | From which rank and level on others hear of an enchant, and whether everybody or only the map does (Inferred) |
 | `services/healers.tsv` | The NPCs that give back HP, MP or both, and whether they do so for nothing (Inferred) |
 | `services/healer_fees.tsv` | What they take in copper, from which level on (Inferred) |
 | `services/guild_managers.tsv` | World NPCs whose menu founds a guild |

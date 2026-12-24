@@ -586,6 +586,15 @@ async fn an_item_that_ends_soon_cannot_be_offered() {
     let offered = market.boxes().await;
     assert_eq!(records(&offered.RequesterItems), [(HERBS, 4)]);
     assert_eq!(records(&offered.TargetItems), [(ORE, 5)]);
+    // Time goes on while both think about it; whoever offers what ends too soon by now cannot
+    // agree any more.
+    let clock = market.db.lock().clock();
+    let offered_at = clock.now();
+    clock.set(offered_at + 3_700);
+    market.alice.send(done(id, 1)).await;
+    let refusal = "SMT_TRADE_CANNOT_TRADE_COMPLETE_PERIOD_ITEM";
+    told(&mut market.alice, refusal, &[("hour", "12")]).await;
+    clock.set(offered_at);
     market.alice.send(done(id, 1)).await;
     market.boxes().await;
     market.boris.send(done(id, 2)).await;

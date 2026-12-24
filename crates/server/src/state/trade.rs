@@ -475,6 +475,13 @@ impl Online {
         Ok(None)
     }
 
+    /// The items `player` offers in the trade `id`.
+    pub(crate) fn offered_items(&self, player: i32, id: i32) -> Vec<i64> {
+        self.trade_of(player, id)
+            .map(|(trade, own)| trade.sides[own].items.iter().map(|it| it.db_id).collect())
+            .unwrap_or_default()
+    }
+
     /// The exchange is over. A failed one opens the trade again, without confirmations, unless
     /// a player has left. `None` when the database gave no answer.
     pub(crate) fn finish_trade(

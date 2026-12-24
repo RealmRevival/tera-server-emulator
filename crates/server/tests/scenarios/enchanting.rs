@@ -495,3 +495,80 @@ async fn leaving_during_an_attempt_neither_undoes_nor_repeats_it() {
         "+{level} {left}"
     );
 }
+
+/// Gear of rank 21 and up is news for everybody from +11 on, that of rank 19 and 20 for the map,
+/// and lesser gear or a lower level for nobody.
+#[tokio::test]
+async fn others_hear_of_high_enchants() {
+    // Boris beside Alice, and on another map.
+    high_enchants_heard("", [0, 1, 1, 0]).await;
+    high_enchants_heard(
+        "UPDATE characters SET zone_id=7005 WHERE id=2",
+        [0, 1, 0, 0],
+    )
+    .await;
+}
+
+/// How often Boris hears of the four enchants.
+async fn high_enchants_heard(place: &str, expected: [usize; 4]) {
+    const AMOUNT: u32 = 1_000_000;
+    let world = Setup::new()
+        .file(
+            "item_metadata.json",
+            r#"{"equipment":{},"cooldowns":{},"ranks":{"299011":22,"299012":19,"299013":18},
+                "categories":{"299011":"dual","299012":"dual","299013":"dual"},
+                "enchant_rows":{"299011":10100,"299012":10100,"299013":10100},
+                "enchant_limits":{"10100":12}}"#,
+        )
+        .bag(
+            1,
+            &[
+                (100, 299011, 0, 1),
+                (101, 299012, 1, 1),
+                (102, 299013, 2, 1),
+                (110, 94101, 9, AMOUNT),
+                (111, 21351, 10, AMOUNT),
+            ],
+        )
+        .sql("UPDATE characters SET money=1000000000 WHERE id=1")
+        .sql(place)
+        .host(2)
+        .await;
+    let mut alice = world.alice().await;
+    let mut boris = world.boris().await;
+    let news = message_id("SMT_MAX_ENCHANT_SUCCEED");
+    let mut heard_of = async |boris: &mut TestClient, db_id: u64, item: i32, from: i32| {
+        let set = format!("UPDATE inventory_items SET enchant={from} WHERE db_id={db_id}");
+        world.sql.execute_batch(&set).unwrap();
+        boris.frames_so_far().await;
+        let id = open(&mut alice, 88).await.Id;
+        register(&mut alice, id, db_id, item).await;
+        loop {
+            attempt(&mut alice, id, db_id, item).await;
+            let result = alice.receive_next::<S_RESULT_ENCHANT>().await;
+            if result.Result == 1 {
+                break;
+            }
+        }
+        let frames = boris.frames_so_far().await;
+        let lines = all::<S_SYSTEM_MESSAGE>(&frames);
+        let lines: Vec<_> = lines
+            .iter()
+            .filter(|it| it.Message.starts_with(&news))
+            .collect();
+        assert!(lines.iter().all(|it| it.Message.contains("Alice")));
+        lines.len()
+    };
+    let enchants = [
+        (100, 299011, 9),
+        (100, 299011, 10),
+        (101, 299012, 10),
+        (102, 299013, 10),
+    ];
+    for ((db_id, item, from), times) in enchants.into_iter().zip(expected) {
+        let heard = heard_of(&mut boris, db_id, item, from).await;
+        assert_eq!(heard, times, "{item} from +{from}");
+    }
+    drop((alice, boris));
+    world.end().await;
+}

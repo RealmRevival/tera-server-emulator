@@ -67,7 +67,13 @@ pub async fn dispatch(
         opcode::C_TRADE_BAG_DONE => {
             let request = C_TRADE_BAG_DONE::decode(packet)?;
             if request.GameId == visit.game_id() {
-                confirm(db, players, player, request.Contract).await?;
+                let id = request.Contract;
+                if let Some(hours) = ends_too_soon(&db, catalog, players, player, id).await? {
+                    let refusal = "SMT_TRADE_CANNOT_TRADE_COMPLETE_PERIOD_ITEM";
+                    let hours = hours.to_string();
+                    return system_message(refusal, &[("hour", &hours)]).map(Some);
+                }
+                confirm(db, players, player, id).await?;
             }
         }
         opcode::C_TRADE_BAG_CLOSE => {
@@ -248,6 +254,32 @@ async fn offer(
     };
     players.lock().offer_item(player, id, item, stack.amount)?;
     Ok(Vec::new())
+}
+
+/// The hours an item must have left, when one that `player` offers no longer has them: time went
+/// on since it was put into the window.
+async fn ends_too_soon(
+    db: &Database,
+    catalog: &RuntimeCatalog,
+    players: &Players,
+    player: i32,
+    id: i32,
+) -> io::Result<Option<i64>> {
+    let offered = players.lock().offered_items(player, id);
+    if offered.is_empty() {
+        return Ok(None);
+    }
+    let (held, now) = with_database(db.clone(), move |store| {
+        let items = store.items(player, Container::Inventory);
+        Ok((items.map_err(io::Error::other)?, store.clock().now()))
+    })
+    .await?;
+    let ending = held.iter().filter(|item| offered.contains(&item.db_id));
+    let ending = ending.filter_map(|item| {
+        let hours = catalog.items.hours_to_trade(item.template);
+        (item.ends_at? - now <= hours * 3_600).then_some(hours)
+    });
+    Ok(ending.max())
 }
 
 async fn confirm(db: Database, players: &Players, player: i32, id: i32) -> io::Result<()> {

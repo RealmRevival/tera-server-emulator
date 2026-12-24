@@ -565,6 +565,17 @@ async fn enchant(
     frames.push(result.encode()?);
     if done.outcome == Outcome::Success {
         let rank = catalog.items.rank(done.before.template).unwrap_or(0);
+        if let Some(everywhere) = tera_assets::enchant_news(rank, done.after.enchant as i32) {
+            let user = visit.character().Name.as_str();
+            let facts = [("UserName", user), ("ItemName", &*name)];
+            for news in system_message("SMT_MAX_ENCHANT_SUCCEED", &facts)? {
+                if everywhere {
+                    visit.broadcast_all_except(&news);
+                } else {
+                    visit.broadcast_space_except(&news);
+                }
+            }
+        }
         if let Some(share) = tera_assets::ep_enchant(rank, done.after.enchant) {
             let offer = crate::game::ep::Offer::Level(share);
             frames.extend(super::ep::gain(db.clone(), &catalog, visit, offer).await?);
