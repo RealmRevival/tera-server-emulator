@@ -9,7 +9,10 @@ use rusqlite::{OptionalExtension, Result, Row, Transaction, TransactionBehavior,
 
 use crate::{
     Container, NewParcel, Store,
-    inventory::changes::{Arrival, consume_inventory_item, put_in_bag},
+    inventory::{
+        IN_BAG,
+        changes::{Arrival, consume_inventory_item, put_in_bag},
+    },
     parcels::mail_items,
 };
 
@@ -523,15 +526,11 @@ impl Store {
         // It leaves the bag first, so that what was worn finds its place.
         let taken = there
             && tx.execute(
-                "UPDATE inventory_items SET container=?3,slot=0,soulbound=1
-                 WHERE db_id=?1 AND character_id=?2 AND container IN (?4,?5) AND amount=1",
-                params![
-                    clothes,
-                    owner,
-                    Container::Companion as u32,
-                    Container::Inventory as u32,
-                    Container::Pocket as u32
-                ],
+                &format!(
+                    "UPDATE inventory_items SET container=?3,slot=0,soulbound=1
+                     WHERE db_id=?1 AND character_id=?2 AND {IN_BAG} AND amount=1"
+                ),
+                params![clothes, owner, Container::Companion as u32],
             )? == 1;
         if !taken {
             return Ok(DressOutcome::Nothing);

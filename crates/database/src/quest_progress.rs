@@ -14,8 +14,11 @@ use std::collections::HashSet;
 use rusqlite::{OptionalExtension, Result, Row, Transaction, TransactionBehavior, params};
 
 use crate::{
-    Container, Store,
-    inventory::changes::{WriteScope, apply_delta, discard_owned, restore_missing},
+    Store,
+    inventory::{
+        IN_BAG,
+        changes::{WriteScope, apply_delta, discard_owned, restore_missing},
+    },
     journal::SavedQuest,
 };
 

@@ -378,7 +378,20 @@ async fn a_box_that_is_gone_or_a_window_of_before_gives_nothing() {
     let mut scene = Scene::new(&[(CRATE, 1), (TRICK_BOX, 1), (CHOICE, 1)], 2).await;
     // The box leaves the bag while its window is open.
     let contract = scene.open_window(CRATE).await;
-    assert!(scene.db.lock().remove_inventory_amount(1, 0, 1).unwrap());
+    assert!(
+        scene
+            .db
+            .lock()
+            .remove_bag_amount(
+                1,
+                tera_database::ItemSlot {
+                    container: tera_database::Container::Inventory,
+                    slot: 0
+                },
+                1
+            )
+            .unwrap()
+    );
     scene.ask(contract).await;
     scene.closed(contract).await;
     assert_eq!(scene.held(POTION), 0);

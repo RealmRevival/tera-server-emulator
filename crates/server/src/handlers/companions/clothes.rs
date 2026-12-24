@@ -44,10 +44,8 @@ pub(super) async fn equip(
     visit: &mut Visit,
     request: C_EQUIP_SERVANT_ITEM,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let container = match request.Pocket {
-        0 => Container::Inventory,
-        1 => Container::Pocket,
-        _ => return Ok(Vec::new()),
+    let Some(container) = Container::bag(request.Pocket) else {
+        return Ok(Vec::new());
     };
     let owner = visit.character().Id;
     let bag = with_database(db.clone(), move |store| {

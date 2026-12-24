@@ -3,7 +3,7 @@
 
 use rusqlite::{Connection, OptionalExtension, Result, TransactionBehavior, params};
 
-use crate::{Container, Store, inventory::changes::remove_from};
+use crate::{Store, inventory::changes::remove_items};
 
 /// How far a character has got in its professions.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -217,9 +217,7 @@ impl Store {
         {
             return Ok(GradeReset::Refused);
         }
-        if remove_from(&tx, owner, Container::Inventory, item, 1)? > 0
-            && remove_from(&tx, owner, Container::Pocket, item, 1)? > 0
-        {
+        if !remove_items(&tx, owner, item, 1)? {
             return Ok(GradeReset::MissingItem);
         }
         tx.execute(

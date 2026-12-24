@@ -15,7 +15,7 @@ use std::{
 };
 
 use tera_assets::{Currency, CurrencyShop};
-use tera_database::{Container, ShopPurchase};
+use tera_database::ShopPurchase;
 use tera_datacenter::{QuestNpc, RuntimeCatalog};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
@@ -369,17 +369,13 @@ impl OpenShop {
     }
 }
 
-/// The stacks of `token` in the bag and the extra pocket, as instance and amount.
+/// The stacks of `token` in the bag and its extra pockets, as instance and amount.
 async fn stacks(db: Database, visit: &Visit, token: u32) -> io::Result<Vec<(i64, u32)>> {
     let owner = visit.character().Id;
     with_database(db, move |store| {
-        let mut stacks = Vec::new();
-        for container in [Container::Inventory, Container::Pocket] {
-            let items = store.items(owner, container).map_err(io::Error::other)?;
-            let tokens = items.iter().filter(|item| item.template == token);
-            stacks.extend(tokens.map(|item| (item.db_id, item.amount)));
-        }
-        Ok(stacks)
+        let items = store.bag_items(owner).map_err(io::Error::other)?;
+        let tokens = items.iter().filter(|item| item.template == token);
+        Ok(tokens.map(|item| (item.db_id, item.amount)).collect())
     })
     .await
 }

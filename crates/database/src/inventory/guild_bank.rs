@@ -211,12 +211,13 @@ impl Store {
         Ok(seat(&self.connection, character)?.is_some_and(|seat| seat.may(AUTHORITY_BANK)))
     }
 
-    /// `character` puts something from its bag into the bank of its guild. `slots_of` tells the
-    /// slots of a guild that learned these skills, `storable` what a guild bank takes.
+    /// `character` puts something from `bag`, its bag or an extra pocket, into the bank of its
+    /// guild. `slots_of` tells the slots of a guild that learned these skills, `storable` what a
+    /// guild bank takes.
     pub fn store_in_guild_bank(
         &mut self,
         character: i32,
-        wanted: BankMove,
+        (bag, wanted): (Container, BankMove),
         slots_of: impl Fn(&[i32]) -> u32,
         storable: impl Fn(u32) -> bool,
         now: i64,
@@ -232,8 +233,7 @@ impl Store {
         else {
             return Ok(Err(BankRefusal::NoGuild));
         };
-        let Some((id, stack_in_bag, amount)) = meant(&tx, character, Container::Inventory, wanted)?
-        else {
+        let Some((id, stack_in_bag, amount)) = meant(&tx, character, bag, wanted)? else {
             return Ok(Err(BankRefusal::Changed));
         };
         if stack_in_bag.bound || !stack_in_bag.lasting || !storable(stack_in_bag.item) {
@@ -546,7 +546,7 @@ mod tests {
         let guild = founded(&mut db);
         give(&db, 2, 100, 0, 40);
         let put = |db: &mut Store, who, wanted| {
-            db.store_in_guild_bank(who, wanted, slots, any, NOW)
+            db.store_in_guild_bank(who, (Container::Inventory, wanted), slots, any, NOW)
                 .unwrap()
         };
         assert_eq!(put(&mut db, 3, from(0, 100, 5)), Err(BankRefusal::NoGuild));
@@ -554,7 +554,13 @@ mod tests {
         for wrong in [from(0, 100, 41), from(0, 101, 1), from(1, 100, 1)] {
             assert_eq!(put(&mut db, 2, wrong), Err(BankRefusal::Changed));
         }
-        let refused = db.store_in_guild_bank(2, from(0, 100, 0), slots, |_| false, NOW);
+        let refused = db.store_in_guild_bank(
+            2,
+            (Container::Inventory, from(0, 100, 0)),
+            slots,
+            |_| false,
+            NOW,
+        );
         assert_eq!(refused.unwrap(), Err(BankRefusal::NotStorable));
         assert_eq!(put(&mut db, 2, from(0, 100, 15)), Ok(()));
         // The rest joins the stack it is dropped on.
@@ -612,7 +618,7 @@ mod tests {
         db.connection
             .execute("UPDATE inventory_items SET character_id = 2", [])
             .unwrap();
-        db.store_in_guild_bank(2, from(0, 100, 0), slots, any, NOW)
+        db.store_in_guild_bank(2, (Container::Inventory, from(0, 100, 0)), slots, any, NOW)
             .unwrap()
             .unwrap();
         assert!((1..=6).all(|who| db.item(who, 100).unwrap().is_none()));
@@ -632,16 +638,17 @@ mod tests {
             give(&db, 1, 100 + i64::from(slot), slot, 50);
         }
         for (slot, id) in [(0, 100), (1, 101)] {
-            let stored = db.store_in_guild_bank(1, from(slot, id, 0), two, any, NOW);
+            let stored =
+                db.store_in_guild_bank(1, (Container::Inventory, from(slot, id, 0)), two, any, NOW);
             assert_eq!(stored.unwrap(), Ok(()));
         }
         let full = db
-            .store_in_guild_bank(1, from(2, 102, 0), two, any, NOW)
+            .store_in_guild_bank(1, (Container::Inventory, from(2, 102, 0)), two, any, NOW)
             .unwrap();
         assert_eq!(full, Err(BankRefusal::BankFull));
         // Without a tab there is no room at all.
         let none = db
-            .store_in_guild_bank(1, from(2, 102, 0), |_| 0, any, NOW)
+            .store_in_guild_bank(1, (Container::Inventory, from(2, 102, 0)), |_| 0, any, NOW)
             .unwrap();
         assert_eq!(none, Err(BankRefusal::BankFull));
         db.connection
@@ -651,7 +658,7 @@ mod tests {
             )
             .unwrap();
         let bound = db
-            .store_in_guild_bank(1, from(2, 102, 0), slots, any, NOW)
+            .store_in_guild_bank(1, (Container::Inventory, from(2, 102, 0)), slots, any, NOW)
             .unwrap();
         assert_eq!(bound, Err(BankRefusal::NotStorable));
 

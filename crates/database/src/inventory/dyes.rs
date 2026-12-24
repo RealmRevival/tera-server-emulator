@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Dyes: one item goes, and its colour stays on a piece of gear or a costume.
 use super::{
+    IN_BAG,
     changes::consume_inventory_item,
     state::{Dye, set_dye},
 };
@@ -36,10 +37,12 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let worn: Option<(Option<u32>, Option<i64>)> = tx
             .query_row(
-                "SELECT d.colour,d.ends_at FROM inventory_items LEFT JOIN item_dyes d
-                    ON d.instance=db_id AND (d.ends_at IS NULL OR d.ends_at>server_time())
-                 WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND amount=1
-                   AND container IN (0,14)",
+                &format!(
+                    "SELECT d.colour,d.ends_at FROM inventory_items LEFT JOIN item_dyes d
+                        ON d.instance=db_id AND (d.ends_at IS NULL OR d.ends_at>server_time())
+                     WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND amount=1
+                       AND ({IN_BAG} OR container=14)"
+                ),
                 params![owner, piece, template],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )

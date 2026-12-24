@@ -204,10 +204,8 @@ async fn offer(
             .offer_money(player, id, request.Money, purse)?;
         return Ok(Vec::new());
     }
-    let container = match request.Pocket {
-        0 => Container::Inventory,
-        1 => Container::Pocket,
-        _ => return system_message("SMT_NO_ITEM", &[]),
+    let Some(container) = Container::bag(request.Pocket) else {
+        return system_message("SMT_NO_ITEM", &[]);
     };
     let slot = request.Slot;
     let (stack, now) = with_database(db, move |db| {

@@ -13,6 +13,15 @@ CREATE TABLE IF NOT EXISTS inventory_pockets (
     owner INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     filter INTEGER NOT NULL DEFAULT 0
 );
+-- The extra pockets of the bag, numbered from 1, and which items each asks for (0 for none). One
+-- can be `earned`; the others were bought.
+CREATE TABLE IF NOT EXISTS bag_pockets (
+    owner INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    pocket INTEGER NOT NULL,
+    filter INTEGER NOT NULL DEFAULT 0,
+    earned INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(owner,pocket)
+);
 -- Characters whose owner has deleted them, and when they go for good.
 CREATE TABLE IF NOT EXISTS character_deletions (
     character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
@@ -109,10 +118,12 @@ CREATE TABLE IF NOT EXISTS item_last_draws (
     new_item INTEGER NOT NULL CHECK(new_item > 0),
     new_options TEXT NOT NULL
 );
--- Storing, trading or sending the gear settles the draw. Bag, pocket and worn gear do not.
-CREATE TRIGGER IF NOT EXISTS moved_gear_settles_its_draw
+-- Storing, trading or sending the gear settles the draw. In the bag, its extra pockets or worn it
+-- does not. Made anew each time, so that a database with an earlier form gets this one.
+DROP TRIGGER IF EXISTS moved_gear_settles_its_draw;
+CREATE TRIGGER moved_gear_settles_its_draw
 AFTER UPDATE OF character_id, container ON inventory_items
-WHEN NEW.character_id <> OLD.character_id OR NEW.container NOT IN (0, 14, 101)
+WHEN NEW.character_id <> OLD.character_id OR NEW.container NOT IN (0, 14, 101, 107, 108)
 BEGIN
     DELETE FROM item_last_draws WHERE instance = NEW.db_id;
 END;
@@ -982,3 +993,6 @@ CREATE TABLE IF NOT EXISTS battleground_meetings (
     paid INTEGER NOT NULL,
     PRIMARY KEY (character_id, opponent_account)
 );
+-- `inventory_pockets` knew only one pocket, which wanted a single kind of item.
+INSERT OR IGNORE INTO bag_pockets(owner,pocket) SELECT owner,1 FROM inventory_pockets;
+DELETE FROM inventory_pockets;

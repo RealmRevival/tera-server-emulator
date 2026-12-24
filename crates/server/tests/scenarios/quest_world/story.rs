@@ -201,6 +201,67 @@ async fn reading_and_using_items_finishes_condition_tasks() {
     server.await.unwrap();
 }
 
+/// Tool, material and what is handed over may all lie in extra pockets.
+#[tokio::test]
+async fn a_quest_takes_what_lies_in_the_extra_pockets() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = empty_inventory_fixture(&path);
+    begin(&db, 40, 1, 1);
+    let catalog = world(
+        &temp,
+        &[(
+            "quests.json",
+            r#"[{"QuestId":40,"IsMission":true,"Tasks":[
+            {"Id":1,"NextId":2,"Kind":7,"ConsumedItems":[{"ItemId":5075,"Amount":1}],
+             "Objectives":[{"ItemId":5075,"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}],
+             "Crafts":[{"Tool":5077,"Materials":[{"ItemId":5076,"Amount":1}],
+                        "Result":{"ItemId":5075,"Amount":1},"DurationMs":60,"Social":0}]},
+            {"Id":2,"Kind":1,"Objectives":[{"Targets":[{"HuntingZoneId":9,"TemplateId":93}],"RequiredCount":1}]}]}]"#,
+        )],
+    );
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    sql.execute_batch(
+        "INSERT INTO bag_pockets(owner,pocket) VALUES (1,1),(1,2);
+         INSERT INTO inventory_items(character_id,item_id,container,slot,amount)
+         VALUES (1,5077,107,2,1),(1,5076,101,0,1);",
+    )
+    .unwrap();
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+    let guide = client.receive_next::<S_SPAWN_NPC>().await.GameId;
+    let make = C_USE_ITEM {
+        OwnerId: player_game_id(1),
+        ItemId: 5077,
+        ..Default::default()
+    };
+    client.send(make).await;
+    client.receive_next::<S_START_PRODUCE>().await;
+    while db.lock().amount_in_bag(1, 5075).unwrap() == 0 {
+        client.read().await;
+    }
+    let held = |item| db.lock().amount_in_bag(1, item).unwrap();
+    assert_eq!((held(5077), held(5076)), (0, 0), "used up in the pockets");
+    let moved = "UPDATE inventory_items SET container=107, slot=9 WHERE item_id=5075";
+    sql.execute_batch(moved).unwrap();
+    client.send(C_NPC_CONTACT { GameId: guide }).await;
+    while db.lock().quest_journal(1).unwrap()[0].step == 1 {
+        let packet = client.read().await;
+        if field_u16(&packet, 2).unwrap() == opcode::S_DIALOG {
+            let page = S_DIALOG::decode(&packet).unwrap();
+            let next = C_DIALOG {
+                Id: page.Id,
+                Index: page.Buttons[0].Index,
+                ..Default::default()
+            };
+            client.send(next).await;
+        }
+    }
+    assert_eq!(held(5075), 0, "handed over out of the pocket");
+    drop(client);
+    server.await.unwrap();
+}
+
 #[tokio::test]
 async fn a_delivery_can_ask_for_something_the_player_has_to_make() {
     let temp = tempfile::tempdir().unwrap();

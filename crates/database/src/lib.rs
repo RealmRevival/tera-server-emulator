@@ -36,6 +36,7 @@ mod settings;
 mod skill_ends;
 mod upgrade;
 pub use abnormalities::SavedAbnormality;
+pub use achievements::BagGrowth;
 pub use battlegrounds::{BattlegroundReport, RatingChange};
 pub use boards::BoardMessage;
 pub use broker::{
@@ -69,7 +70,8 @@ pub use inventory::{
     EndedItems, EtchOutcome, Etching, ExpandOutcome, ExpansionCost, Fitting, Fusing, Item,
     ItemCondition, ItemRework, ItemSlot, ItemState, ItemTraits, KeptItem, Landed, MoveItem,
     MoveOutcome, NewOptions, OpenedBox, OptionChange, OptionOutcome, PastItem, PastTrade,
-    ReworkOutcome, SOCKETS, Tackle, TimedItem, TradeItem, TradeOffer, TradeOutcome, Yield,
+    PocketOutcome, ReworkOutcome, SOCKETS, Tackle, TimedItem, TradeItem, TradeOffer, TradeOutcome,
+    Yield,
 };
 pub use journal::{GivenUp, SavedQuest};
 pub use looks::{BodyOutcome, NameOutcome, NewFace, NewLook, Voucher};
@@ -177,6 +179,7 @@ impl Store {
         };
         store.limit_stacks(|_| u32::MAX)?;
         store.bind_on_pickup(|_| false)?;
+        store.sort_into_pockets(|_| 0)?;
         store.roll_options(|_, _| Ok(None))?;
         store.limit_lifetimes(|_| None)?;
         store.grow_coins(|_| CoinRules::default())?;
@@ -204,6 +207,18 @@ impl Store {
             1,
             FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DIRECTONLY,
             move |context| Ok(binds(context.get(0)?)),
+        )
+    }
+
+    /// Sets which filter of a pocket wants an item, 0 for none. Everything that adds items to a bag
+    /// keeps to it; in a new store no filter wants any. An SQL function like
+    /// [`Self::limit_stacks`].
+    pub fn sort_into_pockets(&self, filter: impl Fn(u32) -> u32 + Send + 'static) -> Result<()> {
+        self.connection.create_scalar_function(
+            "pocket_filter",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DIRECTONLY,
+            move |context| Ok(filter(context.get(0)?)),
         )
     }
 

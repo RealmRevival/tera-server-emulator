@@ -37,8 +37,7 @@ pub(super) async fn run(
                 None => owner,
             };
             let items = with_database(ctx.db.clone(), move |db| {
-                db.items(target, tera_database::Container::Inventory)
-                    .map_err(io::Error::other)
+                db.bag_items(target).map_err(io::Error::other)
             })
             .await?;
             let listed: Vec<String> = items
@@ -147,9 +146,7 @@ pub(super) async fn run(
             let item = int(args, 0) as u32;
             let mut left = args.int(1).unwrap_or(1).max(1) as u32;
             let removed = with_database(ctx.db.clone(), move |db| {
-                let stacks = db
-                    .items(owner, tera_database::Container::Inventory)
-                    .map_err(io::Error::other)?;
+                let stacks = db.bag_items(owner).map_err(io::Error::other)?;
                 let mut removed = 0;
                 for stack in stacks.iter().filter(|stack| stack.template == item) {
                     if left == 0 {
@@ -157,7 +154,7 @@ pub(super) async fn run(
                     }
                     let take = left.min(stack.amount);
                     if db
-                        .remove_inventory_amount(owner, stack.position.slot, take)
+                        .remove_bag_amount(owner, stack.position, take)
                         .map_err(io::Error::other)?
                     {
                         removed += take;
@@ -286,7 +283,12 @@ pub(super) async fn run(
                 tera_database::Container::Inventory
             };
             let (items, money) = with_database(ctx.db.clone(), move |db| {
-                let items = db.items(owner, container).map_err(io::Error::other)?;
+                let items = if container.is_bag() {
+                    db.bag_items(owner)
+                } else {
+                    db.items(owner, container)
+                };
+                let items = items.map_err(io::Error::other)?;
                 let money = if container == tera_database::Container::Vault {
                     db.vault_money(owner).map_err(io::Error::other)?
                 } else {

@@ -888,3 +888,74 @@ async fn nobody_takes_a_new_name_in_a_battleground() {
     drop((alice, boris));
     world.end().await;
 }
+
+/// Three extra pockets, and what lies in the bag of [`setup`] is in the first.
+const POCKETS: &str = "INSERT INTO bag_pockets(owner,pocket) VALUES (1,1),(1,2),(1,3);
+     UPDATE inventory_items SET container=101 WHERE character_id=1 AND container=0;";
+
+#[tokio::test]
+async fn vouchers_coupons_and_dyes_work_out_of_the_extra_pockets() {
+    let world = setup()
+        .sql(POCKETS)
+        .items(&[
+            (201, 1, RED, 107, 3, 1),
+            (402, 1, JEWEL_HAIR, 108, 0, 1),
+            (500, 1, COSTUME, 108, 7, 1),
+        ])
+        .host(1)
+        .await;
+    let db = world.db.clone();
+    let mut alice = world.alice().await;
+    ask(&mut alice, voucher(RED)).await;
+    let frames = ask(&mut alice, piece(500)).await;
+    assert_eq!(window(&frames), (500, RED as i32, 0, -1));
+    assert_eq!(dyed(&dye(&mut alice, 17).await), [true]);
+    let costume = db.lock().item(1, 500).unwrap().unwrap();
+    assert_eq!(costume.state.dye.unwrap().colour, 17);
+    assert_eq!(costume.position.slot, 7);
+
+    let window = hairdresser(&mut alice, JEWEL_HAIR).await;
+    ask(&mut alice, choose(&window, Some(25))).await;
+    assert_eq!(hair(&world), [25, 253]);
+
+    let frames = ask(&mut alice, voucher(NAME)).await;
+    assert!(!says(&frames, "SMT_CANT_USE_ITEM_NOW"));
+    take_name(&mut alice, "Selene").await;
+    // Only the costume is left.
+    let left = db.lock().bag_items(1).unwrap();
+    assert_eq!(
+        left.iter().map(|item| item.db_id).collect::<Vec<_>>(),
+        [500]
+    );
+    drop(alice);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn gear_a_new_race_cannot_wear_goes_into_a_pocket_before_the_mail() {
+    let filling: Vec<_> = (0..40)
+        .map(|slot| (600 + i64::from(slot), 1, SWORD, 0, slot, 1))
+        .collect();
+    let world = setup()
+        .sql(POCKETS)
+        .items(&[
+            (301, 1, RACE, 107, 0, 1),
+            (502, 1, 502, 14, 17, 1),
+            (503, 1, 503, 14, 14, 1),
+        ])
+        .items(&filling)
+        .host(1)
+        .await;
+    let mut alice = world.alice().await;
+    screen(&mut alice, RACE).await;
+    assert!(decide(&mut alice, body(3, 1, 2)).await.0);
+    let places = [503, 502].map(|id| {
+        let at = world.db.lock().item(1, id).unwrap().unwrap().position;
+        (at.container.bag_number(), at.slot)
+    });
+    // The voucher for the name has the first slot.
+    assert_eq!(places, [(Some(1), 1), (Some(1), 2)]);
+    assert_eq!(world.db.lock().bag_items(1).unwrap().len(), 43);
+    drop(alice);
+    world.end().await;
+}

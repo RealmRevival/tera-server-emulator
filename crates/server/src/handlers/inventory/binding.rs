@@ -14,10 +14,10 @@ pub(crate) enum Consent {
 }
 
 impl Inventory<'_> {
-    /// The item `id` in the bag, not in its extra pocket.
+    /// The item `id` in the bag or one of its extra pockets.
     fn in_bag(&self, id: i64) -> io::Result<Option<Item>> {
         let item = self.db.item(self.owner, id).map_err(io::Error::other)?;
-        Ok(item.filter(|item| item.position.container == Container::Inventory))
+        Ok(item.filter(|item| item.position.container.is_bag()))
     }
 
     /// Whether wearing `item` binds it, so that the player has to agree first. What the
@@ -34,17 +34,12 @@ impl Inventory<'_> {
         let Some(item) = item else {
             return Ok(None);
         };
-        let pocket = item.position.container == Container::Pocket;
-        if !pocket && item.position.container != Container::Inventory {
+        if !item.position.container.is_bag() {
             return Ok(None);
         }
         let crystal = self.is_crystal(&item);
         if !crystal && (item.amount != 1 || !self.needs_consent(&item)) {
             return Ok(None);
-        }
-        // Nothing is worn straight from the extra pocket.
-        if pocket {
-            return Ok(Some(Err(notice("SMT_CANNOT_CONTINUE_CONTRACT", &[])?)));
         }
         if let Some(refused) = self.hindered()? {
             return Ok(Some(Err(refused)));

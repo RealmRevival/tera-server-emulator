@@ -498,6 +498,9 @@ async fn world_visit(
         replies.extend(v.initial_vitals_packets()?);
         replies.extend(crate::item_sections::reset(v)?);
         territory::apply(db.clone(), catalog.clone(), v, None).await?;
+        if v.first_entry {
+            crate::handlers::expansion::settle(db.clone(), v).await?;
+        }
         replies.extend(inventory::initial(db.clone(), catalog.clone(), v).await?);
         replies.extend(journal::initial(db.clone(), catalog.clone(), v).await?);
         replies.extend(v.switch_notices()?);

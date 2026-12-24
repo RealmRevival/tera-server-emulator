@@ -58,7 +58,7 @@ impl Inventory<'_> {
     /// happened.
     fn bank_changed(&self, answer: BankAnswer, offset: i32) -> io::Result<Vec<Vec<u8>>> {
         let mut frames = match answer {
-            Ok(()) => vec![self.inventory_frame()?],
+            Ok(()) => self.bag_frames()?,
             Err(refusal) => match refusal {
                 BankRefusal::NoAuthority => {
                     system_message("SMT_CANNOT_COLLECT_GUILDWAREHOUSE", &[])?
@@ -98,12 +98,13 @@ impl Inventory<'_> {
                 } else {
                     // The first slot of the bank also stands for any slot of the open tab.
                     let to = request.ToSlot.max(tab(request.Offset) as i32);
-                    let Some(wanted) = wanted(
-                        (request.FromPocket, request.FromSlot),
+                    let wanted = wanted(
+                        request.FromSlot,
                         (request.DbId, request.ItemId),
                         request.Amount,
                         u32::try_from(to).ok(),
-                    ) else {
+                    );
+                    let Some(wanted) = Container::bag(request.FromPocket).zip(wanted) else {
                         return Ok(Vec::new());
                     };
                     let storable = |item| catalog.items.is_guild_storable(item);
@@ -122,7 +123,7 @@ impl Inventory<'_> {
                         .move_guild_bank_money(self.owner, -request.Money, now)
                 } else {
                     let Some(wanted) = wanted(
-                        (0, request.FromSlot),
+                        request.FromSlot,
                         (request.DbId, request.ItemId),
                         request.Amount,
                         None,
@@ -165,12 +166,11 @@ fn tab(offset: i32) -> u32 {
 /// What a request means, or `None` when no client sends it. Zeros leave instance, item and
 /// amount open.
 fn wanted(
-    (pocket, slot): (i32, i32),
+    slot: i32,
     (instance, item): (u64, u32),
     amount: i32,
     to: Option<u32>,
 ) -> Option<BankMove> {
-    (pocket == 0).then_some(())?;
     Some(BankMove {
         slot: u32::try_from(slot).ok()?,
         instance: Some(i64::try_from(instance).ok()?).filter(|&id| id != 0),

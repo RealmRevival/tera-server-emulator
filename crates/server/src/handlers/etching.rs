@@ -55,10 +55,7 @@ pub(crate) async fn use_item(
         store.item(owner, target).map_err(io::Error::other)
     })
     .await?;
-    let usable = |gear: &Item| {
-        let at = gear.position.container;
-        matches!(at, Container::Inventory | Container::Equipment)
-    };
+    let usable = |gear: &Item| gear.position.container.is_carried();
     let Some(gear) = gear.filter(usable) else {
         return Ok(Some(Vec::new()));
     };

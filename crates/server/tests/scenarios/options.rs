@@ -579,7 +579,14 @@ async fn later_choices_cost_a_material_per_changed_line_and_only_from_the_bag() 
         says(&mut alice, "SMT_CANNOT_CONTINUE_CONTRACT").await;
     }
     db.lock()
-        .remove_inventory_amount(1, 1, 1)
+        .remove_bag_amount(
+            1,
+            tera_database::ItemSlot {
+                container: tera_database::Container::Inventory,
+                slot: 1,
+            },
+            1,
+        )
         .unwrap()
         .then_some(())
         .unwrap();

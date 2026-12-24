@@ -2,9 +2,7 @@
 
 use std::{collections::HashMap, io, sync::Arc, time::Duration};
 
-use tera_database::{
-    AskFriend, Contact, Container, EndedFriend, FriendKind, FriendLimits, Peer, Store,
-};
+use tera_database::{AskFriend, Contact, EndedFriend, FriendKind, FriendLimits, Peer, Store};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
@@ -555,12 +553,7 @@ pub async fn megaphone(
     let held = with_database(db.clone(), move |db| {
         db.item(owner, instance).map_err(io::Error::other)
     });
-    let held = held.await?.filter(|item| {
-        matches!(
-            item.position.container,
-            Container::Inventory | Container::Pocket
-        )
-    });
+    let held = held.await?.filter(|item| item.position.container.is_bag());
     let kind = held.and_then(|item| Some((item.template, tera_assets::megaphone(item.template)?)));
     let Some((item, pause)) = kind else {
         return system_message("SMT_CHAT_CANT_USE_MEGAPHONE_AMOUNT", &[]);

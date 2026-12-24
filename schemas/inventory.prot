@@ -70,7 +70,8 @@ packet S_ITEMLIST {
     int32 NumPockets = 1;
     int32 Size = 72;
     int64 Money = 100000;
-    int32 LootPriority = 0;
+    # Of an extra pocket: which new items go there first (`PocketGetFilterInfo`), 0 for none.
+    int32 Filter = 0;
     bool Open = false;
     bool Requested = false;
     bool First = true;
@@ -628,6 +629,17 @@ packet C_UNREGISTER_EVOLUTION_ITEM {
 }
 
 # Confirms the expansion contract (type 37).
+# Opens one more extra pocket under contract 38.
+packet C_UNLOCK_POCKET {
+    stamp Stamp;
+    int32 ContractId;
+}
+
+packet C_SET_INVEN_POCKET_GET_FILTER {
+    int32 Pocket;
+    int32 Filter;
+}
+
 packet C_EXPAND_INVEN_POCKET {
     stamp Stamp;
     int32 ContractId;

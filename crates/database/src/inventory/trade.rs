@@ -4,8 +4,8 @@
 use rusqlite::{OptionalExtension, Result, Row, Transaction, TransactionBehavior, params};
 
 use super::{
-    Container, ItemCondition, ItemState,
-    changes::{change_balance, free_slot, move_copies, remove_from_container},
+    IN_BAG, ItemCondition, ItemState,
+    changes::{change_balance, free_place, move_copies, remove_stack},
     lifetimes::{end_of, set_end},
     state::{self, STATEFUL},
 };
@@ -243,30 +243,28 @@ pub(crate) fn forget_character(tx: &Transaction<'_>, character: i32) -> Result<(
 /// offered.
 fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Parcel>> {
     let condition = item.condition;
-    let row: Option<(u32, u32, bool)> = tx
+    let row: Option<(u32, bool)> = tx
         .query_row(
             &format!(
-                "SELECT container, amount, {STATEFUL}
+                "SELECT amount, {STATEFUL}
              FROM inventory_items
              WHERE db_id=?1 AND character_id=?2 AND item_id=?3 AND enchant=?4 AND soulbound=0
-               AND container IN (?5, ?6)
-               AND COALESCE((SELECT failure_bonus FROM item_upgrades WHERE instance=db_id),0)=?7
-               AND COALESCE((SELECT damaged FROM item_upgrades WHERE instance=db_id),0)=?8"
+               AND {IN_BAG}
+               AND COALESCE((SELECT failure_bonus FROM item_upgrades WHERE instance=db_id),0)=?5
+               AND COALESCE((SELECT damaged FROM item_upgrades WHERE instance=db_id),0)=?6"
             ),
             params![
                 item.db_id,
                 owner,
                 item.template,
                 condition.enchant,
-                Container::Inventory as u32,
-                Container::Pocket as u32,
                 condition.failure_bonus,
                 condition.damaged
             ],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let Some((container, held, stateful)) = row else {
+    let Some((held, stateful)) = row else {
         return Ok(None);
     };
     if item.amount == 0 || item.amount > held {
@@ -296,12 +294,7 @@ fn take(tx: &Transaction<'_>, owner: i32, item: &TradeItem) -> Result<Option<Par
     if stateful {
         return Ok(None);
     }
-    let container = if container == Container::Pocket as u32 {
-        Container::Pocket
-    } else {
-        Container::Inventory
-    };
-    if !remove_from_container(tx, owner, container, item.db_id, held, item.amount)? {
+    if !remove_stack(tx, owner, item.db_id, held, item.amount)? {
         return Ok(None);
     }
     Ok(Some(if plain {
@@ -316,25 +309,26 @@ fn give(tx: &Transaction<'_>, recipient: i32, item: &TradeItem, parcel: &Parcel)
     if matches!(parcel, Parcel::Copies) {
         return move_copies(tx, recipient, item.template, item.amount, false);
     }
-    let Some(slot) = free_slot(tx, recipient)? else {
+    let Some(place) = free_place(tx, recipient, item.template)? else {
         return Ok(false);
     };
     if matches!(parcel, Parcel::Row) {
         tx.execute(
-            "UPDATE inventory_items SET character_id=?2, container=0, slot=?3,
+            "UPDATE inventory_items SET character_id=?2, container=?4, slot=?3,
                     soulbound=soulbound OR binds_on_pickup(item_id) WHERE db_id=?1",
-            params![item.db_id, recipient, slot],
+            params![item.db_id, recipient, place.slot, place.container as u32],
         )?;
     } else {
         tx.execute(
             "INSERT INTO inventory_items (character_id,item_id,container,slot,amount,enchant,soulbound)
-             VALUES (?1,?2,0,?3,?4,?5,binds_on_pickup(?2))",
+             VALUES (?1,?2,?6,?3,?4,?5,binds_on_pickup(?2))",
             params![
                 recipient,
                 item.template,
-                slot,
+                place.slot,
                 item.amount,
-                item.condition.enchant
+                item.condition.enchant,
+                place.container as u32
             ],
         )?;
         if let Parcel::Split(ends_at) = parcel {
@@ -351,6 +345,7 @@ mod tests {
     use tera_protocol::packets::C_CREATE_USER;
 
     use super::*;
+    use crate::Container;
 
     const POTION: u32 = 6550;
     const SWORD: u32 = 10001;

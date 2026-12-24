@@ -23,7 +23,7 @@ use tokio::time::Instant;
 
 use crate::{
     handlers::{
-        binding, consumables, dismantling, enchanting, evolution, expansion, ingame_store,
+        binding, consumables, dismantling, enchanting, evolution, ingame_store,
         interactions::has_walked_away, inventory::warehouse, mail, merchant, repair,
     },
     persistence::Database,
@@ -258,7 +258,6 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         ),
         (evolution::CONTRACT, evolution),
         (dismantling::CONTRACT, dismantling.map(|open| open.id)),
-        (expansion::CONTRACT, expansion),
         (
             crate::companions::raising::CONTRACT,
             raising.map(|open| open.id),
@@ -296,7 +295,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
             frames.push(enchanting::cancelled(visit, kind, id)?);
         }
     }
-    if let Some((kind, id)) = polishing {
+    for (kind, id) in polishing.into_iter().chain(expansion) {
         frames.push(enchanting::cancelled(visit, kind, id)?);
     }
     let player = visit.character().Id;

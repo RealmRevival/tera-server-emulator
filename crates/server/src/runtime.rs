@@ -65,6 +65,15 @@ pub async fn spawn_server(config: ServerConfig) -> io::Result<RunningServer> {
         .lock()
         .bind_on_pickup(move |item| binding.items.binds_on_pickup(item))
         .map_err(io::Error::other)?;
+    let categories = config.catalog.clone();
+    config
+        .db
+        .lock()
+        .sort_into_pockets(move |item| {
+            let category = categories.items.category(item);
+            category.map_or(0, tera_assets::pocket_filter)
+        })
+        .map_err(io::Error::other)?;
     let catalog = config.catalog.clone();
     config
         .db

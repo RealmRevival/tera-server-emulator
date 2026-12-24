@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What fishing takes out of the bag and puts into it.
 use super::{
-    Container,
+    IN_BAG,
     boxes::put,
     changes::{WriteScope, free_slots, remove_items},
 };
@@ -32,9 +32,11 @@ pub enum Landed {
 
 fn holds(tx: &impl WriteScope, owner: i32, item: u32, instance: Option<i64>) -> Result<bool> {
     tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM inventory_items WHERE character_id=?1 AND container=?2
-                         AND item_id=?3 AND (?4 IS NULL OR db_id=?4))",
-        params![owner, Container::Inventory as u32, item, instance],
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM inventory_items WHERE character_id=?1 AND {IN_BAG}
+                             AND item_id=?2 AND (?3 IS NULL OR db_id=?3))"
+        ),
+        params![owner, item, instance],
         |row| row.get(0),
     )
 }
@@ -105,6 +107,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Container;
     use tera_protocol::packets::C_CREATE_USER;
 
     const ROD: u32 = 206_700;

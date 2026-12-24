@@ -353,7 +353,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] Enchanting and repair (contracts 88 and 95) run headless; confirm the windows on desktop. Missing: costs and chances of enchant rows 1125 to 1136 and 1141 to 1144, and of 1103, 1106, 1109 and 1112 from +10 (no source), item experience, additives and protection items, enchant scrolls, the announcement of high enchants.
 - [ ] Dismantling (contract 90) runs headless; confirm it on desktop, and refuse running players.
-- [ ] Unlocking the extra pocket (its expansion runs), presets, binding and combining through the client's own requests (no stand-in remains since the custom chat commands were removed).
+- [ ] Presets, binding and combining through the client's own requests (no stand-in remains since the custom chat commands were removed).
 - [ ] The remaining GM commands by category (118 of 513 in scope; the NPC and inventory basics run), next character and quest tools.
 - [ ] Raids (extending, places, the right to invite, merging) and party votes (kick, dismiss, looting rule, dungeon reset); the leader still decides alone.
 - [ ] Party gold bidding for rare drops and the longer life of bind-on-pickup drops; every other looting option runs.
@@ -377,7 +377,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Desktop check of NPC teleport lists and the camp window, including closing it without a choice (request unknown). Not modelled: menu entries that depend on a quest, festival destinations, "teleport and dungeon reset" and the near-town question.
 - [ ] Desktop check of the saved position list and `/@summonParty`.
 - [ ] Several channels per zone (one runs now).
-- [ ] The filter of the pocket (`C_SET_INVEN_POCKET_GET_FILTER`: fishing and cooking, gathering and crafting, cards). First quests, crafting and shops have to take items from the pocket as well.
+- [ ] On desktop: open a pocket with ticket 99207 and see 16 slots; set its filter and pick up a fish; fill the bag and pick something up; wear gear and hand over a quest item out of a pocket; finish quest 2950 and find one more pocket.
 - [ ] On desktop: a gear set in the window of the character, with a full bag too; the name of the pocket; the trade log of the menu and the enchantment of an item in it.
 - [ ] On desktop: delete a character of level 40 or more, see the time that is left, take it back, and delete one below level 40.
 - [ ] NPCs that heal for money (`S_VILLAGER_BUFF_INFO`, `C_BUY_VILLAGER_BUFF`): over 20 stand in the world, at dungeons above all; their prices are missing.

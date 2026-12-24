@@ -295,7 +295,8 @@ pub struct Contracts {
     pub(crate) options: Option<crate::handlers::options::OptionContract>,
     pub(crate) evolution: Option<i32>,
     pub(crate) dismantling: Option<crate::handlers::dismantling::Dismantling>,
-    pub(crate) expansion: Option<i32>,
+    /// More slots or one more extra pocket, as kind and number.
+    pub(crate) expansion: Option<(i32, i32)>,
     pub(crate) raising: Option<crate::companions::raising::Raising>,
     pub(crate) boxes: Option<crate::handlers::boxes::BoxWindow>,
     /// Contract type and ID.

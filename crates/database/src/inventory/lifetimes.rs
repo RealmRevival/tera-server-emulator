@@ -6,7 +6,7 @@
 //! What has ended is not deleted at once: it waits in [`Container::Ended`] with all that is on
 //! it, in case the clock was wrong, and goes after the server has run for another 30 days.
 
-use super::{Container, changes::take_out};
+use super::{Container, IN_BAG, changes::take_out};
 use crate::{
     Store,
     parcels::{return_crystals, return_items},
@@ -21,7 +21,7 @@ pub(crate) const ENDS_AT: &str = "(SELECT ends_at FROM item_ends WHERE instance=
 
 /// The containers from which an item is taken when it ends. One in the mail stays until it is
 /// taken out.
-const ENDING: &str = "container IN (0,14,100,101)";
+const ENDING: &str = "container IN (0,14,100,101,107,108)";
 
 /// An item with an end that a character has in a bag, in the bank or on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,9 +181,10 @@ impl Store {
         let now: i64 = tx.query_row("SELECT server_time()", [], |row| row.get(0))?;
         let end = |id: i64| -> Result<Option<(i64, u32)>> {
             tx.query_row(
-                "SELECT ends_at,item_id FROM inventory_items JOIN item_ends ON instance=db_id
-                 WHERE db_id=?2 AND character_id=?1 AND container IN (0,101) AND amount=1
-                   AND ends_at>?3",
+                &format!(
+                    "SELECT ends_at,item_id FROM inventory_items JOIN item_ends ON instance=db_id
+                     WHERE db_id=?2 AND character_id=?1 AND {IN_BAG} AND amount=1 AND ends_at>?3"
+                ),
                 params![owner, id, now],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )

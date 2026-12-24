@@ -11,7 +11,7 @@ use std::{
     },
 };
 
-use tera_database::{Container, Item, ItemCondition};
+use tera_database::{Item, ItemCondition};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
@@ -87,7 +87,7 @@ fn raised(catalog: &RuntimeCatalog, scroll: &Item, gear: &Item) -> Result<u32, &
     if !items.is_enchant_scroll(scroll.template) {
         return Err(UNFIT);
     }
-    if gear.position.container != Container::Inventory {
+    if !gear.position.container.is_bag() {
         return Err("SMT_CANT_ENCHANTER_EQUIPPED_ITEM");
     }
     let row = items.enchant_row(gear.template).filter(|row| row.1 > 0);
@@ -127,7 +127,7 @@ async fn r#use(
     let (Some(scroll), Some(gear)) = found.await? else {
         return system_message(UNFIT, &[]);
     };
-    if scroll.position.container != Container::Inventory {
+    if !scroll.position.container.is_bag() {
         return system_message(UNFIT, &[]);
     }
     for item in [&scroll, &gear] {

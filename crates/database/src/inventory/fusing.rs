@@ -5,7 +5,7 @@
 use rusqlite::{Result, TransactionBehavior};
 
 use super::{
-    Combined, Container, Item,
+    Combined, Item,
     boxes::{Goods, fits_each, put},
     changes, read_item,
 };
@@ -32,7 +32,7 @@ impl Store {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         for (stack, amount) in work.stacks {
-            let fits = stack.position.container == Container::Inventory
+            let fits = stack.position.container.is_bag()
                 && stack.state.crystals.is_empty()
                 && (1..=stack.amount).contains(amount)
                 && read_item(&tx, owner, stack.db_id)?.as_ref() == Some(stack);
@@ -62,6 +62,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Container;
 
     const CUBE: u32 = 500;
     const RING: u32 = 501;

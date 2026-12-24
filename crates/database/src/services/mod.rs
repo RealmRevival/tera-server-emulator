@@ -7,9 +7,10 @@ use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 use crate::{
     Container, ReputationPaid, ReputationPay, Store,
     inventory::{
+        IN_BAG,
         changes::{
-            add_drop, add_item, apply_delta, change_balance, consume_inventory_item, remove_from,
-            remove_items, remove_sale,
+            add_drop, add_item, apply_delta, change_balance, consume_inventory_item, remove_items,
+            remove_sale,
         },
         state::{MERGED, NO_CRYSTALS},
     },
@@ -17,7 +18,7 @@ use crate::{
     requests::add_reputation,
 };
 
-/// Some of a stack in the bag or the extra pocket that a merchant takes.
+/// Some of a stack in the bag or an extra pocket that a merchant takes.
 pub struct SaleStack {
     pub container: Container,
     pub db_id: i64,
@@ -203,7 +204,7 @@ impl Store {
         Ok(true)
     }
 
-    /// Pays `cost` copies of `token` from the bag and then the extra pocket, over as many stacks
+    /// Pays `cost` copies of `token` from the bag and then its extra pockets, over as many stacks
     /// as it takes, for `goods` (items with their amounts). All or nothing; bag slots the tokens
     /// leave free count as free.
     pub fn buy_with_tokens(
@@ -216,8 +217,7 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let unpaid = remove_from(&tx, owner, Container::Inventory, token, cost)?;
-        if cost == 0 || remove_from(&tx, owner, Container::Pocket, token, unpaid)? > 0 {
+        if cost == 0 || !remove_items(&tx, owner, token, cost)? {
             return Ok(ShopPurchase::TooLittle);
         }
         for &(item, amount) in goods {
@@ -268,7 +268,7 @@ impl Store {
             &format!(
                 "UPDATE inventory_items SET item_id=?5, enchant=?6
                  WHERE character_id=?1 AND db_id=?2 AND item_id=?3 AND enchant=?4
-                   AND container IN (0,14) AND amount=1 AND {NO_CRYSTALS}
+                   AND ({IN_BAG} OR container=14) AND amount=1 AND {NO_CRYSTALS}
                    AND NOT EXISTS (SELECT 1 FROM item_upgrades
                                    WHERE instance=db_id AND damaged<>0)"
             ),
@@ -428,8 +428,10 @@ impl Store {
                 Fare::Gold(price) => price >= 0 && change_balance(&tx, owner, -price)?.is_some(),
                 Fare::Item { item, db_id } => consume_inventory_item(&tx, owner, item, db_id)?,
                 Fare::Pass(item) => tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM inventory_items
-                     WHERE character_id=?1 AND container=0 AND item_id=?2)",
+                    &format!(
+                        "SELECT EXISTS(SELECT 1 FROM inventory_items
+                         WHERE character_id=?1 AND {IN_BAG} AND item_id=?2)"
+                    ),
                     params![owner, item],
                     |row| row.get(0),
                 )?,

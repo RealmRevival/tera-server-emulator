@@ -310,7 +310,7 @@ pub(super) async fn complete_quest(
         }
     }
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
-    frames.extend(inventory::changed_slot_frame(slots)?);
+    frames.extend(inventory::changed_slot_frames(slots)?);
     if visit.character().Level > previous_level {
         frames.extend(journal::skills(db.clone(), catalog.clone(), visit).await?);
     }

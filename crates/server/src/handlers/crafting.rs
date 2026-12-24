@@ -693,7 +693,20 @@ mod tests {
         let mut world = World::new(&[(RUBY_DESIGN, 1), (KIT, 110)]).await;
         world.learn(RUBY_DESIGN).await;
         world.ask(RUBY, 0).await;
-        assert!(world.db.lock().remove_inventory_amount(1, 1, 60).unwrap());
+        assert!(
+            world
+                .db
+                .lock()
+                .remove_bag_amount(
+                    1,
+                    tera_database::ItemSlot {
+                        container: tera_database::Container::Inventory,
+                        slot: 1
+                    },
+                    60
+                )
+                .unwrap()
+        );
         let frames = world.finish().await;
         let few = system_message("SMT_NOT_ENOUGH_MATERIAL", &[]).unwrap();
         assert!(frames[0] == few[0] && !all::<S_END_PRODUCE>(&frames)[0].Success);

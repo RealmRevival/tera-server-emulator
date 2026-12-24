@@ -336,7 +336,7 @@ pub async fn record(
                         now,
                         &items,
                         u32::try_from(achievement.money).unwrap_or(0),
-                        achievement.extra_slots,
+                        growth(achievement),
                     )
                     .map_err(io::Error::other)?
                 else {
@@ -403,6 +403,13 @@ pub async fn record(
     Ok(frames)
 }
 
+fn growth(achievement: &tera_datacenter::Achievement) -> tera_database::BagGrowth {
+    tera_database::BagGrowth {
+        slots: achievement.extra_slots,
+        pocket: achievement.id == tera_assets::constant("pocket_achievement") as i32,
+    }
+}
+
 /// GM: accomplishes `ids` regardless of their conditions, paying the rewards
 /// (`set_achievement_accomplished` and the bulk forms). Returns how many were new and the
 /// client updates.
@@ -436,7 +443,7 @@ pub async fn gm_accomplish(
                     now,
                     &items,
                     u32::try_from(achievement.money).unwrap_or(0),
-                    achievement.extra_slots,
+                    growth(achievement),
                 )
                 .map_err(io::Error::other)?
             {

@@ -11,9 +11,19 @@ use crate::{
         Container,
         changes::{add_item, change_balance},
         expansion::grow,
+        workshop::earn_pocket,
     },
     parcels::{NewParcel, insert_parcel, parcel_holds},
 };
+
+/// How an achievement makes the bag larger.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BagGrowth {
+    /// By one step of slots.
+    pub slots: bool,
+    /// By the extra pocket that a character can earn.
+    pub pocket: bool,
+}
 
 impl Store {
     /// Event counters by condition template and parameter (0 when the template has none, or
@@ -151,7 +161,7 @@ impl Store {
 
     /// Records an accomplished achievement together with its rewards, in one transaction.
     /// Items that do not fit the bag, and money past the purse limit, go out as a parcel so
-    /// nothing is lost. `extra_slots` adds one step of bag slots. `None` when the achievement was already accomplished; otherwise
+    /// nothing is lost. `growth` makes the bag larger. `None` when the achievement was already accomplished; otherwise
     /// whether anything reached the bag or purse directly.
     pub fn accomplish_achievement_with_rewards(
         &mut self,
@@ -160,7 +170,7 @@ impl Store {
         time: i64,
         items: &[(u32, u32)],
         money: u32,
-        extra_slots: bool,
+        growth: BagGrowth,
     ) -> Result<Option<bool>> {
         let tx = self
             .connection
@@ -175,9 +185,10 @@ impl Store {
         }
         let mut direct = false;
         // A bag that is already at its largest gets nothing instead.
-        if extra_slots && grow(&tx, owner, Container::Inventory, false)?.is_some() {
+        if growth.slots && grow(&tx, owner, Container::Inventory, false)?.is_some() {
             direct = true;
         }
+        direct |= growth.pocket && earn_pocket(&tx, owner)?;
         let mut mailed_money = 0i64;
         if money > 0 {
             if change_balance(&tx, owner, i64::from(money))?.is_some() {

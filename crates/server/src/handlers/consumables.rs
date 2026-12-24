@@ -58,7 +58,7 @@ enum QuestItemResult {
     /// The recipe made this item; the bag slots it changed.
     Crafted {
         item: tera_datacenter::QuestItemAmount,
-        slots: Vec<i32>,
+        slots: inventory::ChangedSlots,
     },
     Applied(Box<Progress>),
     Prepare {
@@ -141,18 +141,11 @@ async fn open_merge_contract(
         return Ok(Some(Vec::new()));
     }
     let bag = with_database(db.clone(), move |store| {
-        let items = |bag| store.items(owner, bag).map_err(io::Error::other);
-        let mut both = items(Container::Inventory)?;
-        both.extend(items(Container::Pocket)?);
-        Ok(both)
+        store.bag_items(owner).map_err(io::Error::other)
     })
     .await?;
     let find = |(pocket, slot): (i32, i32)| {
-        let container = match pocket {
-            0 => Container::Inventory,
-            1 => Container::Pocket,
-            _ => return None,
-        };
+        let container = Container::bag(pocket)?;
         bag.iter().find(|item| {
             item.position.container == container && u32::try_from(slot) == Ok(item.position.slot)
         })
@@ -162,9 +155,6 @@ async fn open_merge_contract(
     };
     if first.ends_at.is_some() && second.ends_at.is_some() {
         return extend(db, catalog, visit, first, second).await.map(Some);
-    }
-    if places.iter().any(|&(pocket, _)| pocket != 0) {
-        return system_message("SMT_CANNOT_CONTINUE_CONTRACT", &[]).map(Some);
     }
     // The one whose recipe takes the other starts it, above all the one it was dropped on.
     let starts = |tool: &Item, other: &Item| {
@@ -370,7 +360,7 @@ async fn use_configured_item(
         let document_db = db.clone();
         let held = with_database(db, move |store| {
             Ok(store
-                .items(owner, Container::Inventory)
+                .bag_items(owner)
                 .map_err(io::Error::other)?
                 .iter()
                 .any(|entry| entry.template == item && id.is_none_or(|key| key == entry.db_id)))
@@ -601,7 +591,7 @@ async fn use_for_task(
     }
     frames.extend(super::travel::scrolls::used(&catalog, visit, item)?);
     frames.extend(inventory::initial(db.clone(), catalog.clone(), visit).await?);
-    frames.extend(inventory::changed_slot_frame(slots)?);
+    frames.extend(inventory::changed_slot_frames(slots)?);
     frames.extend(engine::publish(db, catalog, visit, progress).await?);
     Ok(Some(frames))
 }
@@ -655,9 +645,7 @@ async fn try_use_quest_item(
                     if recipe_pending {
                         return Ok(QuestItemResult::Rejected);
                     }
-                    let bag = store
-                        .items(owner, Container::Inventory)
-                        .map_err(io::Error::other)?;
+                    let bag = store.bag_items(owner).map_err(io::Error::other)?;
                     let Some(tool) = bag.iter().find(|item| {
                         item.template == item_id && item_instance.is_none_or(|id| id == item.db_id)
                     }) else {
@@ -708,9 +696,7 @@ async fn try_use_quest_item(
                     if recipe_pending {
                         return Ok(QuestItemResult::Rejected);
                     }
-                    let bag = store
-                        .items(owner, Container::Inventory)
-                        .map_err(io::Error::other)?;
+                    let bag = store.bag_items(owner).map_err(io::Error::other)?;
                     let holds = |item: u32| {
                         bag.iter()
                             .filter(|held| held.template == item)
@@ -798,7 +784,7 @@ async fn try_use_quest_item(
                 item.amount,
             )?];
             frames.extend(inventory::initial(db, catalog, visit).await?);
-            frames.extend(inventory::changed_slot_frame(slots)?);
+            frames.extend(inventory::changed_slot_frames(slots)?);
             Ok(Some(frames))
         }
         QuestItemResult::Prepare {

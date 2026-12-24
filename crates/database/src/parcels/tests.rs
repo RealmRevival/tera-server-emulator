@@ -135,7 +135,7 @@ fn no_system_parcel_holds_more_than_its_slots() {
 
     // An achievement cannot be refused: its reward comes in several parcels.
     let reward = [(SWORD, 120)];
-    db.accomplish_achievement_with_rewards(ALICE, 19, 100, &reward, 0, false)
+    db.accomplish_achievement_with_rewards(ALICE, 19, 100, &reward, 0, Default::default())
         .unwrap();
     let mailed = db.list_parcels(ALICE).unwrap();
     let swords = mailed

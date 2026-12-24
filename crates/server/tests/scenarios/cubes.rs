@@ -199,7 +199,18 @@ async fn a_cube_takes_only_what_it_names_and_only_when_it_is_full() {
     // Material that went away meanwhile.
     let slot = scene.db.lock().item(1, rings[1]).unwrap().unwrap();
     let slot = slot.position.slot;
-    scene.db.lock().remove_inventory_amount(1, slot, 1).unwrap();
+    scene
+        .db
+        .lock()
+        .remove_bag_amount(
+            1,
+            tera_database::ItemSlot {
+                container: tera_database::Container::Inventory,
+                slot,
+            },
+            1,
+        )
+        .unwrap();
     let frames = scene.fuse(id).await;
     assert!(!all::<S_PREMIUM_COMPOSE_RESULT>(&frames)[0].Success);
     assert_eq!([CUBE, CLOTH, RING].map(|item| scene.held(item)), [1, 1, 1]);

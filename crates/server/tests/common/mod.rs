@@ -254,12 +254,12 @@ impl HeadlessClient {
         client.expect(opcode::S_PLAYER_CHANGE_STAMINA).await;
         client.expect(opcode::S_PLAYER_CHANGE_MP).await;
         client.expect(opcode::S_INVEN_USERDATA).await;
-        // The bag, an extra pocket if there is one, and what is worn.
+        // The bag, up to three extra pockets, and what is worn.
         let mut lists = 0;
         while field_u16(&client.read().await, 2).unwrap() != opcode::S_USER_ITEMLEVEL_INFO {
             lists += 1;
         }
-        assert!((2..=3).contains(&lists), "{lists}");
+        assert!((2..=5).contains(&lists), "{lists}");
         client.skills = client.receive().await;
         client.expect(opcode::S_CLEAR_QUEST_INFO).await;
         client

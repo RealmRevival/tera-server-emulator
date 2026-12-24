@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Buying more inventory slots (contract 37): eight at a time, for money or tickets in the
-//! bag and for tickets alone in an extra pocket.
+//! Buying more inventory slots (contract 37), eight at a time, for money or tickets in the bag and
+//! for tickets alone in an extra pocket; and opening extra pockets (contract 38). Two of these
+//! cost a ticket each, a third one is the reward of an achievement.
 
 use std::{
     io,
@@ -10,7 +11,7 @@ use std::{
     },
 };
 
-use tera_database::{Container, ExpandOutcome, ExpansionCost};
+use tera_database::{Container, ExpandOutcome, ExpansionCost, PocketOutcome};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
@@ -21,7 +22,8 @@ use crate::{
     world::Visit,
 };
 
-pub(super) const CONTRACT: i32 = 37;
+const CONTRACT: i32 = 37;
+const POCKET_CONTRACT: i32 = 38;
 /// `C_EXPAND_INVEN_POCKET@CostType`.
 const TICKETS: i32 = 0;
 const GOLD: i32 = 1;
@@ -36,15 +38,16 @@ pub async fn dispatch(
 ) -> io::Result<Option<Vec<Vec<u8>>>> {
     match code {
         opcode::C_REQUEST_CONTRACT => {
-            if C_REQUEST_CONTRACT::decode(packet)?.Type != CONTRACT {
+            let kind = C_REQUEST_CONTRACT::decode(packet)?.Type;
+            if !matches!(kind, CONTRACT | POCKET_CONTRACT) {
                 return Ok(None);
             }
             let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            visit.contracts.expansion = Some(id);
+            visit.contracts.expansion = Some((kind, id));
             let contract = S_REQUEST_CONTRACT {
                 SenderName: visit.character().Name.clone(),
                 SenderId: visit.game_id(),
-                Type: CONTRACT,
+                Type: kind,
                 Id: id,
                 ..Default::default()
             };
@@ -52,37 +55,94 @@ pub async fn dispatch(
         }
         opcode::C_CANCEL_CONTRACT => {
             let request = C_CANCEL_CONTRACT::decode(packet)?;
-            if request.Type != CONTRACT {
+            if !matches!(request.Type, CONTRACT | POCKET_CONTRACT) {
                 return Ok(None);
             }
-            if visit.contracts.expansion != Some(request.Id) {
+            if visit.contracts.expansion != Some((request.Type, request.Id)) {
                 return Ok(Some(Vec::new()));
             }
-            close(visit, request.Id).map(|frame| Some(vec![frame]))
+            close(visit, (request.Type, request.Id)).map(|frame| Some(vec![frame]))
         }
         opcode::C_EXPAND_INVEN_POCKET => {
             let request = C_EXPAND_INVEN_POCKET::decode(packet)?;
-            if visit.contracts.expansion != Some(request.ContractId) {
+            let contract = (CONTRACT, request.ContractId);
+            if visit.contracts.expansion != Some(contract) {
                 return Ok(Some(Vec::new()));
             }
             // The contract ends whether or not the expansion succeeds.
             let mut frames = expand(db, catalog, visit, &request).await?;
-            frames.push(close(visit, request.ContractId)?);
+            frames.push(close(visit, contract)?);
+            Ok(Some(frames))
+        }
+        opcode::C_UNLOCK_POCKET => {
+            let contract = (POCKET_CONTRACT, C_UNLOCK_POCKET::decode(packet)?.ContractId);
+            if visit.contracts.expansion != Some(contract) {
+                return Ok(Some(Vec::new()));
+            }
+            let mut frames = open_pocket(db, catalog, visit).await?;
+            frames.push(close(visit, contract)?);
             Ok(Some(frames))
         }
         _ => Ok(None),
     }
 }
 
-fn close(visit: &mut Visit, id: i32) -> io::Result<Vec<u8>> {
+fn close(visit: &mut Visit, (kind, id): (i32, i32)) -> io::Result<Vec<u8>> {
     visit.contracts.expansion = None;
     S_CANCEL_CONTRACT {
         SenderId: visit.game_id(),
-        Type: CONTRACT,
+        Type: kind,
         Id: id,
         ..Default::default()
     }
     .encode()
+}
+
+/// Opens the next extra pocket for a ticket.
+async fn open_pocket(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+) -> io::Result<Vec<Vec<u8>>> {
+    let owner = visit.character().Id;
+    let outcome = with_database(db.clone(), move |store| {
+        let price = tera_assets::constant("pocket_ticket_price") as u32;
+        let prices = vec![price; tera_assets::constant("pockets_for_tickets") as usize];
+        store
+            .buy_pocket(owner, tera_assets::pocket_tickets(), &prices)
+            .map_err(io::Error::other)
+    });
+    match outcome.await? {
+        PocketOutcome::Opened(slots) => opened(db, catalog, visit, slots).await,
+        // The client offers no third one for a ticket.
+        PocketOutcome::Limit => Ok(Vec::new()),
+        PocketOutcome::CannotPay => system_message("SMT_INVEN_EXTENSION_FAILED_MONEY", &[]),
+    }
+}
+
+/// Opens the pocket of an achievement that the character accomplished before there was one.
+pub(crate) async fn settle(db: Database, visit: &Visit) -> io::Result<()> {
+    let owner = visit.character().Id;
+    let achievement = tera_assets::constant("pocket_achievement") as i32;
+    with_database(db, move |store| {
+        store
+            .settle_pocket(owner, achievement)
+            .map_err(io::Error::other)
+    })
+    .await?;
+    Ok(())
+}
+
+async fn opened(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &Visit,
+    slots: u32,
+) -> io::Result<Vec<Vec<u8>>> {
+    let count = slots.to_string();
+    let mut frames = system_message("SMT_INVEN_EXTENSION_SUCCESS", &[("SlotCount", &count)])?;
+    frames.extend(inventory::initial(db, catalog, visit).await?);
+    Ok(frames)
 }
 
 async fn expand(
@@ -92,26 +152,22 @@ async fn expand(
     request: &C_EXPAND_INVEN_POCKET,
 ) -> io::Result<Vec<Vec<u8>>> {
     let owner = visit.character().Id;
-    let (container, tickets) = match (request.Pocket, request.CostType) {
-        (0, GOLD) => (Container::Inventory, false),
-        (0, TICKETS) => (Container::Inventory, true),
-        (1, TICKETS) => (Container::Pocket, true),
+    let (container, tickets) = match (Container::bag(request.Pocket), request.CostType) {
+        (Some(Container::Inventory), GOLD) => (Container::Inventory, false),
+        (Some(container), TICKETS) => (container, true),
         _ => return Ok(Vec::new()),
     };
+    let pocket = request.Pocket;
     let rules = catalog.clone();
     let outcome = with_database(db.clone(), move |store| {
-        if container == Container::Pocket
-            && store
-                .pocket_filter(owner)
-                .map_err(io::Error::other)?
-                .is_none()
-        {
+        let pockets = store.pockets(owner).map_err(io::Error::other)?;
+        if pocket as usize > pockets.len() {
             return Ok(None);
         }
         let prices = &rules.inventory_expansion;
         let cost = match (container, tickets) {
             (_, false) => ExpansionCost::Gold(&prices.bag_gold),
-            (Container::Pocket, true) => ExpansionCost::Tickets {
+            (container, true) if container.is_pocket() => ExpansionCost::Tickets {
                 items: &rules.items.pocket_slot_tickets,
                 amounts: &prices.pocket_tickets,
             },
@@ -128,14 +184,7 @@ async fn expand(
     .await?;
     match outcome {
         None => Ok(Vec::new()),
-        Some(ExpandOutcome::Expanded(slots)) => {
-            let mut frames = system_message(
-                "SMT_INVEN_EXTENSION_SUCCESS",
-                &[("SlotCount", &slots.to_string())],
-            )?;
-            frames.extend(inventory::initial(db, catalog, visit).await?);
-            Ok(frames)
-        }
+        Some(ExpandOutcome::Expanded(slots)) => opened(db, catalog, visit, slots).await,
         Some(ExpandOutcome::Limit) => system_message("SMT_INVEN_EXTENSION_FAILED_LIMIT120", &[]),
         Some(ExpandOutcome::CannotPay) => {
             let mut frames = if tickets {

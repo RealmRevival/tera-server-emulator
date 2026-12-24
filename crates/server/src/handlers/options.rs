@@ -16,7 +16,7 @@ use std::{
     },
 };
 
-use tera_database::{Container, Item, NewOptions, OptionChange, OptionOutcome};
+use tera_database::{Item, NewOptions, OptionChange, OptionOutcome};
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
@@ -163,8 +163,7 @@ async fn usable(
         store.item(owner, id as i64).map_err(io::Error::other)
     })
     .await?;
-    let Some(item) =
-        found.filter(|item| item.amount == 1 && item.position.container == Container::Inventory)
+    let Some(item) = found.filter(|item| item.amount == 1 && item.position.container.is_bag())
     else {
         return Ok(Err("SMT_CANNOT_CONTINUE_CONTRACT"));
     };
@@ -368,6 +367,7 @@ fn chosen(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tera_database::Container;
     use tera_database::{ItemSlot, ItemState};
 
     /// Sword 10 has options from the pools A, a fixed one and A again, then a fixed effect at +3

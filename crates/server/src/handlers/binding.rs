@@ -12,7 +12,7 @@ use std::{
     },
 };
 
-use tera_database::{Clothes, Container};
+use tera_database::Clothes;
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{
     opcode,
@@ -154,8 +154,7 @@ async fn request_binding(
         return system_message("SMT_CANNOT_USE_ITEM_WHILE_CONTRACT", &[]);
     }
     let consent = if catalog.items.companion_style(found.template).is_some() {
-        let bag = [Container::Inventory, Container::Pocket];
-        if found.soulbound || !bag.contains(&found.position.container) {
+        if found.soulbound || !found.position.container.is_bag() {
             return Ok(Vec::new());
         }
         let clothes = Clothes {

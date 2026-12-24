@@ -3,7 +3,6 @@
 
 use std::{io, sync::Arc};
 
-use tera_database::Container;
 use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::C_USE_ITEM, wire::Packet};
 
@@ -65,15 +64,13 @@ async fn light(
     }
     let owner = visit.character().Id;
     let taken = with_database(db.clone(), move |store| {
-        let bag = store
-            .items(owner, Container::Inventory)
-            .map_err(io::Error::other)?;
+        let bag = store.bag_items(owner).map_err(io::Error::other)?;
         let held = bag
             .iter()
             .find(|held| held.template == item && id.is_none_or(|id| id == held.db_id));
         match held {
             Some(held) => store
-                .remove_inventory_amount(owner, held.position.slot, 1)
+                .remove_bag_amount(owner, held.position, 1)
                 .map_err(io::Error::other),
             None => Ok(false),
         }

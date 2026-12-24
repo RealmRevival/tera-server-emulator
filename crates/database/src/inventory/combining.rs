@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Combining items: the materials go and the result comes, in one transaction.
 use super::{
+    IN_BAG,
     boxes::put,
     changes::{WriteScope, consume_inventory_item, free_slots, remove_items, room_in_stacks},
     state::UNTOUCHED,
@@ -91,7 +92,7 @@ impl Store {
             let untouched: u32 = tx.query_row(
                 &format!(
                     "SELECT COALESCE(SUM(amount),0) FROM inventory_items
-                     WHERE character_id=?1 AND item_id=?2 AND container=0 AND {UNTOUCHED}"
+                     WHERE character_id=?1 AND item_id=?2 AND {IN_BAG} AND {UNTOUCHED}"
                 ),
                 params![owner, item],
                 |row| row.get(0),

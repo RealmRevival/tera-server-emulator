@@ -1483,7 +1483,18 @@ async fn an_item_linked_in_the_chat_can_be_looked_at() {
         assert_eq!((shown.DbId, shown.Enchant), (item, enchant));
     }
     // Once it is gone, so is the tooltip.
-    assert!(db.lock().remove_inventory_amount(1, 0, 1).unwrap());
+    assert!(
+        db.lock()
+            .remove_bag_amount(
+                1,
+                tera_database::ItemSlot {
+                    container: tera_database::Container::Inventory,
+                    slot: 0
+                },
+                1
+            )
+            .unwrap()
+    );
     boris.send(look(100)).await;
     boris.send(look(200)).await;
     let shown = boris.receive_next::<S_SHOW_ITEM_TOOLTIP>().await;
@@ -1609,7 +1620,7 @@ async fn a_pocket_gets_a_name_for_money() {
     // There is no pocket yet.
     let frames = ask(&mut alice, name("Herbs", 1)).await;
     assert!(all::<S_CHANGE_POCKET_NAME>(&frames).is_empty());
-    let pocket = "INSERT INTO inventory_pockets(owner) VALUES (1),(2)";
+    let pocket = "INSERT INTO bag_pockets(owner,pocket) VALUES (1,1),(2,1)";
     world.sql.execute_batch(pocket).unwrap();
     for (bad, pocket) in [
         ("", 1),
