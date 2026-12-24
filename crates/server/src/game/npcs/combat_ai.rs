@@ -150,6 +150,8 @@ pub(super) struct CombatAiState {
     walks_to_place: bool,
     /// Since when it has found nothing to do where it stands, and how near it comes for that.
     pub(super) at_a_loss: Option<(Instant, f32)>,
+    /// It shoots, but something stands between it and its target.
+    pub(super) blind: bool,
     /// How long the fight had lasted when the works that wait for a time were last checked.
     cuts_checked: u64,
     /// When such a work may cut in again.
@@ -620,7 +622,7 @@ impl SpawnedNpc {
             .combat_ai
             .at_a_loss
             .is_some_and(|(since, _)| now.saturating_duration_since(since) >= GIVE_UP_AFTER);
-        idle || distance > self.combat_attack_range()
+        idle || self.combat_ai.blind || distance > self.combat_attack_range()
     }
 
     /// How far each skill of its pattern reaches.

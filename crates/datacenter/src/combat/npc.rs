@@ -461,6 +461,10 @@ pub struct NpcAttackSkill {
     /// Areas that give abnormalities to the caster or its allies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gifts: Vec<NpcGift>,
+    /// Set for a shot (type `instance`): when its arrow leaves (`Bullet@detachTime`). It strikes
+    /// the target of the cast wherever that one is by then, and nobody else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrow_ms: Option<u32>,
 }
 
 /// `TargetingList@adjustTargetingPos`: where the areas of an aimed skill lie. It is settled when

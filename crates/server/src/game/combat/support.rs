@@ -933,6 +933,7 @@ impl Visit {
             target_down: false,
             target_airborne: false,
             critical: false,
+            weak_side: false,
         };
         let contact = skill_effects::Contact {
             categories: &skill.categories,

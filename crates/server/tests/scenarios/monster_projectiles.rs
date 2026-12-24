@@ -238,6 +238,37 @@ async fn who_dies_and_comes_back_sees_the_cloud_again() {
     server.await.unwrap();
 }
 
+#[tokio::test]
+async fn a_shot_strikes_its_target_alone_wherever_it_went() {
+    let shot = r#""ArrowMs":300,"Impacts":[{"DelayMs":1200,"TargetingId":1,"Areas":[
+        {"Radius":50.0,"Angle":0.0,"MaxTargets":5,"HpChange":{"Points":-7.0}}]}]"#;
+    let (_temp, address, server) = world_of_a_wolf(shot, "", 1_500, 2).await;
+    let mut alice = TestClient::connect(address, "first", 1).await;
+    let mut boris = TestClient::connect(address, "second", 2).await;
+    for y in [AT[1] - 250.0, AT[1] + 250.0] {
+        let stage = alice.receive_next::<S_ACTION_STAGE>().await;
+        let arrow = alice.receive_next::<S_INSTANCE_ARROW>().await;
+        assert_eq!((arrow.Source, arrow.TemplateId), (stage.GameId, 502));
+        let cast = (of_wolf(1101), stage.ActionId);
+        assert_eq!((arrow.SkillId, arrow.ActionId), cast);
+        assert_eq!((arrow.Targets.len(), arrow.Ends.len()), (1, 1));
+        assert_eq!((arrow.Targets[0].Index, arrow.Ends[0].X), (0, AT[0]));
+        // Whoever is aimed at runs out of the area; the other one stays.
+        let target = arrow.Targets[0].Target;
+        let runner = match target == player_game_id(1) {
+            true => &mut alice,
+            false => &mut boris,
+        };
+        run_to(runner, [AT[0], y]).await;
+        let hit = alice.receive_next::<S_EACH_SKILL_RESULT>().await;
+        assert_eq!((hit.Target, hit.Value), (target, 7));
+        let end = alice.receive_next::<S_ACTION_END>().await;
+        assert_eq!((end.GameId, end.ActionId), (stage.GameId, stage.ActionId));
+    }
+    drop((alice, boris));
+    server.await.unwrap();
+}
+
 /// The Red Crabber (2000:1000) has no skills of its own in the client data; it uses those of
 /// 2000:104, which nobody places. The client looks actions up by the template they name.
 #[tokio::test]

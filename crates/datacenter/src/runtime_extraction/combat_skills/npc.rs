@@ -151,7 +151,16 @@ fn attack(
         false,
     )?;
     impacts.retain(|impact| !impact.super_armor_reflect && !impact.second_hit);
-    let launches = launches(doc, skill, attrs, key, rate)?;
+    let bullet = fields(doc, first_child(doc, Some(skill), "Bullet")?)?;
+    let arrow_ms = is_npc_shot(attrs).then(|| {
+        let leaves = finite(bullet.float("detachTime", 0.0), 0.0) / rate;
+        round_ms(leaves).clamp(0, 30_000) as u32
+    });
+    // What the few shots do that name projectiles as well is not known.
+    let launches = match arrow_ms {
+        Some(_) => Vec::new(),
+        None => launches(doc, skill, attrs, key, rate)?,
+    };
     let first = impacts.iter().map(|impact| impact.delay_ms);
     let hit = first
         .chain(launches.iter().map(|launch| launch.delay_ms))
@@ -234,5 +243,6 @@ fn attack(
         launches,
         projectiles: Vec::new(),
         gifts,
+        arrow_ms,
     })
 }

@@ -17,6 +17,10 @@ pub(super) fn resolve_attack_hit(
     catalog: Option<&tera_datacenter::RuntimeCatalog>,
     timing: Option<&crate::timing::Trace>,
 ) -> PlayerHits {
+    if impact.shot && impact.own_side.is_some() {
+        help_owner(npc, attack, impact, online, next_hit_id);
+        return PlayerHits::default();
+    }
     // Allied villagers never damage players.
     if npc.template.is_villager || impact.own_side.is_some() || impact.launch.is_some() {
         return PlayerHits::default();
@@ -54,7 +58,9 @@ pub(super) fn resolve_attack_hit(
                 && !(impact.harms()
                     && !attack.breaks_immunity
                     && target.incoming_stats.immunity().ignores_attacks());
-            if !exposed || attack.is_spared(impact, target.game_id()) {
+            let aimed_at =
+                !impact.shot || attack.target_npc.is_none() && target.id == attack.target_id;
+            if !exposed || !aimed_at || attack.is_spared(impact, target.game_id()) {
                 return None;
             }
             let subject = (!impact.conditions.is_empty()).then(|| Subject::player(target, catalog));
@@ -525,28 +531,8 @@ pub(super) fn resolve_attack_hit(
             && !died
             && let Some(target) = online.players.get_mut(&player_id)
         {
-            let gain = (fixed as f64 * target.incoming_stats.healing_received()) as i64;
-            let (healed, _) = target.restore(gain, 0);
-            let result = S_EACH_SKILL_RESULT {
-                Source: npc_gid,
-                Target: target_gid,
-                TemplateId: skills_of,
-                SkillId: attack.skill_id,
-                OriginSkill: attack.skill_id,
-                Id: hit_id,
-                Value: gain,
-                Type: HEALED,
-                ..Default::default()
-            };
-            let change = S_CREATURE_CHANGE_HP {
-                CurHp: target.hp,
-                MaxHp: target.max_hp,
-                Diff: healed,
-                Target: target_gid,
-                Source: npc_gid,
-                ..Default::default()
-            };
-            for frame in [result.encode(), change.encode()].into_iter().flatten() {
+            let frames = healed(npc, attack, hit_id, target, fixed);
+            for frame in frames.into_iter().flatten() {
                 npc.tell(online, player_id, &frame);
             }
         }
@@ -595,6 +581,69 @@ pub(super) fn resolve_attack_hit(
     outcome
 }
 
+/// Lets the arrow of a summon change the HP of its owner, wherever that one is.
+fn help_owner(
+    npc: &SpawnedNpc,
+    attack: &ActiveNpcAttack,
+    impact: &NpcImpact,
+    online: &mut Online,
+    next_hit_id: &mut u32,
+) {
+    let space = npc.space;
+    let Some(owner) = attack.helps else {
+        return;
+    };
+    let Some(target) = online.players.get_mut(&owner) else {
+        return;
+    };
+    let at = [target.x, target.y, target.z];
+    let taken = attack.taking(impact, player_body(at), None, None);
+    if target.hp <= 0 || !space.contains_player(target) || taken.is_empty() {
+        return;
+    }
+    let change = FixedChange::of(taken.iter().map(|it| it.area), 1).amount(target.max_hp);
+    if change <= 0 {
+        return;
+    }
+    *next_hit_id = next_hit_id.wrapping_add(1).max(1);
+    let [result, change] = healed(npc, attack, *next_hit_id, target, change);
+    for frame in [result, change].into_iter().flatten() {
+        npc.tell(online, owner, &frame);
+    }
+}
+
+/// Gives `target` HP from a skill of `npc`; what shows it.
+fn healed(
+    npc: &SpawnedNpc,
+    attack: &ActiveNpcAttack,
+    hit_id: u32,
+    target: &mut crate::online::Player,
+    amount: i64,
+) -> [std::io::Result<Vec<u8>>; 2] {
+    let gain = (amount as f64 * target.incoming_stats.healing_received()) as i64;
+    let (healed, _) = target.restore(gain, 0);
+    let result = S_EACH_SKILL_RESULT {
+        Source: npc.game_id,
+        Target: target.game_id(),
+        TemplateId: npc.template.key.skill_lender().template_id,
+        SkillId: attack.skill_id,
+        OriginSkill: attack.skill_id,
+        Id: hit_id,
+        Value: gain,
+        Type: HEALED,
+        ..Default::default()
+    };
+    let change = S_CREATURE_CHANGE_HP {
+        CurHp: target.hp,
+        MaxHp: target.max_hp,
+        Diff: healed,
+        Target: target.game_id(),
+        Source: npc.game_id,
+        ..Default::default()
+    };
+    [result.encode(), change.encode()]
+}
+
 /// What an NPC impact did to players.
 #[derive(Default)]
 pub(super) struct PlayerHits {
@@ -625,7 +674,8 @@ pub(super) fn npc_hits<'a>(
     candidates: impl IntoIterator<Item = Candidate<'a>>,
     catalog: Option<&'a tera_datacenter::RuntimeCatalog>,
 ) -> Vec<crate::npcs::fights::PendingNpcHit> {
-    if impact.launch.is_some() {
+    let for_owner = impact.shot && impact.own_side.is_some();
+    if impact.launch.is_some() || for_owner {
         return Vec::new();
     }
     let center = attack.center_at(impact.at);
@@ -635,7 +685,8 @@ pub(super) fn npc_hits<'a>(
         subject: (!impact.conditions.is_empty()).then(|| npc.subject(Instant::now(), catalog)),
     };
     let taking = |it: Candidate| {
-        if attack.is_spared(impact, it.id) {
+        let aimed_at = !impact.shot || attack.target_npc == Some(it.id);
+        if !aimed_at || attack.is_spared(impact, it.id) {
             return None;
         }
         let taken = attack.taking(impact, it.body, it.subject.as_ref(), None);

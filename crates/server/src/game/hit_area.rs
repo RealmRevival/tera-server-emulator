@@ -86,11 +86,11 @@ pub fn follows_ground(area: &SkillArea, origin: [f32; 3], ground: f32, target: B
 }
 
 /// Whether nothing stands between the caster at `origin` and `target`; a target right beside it
-/// needs no sight.
+/// needs no sight, but one on another storey does.
 pub fn in_sight(zone: i32, area: &SkillArea, origin: [f32; 3], target: Body) -> bool {
     let [x, y, z] = target.center;
     let across = (x - origin[0]).hypot(y - origin[1]);
-    if across <= target.radius + RADIUS_TOLERANCE {
+    if across <= target.radius + RADIUS_TOLERANCE && (z - origin[2]).abs() < target.height {
         return true;
     }
     let middle = area.height.map_or(0.0, |(low, high)| (low + high) * 0.5);

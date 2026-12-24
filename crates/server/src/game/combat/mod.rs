@@ -60,6 +60,7 @@ mod runemarks;
 mod skills;
 mod support;
 mod triggers;
+mod weak_direction;
 
 pub use edge::{Edge, edge_max, edge_min};
 pub use elements::Elements;
@@ -97,6 +98,8 @@ pub struct CombatState {
     /// Stages the last charge with [`tera_datacenter::PlayerSkill::charge_stages`] has begun.
     paid_stages: u32,
     runemarks: runemarks::Runemarks,
+    /// The weak side that Find Weakness has opened on a monster.
+    weak_direction: Option<weak_direction::WeakDirection>,
     /// Projectiles in the air that help the caster's side.
     flying: Vec<support::Flying>,
     flights: Vec<Flight>,
@@ -651,6 +654,7 @@ impl CombatState {
             self.reaction_ends,
             self.edge.deadline(),
             self.runemarks.deadline(),
+            self.weak_direction.as_ref().map(|weak| weak.deadline()),
         ]
         .into_iter()
         .flatten()

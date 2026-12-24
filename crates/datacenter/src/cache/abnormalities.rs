@@ -126,6 +126,8 @@ pub(crate) struct AbnormalityEntry {
     #[serde(default)]
     charge_speed: Option<f32>,
     #[serde(default)]
+    weak_arc: Option<f32>,
+    #[serde(default)]
     stamina_on_begin: i32,
     #[serde(default)]
     stamina_share_on_begin: f32,
@@ -451,6 +453,30 @@ impl RuntimeCatalog {
         self.abnormalities
             .get(&id)
             .map_or(&[], |entry| entry.auras.as_slice())
+    }
+
+    /// The abnormality that whoever puts abnormality `id` on somebody gets itself (effect 352).
+    pub fn abnormality_for_caster(&self, id: u32) -> Option<u32> {
+        let own = self.effect_value(id, tera_assets::effects::AbnormalityEffectType::ForCaster)?;
+        (own > 0.0).then_some(own as u32)
+    }
+
+    /// The category of the skills for which abnormality `id` opens a weak side on a monster
+    /// (effect 357), and how many degrees wide that is.
+    pub fn abnormality_weak_direction(&self, id: u32) -> Option<(i32, f32)> {
+        let effect = tera_assets::effects::AbnormalityEffectType::WeakDirection;
+        let category = self.effect_value(id, effect)? as i32;
+        Some((category, self.abnormalities.get(&id)?.weak_arc?))
+    }
+
+    fn effect_value(
+        &self,
+        id: u32,
+        effect: tera_assets::effects::AbnormalityEffectType,
+    ) -> Option<f32> {
+        let mut values = self.abnormality_tooltip_values(id).iter();
+        let found = values.find(|value| value.effect_type == effect.id() as u32);
+        found.map(|value| value.value)
     }
 
     /// Whether abnormality `id` takes control of its holder: a stun (effect 211) or one of the

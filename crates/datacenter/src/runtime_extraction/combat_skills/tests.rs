@@ -500,6 +500,41 @@ fn npc_skills_give_to_their_caster_and_its_side() {
 }
 
 #[test]
+fn a_weak_side_is_as_wide_as_the_picture_of_the_client() {
+    let effect = |kind: &'static str| node("AbnormalityEffect", kind, Vec::new());
+    let doc = tree(node(
+        "DataCenter",
+        "",
+        vec![
+            node(
+                "Abnormality",
+                "",
+                vec![
+                    node(
+                        "Abnormal",
+                        "id=1 time=8000",
+                        vec![effect("type=357 method=3 value=335")],
+                    ),
+                    node(
+                        "Abnormal",
+                        "id=2 time=8000",
+                        vec![effect("type=352 method=0 value=1")],
+                    ),
+                ],
+            ),
+            node(
+                "DirectionalWeakPointEffectData",
+                "class=Archer",
+                vec![node("EffectCondition", "index=0 range=30", Vec::new())],
+            ),
+        ],
+    ));
+    let list = serde_json::to_value(abnormalities(&doc).unwrap()).unwrap();
+    let widths = [0, 1].map(|index| list[index]["WeakArc"].as_f64());
+    assert_eq!(widths, [Some(30.0), None]);
+}
+
+#[test]
 fn abnormalities_without_an_effect_keep_their_duration() {
     let doc = tree(node(
         "DataCenter",
@@ -1054,6 +1089,72 @@ pub(in crate::runtime_extraction) fn planted(trees: Vec<Tree>) -> Document {
         level.extend(children);
     }
     document(elements, attributes, &names, &text)
+}
+
+#[test]
+fn a_shot_of_a_monster_has_one_strike_and_the_time_its_arrow_leaves() {
+    let area = |radius, atk| -> Tree {
+        let attrs = vec![
+            ("maxRadius", radius),
+            ("rangeAngle", "0"),
+            ("maxCount", "5"),
+        ];
+        Tree(
+            "Area",
+            attrs,
+            vec![Tree("Effect", vec![("atk", atk)], vec![])],
+        )
+    };
+    let targeting = |time, areas, launched| -> Tree {
+        let own = vec![
+            Tree("AreaList", vec![], areas),
+            Tree("ProjectileSkillList", vec![], launched),
+        ];
+        Tree("Targeting", vec![("time", time)], own)
+    };
+    let launched = Tree("ProjectileSkill", vec![("id", "1307")], vec![]);
+    let stage = Tree(
+        "Stage",
+        vec![],
+        vec![Tree("AnimSeq", vec![("duration", "900")], vec![])],
+    );
+    let own = vec![
+        Tree(
+            "Action",
+            vec![],
+            vec![Tree("StageList", vec![], vec![stage])],
+        ),
+        Tree("Bullet", vec![("detachTime", "150")], vec![]),
+        Tree(
+            "TargetingList",
+            vec![],
+            vec![
+                targeting("632", vec![area("200", "1"), area("300", "2")], vec![]),
+                targeting("800", vec![area("200", "1")], vec![launched]),
+            ],
+        ),
+    ];
+    let attrs = vec![
+        ("templateId", "9"),
+        ("id", "1101"),
+        ("type", "instance"),
+        ("totalAtk", "100.0"),
+        ("attackRange", "250"),
+    ];
+    let doc = planted(vec![Tree(
+        "SkillData",
+        vec![("huntingZoneId", "32")],
+        vec![Tree("Skill", attrs, own)],
+    )]);
+    let group = read(&doc).unwrap().npcs.remove(0);
+    let shot = &group.skills[0];
+    assert_eq!((shot.arrow_ms, shot.attack_range), (Some(150), 250.0));
+    assert!(shot.deals_damage() && shot.launches.is_empty());
+    let [strike] = &shot.impacts[..] else {
+        panic!("{} strikes", shot.impacts.len());
+    };
+    assert_eq!((strike.delay_ms, strike.power), (632, 100.0));
+    assert_eq!((strike.areas.len(), strike.areas[0].radius), (1, 200.0));
 }
 
 #[test]

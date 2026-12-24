@@ -14,7 +14,7 @@ use crate::{
     cache::{AbnormalityTick, AbnormalityTooltipValue, TickResource},
 };
 
-use super::{fields, sheets};
+use super::{fields, rows, sheets};
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -70,6 +70,9 @@ pub(super) struct Abnormality {
     /// 236 and 29, method 3).
     #[serde(skip_serializing_if = "Option::is_none")]
     charge_speed: Option<f32>,
+    /// The width of the weak side that it opens on a monster, in degrees (type 357).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    weak_arc: Option<f32>,
     /// Class resource the carrier gets when it begins or is renewed (type 280).
     #[serde(skip_serializing_if = "crate::combat::is_zero")]
     stamina_on_begin: i32,
@@ -116,6 +119,11 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
     let mut effects = BTreeMap::new();
     let mut unlimited = HashSet::new();
     let mut unknown_companions = Vec::new();
+    // The effect does not say how wide the side is, but the client has a picture for one width.
+    let mut weak_arc = None;
+    rows(doc, "DirectionalWeakPointEffectData", |row| {
+        weak_arc = weak_arc.or(Some(row.integer("range", 0) as f32).filter(|&range| range > 0.0));
+    })?;
     for sheet in sheets(doc, "Abnormality")? {
         for entry in doc.children(sheet)? {
             let attrs = fields(doc, Some(entry))?;
@@ -159,6 +167,9 @@ pub(super) fn abnormalities(doc: &Document) -> io::Result<Vec<Abnormality>> {
                     let attrs = fields(doc, Some(child))?;
                     let kind = attrs.integer("type", 0);
                     let value = attrs.float_or_text("value");
+                    if kind == Effect::WeakDirection.id() {
+                        abnormality.weak_arc = weak_arc;
+                    }
                     if kind == Effect::Restraint.id() {
                         abnormality.blocks_skills = true;
                     }
