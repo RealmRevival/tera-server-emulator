@@ -1272,3 +1272,24 @@ fn some_strikes_ask_for_a_debuff_and_the_chain_pulls() {
     assert_eq!((chain.pull_ms, chain.ahead), (700, 40.0));
     assert_eq!(capture(10_101, 240_121), None);
 }
+
+#[test]
+fn a_retry_costs_whole_gold_that_may_grow() {
+    let price = |dungeon, used| dungeon_retry(dungeon).unwrap().price(used);
+    assert_eq!([price(9087, 0), price(9087, 98)], [30_000, 30_000]);
+    assert_eq!([price(9982, 0), price(3028, 0)], [2_500_000, 0]);
+    // Half as much again with each use, cut to whole gold.
+    let growing = [0, 1, 2, 3].map(|used| price(9681, used) / 10_000);
+    assert_eq!(growing, [500, 750, 1_125, 1_687]);
+    assert_eq!(dungeon_retry(9830), None);
+    // Every class gets something, and ends with the invincibility.
+    for row in crate::table::rows(tables::DUNGEON_RETRY_PLACES) {
+        let dungeon: i32 = row.get(0);
+        let retry = dungeon_retry(dungeon).expect("a known retry");
+        assert!(dungeon_place(dungeon).is_some(), "{dungeon}");
+        for class in 0..13 {
+            let gifts = retry.gifts(class);
+            assert!(gifts.len() > 1 && gifts.last() == Some(&60_950_514));
+        }
+    }
+}

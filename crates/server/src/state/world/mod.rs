@@ -215,6 +215,8 @@ pub struct Visit {
     pub dungeon_run: crate::dungeons::DungeonRun,
     /// The tasks it has chosen for an Ace dungeon.
     pub(crate) ace: Option<crate::ace::AceRun>,
+    /// When the dead character is offered the retry of its dungeon again.
+    pub(crate) retry_again: Option<Instant>,
     /// What follows from the character's death has been done. Nobody logs in dead: whoever left
     /// without HP comes back with all of it.
     death_settled: bool,
@@ -877,6 +879,7 @@ impl Visit {
                 left_party: false,
                 dungeon_run: Default::default(),
                 ace: None,
+                retry_again: None,
                 departure: Departure::Lost,
                 closed: false,
             };

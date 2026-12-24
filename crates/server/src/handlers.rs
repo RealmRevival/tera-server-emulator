@@ -58,6 +58,7 @@ pub(crate) mod quests;
 pub(crate) mod rankings;
 pub(crate) mod repair;
 pub(crate) mod resurrection;
+pub(crate) mod retry;
 pub(crate) mod rewards;
 pub(crate) mod services;
 pub(crate) mod social;
@@ -121,6 +122,7 @@ type WebShopPacket = RawPacket<{ opcode::C_SHOW_AWESOMIUMWEB_SHOP }>;
 type PlaytimePacket = RawPacket<{ opcode::C_REQUEST_PLAYTIME }>;
 type RightItemsPacket = RawPacket<{ opcode::C_REQUEST_RIGHT_ITEM_LIST }>;
 type AceShopPacket = RawPacket<{ opcode::C_VIEW_DUNGEONWORK_STORE }>;
+type CancelRetryPacket = RawPacket<{ opcode::C_CANCEL_DUNGEON_RETRY }>;
 type DungeonWorkListPacket = RawPacket<{ opcode::C_REQUEST_DUNGEON_WORK_LIST }>;
 type DungeonWorkLeavePacket = RawPacket<{ opcode::C_DUNGEON_WORK_LEAVE }>;
 type LoginRewardInfoPacket = RawPacket<{ opcode::C_REQUEST_STACK_ATTENDANCE_EVENT_INFO_UPDATE }>;
@@ -295,6 +297,7 @@ impl Registry {
             C_CANCEL_LOCKON_TARGET => C_CANCEL_LOCKON_TARGET => Combat,
             C_REVIVE_NOW => C_REVIVE_NOW => Combat,
             C_CANCEL_REVIVE => C_CANCEL_REVIVE => Combat,
+            C_CANCEL_DUNGEON_RETRY => CancelRetryPacket => Combat,
             C_REQUEST_ABNORMALITY_TOOLTIP_VALUE => C_REQUEST_ABNORMALITY_TOOLTIP_VALUE => Combat,
             C_TRY_LOOT_DROPITEM => C_TRY_LOOT_DROPITEM => Combat,
             C_NPC_CONTACT => C_NPC_CONTACT => NpcDialog,

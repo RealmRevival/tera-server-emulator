@@ -38,12 +38,15 @@ struct Attempt {
 pub(super) struct Records {
     attempts: HashMap<WorldSpace, Attempt>,
     times: HashMap<WorldSpace, (Duration, BTreeSet<i32>)>,
+    /// How often a player has got up for gold in a copy.
+    retries: HashMap<(WorldSpace, i32), u32>,
 }
 
 impl Records {
     pub(super) fn forget_spaces(&mut self, gone: impl Fn(WorldSpace) -> bool) {
         self.attempts.retain(|space, _| !gone(*space));
         self.times.retain(|space, _| !gone(*space));
+        self.retries.retain(|(space, _), _| !gone(*space));
     }
 }
 
@@ -82,6 +85,16 @@ impl NpcRegistry {
             let party = attempt.party.get_or_insert_with(|| inside.clone());
             attempt.void |= *party != inside;
         }
+    }
+
+    /// How often `player` has got up for gold in `space`.
+    pub(crate) fn retries(&self, space: WorldSpace, player: i32) -> u32 {
+        let used = self.records.retries.get(&(space, player));
+        used.copied().unwrap_or(0)
+    }
+
+    pub(crate) fn note_retry(&mut self, space: WorldSpace, player: i32) {
+        *self.records.retries.entry((space, player)).or_default() += 1;
     }
 
     /// Forgets the attempts in copies without anybody inside.

@@ -163,6 +163,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `quest/guild_quests.tsv` | Guild quests: the deed and how often, minutes, and what they pay in tokens, contribution, funds and experience |
 | `quest/guild_incentives.tsv` | The least and the most percentage of its funds a guild may share out at once, by its size. GF's values: the client shows the same ones, so other numbers here are refused without a reason the player sees |
 | `quest/guild_rewards.tsv` | The rewards for the tokens of a week, by the size of the guild |
+| `services/dungeon_retries.tsv` | The kinds of getting up for gold in dungeons: for characters with fewer clears than `clears_below`, at most `uses` times in one copy (both GF `DungeonRetry`), the price in gold and what each use multiplies it by, and the abnormalities for fighters, casters (Sorcerer, Ninja) and healers (Inferred) |
+| `services/dungeon_retry_places.tsv` | Which dungeon has which kind of it (Inferred) |
 | `services/ace_dungeons.tsv` | The Ace dungeons (GF `DungeonWorkData`): level, how many tasks a player takes along, and how many percent more random ones pay. Those without a place in `dungeon_places.tsv` are not offered |
 | `services/ace_tasks.tsv` | The grades of each task and their medals. The first row of a task whose `value` is reached counts |
 | `services/leaderboards.tsv` | The rankings of the leaderboard window in the order of GF. `bosses` (`zone:template`) are those whose fights make up the time of a dungeon, the last one clears it; `-` leaves the ranking empty, and `empty` says why. The season is `leaderboard_season` in `combat/constants.tsv`: a higher one begins new rankings and keeps the old ones to look at |

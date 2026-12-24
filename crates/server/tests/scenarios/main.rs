@@ -57,6 +57,7 @@ mod deletions;
 mod dismantling;
 mod dressing_room;
 mod duels;
+mod dungeon_retries;
 mod dungeon_visits;
 mod dungeon_waves;
 mod enchant_scrolls;

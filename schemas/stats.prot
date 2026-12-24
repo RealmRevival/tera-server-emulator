@@ -153,6 +153,14 @@ packet S_SHOW_DEAD_UI {
     int32 Unknown = 0;
 }
 
+# Offers a dead player in a dungeon to get up where it lies. The client reads the limit of uses and
+# the items it shows from its own data.
+packet S_SHOW_DUNGEON_RETRY_UI {
+    int32 Retry;
+    int64 Price;
+    int32 Used;
+}
+
 # GF names whoever offers the resurrection. Without a name the window says that one may get up
 # at once.
 packet S_SHOW_REVIVE_UI {

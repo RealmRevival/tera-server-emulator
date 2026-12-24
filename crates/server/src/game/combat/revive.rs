@@ -68,17 +68,22 @@ pub(crate) fn offer_resurrection(
     Ok(asked)
 }
 
+/// The type that takes the retry of a dungeon.
+const RETRY: u32 = 6;
+
 /// `C_REVIVE_NOW`. Type 0 returns the player to the revive point of the section, type 1 accepts a
-/// resurrection. The other types (dungeon retry, battlefield, revival items, guild wars) belong
-/// to systems that are not modelled, so they count as the ordinary one.
+/// resurrection, type 6 the retry of a dungeon. The other types (battlefield, revival items, guild
+/// wars) belong to systems that are not modelled, so they count as the ordinary one.
 pub(super) async fn handle_revive(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
+    npcs: &WorldNpcs,
     visit: &mut Visit,
     packet: &[u8],
 ) -> io::Result<Vec<Vec<u8>>> {
     match C_REVIVE_NOW::decode(packet)?.Type {
         ACCEPT => accept(db, catalog, visit).await,
+        RETRY => crate::retry::accept(db, catalog, npcs, visit).await,
         _ => return_and_revive(db, catalog, visit).await,
     }
 }
@@ -177,9 +182,21 @@ async fn get_up(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
-    (hp, mp): (i64, i32),
+    pools: (i64, i32),
     wear: u32,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let frames = get_up_for(db, catalog, visit, pools, (wear, 0)).await?;
+    Ok(frames.unwrap_or_default())
+}
+
+/// The same for a `price`; `None` when the player cannot pay it.
+pub(crate) async fn get_up_for(
+    db: Database,
+    catalog: Arc<RuntimeCatalog>,
+    visit: &mut Visit,
+    (hp, mp): (i64, i32),
+    (wear, price): (u32, i64),
+) -> io::Result<Option<Vec<Vec<u8>>>> {
     visit.combat.clear_skill_connection();
     let restored = Vitals {
         hp,
@@ -190,14 +207,16 @@ async fn get_up(
     visit.set_getting_up(true);
     let stored = with_database(db.clone(), move |store| {
         store
-            .revive_with_wear(owner, hp, mp, wear)
+            .revive(owner, (hp, mp), wear, price)
             .map_err(io::Error::other)
     })
     .await;
-    if stored.is_err() {
+    if !matches!(stored, Ok(true)) {
         visit.set_getting_up(false);
     }
-    stored?;
+    if !stored? {
+        return Ok(None);
+    }
     let mut frames = visit.apply_vitals(restored)?;
     let (_, [x, y, z]) = visit.location();
     let life = S_CREATURE_LIFE {
@@ -213,7 +232,7 @@ async fn get_up(
     frames.push(life);
     frames.push(visit.build_stat_update().encode()?);
     frames.extend(visit.risen()?);
-    if wear > 0 {
+    if wear > 0 || price > 0 {
         frames.extend(crate::inventory::initial(db.clone(), catalog.clone(), visit).await?);
     }
     // Every revive follows a death; counting it here keeps the counter in the session.
@@ -226,5 +245,5 @@ async fn get_up(
         )
         .await?,
     );
-    Ok(frames)
+    Ok(Some(frames))
 }

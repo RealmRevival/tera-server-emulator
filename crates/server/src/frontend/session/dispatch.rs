@@ -294,6 +294,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                     }
                     let abnormality_deadline = active.abnormality_deadline();
                     let revival_deadline = active.revival_deadline();
+                    let retry_deadline = active.retry_again;
                     let flight_deadline = active.flight_deadline();
                     let energy_deadline = active.energy_deadline();
                     let jump_deadline = active.jump_deadline();
@@ -650,6 +651,10 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             session.out.send_all(frames).await?;
                             flush_achievements(&ctx, &mut session.out, active).await?;
                         }
+                        _ = wait_until(retry_deadline), if active.entered() => {
+                            let frames = crate::retry::offer(&ctx.db, &ctx.npcs, active).await?;
+                            session.out.send_all(frames).await?;
+                        }
                         _ = wait_until(flight_deadline), if active.entered() => {
                             let progress = crate::handlers::travel::pegasus::tick(&ctx.catalog, active)?;
                             session.out.send_all(progress.frames).await?;
@@ -807,6 +812,8 @@ async fn settle_death(
     frames.extend(handlers::crafting::cancel(active)?);
     frames.extend(handlers::dismantling::end_on_death(active)?);
     frames.extend(crystals::settle_death(ctx.db.clone(), ctx.catalog.clone(), active).await?);
+    // On top of the window that is open by now.
+    frames.extend(crate::retry::offer(&ctx.db, &ctx.npcs, active).await?);
     out.send_all(frames).await?;
     active.keep_promise()
 }
