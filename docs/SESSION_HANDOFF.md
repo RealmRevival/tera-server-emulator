@@ -2,6 +2,8 @@
 
 ## Latest changes
 
+- **2026-12-24 heroes play whole ways (`tests/scenarios/journeys`; no catalog rebuild)**: a `Hero` knows only what the server tells it, picks its own skills, drinks, heals friends, loots, dies and gets up. In CI one lives through a day in a small made-up world. With a GF catalog, `every_class_lives_through_its_first_day` takes all 13 classes through creation, three fights, a merchant, a craft and two logins, and `a_party_clears_a_dungeon` sends Lancer, Sorcerer and Priest through the matching window into the Bastion of Lok until its three bosses are dead and the clear is counted.
+  - Commands stand in for the levels of the story, the learning of skills, recipe materials and the ways between places; nothing in a fight is helped. The dungeon passed six of six runs side by side (about 80 s alone).
 - **2026-12-24 the scenarios run on simulated time (`tests/common`, `tests/scenarios/main.rs`, `crates/database/src/clock.rs`; no catalog rebuild)**: 601 scenarios take 20 to 30 s instead of 200. `host_test_world` pauses the clock of the test's runtime, and it jumps to the next timer whenever nothing else is left to do.
   - The server, the store and the tests share that clock: use `tokio::time::Instant`, or `Clock::now`/`now_ms` of the store for lasting times, never `std::time::Instant` or `SystemTime`, for whatever a rule waits for.
   - Tests on several threads keep the real clock. Test stores do not wait for the disk (`Store::write_carelessly`), and a new database gets all its tables in one transaction.

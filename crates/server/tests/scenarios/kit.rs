@@ -75,9 +75,11 @@ impl Setup {
             catalog.load_gameplay_rules(&rules).unwrap();
         }
         let catalog = Arc::new(catalog);
-        let (address, server) = host_test_world(self.db.clone(), catalog, None, connections).await;
+        let (address, server) =
+            host_test_world(self.db.clone(), catalog.clone(), None, connections).await;
         World {
             address,
+            catalog,
             db: self.db,
             sql: self.sql,
             server,
@@ -89,6 +91,7 @@ impl Setup {
 /// A running world.
 pub struct World {
     pub address: std::net::SocketAddr,
+    pub catalog: Arc<RuntimeCatalog>,
     pub db: Database,
     /// A second way into the database, past the server.
     pub sql: rusqlite::Connection,

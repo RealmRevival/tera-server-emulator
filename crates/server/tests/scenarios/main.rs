@@ -57,6 +57,7 @@ mod guilds;
 mod healing;
 mod inventory;
 mod journal;
+mod journeys;
 mod kit;
 mod landing;
 mod lifetimes;
