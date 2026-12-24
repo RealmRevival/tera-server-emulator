@@ -1546,6 +1546,7 @@ fn a_hit_that_costs_hp_wakes_a_monster() {
     let hit = |monster: &mut Afflicted, categories: &[i32]| {
         let source = AggroSource {
             char_id: 1,
+            party: None,
             xyz: [f32::NAN; 3],
             skill_categories: categories,
             scale: 1.0,
@@ -1761,6 +1762,7 @@ fn an_immune_npc_ignores_attacks_or_only_their_damage() {
         }
         let source = AggroSource {
             char_id: 1,
+            party: None,
             xyz: [0.0; 3],
             skill_categories: &[9012],
             scale: 1.0,
@@ -1913,6 +1915,7 @@ fn attack_aggro_applies_sight_hate_skill_and_reaction_weights() {
     });
     let near = AggroSource {
         char_id: 1,
+        party: None,
         xyz: [100.0, 0.0, 0.0],
         skill_categories: &[99, 7],
         scale: 1.0,
@@ -1928,6 +1931,7 @@ fn attack_aggro_applies_sight_hate_skill_and_reaction_weights() {
 
     let far = AggroSource {
         char_id: 2,
+        party: None,
         xyz: [1_000.0, 0.0, 0.0],
         skill_categories: &[7],
         scale: 2.0,
@@ -1949,6 +1953,7 @@ fn taunts_and_forced_top_follow_level_limit_and_duration() {
     registry.apply_damage(space, id, 1, 5_000).unwrap();
     let hit = |char_id, effect| AggroSource {
         char_id,
+        party: None,
         xyz: [f32::NAN; 3],
         skill_categories: &[],
         scale: 1.0,
@@ -3417,4 +3422,66 @@ fn nobody_with_a_service_stands_there_twice() {
     println!("{people} people with a service");
     assert!(twice.is_empty(), "{}: {twice:#?}", twice.len());
     assert!(close.is_empty(), "{}: {close:#?}", close.len());
+}
+
+/// Bleeding counts for the player who caused it, but not what a monster does to itself.
+#[test]
+fn bleeding_counts_for_its_caster() {
+    let bleeding = r#"[{"Id":1,"DurationMs":60000,"Ticks":[
+        {"Resource":"Hp","IntervalMs":1000,"Value":-15.0,"Percent":false}]}]"#;
+    let caster = crate::online::game_id(2);
+    for (source, booked) in [(Some(caster), Some((2, 15))), (None, None)] {
+        let mut monster = Afflicted::new(9, 502, bleeding);
+        let (catalog, now, online) = (monster.catalog.clone(), Instant::now(), Online::default());
+        let npc = monster.npc();
+        let by = super::events::Applied {
+            catalog: &catalog,
+            now,
+            source: source.unwrap_or(npc.game_id),
+            caster: None,
+            strength: 1.0,
+        };
+        npc.apply_abnormality(1, 60_000, by);
+        let before = npc.hp;
+        npc.expire_abnormalities(&online, now + Duration::from_millis(1_000), Some(&catalog));
+        assert_eq!(before - npc.hp, 15);
+        let strikes = npc.tally.strikes().iter();
+        let strikes: Vec<_> = strikes.map(|it| (it.player, it.dealt)).collect();
+        assert_eq!(strikes, Vec::from_iter(booked));
+        // Whoever gives up forgets the fight.
+        npc.leave_combat(&online);
+        assert!(npc.tally.strikes().is_empty() && npc.tally.hitters.is_empty());
+    }
+}
+
+/// Owners who took a quarter of the HP find a quarter of the loot.
+#[test]
+fn loot_falls_as_often_as_its_finders_struck() {
+    let mut registry = single_monster(100);
+    let mut template = registry.npcs.values().next().unwrap().template.clone();
+    template.loot = Some(
+        serde_json::from_str(
+            r#"[{"ItemId":777,"MinAmount":1,"MaxAmount":1,"ChanceBasisPoints":10000}]"#,
+        )
+        .unwrap(),
+    );
+    let gap = tera_assets::level_gap(1, 1);
+    for (part, wanted) in [(1.0, 4_000..=4_000), (0.25, 850..=1_150), (0.0, 0..=0)] {
+        let scene = crate::world::KillScene {
+            space: WorldSpace::Shared(5),
+            owners: Vec::new(),
+            finders: crate::party::DropOwners::alone(1),
+            loot_chance: 1.0,
+            reward: super::Reward {
+                exp: 1.0,
+                loot: part,
+            },
+        };
+        let mut fell = 0;
+        for _ in 0..4_000 {
+            let drops = registry.spawn_loot(1, [0.0; 3], &scene, "Alice", (&template, gap));
+            fell += drops.unwrap().len();
+        }
+        assert!(wanted.contains(&fell), "{part}: {fell}");
+    }
 }

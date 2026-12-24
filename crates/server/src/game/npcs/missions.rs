@@ -833,7 +833,8 @@ impl SpawnedNpc {
     /// struck it either.
     pub(super) fn spares(&self, player: &Player) -> bool {
         self.mission.is_some_and(|mission| {
-            !player.takes_part_in(mission) && (self.on_orders || !self.hitters.contains(&player.id))
+            !player.takes_part_in(mission)
+                && (self.on_orders || !self.tally.hitters.contains(&player.id))
         })
     }
 

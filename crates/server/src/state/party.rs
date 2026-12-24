@@ -132,6 +132,10 @@ impl Directory {
         })
     }
 
+    pub fn party_id(&self, player: i32) -> Option<u64> {
+        self.group(player)
+    }
+
     pub fn members(&self, player: i32) -> &[Player] {
         self.group(player).map_or(&[], |id| &self.groups[&id])
     }
@@ -590,7 +594,7 @@ impl Directory {
         self.leave(player)
     }
 
-    fn leave(&mut self, player: i32) -> io::Result<()> {
+    pub(crate) fn leave(&mut self, player: i32) -> io::Result<()> {
         self.remove(player, false)
     }
 

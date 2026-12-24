@@ -297,9 +297,7 @@ fn a_health_trigger_plays_the_scripted_phase_and_the_device_death_kills_the_boss
     });
     let credited =
         std::iter::from_fn(|| work_inbox.try_recv().ok()).find_map(|event| match event {
-            WorkEvent::NpcKilled {
-                npc_id, template, ..
-            } => Some((npc_id, template.key == BOSS)),
+            WorkEvent::NpcKilled(kill) => Some((kill.npc_id, kill.template.key == BOSS)),
             _ => None,
         });
     assert_eq!(credited, Some((boss, true)));

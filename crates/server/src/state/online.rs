@@ -529,18 +529,10 @@ pub enum WorkEvent {
     },
     /// A monster's skill takes this off the player.
     TakeOff(&'static tera_assets::Removal),
-    /// A scripted event killed an NPC this player fought or saw: credit the kill as if the
-    /// player had landed the final hit.
-    NpcKilled {
-        npc_id: u64,
-        xyz: [f32; 3],
-        template: Box<tera_datacenter::NpcTemplate>,
-        /// The players who took HP from it.
-        hitters: HashSet<i32>,
-        /// See [`KillShare::encore`].
-        encore: bool,
-    },
-    /// A party teammate in the same world space killed an NPC, without its loot.
+    /// An NPC died that this player, or somebody who struck it later, has fought: see whose kill
+    /// it is and pay it out.
+    NpcKilled(Box<crate::npcs::Kill>),
+    /// The party of the player owns the kill of an NPC, whose loot a teammate sees to.
     PartyNpcKilled {
         npc_id: u64,
         template: Box<tera_datacenter::NpcTemplate>,

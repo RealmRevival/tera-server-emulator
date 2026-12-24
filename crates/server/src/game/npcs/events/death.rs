@@ -18,8 +18,9 @@ impl NpcRegistry {
         }
     }
 
-    /// The end of an NPC no player's hit kills: the first of these players who is still there
-    /// gets the kill credit, its action ends, and the events of its space hear of it.
+    /// The end of an NPC no player's hit kills: its action ends, and the events of its space hear
+    /// of it. The kill belongs to those who struck it first, or to the first of the players in
+    /// `credit` who is still there if nobody has struck it.
     pub(in crate::game::npcs) fn finish_npc(
         &mut self,
         online: &Online,
@@ -31,22 +32,30 @@ impl NpcRegistry {
             return;
         };
         let cancelled = npc.die(now);
-        let hitters = std::mem::take(&mut npc.hitters);
+        let tally = std::mem::take(&mut npc.tally);
         // Only credit a scripted `killNpc` (e.g. Argon Predator 828:5000 when the spike dies) to
         // a player who actually fought/damaged that NPC; unaggroed cleanup kills (e.g. remaining
         // Agitated Ghilliedhus 827:5017 after Varkas dies) drop no loot and award no XP.
-        let credited = credit.into_iter().flatten().find_map(|id| {
+        // Whoever hears of it decides who owns it.
+        let strikers = tally.strikes().iter().map(|strike| strike.player);
+        let credited = credit.into_iter().flatten().chain(strikers).find_map(|id| {
             let player = online.players.get(&id)?;
             npc.space.contains_player(player).then_some(player)
         });
         if let Some(player) = credited {
-            let _ = player.work_mailbox.try_send(WorkEvent::NpcKilled {
+            let kill = super::super::Kill {
                 npc_id,
+                space: npc.space,
                 xyz: npc.xyz,
-                template: Box::new(npc.template.clone()),
-                hitters,
+                max_hp: npc.max_hp,
+                template: npc.template.clone(),
+                tally,
                 encore: npc.encore.is_some(),
-            });
+                handed_on: false,
+            };
+            let _ = player
+                .work_mailbox
+                .try_send(WorkEvent::NpcKilled(Box::new(kill)));
         }
         if let Some(attack) = cancelled
             && let Ok(frame) = (S_ACTION_END {
@@ -124,6 +133,7 @@ impl SpawnedNpc {
         self.abnormality_levels.clear();
         self.abnormality_damage.clear();
         self.hp_changes.clear();
+        self.abnormality_casters.clear();
         self.abnormality_frames.clear();
         self.left_behind.clear();
         self.aftermath.clear();

@@ -51,6 +51,8 @@ fn anger_band(share: f64) -> usize {
 /// The player behind an attack, for the aggro weights.
 pub struct AggroSource<'a> {
     pub char_id: i32,
+    /// Its party, for which it strikes.
+    pub party: Option<u64>,
     pub xyz: [f32; 3],
     pub skill_categories: &'a [i32],
     /// The attacker's aggro multiplier (threat stat and threat passivities).
@@ -518,7 +520,7 @@ impl SpawnedNpc {
     /// Whoever heals or protects those who fight one that is back for a quest takes part as well.
     fn note_helper(&mut self, helper: i32) {
         if self.encore.is_some() {
-            self.hitters.insert(helper);
+            self.tally.hitters.insert(helper);
         }
     }
 }

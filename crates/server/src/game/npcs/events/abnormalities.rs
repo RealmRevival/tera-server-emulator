@@ -390,7 +390,9 @@ impl SpawnedNpc {
         };
         // The next tick does it, which also sees to a death.
         if let Some(change) = by.catalog.abnormality_hp_at_once(id) {
-            self.hp_changes.push((change, self.abnormality_stacks(id)));
+            let caster = self.abnormality_casters.get(&id).copied();
+            self.hp_changes
+                .push((change, self.abnormality_stacks(id), caster));
         }
         for companion in by.catalog.abnormality_companions(id) {
             if let Some(duration) = by.catalog.abnormality_duration(companion.abnormality_id) {
@@ -454,12 +456,32 @@ impl SpawnedNpc {
         } else {
             self.abnormality_strength.insert(id, by.strength);
         }
+        self.abnormality_casters.insert(id, by.source);
         // Who lets it bleed takes HP from it too.
         let mut ticks = by.catalog.abnormality_ticks(id).iter();
         if let Some(player) = crate::online::character_id(by.source)
             && ticks.any(|tick| tick.amount(self.max_hp, 1) < 0)
         {
-            self.hitters.insert(player);
+            self.tally.hitters.insert(player);
+        }
+    }
+
+    /// What the abnormalities of its summon `source` take counts for `player`.
+    pub(in crate::game::npcs) fn owe_to(&mut self, source: u64, player: i32) {
+        let casters = self.abnormality_casters.values_mut();
+        for caster in casters.filter(|caster| **caster == source) {
+            *caster = crate::online::game_id(player);
+        }
+    }
+
+    /// An abnormality of `caster` has taken `lost` HP. What the NPC does to itself is nobody's.
+    fn note_loss(&mut self, caster: Option<u64>, lost: i64) {
+        let Some(caster) = caster.filter(|&caster| lost > 0 && caster != self.game_id) else {
+            return;
+        };
+        match crate::online::character_id(caster) {
+            Some(player) => self.tally.strike_indirectly(player, lost),
+            None => self.tally.struck_by_npc(lost),
         }
     }
 
@@ -660,6 +682,7 @@ impl SpawnedNpc {
         self.abnormalities.remove(place);
         let stacks = self.abnormality_levels.remove(&id).unwrap_or(1);
         self.abnormality_damage.remove(&id);
+        let caster = self.abnormality_casters.remove(&id);
         self.abnormality_ticks
             .retain(|&(tick_id, _), _| tick_id != id);
         self.stat_links.remove(id);
@@ -677,7 +700,7 @@ impl SpawnedNpc {
         if reason == EndReason::Expired
             && let Some(change) = catalog.abnormality_hp_on_end(id)
         {
-            self.suffer_or_heal(change, stacks, catalog);
+            self.suffer_or_heal(change, stacks, caster, catalog);
         }
         self.abnormality_follow_ups
             .extend(rules::follow_ups(catalog, id, reason));
@@ -690,11 +713,12 @@ impl SpawnedNpc {
         );
     }
 
-    /// Lets an abnormality with `stacks` change the HP, which a shield and an immunity may prevent.
+    /// Lets an abnormality of `caster` with `stacks` change the HP, which a shield and an immunity may prevent.
     fn suffer_or_heal(
         &mut self,
         change: tera_datacenter::HpChange,
         stacks: u32,
+        caster: Option<u64>,
         catalog: &RuntimeCatalog,
     ) {
         let held = self.abnormalities.iter().map(|&(id, _)| id);
@@ -712,7 +736,9 @@ impl SpawnedNpc {
         } else {
             change
         };
+        let before = self.hp;
         self.hp = self.hp.saturating_add(change).clamp(0, self.max_hp);
+        self.note_loss(caster, before - self.hp);
     }
 
     /// Runs due periodic HP ticks, ends expired abnormalities and used-up shields and tells the
@@ -745,8 +771,8 @@ impl SpawnedNpc {
             self.repeats.clear();
         }
         let before = self.hp;
-        for (change, stacks) in std::mem::take(&mut self.hp_changes) {
-            self.suffer_or_heal(change, stacks, catalog);
+        for (change, stacks, caster) in std::mem::take(&mut self.hp_changes) {
+            self.suffer_or_heal(change, stacks, caster, catalog);
         }
         let (hurt, lost) = self.run_abnormality_ticks(now, catalog);
         // Before the end of a shield that this used up.
@@ -815,7 +841,7 @@ impl SpawnedNpc {
             };
             while *next <= now && *next <= until {
                 let tick = tick.strengthened(strength.get(&id).copied().unwrap_or(1.0));
-                due.push((tick, levels.get(&id).copied().unwrap_or(1)));
+                due.push((id, tick, levels.get(&id).copied().unwrap_or(1)));
                 *next += tick.interval();
             }
             true
@@ -829,7 +855,7 @@ impl SpawnedNpc {
             Contact::HEALING,
         );
         let (mut hurt, mut lost) = (false, 0_i64);
-        for (tick, stacks) in due {
+        for (id, tick, stacks) in due {
             let change = tick.amount(self.max_hp, stacks);
             let change = if change >= 0 {
                 (change as f64 * heal_received).round() as i64
@@ -840,7 +866,10 @@ impl SpawnedNpc {
                 if unharmed { 0 } else { -damage }
             };
             lost = lost.saturating_sub(change.min(0));
+            let before = self.hp;
             self.hp = self.hp.saturating_add(change).clamp(0, self.max_hp);
+            let caster = self.abnormality_casters.get(&id).copied();
+            self.note_loss(caster, before - self.hp);
         }
         (hurt, lost)
     }

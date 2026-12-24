@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! What scrolls, food and other boosts add to experience, gold, points and loot.
 
-use super::{presence::Teammate, *};
+use super::*;
 use tera_assets::effects::{AbnormalityEffectType, PassivityEffectType};
 
 /// What the abnormalities `ids` make of `effect`: their shares add up, and each counts once
@@ -59,10 +59,11 @@ impl Visit {
 
     /// How much more likely loot is when this player kills something: the average of the living
     /// party in the same space.
-    pub(super) fn party_loot_chance(&self, teammates: &[Teammate]) -> f64 {
+    pub(super) fn party_loot_chance(&self, owners: &[super::kills::Owner]) -> f64 {
         let own = loot_chance(&self.catalog, running(&self.abnormalities.active));
         let online = self.online.lock();
-        let alive = teammates.iter().filter(|member| member.alive);
+        let me = self.character().Id;
+        let alive = owners.iter().filter(|one| one.alive && one.id != me);
         let players = alive.filter_map(|member| online.players.get(&member.id));
         let (mut sum, mut count) = (own, 1.0);
         for player in players {

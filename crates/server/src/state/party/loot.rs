@@ -20,7 +20,7 @@ use tera_protocol::packets::C_PARTY_LOOTING_METHOD;
 
 use super::{Directory, rolls::notice};
 use crate::{
-    npcs::{GOLD_ITEM_ID, LootDrop},
+    npcs::{GOLD_ITEM_ID, LootDrop, Striker, Tally},
     online::{Online, Player, WorkEvent},
 };
 
@@ -33,6 +33,24 @@ pub struct DropOwners {
     pub players: Vec<i32>,
     /// The party whose rule shares the drop; `None` lets every owner simply take it.
     pub party: Option<PartyLoot>,
+}
+
+impl DropOwners {
+    pub fn alone(finder: i32) -> Self {
+        Self {
+            players: vec![finder],
+            party: None,
+        }
+    }
+}
+
+/// A party, or a player without one, who struck an NPC.
+#[derive(Debug, PartialEq)]
+pub struct Claim {
+    pub party: Option<u64>,
+    pub members: Vec<i32>,
+    /// Who of them took how much HP.
+    pub dealt: Vec<(i32, i64)>,
 }
 
 /// A party and its looting rule when a drop fell.
@@ -144,13 +162,49 @@ impl Directory {
         self.looting.get(&id).cloned().unwrap_or_else(default_rule)
     }
 
+    /// Who may own a kill, those first who struck first.
+    ///
+    /// A party keeps its place while it exists, and what a member took counts for it as long as
+    /// that one belongs to it. The place of a party that has ended goes to its first striker with
+    /// the party of now. Whom nobody struck belongs to `finder` and its party.
+    pub fn claims(&self, tally: &Tally, finder: i32) -> Vec<Claim> {
+        let mut claims: Vec<Claim> = Vec::new();
+        let mut claim = |player: i32, party: Option<u64>, dealt: i64| {
+            let members = match party {
+                Some(id) => self.groups[&id].iter().map(|member| member.id).collect(),
+                None => vec![player],
+            };
+            let known = claims
+                .iter()
+                .position(|claim| claim.party == party && claim.members == members);
+            let place = known.unwrap_or_else(|| {
+                claims.push(Claim {
+                    party,
+                    members,
+                    dealt: Vec::new(),
+                });
+                claims.len() - 1
+            });
+            claims[place].dealt.push((player, dealt));
+        };
+        for strike in tally.strikes() {
+            let party = match strike.by {
+                Striker::Party(id) if self.groups.contains_key(&id) => Some(id),
+                Striker::Alone => None,
+                Striker::Party(_) | Striker::Unasked => self.group(strike.player),
+            };
+            claim(strike.player, party, strike.dealt);
+        }
+        if tally.strikes().is_empty() {
+            claim(finder, self.group(finder), 0);
+        }
+        claims
+    }
+
     /// Who may pick up what falls now for `finder`, with `present` the players of the space.
     pub fn drop_owners(&self, finder: i32, present: &[i32]) -> DropOwners {
         let Some(id) = self.group(finder) else {
-            return DropOwners {
-                players: vec![finder],
-                party: None,
-            };
+            return DropOwners::alone(finder);
         };
         // The finder comes first: the drop carries their name.
         let mut players = vec![finder];

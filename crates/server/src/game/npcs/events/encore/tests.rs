@@ -448,7 +448,7 @@ fn whoever_heals_or_protects_the_fighters_takes_part() {
                 .record_support_aggro(SPACE, 2, (1, [0.0; 3]), 100.0);
         }
         let hit = scene.registry.apply_damage(SPACE, boss, 1, i64::MAX);
-        assert_eq!(hit.unwrap().hitters, HashSet::from([1, 2]));
+        assert_eq!(hit.unwrap().tally.hitters, HashSet::from([1, 2]));
     }
 }
 

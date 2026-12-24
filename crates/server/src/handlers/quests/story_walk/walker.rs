@@ -599,7 +599,9 @@ impl Walker {
     /// Hits an NPC of the world for a part of its life.
     pub(super) fn strike(&mut self, xyz: [f32; 3], damage: i64) -> usize {
         let space = self.visit.world_space();
-        self.npcs.lock().gm_damage(space, xyz, 1.0, (1, damage))
+        self.npcs
+            .lock()
+            .gm_damage(space, xyz, 1.0, ((1, None), damage))
     }
 
     /// Walks a scripted map: enters every watched territory and fights what is hostile, round
@@ -943,17 +945,27 @@ impl Walker {
     /// What the death of a monster gives the player, who has struck it.
     pub(super) async fn award(&mut self, id: u64, xyz: [f32; 3], npc: QuestNpc) {
         let template = self.catalog.combat.npc(npc).unwrap().clone();
-        let scene = self.visit.kill_scene();
+        let mut tally = crate::npcs::Tally::default();
+        tally.strike(1, None, 1);
+        let kill = crate::npcs::Kill {
+            npc_id: id,
+            space: self.visit.world_space(),
+            xyz,
+            max_hp: 1,
+            template,
+            tally,
+            encore: false,
+            handed_on: false,
+        };
+        let taker = self.visit.taker(&kill);
+        assert!(matches!(taker, crate::world::Taker::Here(_)));
         let frames = crate::combat::loot::on_monster_killed(
             self.db.clone(),
             self.catalog.clone(),
             self.npcs.clone(),
             &mut self.visit,
-            id,
-            xyz,
-            &template,
-            (&std::collections::HashSet::from([1]), false),
-            &scene,
+            taker,
+            kill,
         )
         .await
         .unwrap();
@@ -987,7 +999,7 @@ impl Walker {
                 .npcs
                 .lock()
                 .apply_damage(space, id, 1, i64::MAX / 4)
-                .filter(|blow| blow.killed && blow.hitters.contains(&1));
+                .filter(|blow| blow.killed && blow.tally.hitters.contains(&1));
             if blow.is_none() {
                 return Err(format!(
                     "{}:{} cannot be killed",

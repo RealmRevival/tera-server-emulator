@@ -118,7 +118,7 @@ impl NpcRegistry {
         space: WorldSpace,
         origin: [f32; 3],
         range: f32,
-        (attacker, damage): (i32, i64),
+        ((attacker, party), damage): ((i32, Option<u64>), i64),
     ) -> usize {
         self.void_attempt(space);
         let ids: Vec<u64> = self
@@ -131,6 +131,7 @@ impl NpcRegistry {
             .collect();
         let source = super::aggro::AggroSource {
             char_id: attacker,
+            party,
             xyz: origin,
             skill_categories: &[],
             scale: 1.0,

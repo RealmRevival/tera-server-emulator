@@ -1154,7 +1154,7 @@ fn a_kill_by_reflection_counts_for_the_player_who_reflected() {
         for (id, inbox) in &mut kills {
             let killed = matches!(
                 inbox.try_recv(),
-                Ok(crate::online::WorkEvent::NpcKilled { npc_id, .. }) if npc_id == raider
+                Ok(crate::online::WorkEvent::NpcKilled(kill)) if kill.npc_id == raider
             );
             assert_eq!(killed, *id == credited, "player {id}");
         }
@@ -1207,4 +1207,54 @@ fn a_monster_that_is_back_and_the_guards_leave_each_other_alone() {
             assert_eq!(raider.hp, wounded);
         }
     }
+}
+
+/// What a summon takes is its player's, what a guard takes is lost to all players.
+#[test]
+fn blows_of_guards_and_summons_are_told_apart() {
+    let catalog = Arc::new(guard_catalog());
+    let mut registry = NpcRegistry::default();
+    registry.attach_catalog(catalog.clone());
+    registry.ensure_space(WorldSpace::Shared(ZONE), &catalog);
+    let (guard, raider) = (find(&registry, GUARD), find(&registry, RAIDER));
+    let (players, _inbox) = watcher(&registry);
+    let online = players.lock();
+    let strike = |registry: &mut NpcRegistry| {
+        let before = registry.npcs[&raider].hp;
+        registry.npc_hits.push(super::PendingNpcHit {
+            attacker: guard,
+            target: raider,
+            skill_id: 1101,
+            damage: 5,
+            power: 0.0,
+            fixed: Default::default(),
+            own_side: false,
+            breaks_immunity: false,
+            place: crate::game::target_count::Crowd::ALONE,
+            categories: Vec::new(),
+            stats: crate::damage::Attacker::npc(99, 5022, 5, 0.0, false),
+            type_factors: Default::default(),
+            from: [150.0, 0.0, 0.0],
+        });
+        registry.apply_npc_hits(&online, Instant::now());
+        before - registry.npcs[&raider].hp
+    };
+    let by_guard = strike(&mut registry);
+    assert!(by_guard > 0);
+    assert!(registry.npcs[&raider].tally.strikes().is_empty());
+    let owner = crate::npcs::player_summons::PlayerOwner {
+        char_id: 2,
+        expires_at: Instant::now() + Duration::from_secs(60),
+        target: None,
+        draws_aggro: false,
+        standing: false,
+    };
+    registry.npcs.get_mut(&guard).unwrap().player_owner = Some(owner);
+    let by_summon = strike(&mut registry);
+    let npc = &registry.npcs[&raider];
+    assert_eq!(npc.tally.hitters, std::collections::HashSet::from([2]));
+    let strike = &npc.tally.strikes()[0];
+    assert_eq!((strike.player, strike.dealt), (2, by_summon));
+    let loot = npc.tally.reward(by_summon, npc.max_hp).loot;
+    assert_eq!(loot, by_summon as f64 / (by_guard + by_summon) as f64);
 }

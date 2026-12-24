@@ -4,35 +4,16 @@
 use super::*;
 use crate::party::{CopyId, CopyKind};
 
-/// A party member that shares a kill, and where it hears of it.
-#[derive(Clone)]
+/// A party member in the same world space.
 pub struct Teammate {
     pub id: i32,
-    pub level: i32,
     pub alive: bool,
-    pub at: [f32; 3],
-    pub mailbox: tokio::sync::mpsc::Sender<crate::online::WorkEvent>,
-}
-
-/// Where a player kills, and with whom. Taken before the first of several kills at once: any of
-/// them may take the player elsewhere.
-pub struct KillScene {
-    pub space: WorldSpace,
-    pub owners: crate::party::DropOwners,
-    pub teammates: Vec<Teammate>,
-    /// How much more likely loot is, by what the party carries.
-    pub loot_chance: f64,
 }
 
 impl Visit {
-    pub fn kill_scene(&self) -> KillScene {
-        let teammates = self.party_teammates_in_space();
-        KillScene {
-            space: self.world_space(),
-            owners: self.drop_owners(),
-            loot_chance: self.party_loot_chance(&teammates),
-            teammates,
-        }
+    /// The number of the player's party.
+    pub fn party_id(&self) -> Option<u64> {
+        self.parties.lock().party_id(self.character().Id)
     }
 
     /// The player has killed a monster: its party kicks nobody for a moment.
@@ -403,10 +384,7 @@ impl Visit {
             .filter(|player| space.contains_player(player))
             .map(|player| Teammate {
                 id: player.id,
-                level: player.level,
                 alive: player.hp > 0,
-                at: [player.x, player.y, player.z],
-                mailbox: player.work_mailbox.clone(),
             })
             .collect()
     }

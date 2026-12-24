@@ -201,6 +201,7 @@ pub(super) async fn resolve_skill_hits(
     let char_id = visit.character().Id;
     let template_id = visit.template_id();
     let raw_skill_id = skill_template(skill_id);
+    let party = visit.party_id();
     let air_rule =
         tera_assets::skill_air_reaction(template_id, raw_skill_id, spec.targeting_index as usize);
     let skill_info = catalog.combat.player_skill(template_id, raw_skill_id);
@@ -502,6 +503,7 @@ pub(super) async fn resolve_skill_hits(
                     xyz,
                     skill_categories,
                     scale: threat_scale,
+                    party,
                     effect: provocation(template_id, raw_skill_id, works),
                 },
             ) else {
@@ -800,6 +802,7 @@ pub(super) async fn resolve_skill_hits(
                     xyz,
                     skill_categories,
                     scale: threat_scale,
+                    party,
                     effect: tera_assets::skill_aggro(template_id, skill_template(skill_id)),
                 },
                 damage,
@@ -1413,22 +1416,17 @@ pub(super) async fn resolve_skill_hits(
             .await?,
         );
     }
-    let scene = visit.kill_scene();
-    for kill in kills {
-        frames.extend(
-            on_monster_killed(
-                db.clone(),
-                catalog.clone(),
-                npcs.clone(),
-                visit,
-                kill.npc_id,
-                kill.xyz,
-                &kill.template,
-                (&kill.hitters, kill.encore),
-                &scene,
-            )
-            .await?,
-        );
+    // Any of them may take the player away, so first whose they are.
+    let kills: Vec<_> = kills
+        .into_iter()
+        .map(|outcome| {
+            let kill = outcome.kill(space);
+            (visit.taker(&kill), kill)
+        })
+        .collect();
+    for (taker, kill) in kills {
+        let (db, catalog, npcs) = (db.clone(), catalog.clone(), npcs.clone());
+        frames.extend(on_monster_killed(db, catalog, npcs, visit, taker, kill).await?);
     }
     Ok(frames)
 }

@@ -5,9 +5,10 @@ use super::*;
 use tera_assets::{COMMON_TEMPLATE, effects::AbnormalityEffectType};
 
 use crate::{
+    npcs::Kill,
     online::KillShare,
     party::Pickup,
-    world::{KillScene, Teammate},
+    world::{Owner, Taker},
 };
 
 /// The popup for a new item that no monster dropped.
@@ -249,38 +250,52 @@ pub(crate) async fn take_drop(
     Ok(frames)
 }
 
-/// Rewards a kill of this player. Its party shares it:
-/// - The kill counts for the quests and requests of the killer and of each member that took HP
-///   from the monster itself, however far away it is by now, and also when it died meanwhile. A
-///   member that did not strike gets nothing for them.
-/// - The living members within reach share the experience, whether they struck or not: in a
-///   dungeon all of them, elsewhere those near the monster. See [`shared_exp`].
-/// - Experience for enhancement points goes undivided to the same members.
+/// Sees to a kill that `taker` owns. This player, if it is one of the owners, pays out all of them;
+/// otherwise one of them hears of it.
+///
+/// - The kill counts for the quests and requests of each owner that took HP from the monster
+///   itself, however far away it is by now, and also when it died meanwhile. An owner that did not
+///   strike gets nothing for them, and neither does anybody who is no owner.
+/// - The living owners within reach share the experience, whether they struck or not: in a
+///   dungeon all of them, elsewhere those near the monster. See [`shared_exp`]. They get the part
+///   of it that they and the fallen ones took of the HP.
+/// - Experience for enhancement points goes undivided and whole to the same players.
 ///
 /// Who is above the level of the monster gets less of everything; for a party the highest level
-/// that shares the kill decides. Without a party the last hit decides (an emulator choice).
+/// that shares the kill decides.
 ///
 /// Who belonged to the fight of an NPC that was back for a quest (`encore`) gives nothing but credit
-/// for quests, and that to every member in the same world space, whether it struck or not. Only who
+/// for quests, and that to every owner in the same world space, whether it struck or not. Only who
 /// has neither struck nor helped nor begun a run that costs something gets nothing, and pays
 /// nothing.
-#[expect(clippy::too_many_arguments)]
 pub(crate) async fn on_monster_killed(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     npcs: WorldNpcs,
     visit: &mut Visit,
-    npc_id: u64,
-    xyz: [f32; 3],
-    template: &tera_datacenter::NpcTemplate,
-    (hitters, encore): (&HashSet<i32>, bool),
-    scene: &KillScene,
+    taker: Taker,
+    mut kill: Kill,
 ) -> io::Result<Vec<Vec<u8>>> {
+    let scene = match taker {
+        Taker::Here(scene) => scene,
+        Taker::There(owner) => {
+            kill.handed_on = true;
+            let _ = owner.try_send(crate::online::WorkEvent::NpcKilled(Box::new(kill)));
+            return Ok(Vec::new());
+        }
+        Taker::Nobody => return Ok(Vec::new()),
+    };
+    let (npc_id, template, encore) = (kill.npc_id, &kill.template, kill.encore);
     visit.note_party_kill();
-    let base_exp = npc_key_exp(template);
+    let me = visit.character().Id;
+    let hitters = &kill.tally.hitters;
+    // Whom nobody has struck died for the player it was after.
+    let struck = |id: i32| hitters.contains(&id) || (hitters.is_empty() && id == me);
     if !encore && visit.online().lock().guilds.first_death(npc_id) {
-        let mut who = vec![visit.character().Id];
-        who.extend(hitters.iter().filter(|&&id| id != visit.character().Id));
+        let mut who: Vec<i32> = scene.owners.iter().map(|owner| owner.id).collect();
+        who.retain(|&id| struck(id));
+        // The guild of the one who sees to it comes first.
+        who.sort_by_key(|&id| id != me);
         let deed = match template.is_boss {
             true => tera_assets::GuildDeed::Boss,
             false => tera_assets::GuildDeed::Monster,
@@ -288,35 +303,39 @@ pub(crate) async fn on_monster_killed(
         crate::handlers::guild::quests::deed(db.clone(), visit.online(), &catalog, who, deed)
             .await?;
     }
-    let reach = tera_assets::constant("loot_distribution_distance") as f32;
-    let anywhere = scene.space.is_dungeon();
-    let shares = |member: &Teammate| {
-        let distance = tera_datacenter::distance_squared(member.at, xyz);
-        member.alive && (anywhere || distance <= reach * reach)
-    };
-    let own_level = visit.character().Level;
-    let others = || scene.teammates.iter().filter(|member| shares(member));
-    let members = 1 + others().count();
-    let highest = others()
-        .map(|member| member.level)
-        .fold(own_level, i32::max);
-    let gap = tera_assets::level_gap(highest, template.level);
+    let shares = |owner: &Owner| owner.alive && owner.near;
+    let sharing = || scene.owners.iter().filter(|owner| shares(owner));
+    let members = sharing().count().max(1);
+    let highest = sharing().map(|owner| owner.level).max();
+    let gap = tera_assets::level_gap(highest.unwrap_or(visit.character().Level), template.level);
+    let whole = npc_key_exp(template) as f64 * gap.exp * scene.reward.exp;
     let ep = (crate::game::ep::hunt(template.key, template.size) as f64 * gap.exp) as i64;
-    let exp = |level| shared_exp(base_exp as f64 * gap.exp, (highest, level), members);
-    for member in &scene.teammates {
-        let part = shares(member) && !encore;
-        let struck = hitters.contains(&member.id);
-        let share = KillShare {
-            exp: if part { exp(member.level) } else { 0 },
-            counts: struck || encore,
-            struck,
+    let share_of = |owner: &Owner| {
+        let part = shares(owner) && !encore;
+        let levels = (highest.unwrap_or(owner.level), owner.level);
+        KillShare {
+            exp: if part {
+                shared_exp(whole, levels, members)
+            } else {
+                0
+            },
+            counts: struck(owner.id) || encore,
+            struck: struck(owner.id),
             ep: if part { ep } else { 0 },
             encore,
-        };
+        }
+    };
+    let mut own = None;
+    for owner in &scene.owners {
+        let share = share_of(owner);
         if share.exp <= 0 && share.ep <= 0 && !share.counts {
             continue;
         }
-        let _ = member
+        if owner.id == me {
+            own = Some(share);
+            continue;
+        }
+        let _ = owner
             .mailbox
             .try_send(crate::online::WorkEvent::PartyNpcKilled {
                 npc_id,
@@ -324,33 +343,23 @@ pub(crate) async fn on_monster_killed(
                 share,
             });
     }
-    let mut frames = award_kill_credit(
-        db,
-        catalog,
-        npcs.clone(),
-        visit,
-        npc_id,
-        template,
-        KillShare {
-            exp: if encore { 0 } else { exp(own_level) },
-            counts: true,
-            struck: true,
-            ep: if encore { 0 } else { ep },
-            encore,
-        },
-    )
-    .await?;
-    if encore {
+    let mut frames = Vec::new();
+    if let Some(share) = own {
+        let (catalog, npcs) = (catalog, npcs.clone());
+        frames = award_kill_credit(db, catalog, npcs, visit, npc_id, template, share).await?;
+    }
+    // Nothing falls for owners who are all far away.
+    if encore || scene.owners.iter().all(|owner| !owner.near) {
         return Ok(frames);
     }
 
-    // Spawn loot drops once for the killer's party, where the monster died. A run that cannot be
-    // paid may have taken the killer away from there.
+    // Loot drops once for the owners, where the monster died. A run that cannot be paid may have
+    // taken the player away from there.
     let space = scene.space;
-    let killer_name = visit.character().Name.clone();
+    let name = visit.character().Name.clone();
     let drop_frames = npcs
         .lock()
-        .spawn_loot(npc_id, xyz, scene, &killer_name, (template, gap))?;
+        .spawn_loot(npc_id, kill.xyz, &scene, &name, (template, gap))?;
     for drop_frame in drop_frames {
         visit.broadcast_in(space, &drop_frame);
         if visit.entered() && visit.world_space() == space {
