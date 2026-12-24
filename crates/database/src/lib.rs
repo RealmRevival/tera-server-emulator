@@ -72,7 +72,7 @@ pub use inventory::{
     SOCKETS, Tackle, TimedItem, TradeItem, TradeOffer, TradeOutcome, Yield,
 };
 pub use journal::{GivenUp, SavedQuest};
-pub use looks::{BodyOutcome, NameOutcome, NewLook, Voucher};
+pub use looks::{BodyOutcome, NameOutcome, NewFace, NewLook, Voucher};
 pub use parcels::{
     Attach, Attachment, Letter, MailLimits, MailPage, Mailbox, NewParcel, PARCEL_SLOTS, Parcel,
     ParcelItem, ParcelKind, ParcelStatus, SendParcel, TakeParcel, TakenParcel, TakenParcels,

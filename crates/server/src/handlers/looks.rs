@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Items that change how a character looks and what it is called.
 
+pub(crate) mod coupons;
 pub(crate) mod dyes;
 pub(crate) mod makeover;
 mod names;
@@ -39,6 +40,9 @@ pub(crate) async fn use_item(
             .map(Some);
     }
     let offer = Offer { item, instance };
+    if catalog.items.looks().coupon(item).is_some() {
+        return coupons::open(db, &catalog, visit, offer).await.map(Some);
+    }
     let kind = match catalog.items.looks().voucher(item) {
         None => return Ok(None),
         Some(LookVoucher::Name) => return names::open(db, visit, offer).await.map(Some),
@@ -61,6 +65,8 @@ pub(crate) async fn dispatch(
         opcode::C_REQUEST_USABLE_CHARACTER_NAME => names::check(ctx, visit, packet).await,
         opcode::C_REQUEST_CHANGE_CHARACTER_NAME => names::change(ctx, visit, packet).await,
         opcode::C_CANCEL_PREPARE_CHANGE_USER_APPEARANCE => makeover::cancel(visit),
+        opcode::C_CHANGE_LOOKS_PREMIUM_TRY => coupons::try_on(ctx, visit, packet).await,
+        opcode::C_COMMIT_FACE_BONE_DATA => coupons::keep(ctx, visit, packet).await,
         _ => {
             let (db, catalog) = (ctx.db.clone(), Arc::clone(&ctx.catalog));
             dyes::dispatch(db, catalog, visit, code, packet).await
@@ -70,6 +76,9 @@ pub(crate) async fn dispatch(
 
 /// Closes a window of these items; `None` when it is another one.
 pub(crate) fn cancel(visit: &mut Visit, packet: &[u8]) -> io::Result<Option<Vec<Vec<u8>>>> {
+    if let Some(frames) = coupons::cancel(visit, packet)? {
+        return Ok(Some(frames));
+    }
     dyes::cancel(visit, packet)
 }
 
@@ -119,6 +128,26 @@ mod tests {
         // An hour, and for good.
         assert_eq!(looks.dye(201).unwrap().hours, Some(1));
         assert_eq!(looks.dye(168_005).unwrap().hours, None);
+        assert_eq!(
+            all.clone()
+                .filter(|&item| looks.coupon(item).is_some())
+                .count(),
+            79
+        );
+        // Those that boxes, shops and a quest give: for women of the human race, or for men.
+        for item in [99_023, 99_025, 149_996, 202_196, 202_197, 202_205] {
+            assert!(
+                looks.coupon(item).unwrap().styles((0, 1)).is_some(),
+                "{item}"
+            );
+        }
+        for item in [202_192, 202_193] {
+            let jewels = looks.coupon(item).unwrap();
+            assert!(jewels.styles((0, 1)).is_none(), "{item}");
+            assert_eq!(jewels.styles((0, 0)).unwrap()[0].hair_tone, Some(253));
+        }
+        let magic = looks.coupon(99_025).unwrap();
+        assert!(magic.drawn && magic.may_refuse);
         let dyeable = all.filter(|&item| looks.is_dyeable(item)).count();
         assert!(dyeable > 1_000, "{dyeable}");
     }

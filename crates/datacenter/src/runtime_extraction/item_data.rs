@@ -14,7 +14,7 @@ use crate::{
         Crystal, CrystalPart, EquipmentCombatStats, EquipmentStats, ItemMix, ItemMixTiming, Mount,
         Recall, RecallTarget, Wearers, Wings, category_slot, part_slot,
     },
-    looks::{Brightness, DyeChoice, DyeList, FaceParts, LookVoucher},
+    looks::{Brightness, Coupon, DyeChoice, DyeList, FacePart, FaceParts, LookVoucher, Style},
 };
 
 use super::{
@@ -218,6 +218,46 @@ fn read_bodies(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
     Ok(())
 }
 
+/// The coupons for hair, faces and their colours.
+fn read_coupons(doc: &Document, items: &mut ItemCatalog) -> io::Result<()> {
+    for sheet in sheets(doc, "ChangeLookData")? {
+        for entry in doc.children(sheet)? {
+            let row = fields(doc, Some(entry))?;
+            let item = row.number("itemTemplateId");
+            let Some(part) = FacePart::parse(row.text("category")).filter(|_| item > 0) else {
+                continue;
+            };
+            let mut styles = Vec::new();
+            for body in doc.children(entry)? {
+                let whose = fields(doc, Some(body))?;
+                let race = super::race_index(whose.text("race"));
+                let gender = super::gender_index(whose.text("gender"));
+                let (Some(race), Some(gender)) = (race, gender) else {
+                    continue;
+                };
+                let mut listed = Vec::new();
+                for style in doc.children(body)? {
+                    let style = fields(doc, Some(style))?;
+                    let number = |field| u8::try_from(style.integer(field, -1)).ok();
+                    if let Some(id) = number("id") {
+                        let hair_tone = number("optionalHairToneId");
+                        listed.push(Style { id, hair_tone });
+                    }
+                }
+                styles.push(((race, gender), listed));
+            }
+            let coupon = Coupon {
+                part,
+                drawn: row.number("selectCount") == 0,
+                may_refuse: row.flag("resultCancel"),
+                styles,
+            };
+            items.looks.coupons.insert(item, coupon);
+        }
+    }
+    Ok(())
+}
+
 fn read_items(
     doc: &Document,
     items: &mut ItemCatalog,
@@ -242,6 +282,7 @@ fn read_items(
     let groups = equipment_groups(doc)?;
     read_dyes(doc, items)?;
     read_bodies(doc, items)?;
+    read_coupons(doc, items)?;
     let mut effects = HashMap::new();
     rows(doc, "CustomizingItems", |row| {
         let id = row.number("id");

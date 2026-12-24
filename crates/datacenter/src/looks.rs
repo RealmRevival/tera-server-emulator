@@ -118,6 +118,88 @@ pub struct FaceParts {
     pub(crate) faces: BTreeMap<u8, [BTreeSet<u8>; 2]>,
 }
 
+/// What a coupon changes (`LookChangeItem@category`).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum FacePart {
+    Hair,
+    HairTone,
+    Face,
+    SkinTone,
+}
+
+impl FacePart {
+    pub(crate) fn parse(category: &str) -> Option<Self> {
+        Some(match category {
+            "hair" => Self::Hair,
+            "hairtone" => Self::HairTone,
+            "face" => Self::Face,
+            "skintone" => Self::SkinTone,
+            _ => return None,
+        })
+    }
+
+    /// Its byte in an appearance.
+    fn index(self) -> usize {
+        match self {
+            Self::SkinTone => 1,
+            Self::Face => 2,
+            Self::Hair => 4,
+            Self::HairTone => 5,
+        }
+    }
+}
+
+/// One look that a coupon has, and the hair colour that comes with it, if any.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Style {
+    pub id: u8,
+    #[serde(default)]
+    pub hair_tone: Option<u8>,
+}
+
+impl Style {
+    /// `appearance` with this style. A new face has neither decal nor decoration: those belong to
+    /// the old one.
+    pub fn on(self, part: FacePart, mut appearance: [u8; 8]) -> [u8; 8] {
+        appearance[part.index()] = self.id;
+        if let Some(tone) = self.hair_tone {
+            appearance[FacePart::HairTone.index()] = tone;
+        }
+        if part == FacePart::Face {
+            (appearance[3], appearance[7]) = (0, 0);
+        }
+        appearance
+    }
+
+    pub fn is_worn(self, part: FacePart, appearance: [u8; 8]) -> bool {
+        appearance[part.index()] == self.id
+    }
+}
+
+/// A coupon for one part of the look (`ChangeLookData`).
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Coupon {
+    pub part: FacePart,
+    /// The server draws the style; otherwise the player chooses one.
+    #[serde(default)]
+    pub drawn: bool,
+    /// The player may keep the old look after seeing the new one.
+    #[serde(default)]
+    pub may_refuse: bool,
+    /// The styles by race and gender.
+    pub(crate) styles: Vec<((i32, i32), Vec<Style>)>,
+}
+
+impl Coupon {
+    /// The styles for a race and gender; `None` when the coupon is not for them.
+    pub fn styles(&self, body: (i32, i32)) -> Option<&[Style]> {
+        let styles = self.styles.iter().find(|(whose, _)| *whose == body);
+        styles
+            .map(|(_, styles)| styles.as_slice())
+            .filter(|styles| !styles.is_empty())
+    }
+}
+
 /// The first byte of every appearance.
 const FACE_VERSION: u8 = 101;
 
@@ -140,11 +222,17 @@ pub struct Looks {
     pub(crate) characters: BTreeSet<(i32, i32, i32)>,
     #[serde(default)]
     pub(crate) faces: Vec<((i32, i32), FaceParts)>,
+    #[serde(default)]
+    pub(crate) coupons: BTreeMap<u32, Coupon>,
 }
 
 impl Looks {
     pub fn voucher(&self, item: u32) -> Option<LookVoucher> {
         self.vouchers.get(&item).copied()
+    }
+
+    pub fn coupon(&self, item: u32) -> Option<&Coupon> {
+        self.coupons.get(&item)
     }
 
     /// What the dye `item` does.

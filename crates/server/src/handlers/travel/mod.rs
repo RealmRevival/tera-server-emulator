@@ -239,6 +239,7 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         new_name,
         dyeing,
         makeover,
+        coupon,
     } = std::mem::take(&mut visit.contracts);
     visit.contracts.broker_asked = broker_asked;
     // Its window stays open on the way.
@@ -268,6 +269,10 @@ fn end_dealings(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         (
             crate::handlers::looks::dyes::CONTRACT,
             dyeing.map(|open| open.id),
+        ),
+        (
+            crate::handlers::looks::coupons::CONTRACT,
+            coupon.map(|open| open.id),
         ),
         (crate::handlers::ep::CONTRACT, ep),
         (

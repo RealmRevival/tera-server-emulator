@@ -122,3 +122,36 @@ packet S_END_CHANGE_USER_APPEARANCE {
     bool Changed;
     bool Restart;
 }
+
+# Opens the hair shop for a coupon.
+packet S_CHANGE_LOOKS_PREMIUM_START {
+    int32 ContractId;
+    int32 Item;
+}
+
+struct StyleChoice {
+    int32 Id;
+}
+
+# Empty when the server draws the style.
+packet C_CHANGE_LOOKS_PREMIUM_TRY {
+    array<StyleChoice> Choices;
+    int32 ContractId;
+}
+
+packet S_CHANGE_LOOKS_PREMIUM_RESULT {
+    int32 ContractId;
+    int32 Choice;
+}
+
+# Keeps the look that was tried on; the sliders come along with a new face only.
+packet C_COMMIT_FACE_BONE_DATA {
+    bytes Details;
+    int32 ContractId;
+}
+
+packet S_USER_CHANGE_FACE_CUSTOM {
+    blob Details;
+    uint64 GameId;
+    fixedbytes<8> Appearance;
+}

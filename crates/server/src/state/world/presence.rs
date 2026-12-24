@@ -468,6 +468,20 @@ impl Visit {
         self.state.character.Name = name;
     }
 
+    /// The character has another face from now on, for whoever meets it too.
+    pub(crate) fn set_face(&mut self, appearance: [u8; 8], details: Option<Vec<u8>>) {
+        let character = &mut self.state.character;
+        character.Appearance = appearance;
+        if let Some(details) = details {
+            character.Details = details;
+        }
+        if let Some(player) = self.online.lock().players.get_mut(&character.Id) {
+            let avatar = Arc::make_mut(&mut player.avatar);
+            avatar.Appearance = appearance;
+            avatar.Details.clone_from(&character.Details);
+        }
+    }
+
     /// Sends `frame` to everybody who sees this player.
     pub(crate) fn tell_viewers(&self, frame: &[u8]) {
         let me = self.character().Id;

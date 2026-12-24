@@ -21,6 +21,10 @@ fn setup() -> Setup {
                 "500":"style_body","501":"style_body","502":"style_body","503":"style_head","510":"weapon"},
                 "wearers":{"501":[8,0,0,0],"502":[0,1,1,0],"503":[0,1,1,0]},
                 "looks":{"vouchers":{"16":"Name","301":"Race","302":"Gender","303":"Appearance"},
+                    "coupons":{
+                        "401":{"part":"Hair","drawn":true,"may_refuse":true,"styles":[[[0,0],[{"id":0},{"id":30}]]]},
+                        "402":{"part":"Hair","styles":[[[0,0],[{"id":25,"hair_tone":253},{"id":26}]]]},
+                        "403":{"part":"HairTone","styles":[[[0,1],[{"id":3}]]]}},
                     "characters":[[0,0,0],[0,1,0],[3,1,0],[4,0,0],[4,1,0]],
                     "faces":[
                         [[0,0],{"skins":[0,1],"hairs":[0,1],"hair_tones":[0],"faces":{"0":[[0],[0]]}}],
@@ -604,5 +608,114 @@ async fn a_lost_connection_leaves_the_character_as_it_was() {
     assert!(!end.Changed);
     assert!(bag(&db, 1).contains(&(APPEARANCE, 1)));
     drop((alice, second));
+    world.end().await;
+}
+
+const MAGIC_HAIR: u32 = 401;
+const JEWEL_HAIR: u32 = 402;
+const TINT_FOR_WOMEN: u32 = 403;
+
+fn choose(window: &S_CHANGE_LOOKS_PREMIUM_START, style: Option<i32>) -> C_CHANGE_LOOKS_PREMIUM_TRY {
+    let choices = style.into_iter().map(|id| StyleChoice { Id: id });
+    C_CHANGE_LOOKS_PREMIUM_TRY {
+        Choices: choices.collect(),
+        ContractId: window.ContractId,
+    }
+}
+
+async fn hairdresser(client: &mut TestClient, coupon: u32) -> S_CHANGE_LOOKS_PREMIUM_START {
+    let frames = ask(client, voucher(coupon)).await;
+    let window = all::<S_CHANGE_LOOKS_PREMIUM_START>(&frames).remove(0);
+    assert_eq!(window.Item, coupon as i32);
+    window
+}
+
+fn hair(world: &World) -> [u8; 2] {
+    let entry = world.db.lock().list("first").unwrap().remove(0);
+    [entry.Appearance[4], entry.Appearance[5]]
+}
+
+#[tokio::test]
+async fn hair_coupons_give_their_styles_and_some_let_the_player_go_back() {
+    let world = setup()
+        .bag(
+            1,
+            &[
+                (401, MAGIC_HAIR, 1, 2),
+                (402, JEWEL_HAIR, 2, 1),
+                (403, TINT_FOR_WOMEN, 3, 1),
+            ],
+        )
+        .host(3)
+        .await;
+    let db = world.db.clone();
+    let (mut alice, mut boris) = (world.alice().await, world.boris().await);
+    // One for women does nothing for a man.
+    let frames = ask(&mut alice, voucher(TINT_FOR_WOMEN)).await;
+    assert!(says(&frames, "SMT_CANNOT_USE_CHANGE_GENDER_ITEM"));
+
+    let window = hairdresser(&mut alice, JEWEL_HAIR).await;
+    boris.frames_so_far().await;
+    let foreign = S_CHANGE_LOOKS_PREMIUM_START {
+        ContractId: window.ContractId + 1,
+        ..window.clone()
+    };
+    for forged in [
+        choose(&window, Some(7)),
+        choose(&window, None),
+        choose(&foreign, Some(25)),
+    ] {
+        let frames = ask(&mut alice, forged).await;
+        assert!(all::<S_CHANGE_LOOKS_PREMIUM_RESULT>(&frames).is_empty());
+    }
+    assert!(bag(&db, 1).contains(&(JEWEL_HAIR, 1)));
+    let frames = ask(&mut alice, choose(&window, Some(25))).await;
+    assert_eq!(all::<S_CHANGE_LOOKS_PREMIUM_RESULT>(&frames)[0].Choice, 25);
+    assert_eq!(hair(&world), [25, 253]);
+    assert!(!bag(&db, 1).contains(&(JEWEL_HAIR, 1)));
+    let seen = all::<S_USER_CHANGE_FACE_CUSTOM>(&boris.frames_so_far().await).remove(0);
+    assert_eq!((seen.GameId, seen.Appearance[4]), (player_game_id(1), 25));
+
+    // Drawn, but only worn after a yes. The coupon is gone either way.
+    let window = hairdresser(&mut alice, MAGIC_HAIR).await;
+    let frames = ask(&mut alice, choose(&window, None)).await;
+    let drawn = all::<S_CHANGE_LOOKS_PREMIUM_RESULT>(&frames)[0].Choice;
+    assert!([0, 30].contains(&drawn));
+    assert_eq!(hair(&world), [25, 253]);
+    assert!(bag(&db, 1).contains(&(MAGIC_HAIR, 1)));
+    // A second draw with the same coupon is none.
+    let frames = ask(&mut alice, choose(&window, None)).await;
+    assert!(all::<S_CHANGE_LOOKS_PREMIUM_RESULT>(&frames).is_empty());
+    let close = C_CANCEL_CONTRACT {
+        Type: 92,
+        Id: window.ContractId,
+    };
+    ask(&mut alice, close).await;
+    let yes = |window: &S_CHANGE_LOOKS_PREMIUM_START| C_COMMIT_FACE_BONE_DATA {
+        Details: Vec::new(),
+        ContractId: window.ContractId,
+    };
+    ask(&mut alice, yes(&window)).await;
+    assert_eq!(hair(&world), [25, 253], "closed");
+
+    let window = hairdresser(&mut alice, MAGIC_HAIR).await;
+    ask(&mut alice, yes(&window)).await;
+    assert_eq!(hair(&world), [25, 253], "nothing was tried on");
+    let frames = ask(&mut alice, choose(&window, None)).await;
+    let drawn = all::<S_CHANGE_LOOKS_PREMIUM_RESULT>(&frames)[0].Choice as u8;
+    ask(&mut alice, yes(&window)).await;
+    assert_eq!(hair(&world), [drawn, 253]);
+    assert_eq!(bag(&db, 1), [(NAME, 1), (TINT_FOR_WOMEN, 1)]);
+    // Who comes later sees it too.
+    drop(boris);
+    let mut boris = world.boris().await;
+    loop {
+        let met = boris.receive_next::<S_SPAWN_USER>().await;
+        if met.PlayerId == 1 {
+            assert_eq!(met.Appearance[4], drawn);
+            break;
+        }
+    }
+    drop((alice, boris));
     world.end().await;
 }

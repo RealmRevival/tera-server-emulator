@@ -132,6 +132,13 @@ pub struct NewLook {
     pub appearance2: i32,
 }
 
+/// Another face for the same body. Without `details` its sliders stay.
+#[derive(Clone, Debug)]
+pub struct NewFace {
+    pub appearance: [u8; 8],
+    pub details: Option<Vec<u8>>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BodyOutcome {
     Changed,
@@ -141,6 +148,27 @@ pub enum BodyOutcome {
 }
 
 impl Store {
+    /// Gives the character `owner` a new face, and uses up the coupon for it if there is one.
+    pub fn change_face(
+        &mut self,
+        owner: i32,
+        coupon: Option<Voucher>,
+        face: &NewFace,
+    ) -> Result<BodyOutcome> {
+        let tx = self.connection.transaction()?;
+        if let Some(coupon) = coupon
+            && !consume_inventory_item(&tx, owner, coupon.item, coupon.instance)?
+        {
+            return Ok(BodyOutcome::NoVoucher);
+        }
+        tx.execute(
+            "UPDATE characters SET appearance=?2,details=COALESCE(?3,details) WHERE id=?1",
+            params![owner, face.appearance, face.details],
+        )?;
+        tx.commit()?;
+        Ok(BodyOutcome::Changed)
+    }
+
     /// Gives the character `owner`, whom nobody plays, a new body for a voucher. Gear that it does
     /// not `wears` any more goes into the bag, or into the mail when that is full, and skills it no
     /// longer `knows` are forgotten.
