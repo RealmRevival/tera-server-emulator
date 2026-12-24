@@ -58,6 +58,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Loot that lies on the ground is shown to players who arrive later.
 - Saleron talks to players on the platform before him, so the main story goes on there.
 - Bosses such as Nightmare Antaroth, Nightmare Lachelith and Nightmare Kylos give experience worth the fight instead of about 2,500 points.
+- Monsters move on as soon as a quick attack or step is over instead of standing still for up to 0.7 seconds.
 
 ## [0.6.0-alpha] - 2026-12-23
 
