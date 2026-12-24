@@ -343,16 +343,27 @@ async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
             .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
             .await;
     };
-    // Back within minutes it is the same run, until that is cleared.
-    for (cleared, wanted) in [(false, 1), (true, 1), (true, 0)] {
+    // The client's button gives a new dungeon, but no entry.
+    let reset = async |alice: &mut TestClient, answer: &str| {
+        alice.send(C_RESET_ALL_DUNGEON {}).await;
+        let answer = tera_protocol::sysmsg::format(answer, &[]);
+        while alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message != answer {}
+    };
+    const DONE: &str = "SMT_RESET_DUNGEON_GET_OUT";
+    reset(&mut alice, "SMT_YOU_CANT_RESET_DUNGEON_NO_NOTHING").await;
+    // Whoever goes out and in again goes on with its run.
+    for (anew, wanted) in [(false, 1), (false, 1), (true, 0)] {
+        if anew {
+            reset(&mut alice, DONE).await;
+        }
         enter_dungeon(&mut alice).await;
         assert_eq!(alice.receive_next::<S_ENTER_DUNGEON>().await.Id, 9830);
         assert_eq!(left(&mut alice).await, wanted);
-        if cleared {
-            db.lock().record_dungeon_clear(1, 9830, 0).unwrap();
-        }
+        // Not while somebody is inside.
+        reset(&mut alice, "SMT_DUNGEON_CANT_RESET").await;
         outside(&mut alice).await;
     }
+    reset(&mut alice, DONE).await;
     enter_dungeon(&mut alice).await;
     let refused = alice.receive_next::<S_CHAT>().await;
     assert!(
@@ -366,11 +377,7 @@ async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
         .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
         .await;
 
-    // The client's button gives none back; a GM does.
-    alice.send(C_RESET_ALL_DUNGEON {}).await;
-    let nothing = tera_protocol::sysmsg::id("SMT_YOU_CANT_RESET_DUNGEON_NO_NOTHING").unwrap();
-    let told = alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
-    assert_eq!(told, format!("@{nothing}"));
+    // A GM gives entries back.
     assert_eq!(left(&mut alice).await, 0);
     run(&mut alice, "/@reset_dungeon_enter_count").await;
     assert_eq!(left(&mut alice).await, 2);

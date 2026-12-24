@@ -78,7 +78,8 @@ impl NpcRegistry {
         step: &EventTimer,
         now: Instant,
     ) {
-        let key = (space, step.name.clone());
+        let layer = self.events.layer(space);
+        let key = (layer, step.name.clone());
         let timer = self.events.timers.entry(key).or_insert(Timer {
             forward: true,
             running: false,
@@ -116,7 +117,7 @@ impl NpcRegistry {
             let there = online.players.within(space);
             let told = there.map(|player| player.id).collect();
             let shown = &mut self.events.shown_timers;
-            shown.insert(space, (step.name.clone(), told));
+            shown.insert(layer, (step.name.clone(), told));
         }
         if timer.running && !timer.forward && timer.seconds == 0 {
             self.timer_moved(space, &step.name, 1, timer);
@@ -125,8 +126,9 @@ impl NpcRegistry {
 
     /// Shows the running timer to players who came after it had started.
     fn show_timers(&mut self, online: &Online) {
-        for (space, (name, told)) in &mut self.events.shown_timers {
-            let timer = self.events.timers.get(&(*space, name.clone()));
+        for (layer, (name, told)) in &mut self.events.shown_timers {
+            let space = &layer.space;
+            let timer = self.events.timers.get(&(*layer, name.clone()));
             let Some(timer) = timer.filter(|timer| timer.running && !timer.hidden) else {
                 continue;
             };
@@ -158,14 +160,16 @@ impl NpcRegistry {
     /// Runs the timers and queues the groups of every second they passed.
     pub(super) fn run_timers(&mut self, online: &Online, now: Instant) {
         let mut moved = Vec::new();
-        for ((space, name), timer) in &mut self.events.timers {
+        for ((layer, name), timer) in &mut self.events.timers {
             if let Some(before) = timer.advance(now) {
-                moved.push((*space, name.clone(), before, *timer));
+                moved.push((*layer, name.clone(), before, *timer));
             }
         }
-        for (space, name, before, timer) in moved {
-            self.timer_moved(space, &name, before, timer);
+        for (layer, name, before, timer) in moved {
+            self.events.encore = layer.encore;
+            self.timer_moved(layer.space, &name, before, timer);
         }
+        self.events.encore = None;
         self.show_timers(online);
     }
 }

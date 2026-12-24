@@ -249,6 +249,11 @@ pub(crate) async fn take_drop(
 ///
 /// Who is above the level of the monster gets less of everything; for a party the highest level
 /// that shares the kill decides. Without a party the last hit decides (an emulator choice).
+///
+/// Who belonged to the fight of an NPC that was back for a quest (`encore`) gives nothing but credit
+/// for quests, and that to every member in the same world space, whether it struck or not. Only who
+/// has neither struck nor helped nor begun a run that costs something gets nothing, and pays
+/// nothing.
 #[expect(clippy::too_many_arguments)]
 pub(crate) async fn on_monster_killed(
     db: Database,
@@ -258,12 +263,12 @@ pub(crate) async fn on_monster_killed(
     npc_id: u64,
     xyz: [f32; 3],
     template: &tera_datacenter::NpcTemplate,
-    hitters: &HashSet<i32>,
+    (hitters, encore): (&HashSet<i32>, bool),
     scene: &KillScene,
 ) -> io::Result<Vec<Vec<u8>>> {
     visit.note_party_kill();
     let base_exp = npc_key_exp(template);
-    if visit.online().lock().guilds.first_death(npc_id) {
+    if !encore && visit.online().lock().guilds.first_death(npc_id) {
         let mut who = vec![visit.character().Id];
         who.extend(hitters.iter().filter(|&&id| id != visit.character().Id));
         let deed = match template.is_boss {
@@ -289,11 +294,14 @@ pub(crate) async fn on_monster_killed(
     let ep = (crate::game::ep::hunt(template.key, template.size) as f64 * gap.exp) as i64;
     let exp = |level| shared_exp(base_exp as f64 * gap.exp, (highest, level), members);
     for member in &scene.teammates {
-        let part = shares(member);
+        let part = shares(member) && !encore;
+        let struck = hitters.contains(&member.id);
         let share = KillShare {
             exp: if part { exp(member.level) } else { 0 },
-            counts: hitters.contains(&member.id),
+            counts: struck || encore,
+            struck,
             ep: if part { ep } else { 0 },
+            encore,
         };
         if share.exp <= 0 && share.ep <= 0 && !share.counts {
             continue;
@@ -314,12 +322,17 @@ pub(crate) async fn on_monster_killed(
         npc_id,
         template,
         KillShare {
-            exp: exp(own_level),
+            exp: if encore { 0 } else { exp(own_level) },
             counts: true,
-            ep,
+            struck: true,
+            ep: if encore { 0 } else { ep },
+            encore,
         },
     )
     .await?;
+    if encore {
+        return Ok(frames);
+    }
 
     // Spawn loot drops once for the killer's party, where the monster died. A run that cannot be
     // paid may have taken the killer away from there.
@@ -369,7 +382,7 @@ async fn award_kill_credit(
 ) -> io::Result<Vec<Vec<u8>>> {
     // The kill may be the first of a run, or the first after its end.
     let (mut frames, counts) =
-        crate::dungeons::before_kill(&db, &catalog, visit, template.key).await?;
+        crate::dungeons::before_kill(&db, &catalog, visit, &share, template.key).await?;
     if !counts {
         return Ok(frames);
     }
@@ -384,10 +397,10 @@ async fn award_kill_credit(
 
     // Credit active kill quests.
     let quest_npc = npc_quest_key(template);
-    let kill_frames = if share.counts {
+    let (kill_frames, credited) = if share.counts {
         credit_kill_objectives(db.clone(), catalog.clone(), visit, quest_npc).await?
     } else {
-        Vec::new()
+        Default::default()
     };
     let quest_changed = !kill_frames.is_empty();
     frames.extend(kill_frames);
@@ -403,6 +416,11 @@ async fn award_kill_credit(
         );
     }
 
+    let killed = (quest_npc, share.encore);
+    crate::quests::after_kill(db.clone(), &catalog, &npcs, visit, killed, &credited).await?;
+    if share.encore {
+        return Ok(frames);
+    }
     frames.extend(
         crate::achievements::record(
             db.clone(),
@@ -469,11 +487,14 @@ pub(super) async fn credit_kill_objectives(
     catalog: Arc<RuntimeCatalog>,
     visit: &mut Visit,
     killed: QuestNpc,
-) -> io::Result<Vec<Vec<u8>>> {
-    crate::quests::credit_objectives(db, catalog, visit, move |quest_id, task| {
+) -> io::Result<(Vec<Vec<u8>>, Vec<(i32, i32)>)> {
+    let credited = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let noted = credited.clone();
+    let credits_for = move |quest_id: i32, task: &tera_datacenter::JournalTask| {
         // Hunt kills grant their quest item with the monster's chance. The GF DataCenter strips
         // `ìˆ˜ì—¬í™•ë¥ `; the curated table restores it.
-        task.kill_credits(killed)
+        let credits: Vec<(i32, i32)> = task
+            .kill_credits(killed)
             .into_iter()
             .filter(|&(index, _)| {
                 let percent =
@@ -487,7 +508,13 @@ pub(super) async fn credit_kill_objectives(
                         ));
                 percent >= 100 || getrandom::u32().map_or(true, |roll| roll % 100 < percent)
             })
-            .collect()
-    })
-    .await
+            .collect();
+        if !credits.is_empty() {
+            noted.lock().push((quest_id, task.id));
+        }
+        credits
+    };
+    let frames = crate::quests::credit_objectives(db, catalog, visit, credits_for).await?;
+    let credited = std::mem::take(&mut *credited.lock());
+    Ok((frames, credited))
 }

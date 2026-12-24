@@ -416,3 +416,28 @@ fn a_projectile_gives_where_it_is_as_long_as_its_npc_lives() {
     assert_eq!(given(&mut lair), [300.0], "it was gone before the third");
     assert!(lair.places().is_empty());
 }
+
+/// A villager in the way of a bolt is struck, unless the thrower is back for a quest.
+#[test]
+fn a_projectile_spares_the_npcs_of_another_side() {
+    const VILLAGER: u64 = 99;
+    for back in [false, true] {
+        let mut lair = Lair::new(r#""Speed":1000.0,"Range":800.0,"Height":20.0"#, BOLT);
+        let mut other = Lair::new(r#""Speed":1000.0"#, BOLT);
+        let mut villager = other.registry.npcs.remove(&other.drake).unwrap();
+        villager.game_id = VILLAGER;
+        villager.template.is_villager = true;
+        villager.xyz = [250.0, 0.0, 0.0];
+        lair.registry.npcs.insert(VILLAGER, villager);
+        if back {
+            let drake = lair.registry.npcs.get_mut(&lair.drake).unwrap();
+            drake.encore = Some(drake.template.key);
+        }
+        let _inbox = lair.player(1, [500.0, 0.0, 0.0]);
+        lair.launch();
+        lair.until(350);
+        let struck = lair.registry.npc_hits.iter();
+        let struck = struck.filter(|hit| hit.target == VILLAGER).count();
+        assert_eq!(struck, usize::from(!back));
+    }
+}

@@ -796,7 +796,7 @@ pub(super) fn npc_candidates<'a>(
     let own_id = npc.game_id;
     let hostile = npc.template.is_villager == impact.own_side.is_none();
     index
-        .within(npc.space)
+        .around(npc.side())
         .filter(move |&(id, other)| {
             id != own_id
                 && !other.returning

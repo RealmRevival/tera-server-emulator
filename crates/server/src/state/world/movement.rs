@@ -132,12 +132,20 @@ impl Visit {
         self.encounter_deadline = None;
     }
 
+    /// Takes the character to a place and lets its client load the map. A dungeon is entered from
+    /// outside only: whoever is in a copy that is not its own any more comes out instead of
+    /// moving about in it.
     pub fn teleport_to(
         &mut self,
         zone: i32,
         xyz: [f32; 3],
         heading: i16,
     ) -> io::Result<Vec<Vec<u8>>> {
+        let (zone, xyz, heading) = if zone == self.state.zone && self.is_stranger_here() {
+            crate::dungeons::exit_of(zone)
+        } else {
+            (zone, xyz, heading)
+        };
         let mut frames = crate::fishing::stop(self)?;
         // The client loads the map on foot.
         frames.extend(self.set_mount(0, 0)?);

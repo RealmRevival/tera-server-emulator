@@ -132,7 +132,11 @@ impl Directory {
             return notice(player, refusal, &[]);
         }
         self.leave_queue(player.id, "SMT_DUNGEONMATCHING_CANCEL2")?;
-        let id = id.unwrap_or_else(|| self.begin_alone(player));
+        let id = id.unwrap_or_else(|| {
+            let id = self.begin_alone(player);
+            self.form_party(id, &[player.id]);
+            id
+        });
         self.raids.insert(id, Raid::default());
         self.publish(id)
     }
@@ -283,9 +287,18 @@ impl Directory {
         }
         self.absent.extend(away);
         self.leave_queue(sender.id, "SMT_DUNGEONMATCHING_CANCEL2")?;
+        let joining = members.iter().map(|member| member.id);
         let id = match self.group(sender.id) {
-            Some(id) => id,
-            None => self.begin_alone(sender),
+            Some(id) => {
+                joining.for_each(|member| self.join_party(id, member));
+                id
+            }
+            None => {
+                let everybody: Vec<i32> = std::iter::once(sender.id).chain(joining).collect();
+                let id = self.begin_alone(sender);
+                self.form_party(id, &everybody);
+                id
+            }
         };
         self.groups.get_mut(&id).unwrap().extend(members.clone());
         self.publish(id)?;

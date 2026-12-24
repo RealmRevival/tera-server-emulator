@@ -98,15 +98,12 @@ impl Walker {
             )
             .unwrap();
         let players = online::Players::default();
-        {
-            let mut online = players.lock();
-            online.solo_zones.extend(catalog.encounter_zones());
-            online.solo_zones.extend(tera_assets::private_dungeons());
-        }
+        let parties = party::Parties::default();
+        parties.lock().make_private(catalog.encounter_zones());
         let visit = Visit::select(
             db.clone(),
             players,
-            party::Parties::default(),
+            parties,
             Arc::default(),
             catalog.clone(),
             "first".into(),
@@ -176,19 +173,20 @@ impl Walker {
     /// Loses its connection where it stands and logs in again.
     pub(super) async fn relog(self) -> Self {
         let players = self.visit.online().clone();
+        let parties = self.visit.parties().clone();
         drop(self.visit);
         let request = frame(opcode::C_SELECT_USER, &1i32.to_le_bytes()).unwrap();
         let visit = Visit::select(
             self.db.clone(),
             players,
-            party::Parties::default(),
+            parties,
             Arc::default(),
             self.catalog.clone(),
             "first".into(),
             &request,
         );
         let mut visit = visit.await.unwrap().unwrap();
-        crate::dungeons::before_login(self.db.clone(), &self.npcs, &mut visit)
+        crate::dungeons::before_login(self.db.clone(), &mut visit)
             .await
             .unwrap();
         visit.set_damage_guard(online::DamageGuard::Invincible);
@@ -305,7 +303,7 @@ impl Walker {
         frames.extend(quests::timed::sync(&catalog, visit, &rows).unwrap());
         if visit.arrived_by_travel || visit.first_entry {
             frames.extend(
-                crate::dungeons::on_arrival(db.clone(), catalog.clone(), &self.npcs, visit)
+                crate::dungeons::on_arrival(db.clone(), catalog.clone(), visit)
                     .await
                     .unwrap(),
             );
@@ -484,10 +482,24 @@ impl Walker {
         outcome
     }
 
-    /// Stays away long enough for a shared dungeon to start over.
+    /// Resets its dungeons, as the button of the client does.
+    pub(super) async fn reset_dungeons(&mut self) {
+        let frames = self.visit.reset_dungeons().unwrap();
+        self.read(frames);
+        for copy in self.visit.pass_time(tokio::time::Instant::now()) {
+            self.npcs.lock().forget_copy(copy);
+        }
+        self.simulate_ticks(2).await;
+    }
+
+    /// Stays away long enough for the copy of a dungeon to end.
     pub(super) async fn wait_outside(&mut self) {
         self.simulate_ticks(2).await;
-        self.now += std::time::Duration::from_secs(185);
+        let long = std::time::Duration::from_secs(1_805);
+        for copy in self.visit.pass_time(tokio::time::Instant::now() + long) {
+            self.npcs.lock().forget_copy(copy);
+        }
+        self.now += long;
         self.simulate_ticks(2).await;
     }
 
@@ -550,9 +562,6 @@ impl Walker {
             online::WorkEvent::Teleport { zone, xyz, heading } => {
                 let zone = zone.unwrap_or(self.visit.location().0);
                 self.visit.teleport_to(zone, xyz, heading).unwrap()
-            }
-            online::WorkEvent::DungeonClosed(zone) if zone == self.visit.location().0 => {
-                crate::dungeons::leave(db, &mut self.visit).await.unwrap()
             }
             _ => Vec::new(),
         };
@@ -837,7 +846,6 @@ impl Walker {
         let frames = dialog::dispatch(
             self.db.clone(),
             self.catalog.clone(),
-            &self.npcs,
             &mut self.visit,
             code,
             request,
@@ -944,7 +952,7 @@ impl Walker {
             id,
             xyz,
             &template,
-            &std::collections::HashSet::from([1]),
+            (&std::collections::HashSet::from([1]), false),
             &scene,
         )
         .await

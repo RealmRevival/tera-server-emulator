@@ -19,7 +19,7 @@ use tokio::time::Instant;
 use crate::{
     npcs::WorldSpace,
     online::{Online, Player, WorkEvent, game_id},
-    party::Directory,
+    party::{CopyId, Directory},
     social::system_message,
 };
 use queue::{Patience, Unit};
@@ -28,8 +28,6 @@ use queue::{Patience, Unit};
 pub const BATTLEGROUND: i32 = 1;
 /// `S_CHANGE_RELATION` and `S_SPAWN_USER` value of somebody from the other team.
 pub const RELATION_RIVAL: i32 = 8;
-/// Copies of battlegrounds are numbered apart from those of dungeons.
-const FIRST_COPY: u64 = 1 << 48;
 /// Whoever is in while the other team is not hears after this time that the match will close.
 const WARN_OF_ABSENCE: Duration = Duration::from_secs(60);
 /// And then it does.
@@ -52,7 +50,7 @@ const DRAW: i32 = 3;
 /// The team a player fights for in a match.
 #[derive(Clone, Debug)]
 pub struct Side {
-    pub copy: u64,
+    pub copy: CopyId,
     /// 1 or 2.
     pub team: i32,
     /// The rivals who have hurt it in this round, the last one at the end.
@@ -181,7 +179,7 @@ enum Phase {
 }
 
 struct Match {
-    copy: u64,
+    copy: CopyId,
     field: &'static Battleground,
     members: Vec<Member>,
     phase: Phase,
@@ -326,8 +324,7 @@ pub struct DoorMove {
 #[derive(Default)]
 pub struct Battlegrounds {
     queue: Vec<Unit>,
-    matches: BTreeMap<u64, Match>,
-    made: u64,
+    matches: BTreeMap<CopyId, Match>,
     /// Until when those who have been in a match may not ask for another one.
     resting: HashMap<i32, Instant>,
     /// Who has left a match too early, until its session labels it.
@@ -335,7 +332,7 @@ pub struct Battlegrounds {
     /// Members of teams the server has made who are out of their match.
     parted: Vec<i32>,
     doors: Vec<DoorMove>,
-    ended: Vec<u64>,
+    ended: Vec<CopyId>,
 }
 
 impl Battlegrounds {
@@ -403,8 +400,8 @@ impl Battlegrounds {
         Some(matches!(found.phase, Phase::Over { .. }))
     }
 
-    /// The number of the copy `player` comes to on the continent `zone`.
-    pub fn copy_for(&self, player: i32, zone: i32) -> Option<u64> {
+    /// The copy `player` comes to on the continent `zone`.
+    pub fn copy_for(&self, player: i32, zone: i32) -> Option<CopyId> {
         let found = self.match_of(player)?;
         (found.field.continent == zone).then_some(found.copy)
     }
@@ -420,7 +417,7 @@ impl Battlegrounds {
         })
     }
 
-    fn is_fought(&self, copy: u64) -> bool {
+    fn is_fought(&self, copy: CopyId) -> bool {
         let found = self.matches.get(&copy);
         found.is_some_and(|it| matches!(it.phase, Phase::Fighting { .. }))
     }
@@ -436,7 +433,7 @@ impl Battlegrounds {
     }
 
     /// Copies whose matches have ended and which nobody is in any more.
-    pub fn take_ended(&mut self, occupied: impl Fn(u64) -> bool) -> Vec<u64> {
+    pub fn take_ended(&mut self, occupied: impl Fn(CopyId) -> bool) -> Vec<CopyId> {
         let (still, free) = self.ended.drain(..).partition(|&copy| occupied(copy));
         self.ended = still;
         free
@@ -474,7 +471,7 @@ impl Online {
         if !self.battlegrounds.is_fought(side.copy) {
             return Vec::new();
         }
-        let there = self.players.within(WorldSpace::Party(own.zone, side.copy));
+        let there = self.players.within(WorldSpace::Copy(own.zone, side.copy));
         there.filter(|other| is_other_side(own, other)).collect()
     }
 
@@ -739,12 +736,13 @@ impl Online {
         for (copy, mut it) in std::mem::take(&mut self.battlegrounds.matches) {
             // What goes wrong in one match is no end of it, nor of the others.
             let goes_on = self.tick_match(&mut it, now).unwrap_or_else(|error| {
-                tracing::warn!("Battleground match {copy}: {error}");
+                tracing::warn!("Battleground match {}: {error}", copy.number);
                 true
             });
             if goes_on {
                 self.battlegrounds.matches.insert(copy, it);
             } else {
+                parties.end_match(copy);
                 self.battlegrounds.ended.push(copy);
             }
         }
@@ -804,8 +802,7 @@ impl Online {
                 parties.gm_make_party(leader.clone(), others.to_vec())?;
             }
         }
-        self.battlegrounds.made += 1;
-        let copy = FIRST_COPY + self.battlegrounds.made;
+        let copy = parties.open_match();
         let out = no_longer_waiting(&[field.id])?;
         let ready = S_BATTLE_FIELD_ENTRANCE_INFO { Id: field.id }.encode()?;
         for &id in teams.iter().flatten() {
@@ -1011,7 +1008,7 @@ impl Online {
     }
 
     fn move_doors(&mut self, it: &Match, open: bool) {
-        let space = WorldSpace::Party(it.field.continent, it.copy);
+        let space = WorldSpace::Copy(it.field.continent, it.copy);
         let doors = it.field.bases.map(|base| DoorMove {
             space,
             door: base.door,

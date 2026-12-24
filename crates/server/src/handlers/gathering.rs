@@ -70,7 +70,7 @@ enum AttemptTarget {
 struct SharedNode {
     id: u64,
     collection: i32,
-    zone: i32,
+    space: WorldSpace,
     xyz: [f32; 3],
 }
 
@@ -230,7 +230,7 @@ impl Gathering {
 
 impl SharedNode {
     fn in_range(&self, (zone, xyz): (i32, [f32; 3])) -> bool {
-        self.zone == zone && in_pick_range(xyz, self.xyz)
+        self.space.zone_id() == zone && in_pick_range(xyz, self.xyz)
     }
 }
 
@@ -436,7 +436,7 @@ fn cancel(visit: &mut Visit, result: i32) -> io::Result<Vec<Vec<u8>>> {
             .online()
             .lock()
             .nodes
-            .release(node.zone, node.id, player);
+            .release(node.space, node.id, player);
         for frame in &frames {
             visit.broadcast_space_except(frame);
         }
@@ -471,7 +471,7 @@ pub(crate) fn let_go(visit: &mut Visit) {
             .online()
             .lock()
             .nodes
-            .release(node.zone, node.id, player);
+            .release(node.space, node.id, player);
     }
 }
 
@@ -525,7 +525,7 @@ fn begin_shared(visit: &mut Visit, node: SharedNode) -> io::Result<Vec<Vec<u8>>>
         .online()
         .lock()
         .nodes
-        .begin(node.zone, node.id, player, now, until);
+        .begin(node.space, node.id, player, now, until);
     match begun {
         // Somebody was faster; the next look takes it off the screen.
         None => return Ok(Vec::new()),
@@ -636,24 +636,21 @@ fn next_count() -> Duration {
 pub fn look(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
     let now = Instant::now();
     visit.gathering.look_at = Some(now + LOOK);
-    let (zone, xyz) = visit.location();
-    // The copy of a dungeon that belongs to a party has none.
-    if !matches!(visit.world_space(), WorldSpace::Shared(_)) {
-        return Ok(Vec::new());
-    }
+    let xyz = visit.location().1;
+    let (space, me) = (visit.world_space(), visit.character().Id);
     let mut frames = Vec::new();
     let (near, gone) = {
         let mut online = visit.online().lock();
         let near = online
             .nodes
-            .near(zone, xyz, SIGHT + LINGER, now, &mut random());
+            .near((space, me), xyz, SIGHT + LINGER, now, &mut random());
         let stays = |id: &u64| near.iter().any(|node| node.id == *id);
         let gone: Vec<_> = visit
             .gathering
             .shared
             .keys()
             .filter(|id| !stays(id))
-            .map(|&id| (id, !online.nodes.stands(zone, id)))
+            .map(|&id| (id, !online.nodes.stands(space, id)))
             .collect();
         (near, gone)
     };
@@ -685,7 +682,7 @@ pub fn look(visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
         let shared = SharedNode {
             id: node.id,
             collection: node.collection,
-            zone,
+            space,
             xyz: node.place.xyz,
         };
         visit.gathering.shared.insert(node.id, shared);
@@ -729,7 +726,7 @@ async fn finish_shared(
     let kind = kind.filter(|_| {
         let mut online = visit.online().lock();
         let until = now + SETTLING;
-        online.nodes.begin(node.zone, node.id, player, now, until) == Some(true)
+        online.nodes.begin(node.space, node.id, player, now, until) == Some(true)
     });
     let left = match kind {
         Some(kind) => {
@@ -746,12 +743,12 @@ async fn finish_shared(
     let gift = {
         let mut online = visit.online().lock();
         if left.is_none() {
-            online.nodes.release(node.zone, node.id, player);
+            online.nodes.release(node.space, node.id, player);
         }
         left.and_then(|_| {
             online
                 .nodes
-                .collect(node.zone, node.id, player, now, &mut rng)
+                .collect(node.space, node.id, player, now, &mut rng)
         })
     };
     let (Some(kind), Some(left), Some(gift)) = (kind, left, gift) else {
@@ -807,7 +804,7 @@ async fn finish_shared(
         visit.broadcast_space_except(&drop);
         frames.push(drop);
     }
-    let (zone, collection) = (node.zone as u16, node.collection);
+    let (zone, collection) = (node.space.zone_id() as u16, node.collection);
     // Grade 2: the experience grows up to level 70.
     frames.extend(award_gather_exp(db.clone(), catalog.clone(), visit, zone, collection, 2).await?);
     frames.extend(
@@ -1096,7 +1093,13 @@ mod tests {
         fn root(&self) -> [f32; 3] {
             let (now, mut rng) = (Instant::now(), SplitMix(2));
             let mut online = self.players.lock();
-            let all = online.nodes.near(ANCIENTS, [0.0; 3], 1.0e6, now, &mut rng);
+            let all = online.nodes.near(
+                (WorldSpace::Shared(ANCIENTS), 1),
+                [0.0; 3],
+                1.0e6,
+                now,
+                &mut rng,
+            );
             let root = all.iter().find(|node| node.collection == VERIDIA_ROOT);
             root.unwrap().place.xyz
         }
@@ -1316,7 +1319,7 @@ mod tests {
             [],
         )
         .unwrap();
-        alice.close().await;
+        alice.close(crate::party::Departure::Meant).await;
         assert_eq!(
             all::<S_COLLECTION_PICKSTART>(&pick(&mut boris, node.GameId)).len(),
             1

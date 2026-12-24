@@ -830,9 +830,10 @@ WHEN NEW.level > OLD.level
 BEGIN
     DELETE FROM character_coins WHERE character_id = NEW.id AND coins <= most;
 END;
--- The dungeon runs a character is on or was on, by copy of the dungeon (0 is the shared one).
--- `paid_at` and `left_at` are running times of the server, NULL before the payment and while the
--- character is inside.
+-- The dungeon runs a character is on or was on, by copy of the dungeon. Copies end with the
+-- server; 0 stands for the next one, for a run that was paid and not cleared before a restart.
+-- `paid_at` is a running time of the server, NULL before the payment. Nothing reads `left_at` any
+-- more, but release 0.5.1 refuses a database without it.
 CREATE TABLE IF NOT EXISTS character_dungeon_runs (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     continent_id INTEGER NOT NULL,
@@ -841,18 +842,6 @@ CREATE TABLE IF NOT EXISTS character_dungeon_runs (
     cleared INTEGER NOT NULL,
     left_at INTEGER,
     PRIMARY KEY (character_id, continent_id, copy)
-);
--- The kills of a run that count only so often.
-CREATE TABLE IF NOT EXISTS character_dungeon_run_kills (
-    character_id INTEGER NOT NULL,
-    continent_id INTEGER NOT NULL,
-    copy INTEGER NOT NULL,
-    hunting_zone_id INTEGER NOT NULL,
-    template_id INTEGER NOT NULL,
-    kills INTEGER NOT NULL,
-    PRIMARY KEY (character_id, continent_id, copy, hunting_zone_id, template_id),
-    FOREIGN KEY (character_id, continent_id, copy)
-        REFERENCES character_dungeon_runs(character_id, continent_id, copy) ON DELETE CASCADE
 );
 -- How often a character has been paid today for a small match against somebody of an account.
 CREATE TABLE IF NOT EXISTS battleground_meetings (

@@ -5,7 +5,6 @@ mod obstacles;
 mod simulation;
 mod targeting;
 pub use damage::SkillAbnormality;
-pub(crate) use events::{Admission, CLOSES_SOON};
 pub use obstacles::{OPEN, Obstacles, PLAYER_BODY};
 pub use targeting::NpcTargetInfo;
 pub use targeting::TargetQuery;
@@ -62,6 +61,7 @@ use combat::NpcImpact;
 use debug::{debug_passive, is_invisible, recovery_off};
 pub use debug::{set_invisible, set_no_recovery};
 
+use crate::party::{CopyId, CopyKind};
 use tera_assets::constant;
 use tera_datacenter::RuntimeCatalog;
 use tera_datacenter::{EncounterSpawn, NpcAttackSkill, NpcTemplate, QuestNpc};
@@ -114,10 +114,10 @@ pub type WorldNpcs = Arc<Mutex<NpcRegistry>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WorldSpace {
+    /// A continent that everybody shares.
     Shared(i32),
-    Solo(i32, i32),
-    /// The copy of a dungeon that belongs to one matched party.
-    Party(i32, u64),
+    /// A copy of a dungeon.
+    Copy(i32, CopyId),
 }
 
 impl WorldSpace {
@@ -127,9 +127,7 @@ impl WorldSpace {
             .get(&char_id)
             .filter(|(dungeon, _)| *dungeon == zone)
         {
-            Self::Party(zone, copy)
-        } else if online.solo_zones.contains(&zone) {
-            Self::Solo(zone, char_id)
+            Self::Copy(zone, copy)
         } else {
             Self::Shared(zone)
         }
@@ -137,22 +135,31 @@ impl WorldSpace {
 
     pub fn zone_id(self) -> i32 {
         match self {
-            Self::Shared(zone) | Self::Solo(zone, _) | Self::Party(zone, _) => zone,
+            Self::Shared(zone) | Self::Copy(zone, _) => zone,
         }
     }
 
     /// Whether it is a dungeon, where a party shares its kills at any distance.
     pub(crate) fn is_dungeon(self) -> bool {
-        matches!(self, Self::Party(..)) || tera_assets::dungeon_rule(self.zone_id()).is_some()
+        let zone = self.zone_id();
+        let copied = self.copy().is_some() && tera_assets::dungeon_place(zone).is_some();
+        copied || tera_assets::dungeon_rule(zone).is_some()
+    }
+
+    pub fn copy(self) -> Option<CopyId> {
+        match self {
+            Self::Shared(_) => None,
+            Self::Copy(_, copy) => Some(copy),
+        }
+    }
+
+    /// Whether this is a copy made for that.
+    pub(crate) fn is_for(self, kind: CopyKind) -> bool {
+        self.copy().is_some_and(|copy| copy.kind == kind)
     }
 
     pub(crate) fn contains_player(self, player: &Player) -> bool {
-        player.zone == self.zone_id()
-            && match self {
-                Self::Shared(_) => player.instance.is_none(),
-                Self::Solo(_, owner) => player.id == owner,
-                Self::Party(_, copy) => player.instance == Some(copy),
-            }
+        player.zone == self.zone_id() && player.instance == self.copy()
     }
 }
 
@@ -371,6 +378,12 @@ pub struct SpawnedNpc {
     on_orders: bool,
     /// The skill it has been told to use now.
     ordered: Option<u32>,
+    /// It has come back after its death because a quest asks for it. Its death counts for quests
+    /// alone.
+    back: bool,
+    /// The kind of the one that is back and to whose fight it belongs, or its own kind if it is
+    /// that one.
+    encore: Option<QuestNpc>,
 }
 
 impl SpawnedNpc {
@@ -653,6 +666,8 @@ pub struct DamageResult {
     pub cancelled_attack: Option<CancelledNpcAttack>,
     /// Who took HP from the NPC, once it is dead.
     pub hitters: HashSet<i32>,
+    /// It gives nothing but credit for quests.
+    pub encore: bool,
 }
 
 /// The skill of an object that dies: it is gone when the skill is over.
@@ -783,23 +798,18 @@ impl NpcRegistry {
         self.geo.forget_spaces(&gone);
     }
 
-    /// Ends the copy of a dungeon that belonged to a matched party.
-    pub fn forget_copy(&mut self, copy: u64) {
-        self.forget_spaces(|space| matches!(space, WorldSpace::Party(_, known) if known == copy));
+    /// Ends a copy of a dungeon.
+    pub fn forget_copy(&mut self, copy: CopyId) {
+        self.forget_spaces(|space| space.copy() == Some(copy));
     }
 
-    /// The player loads the map of `space`: forgets its own copies of all other maps.
-    pub(crate) fn enter_copy(&mut self, space: WorldSpace, char_id: i32) {
-        let left = |other: WorldSpace| {
-            other != space && matches!(other, WorldSpace::Solo(_, owner) if owner == char_id)
-        };
-        if self.initialized_spaces.iter().any(|other| left(*other)) {
-            self.forget_spaces(left);
-        }
+    /// Whether anybody has been in `space` since it began.
+    pub(crate) fn has_begun(&self, space: WorldSpace) -> bool {
+        self.initialized_spaces.contains(&space)
     }
 
-    pub fn cleanup_solo(&mut self, char_id: i32) {
-        self.forget_spaces(|space| matches!(space, WorldSpace::Solo(_, owner) if owner == char_id));
+    /// The player leaves the world.
+    pub fn forget_player(&mut self, char_id: i32) {
         self.geo.forget_owner(char_id);
         self.events.triggers.forget_player(char_id);
     }

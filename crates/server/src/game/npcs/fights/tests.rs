@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 
 use super::super::{NpcRegistry, WorldSpace};
 use crate::online::{Player, Players};
+use crate::party::CopyId;
 
 const ZONE: i32 = 9099;
 const GUARD: QuestNpc = QuestNpc {
@@ -404,7 +405,7 @@ fn stepstone_catalog() -> RuntimeCatalog {
 #[ignore = "requires a local GF catalog"]
 fn emun_damages_a_player_engaged_enemy_in_shadetree() {
     let catalog = Arc::new(stepstone_catalog());
-    let space = WorldSpace::Solo(9828, 1);
+    let space = WorldSpace::Copy(9828, CopyId::private(1));
     let mut registry = NpcRegistry::default();
     registry.attach_catalog(catalog.clone());
     let quest = tera_database::SavedQuest {
@@ -1145,6 +1146,54 @@ fn a_kill_by_reflection_counts_for_the_player_who_reflected() {
                 Ok(crate::online::WorkEvent::NpcKilled { npc_id, .. }) if npc_id == raider
             );
             assert_eq!(killed, *id == credited, "player {id}");
+        }
+    }
+}
+
+/// A guard does not notice a monster that is back for a quest, and the blow of the monster at a
+/// player spares the guard beside them. Without that the guard could die for the dungeon.
+#[test]
+fn a_monster_that_is_back_and_the_guards_leave_each_other_alone() {
+    for (back, deadlines) in [(false, false), (false, true), (true, false), (true, true)] {
+        let catalog = Arc::new(guard_catalog());
+        let mut registry = NpcRegistry::default();
+        if deadlines {
+            registry.enable_impact_deadlines();
+        }
+        registry.attach_catalog(catalog.clone());
+        registry.ensure_space(WorldSpace::Shared(ZONE), &catalog);
+        let (guard, raider) = (find(&registry, GUARD), find(&registry, RAIDER));
+        let npc = registry.npcs.get_mut(&raider).unwrap();
+        (npc.back, npc.encore) = (back, back.then_some(RAIDER));
+        let index = registry.snapshot(|_| true);
+        let seen = registry.npcs[&guard].find_npc_target(&index);
+        assert_eq!(seen, (!back).then_some(raider));
+        let (players, _inbox) = watcher(&registry);
+        let mut hero = players.lock().players.remove(&1).unwrap();
+        (hero.x, hero.y) = (150.0, 50.0);
+        players.lock().players.insert(1, hero);
+        let space = WorldSpace::Shared(ZONE);
+        registry.apply_damage(space, raider, 1, 1).unwrap();
+        let wounded = registry.npcs[&raider].hp;
+        let usage = crate::fallbacks::Usage::default();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let landed = |registry: &NpcRegistry| {
+            let attack = registry.npcs[&raider].active_attack.as_ref();
+            attack.is_some_and(|attack| attack.impacts.is_empty())
+        };
+        while !landed(&registry) {
+            assert!(Instant::now() < deadline, "the monster never struck");
+            std::thread::sleep(Duration::from_millis(10));
+            if deadlines {
+                registry.dispatch_impacts(&players, None);
+            }
+            registry.tick(&players, &usage, None);
+        }
+        let (guard, raider) = (&registry.npcs[&guard], &registry.npcs[&raider]);
+        assert_eq!(guard.hp == guard.max_hp, back, "{deadlines}");
+        if back {
+            assert!(guard.npc_target.is_none() && raider.npc_target.is_none());
+            assert_eq!(raider.hp, wounded);
         }
     }
 }

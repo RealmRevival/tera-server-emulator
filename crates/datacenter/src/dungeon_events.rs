@@ -701,6 +701,13 @@ impl DungeonEvents {
         self.territories.get(&id)
     }
 
+    /// The territories in which `npc` has a place.
+    pub fn territories_of(&self, npc: QuestNpc) -> impl Iterator<Item = u32> {
+        let all = self.territories.values();
+        let its = all.filter(move |one| one.npcs.iter().any(|row| row.npc.key() == npc));
+        its.map(|territory| territory.id)
+    }
+
     /// Every place authored for NPCs of these hunting zones, and the spots of their territories:
     /// points known to have ground.
     pub fn authored_places(&self, hunting_zones: &[u16]) -> impl Iterator<Item = [f32; 3]> {

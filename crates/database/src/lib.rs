@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-pub use coins::{CoinItem, CoinRules, Coins, Run, RunBar, RunKill, RunStep, RunTerms};
+pub use coins::{CoinItem, CoinRules, Coins, Run, RunBar, RunStep, RunTerms};
 pub use rusqlite::{Error as StoreError, Result as StoreResult};
 mod abnormalities;
 mod achievements;

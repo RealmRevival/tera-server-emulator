@@ -17,7 +17,10 @@ use tera_datacenter::{
 
 use crate::damage::Roll;
 
-use super::{SpawnedNpc, WorldSpace, fights::NpcIndex};
+use super::{
+    SpawnedNpc, WorldSpace,
+    fights::{NpcIndex, Side},
+};
 use crate::online::Online;
 
 /// Radians to TERA angle units (slightly below
@@ -927,6 +930,7 @@ impl SpawnedNpc {
             npc: NpcView {
                 game_id: self.game_id,
                 space: self.space,
+                side: self.side(),
                 hostile,
                 spawn_xyz: self.spawn_xyz,
                 scale: self.template.scale,
@@ -1260,6 +1264,7 @@ impl SpawnedNpc {
             npc: NpcView {
                 game_id: self.game_id,
                 space: self.space,
+                side: self.side(),
                 hostile,
                 spawn_xyz: self.spawn_xyz,
                 scale: self.template.scale,
@@ -1483,6 +1488,7 @@ fn scaled_range(range: f32, rate: f32) -> f32 {
 struct NpcView<'a> {
     game_id: u64,
     space: WorldSpace,
+    side: Side,
     /// Monsters count monsters as their side, villagers villagers (`GetNpcCountInRange`).
     hostile: bool,
     spawn_xyz: [f32; 3],
@@ -1832,7 +1838,7 @@ fn evaluate(
                 *reach
             };
             let count = at.world.npcs.map_or(0, |npcs| {
-                npcs.within(at.npc.space)
+                npcs.around(at.npc.side)
                     .filter(|&(id, other)| {
                         id != at.npc.game_id
                             && at.npc.groups_with(other)
@@ -1853,7 +1859,7 @@ fn evaluate(
                 .and_then(|events| events.territory(*territory));
             let inside = fence.is_some_and(|fence| {
                 at.world.npcs.is_some_and(|npcs| {
-                    npcs.within(at.npc.space)
+                    npcs.around(at.npc.side)
                         .any(|(_, other)| other.key == npc.key() && fence.contains(other.xyz))
                 })
             });
@@ -1891,7 +1897,7 @@ fn evaluate(
         } => {
             let npcs = at.world.npcs?;
             let accepted: Vec<TargetView> = npcs
-                .within(at.npc.space)
+                .around(at.npc.side)
                 .filter(|&(id, other)| {
                     let ground = super::dist_sq_2d(at.origin, other.xyz).sqrt();
                     let view = TargetView::new(at.origin, other.xyz, ground, None);
@@ -1919,7 +1925,7 @@ fn evaluate(
             let boss = at.npc.boss?;
             let npcs = at.world.npcs?;
             let (id, _) = npcs
-                .within(at.npc.space)
+                .around(at.npc.side)
                 .filter(|(_, other)| other.key == boss.key())
                 .min_by(|a, b| {
                     super::dist_sq_2d(at.origin, a.1.xyz)
@@ -1933,7 +1939,7 @@ fn evaluate(
                 .boss
                 .zip(at.world.npcs)
                 .and_then(|(boss, npcs)| {
-                    npcs.within(at.npc.space)
+                    npcs.around(at.npc.side)
                         .filter(|(_, other)| other.key == boss.key())
                         .map(|(_, other)| super::dist_sq_2d(at.origin, other.xyz).sqrt())
                         .min_by(f32::total_cmp)
@@ -2064,7 +2070,7 @@ fn evaluate(
         NpcAiCondition::PartyInReaction(expected) => {
             let reacting = !at.npc.party.is_empty()
                 && at.world.npcs.is_some_and(|npcs| {
-                    npcs.within(at.npc.space).any(|(id, other)| {
+                    npcs.around(at.npc.side).any(|(id, other)| {
                         id != at.npc.game_id && at.npc.groups_with(other) && other.in_reaction
                     })
                 });
@@ -2217,6 +2223,7 @@ mod tests {
                 npc: NpcView {
                     game_id: 1,
                     space: WorldSpace::Shared(5),
+                    side: WorldSpace::Shared(5).into(),
                     hostile: true,
                     spawn_xyz: [0.0; 3],
                     scale: 2.0,
@@ -2547,7 +2554,7 @@ mod tests {
         use tera_datacenter::{EventNpc, QuestNpc};
         let snapshot = |template, xyz, health: f32, abnormalities: Vec<u32>| NpcSnapshot {
             solid: Vec::new(),
-            space: WorldSpace::Shared(5),
+            side: WorldSpace::Shared(5).into(),
             xyz,
             body: crate::game::hit_area::Body {
                 center: xyz,
@@ -2825,7 +2832,7 @@ mod tests {
         use tera_datacenter::{DungeonEvents, EventNpc, EventTerritory, QuestNpc};
         let snapshot = |template, xyz| NpcSnapshot {
             solid: Vec::new(),
-            space: WorldSpace::Shared(5),
+            side: WorldSpace::Shared(5).into(),
             xyz,
             body: crate::game::hit_area::Body {
                 center: xyz,
@@ -2898,19 +2905,28 @@ mod tests {
             };
             assert!(holds(&[unknown], &at).is_none(), "no fence, nobody inside");
         }
-        // Another space does not count.
-        let elsewhere = NpcSnapshot {
-            space: WorldSpace::Shared(6),
-            ..snapshot(20, [50.0, 50.0, 0.0])
+        // Another space does not count, nor does the fight of one who is back for a quest.
+        let boss = QuestNpc {
+            hunting_zone_id: 10,
+            template_id: 1,
         };
-        let index: NpcIndex = [(2, elsewhere)].into_iter().collect();
-        let mut at = fixture.at(target, &[]);
-        at.world = AiWorld {
-            npcs: Some(&index),
-            territories: Some(&events),
-            ..AiWorld::default()
-        };
-        assert!(holds(&[inside(20, true)], &at).is_none());
+        for side in [
+            WorldSpace::Shared(6).into(),
+            Side::of_encore(WorldSpace::Shared(5), boss),
+        ] {
+            let elsewhere = NpcSnapshot {
+                side,
+                ..snapshot(20, [50.0, 50.0, 0.0])
+            };
+            let index: NpcIndex = [(2, elsewhere)].into_iter().collect();
+            let mut at = fixture.at(target, &[]);
+            at.world = AiWorld {
+                npcs: Some(&index),
+                territories: Some(&events),
+                ..AiWorld::default()
+            };
+            assert!(holds(&[inside(20, true)], &at).is_none());
+        }
     }
 
     #[test]

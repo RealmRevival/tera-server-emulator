@@ -128,6 +128,28 @@ pub fn npc_skill_borrowers() -> impl Iterator<Item = (u16, u32)> {
     skill_lenders().keys().copied()
 }
 
+/// When an NPC that stands in the dungeon `continent` by itself comes back after its death, as
+/// `(after_ms, spread_ms)` (`combat/npc/dungeon_respawns.tsv`); `None` for one that does not.
+pub fn dungeon_respawn(
+    continent: i32,
+    hunting_zone_id: u16,
+    template_id: u32,
+) -> Option<(u32, u32)> {
+    type Respawns = HashMap<(i32, u16, u32), (u32, u32)>;
+    static TABLE: OnceLock<Respawns> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        rows(crate::tables::NPC_DUNGEON_RESPAWNS)
+            .map(|row| {
+                let npc = (row.get(0), row.get(1), row.get(2));
+                (npc, (row.get(3), row.get(4)))
+            })
+            .collect()
+    });
+    table
+        .get(&(continent, hunting_zone_id, template_id))
+        .copied()
+}
+
 /// Authored `(walk_speed, run_speed)` for an NPC template (`combat/npc/speeds.tsv`), or the
 /// common default when the template shares it or is absent.
 pub fn npc_speeds(hunting_zone_id: u16, template_id: u32) -> (i16, i16) {

@@ -8,6 +8,7 @@
 mod gameplay;
 mod system;
 use super::dispatch::{ServerContext, Session, taken_over};
+use crate::party::Departure;
 use crate::{
     combat, consumables, dialog, enchanting, gathering, gm,
     handlers::Handler,
@@ -246,7 +247,7 @@ async fn select_user(
     visit.seat = Some(seat);
     visit.set_movement_checks(ctx.movement_checks);
     session.last_character_id = Some(visit.character().Id);
-    crate::dungeons::before_login(ctx.db.clone(), &ctx.npcs, &mut visit).await?;
+    crate::dungeons::before_login(ctx.db.clone(), &mut visit).await?;
     let frames = visit.load();
     session.visit = Some(*visit);
     session.out.send_all(frames?).await?;
@@ -484,13 +485,13 @@ async fn world_visit(
         replies.extend(v.dialogs.spawn_actors(catalog, zone, &rows, who)?);
         replies.extend(dialog::sync_world_npcs_with(catalog, npcs, v, &rows)?);
         quests::report_tasks(npcs, v, &rows);
+        quests::renew_monsters(db.clone(), catalog, npcs, v, &rows).await?;
         replies.extend(quests::escort::sync(catalog, v, &rows)?);
         replies.extend(quests::timed::sync(catalog, v, &rows)?);
         replies.extend(crate::companions::enter(db.clone(), catalog, v).await?);
         if v.arrived_by_travel || v.first_entry {
             replies.extend(v.label_deserter()?);
-            replies
-                .extend(crate::dungeons::on_arrival(db.clone(), catalog.clone(), npcs, v).await?);
+            replies.extend(crate::dungeons::on_arrival(db.clone(), catalog.clone(), v).await?);
         }
         if v.entered() {
             replies.extend(crate::handlers::travel::pegasus::begin_stage(catalog, v)?);
@@ -510,10 +511,10 @@ async fn world_visit(
         }
     }
     if code == opcode::C_RETURN_TO_LOBBY {
-        npcs.lock().cleanup_solo(v.character().Id);
+        npcs.lock().forget_player(v.character().Id);
         if let Some(visit) = session.visit.take() {
             session.out.takeover = None;
-            ctx.close_visit(visit).await;
+            ctx.close_visit(visit, Departure::Meant).await;
         }
     }
     session.out.send_all(replies).await?;

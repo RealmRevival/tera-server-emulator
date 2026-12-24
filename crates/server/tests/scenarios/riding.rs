@@ -309,20 +309,31 @@ async fn nobody_rides_where_it_is_forbidden() {
         "@{}",
         tera_protocol::sysmsg::id("SMT_RIDE_PROHIBITED_AREA").unwrap()
     );
-    // The way into the section of Velika in which nobody rides, and a map where nobody does.
+    // The way into the section of Velika in which nobody rides, and a dungeon where nobody does.
     for (map, start, inside) in [
         (
             7005,
             [-3_900.0, 9_300.0, 2_200.0],
             Some([-4_300.0, 9_300.0, 2_200.0]),
         ),
-        (3102, [0.0, 0.0, 100.0], None),
+        (3104, [0.0, 0.0, 100.0], None),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let (db, address) = stable(&dir, 11).await;
-        db.lock().save_location(1, map, start, 0).unwrap();
+        if inside.is_some() {
+            db.lock().save_location(1, map, start, 0).unwrap();
+        }
         let mut alice = TestClient::connect(address, "first", 1).await;
         read(&mut alice, HORSE_BOOK).await;
+        // Nobody begins inside a dungeon that it has not come into before.
+        if inside.is_none() {
+            let [x, y, z] = start;
+            gm::run(&mut alice, &format!("/@teleport {map} {x} {y} {z}")).await;
+            alice
+                .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
+                .await;
+            alice.receive_next::<S_SPAWN_ME>().await;
+        }
         ride(&mut alice, HORSE).await;
         if let Some([x, y, z]) = inside {
             assert_eq!(alice.receive_next::<S_MOUNT_VEHICLE>().await.Id, 1);

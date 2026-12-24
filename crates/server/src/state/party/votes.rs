@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Votes of a party: whether to kick a member (`C_BAN_PARTY_MEMBER`), whether to end the party
-//! (`C_DISMISS_PARTY`) and whether to share drops by another rule (`C_PARTY_LOOTING_METHOD`). Any
-//! member may ask for a kick, only the leader for the others. Everybody who is there has to agree, except the member it is about, who hears nothing of it. One no is
-//! enough to end the vote, and so is silence for [`VOTE_TIME`].
+//! (`C_DISMISS_PARTY`), whether to share drops by another rule (`C_PARTY_LOOTING_METHOD`) and
+//! whether its dungeons begin anew (`C_RESET_ALL_DUNGEON`). Any member may ask for a kick, only
+//! the leader for the others. Everybody who is there has to agree, except the member it is about,
+//! who hears nothing of it. One no is enough to end the vote, and so is silence for [`VOTE_TIME`].
 //!
 //! The client has one window for all votes, so a party holds one at a time. Whoever is offline
 //! or goes away meanwhile does not count. A vote ends with the member who asked, and what only the
@@ -38,6 +39,8 @@ pub(super) enum Motion {
     Dismiss,
     /// The rule that shares drops.
     Rule,
+    /// Whether the dungeons of the party begin anew.
+    Reset,
 }
 
 /// The open vote of a party.
@@ -139,6 +142,22 @@ impl Directory {
             return notice(leader, "SMT_CANT_CHANGE_DIVIDE_OPTION", &[]);
         }
         let motion = (Motion::Rule, Some(rule));
+        self.start_ballot(id, leader.id, motion, LEADER_PAUSE, Instant::now())
+    }
+
+    /// The leader wants the dungeons of party `id` to begin anew. One alone in a raid asks nobody.
+    pub(super) fn ask_party_reset(&mut self, id: u64) -> io::Result<()> {
+        let leader = &self.groups[&id][0];
+        if self.is_voting(id) {
+            return notice(leader, "SMT_CANT_PARTY_BALLOT", &[]);
+        }
+        if self.rolls.running(id) {
+            return refuse_division(leader);
+        }
+        if self.groups[&id].len() == 1 {
+            return self.reset_together(id);
+        }
+        let motion = (Motion::Reset, None);
         self.start_ballot(id, leader.id, motion, LEADER_PAUSE, Instant::now())
     }
 
@@ -247,6 +266,7 @@ impl Directory {
             Motion::Dismiss if self.rolls.running(id) => refuse_division(&self.groups[&id][0]),
             Motion::Dismiss => self.dissolve(id),
             Motion::Rule => rule.map_or(Ok(()), |rule| self.set_rule(id, rule)),
+            Motion::Reset => self.reset_together(id),
         }
     }
 
@@ -284,6 +304,10 @@ impl Directory {
             Motion::Rule => (
                 S_CANCEL_PARTY_LOOTING_METHOD_VOTE {}.encode()?,
                 "SMT_PARTY_BALLOT_ROUTINGRULES_DISSENT",
+            ),
+            Motion::Reset => (
+                S_CANCEL_VOTE_RESET_ALL_DUNGEON {}.encode()?,
+                "SMT_REJECT_VOTE_PARTY_DUNGEONRESET",
             ),
         };
         // This text spells the name of its parameter differently.
@@ -377,6 +401,7 @@ fn question(
         }
         .encode(),
         Motion::Dismiss => S_VOTE_DISMISS_PARTY { Leader: asker }.encode(),
+        Motion::Reset => S_VOTE_RESET_ALL_DUNGEON { Leader: asker }.encode(),
         Motion::Rule => {
             let rule = rule.cloned().unwrap_or_default();
             S_PARTY_LOOTING_METHOD_VOTE {

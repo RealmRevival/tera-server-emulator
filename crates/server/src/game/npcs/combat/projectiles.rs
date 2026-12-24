@@ -7,6 +7,7 @@
 //! place of one for a target = the ground under that target when it is launched
 //! ```
 
+use super::super::fights::Side;
 use super::super::gifts::{Aftermath, DueGift};
 use super::super::summons::DueCall;
 use super::*;
@@ -101,9 +102,9 @@ struct Projectile {
     seen_by: HashSet<i32>,
 }
 
-/// The bodies of the villagers and of the other NPCs of a space, looked up once for all
+/// The bodies of the villagers and of the other NPCs that a side may meet, looked up once for all
 /// projectiles that act together.
-type Bodies = HashMap<(WorldSpace, bool), Vec<(u64, Body)>>;
+type Bodies = HashMap<(Side, bool), Vec<(u64, Body)>>;
 
 /// What became of a projectile after a step.
 enum Step {
@@ -611,12 +612,15 @@ impl NpcRegistry {
         // Its own side fights for the same people.
         let villagers = npc.template.is_villager == impact.own_side.is_some();
         bodies
-            .entry((npc.space, villagers))
+            .entry((npc.side(), villagers))
             .or_insert_with(|| {
                 self.npcs
                     .within(npc.space)
                     .filter(|other| {
-                        other.template.is_villager == villagers && other.alive && !other.returning
+                        other.template.is_villager == villagers
+                            && other.alive
+                            && !other.returning
+                            && npc.side().meets(other.side())
                     })
                     .map(|other| (other.game_id, other.body()))
                     .collect()

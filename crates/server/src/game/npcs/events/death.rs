@@ -45,6 +45,7 @@ impl NpcRegistry {
                 xyz: npc.xyz,
                 template: Box::new(npc.template.clone()),
                 hitters,
+                encore: npc.encore.is_some(),
             });
         }
         if let Some(attack) = cancelled
@@ -69,7 +70,8 @@ impl NpcRegistry {
         let (space, key, territory) = (npc.space, npc.template.key, npc.event_territory);
         let party = npc.event_party;
         self.check_hp_triggers(npc_id);
-        self.on_npc_death(space, key, territory, party);
+        self.on_npc_death(space, npc_id, key, territory, party);
+        self.note_fallen(npc_id);
         self.forget_if_scripted(npc_id);
     }
 
@@ -134,16 +136,16 @@ impl SpawnedNpc {
         self.abnormality_strength.clear();
         self.clear_aggro();
         self.end_anger();
-        // In the copy of a matched party nobody comes back: it is played once.
-        let once = matches!(self.space, WorldSpace::Party(..));
-        if once {
+        if self.back {
             self.respawn_at = None;
         } else if self.encounter.is_none()
             && self.event_territory.is_none()
             && self.summoner.is_none()
         {
-            let respawn_ms = self.template.behavior.respawn_ms.max(100);
-            self.respawn_at = Some(now + Duration::from_millis(respawn_ms));
+            let usual_ms = self.template.behavior.respawn_ms;
+            let roll = || crate::damage::Roll::unit(&mut self.wander_rng);
+            let after = clears::respawn_ms(self.space, self.template.key, usual_ms, roll);
+            self.respawn_at = after.map(|ms| now + Duration::from_millis(ms));
         } else if let Some(respawn) = self.event_place.and_then(|place| place.respawn) {
             let roll = crate::damage::Roll::unit(&mut self.wander_rng);
             self.respawn_at = Some(now + Duration::from_millis(respawn.delay_ms(roll)));

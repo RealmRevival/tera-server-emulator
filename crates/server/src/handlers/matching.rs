@@ -14,6 +14,7 @@ use tera_database::RunBar;
 use tera_datacenter::{Composition, MatchRole, MatchedDungeon, RoleCounts};
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
+use crate::party::CopyKind;
 use crate::{
     battlegrounds::BATTLEGROUND, dungeons, online::Player, party::Content,
     persistence::with_database, session::ServerContext, social::system_message, world::Visit,
@@ -173,7 +174,7 @@ async fn candidates(
         let players = members.iter().filter_map(|id| online.players.get(id));
         players.cloned().collect()
     };
-    let places = dungeons.map(|dungeon| (dungeon, 0, false)).collect();
+    let places = dungeons.map(|dungeon| (dungeon, 0)).collect();
     weigh(ctx, players, places).await
 }
 
@@ -182,7 +183,7 @@ async fn candidates(
 async fn weigh(
     ctx: &ServerContext,
     players: Vec<Player>,
-    places: Vec<(i32, u64, bool)>,
+    places: Vec<(i32, u64)>,
 ) -> io::Result<Vec<Candidate>> {
     let (catalog, clock) = (ctx.catalog.clone(), ctx.clock.clone());
     let day = dungeons::today(&clock);
@@ -197,9 +198,9 @@ async fn weigh(
                     until > now && catalog.abnormality_has_effect(id, effect)
                 });
                 let mut run_bars = Vec::new();
-                for &(dungeon, copy, again) in &places {
+                for &(dungeon, copy) in &places {
                     if let Some(terms) = dungeons::terms(&catalog, &clock, (dungeon, copy), free)
-                        && let Some(bar) = store.run_bar(player.id, &terms, Some(again))?
+                        && let Some(bar) = store.run_bar(player.id, &terms)?
                     {
                         run_bars.push((dungeon, bar));
                     }
@@ -507,12 +508,13 @@ async fn enter(ctx: &ServerContext, visit: &mut Visit, dungeon: i32) -> Frames {
         return system_message("SMT_CANT_ENTER_TO_RESTRICTED_DUNGEON", &[]);
     };
     let copy = ctx.parties.lock().copy_of(me, dungeon);
+    let copy = copy.filter(|(copy, _)| copy.kind == CopyKind::Matched);
     let Some((copy, again)) = copy else {
         return system_message("SMT_DUNGEONMATCHING_CANNOT_TELEPORT", &[]);
     };
     // Its level, gear and coins may have changed since the request. Whoever was inside may have
     // outgrown it there, but not a run it still has to pay.
-    let places = vec![(dungeon, copy, again)];
+    let places = vec![(dungeon, copy.number)];
     let myself = weigh(ctx, myself.into_iter().collect(), places).await?;
     let bar = myself.first().and_then(|me| {
         let run = || me.run_bar(dungeon).map(Bar::Run);

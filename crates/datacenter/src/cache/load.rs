@@ -189,7 +189,7 @@ impl RuntimeCatalog {
             reputations: read_json(&directory.join("reputations.json"))?,
             open_requests: Default::default(),
             skills_to_hit_with: Default::default(),
-            requested_kills: Default::default(),
+            requested: Default::default(),
             offered_dungeons: Default::default(),
             dungeon_matching: read_json(&directory.join("dungeon_matching.json"))?,
             guild_rules: GuildRules {

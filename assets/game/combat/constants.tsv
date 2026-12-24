@@ -42,8 +42,6 @@ damage_penetration_const	10000
 defence_exponent	1
 deserter_abnormality	999998
 dropout_abnormality	999994
-dungeon_run_keep_sec	300
-dungeon_run_most_sec	10800
 edge_max	10
 edge_min	3
 edge_period_ms	8000
@@ -78,6 +76,7 @@ loot_distance	90
 loot_distribution_distance	3000
 loot_ownership_sec	45
 loot_roll_sec	60
+lost_connection_hold_sec	300
 matching_answer_sec	300
 matching_join_sec	30
 max_damage_penetration	0.8

@@ -76,7 +76,7 @@ pub async fn tick(
         {
             // Whoever is not let in need not go through.
             let refusal =
-                crate::dungeons::refusal(db.clone(), &catalog, npcs, visit, dest.zone_id).await?;
+                crate::dungeons::refusal(db.clone(), &catalog, visit, dest.zone_id).await?;
             if let Some(refusal) = refusal {
                 frames.extend(refusal);
                 return Ok(frames);

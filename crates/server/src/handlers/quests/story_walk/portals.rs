@@ -192,12 +192,14 @@ fn the_hall_of_the_argon_queen_can_be_entered_cleared_and_left() {
         let hers = walker.places_of(queen)[0];
         walker.go(hers).await.unwrap();
         assert!(walker.life(queen).is_none());
-        // Whoever stays is led out, although nobody else is there to wait for it.
+        // The cleared dungeon stays open to those who are in it, and she stays dead.
         walker.pass(301).await;
-        assert_eq!(walker.visit.location().0, OUTSIDE);
+        assert_eq!(walker.visit.location().0, HALL);
+        assert!(walker.life(queen).is_none());
+        assert_eq!(walker.ride(way_out).await, Ok(OUTSIDE));
 
-        // The next run has her again and is paid again.
-        walker.pass(5).await;
+        // The next run begins with a reset, has her again and is paid again.
+        walker.reset_dungeons().await;
         assert_eq!(walker.ride(gate).await, Ok(HALL));
         assert!(walker.find(way_out).is_none());
         walker.kill(queen).await.unwrap();
@@ -301,12 +303,14 @@ fn the_ice_thrones_can_be_entered_cleared_and_left() {
             walker.pass(60).await;
             assert!(walker.life(hellen).is_none(), "she stays dead");
             assert_eq!(walker.ride(out).await, Ok(OUTSIDE));
-            // Whoever comes back to the cleared dungeon and stays is led out.
+            // Whoever comes back to the cleared dungeon may stay, and finds nobody.
             assert_eq!(walker.ride_to(gate, place).await, Ok(throne));
             walker.pass(301).await;
-            assert_eq!(walker.visit.location().0, OUTSIDE);
+            assert_eq!(walker.visit.location().0, throne);
+            assert!(!walker.stands(kethro) && !walker.stands(hellen));
+            assert_eq!(walker.ride(out).await, Ok(OUTSIDE));
 
-            walker.pass(5).await;
+            walker.reset_dungeons().await;
             assert_eq!(walker.ride_to(gate, place).await, Ok(throne));
             walker.simulate(2, |_| false).await;
             assert!(
@@ -396,12 +400,14 @@ fn kezzels_gorge_can_be_entered_cleared_and_left() {
         let mut walker = walker.relog().await;
         assert_eq!(walker.visit.location().0, GORGE, "the run goes on");
         assert_eq!(walker.ride(out).await, Ok(OUTSIDE));
-        // Whoever comes back to the cleared dungeon and stays is led out.
+        // Whoever comes back to the cleared dungeon may stay, and finds nobody.
         assert_eq!(walker.ride(gate).await, Ok(GORGE));
         walker.pass(301).await;
-        assert_eq!(walker.visit.location().0, OUTSIDE);
+        assert_eq!(walker.visit.location().0, GORGE);
+        assert!(!walker.stands(kezzel));
+        assert_eq!(walker.ride(out).await, Ok(OUTSIDE));
 
-        walker.pass(5).await;
+        walker.reset_dungeons().await;
         assert_eq!(walker.ride(gate).await, Ok(GORGE));
         walker.kill(kezzel).await.unwrap();
         walker.simulate(3, |_| false).await;

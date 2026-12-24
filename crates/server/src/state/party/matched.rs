@@ -14,7 +14,7 @@ use tokio::time::Instant;
 use tera_datacenter::{Composition, MatchRole};
 use tera_protocol::{packets::*, wire::Packet};
 
-use super::{Directory, send};
+use super::{CopyId, CopyKind, Directory, send};
 use crate::online::Player;
 
 /// How long a member has to enter; the client counts down from the same number.
@@ -35,8 +35,8 @@ pub(super) struct Run {
     /// Members of a full party.
     pub(super) seats: u32,
     pub(super) roles: Vec<(i32, MatchRole)>,
-    /// The number of its copy of the dungeon.
-    copy: u64,
+    /// Its copy of the dungeon.
+    copy: CopyId,
     /// Who has been on the run. What it costs and whether it is paid is in the store.
     been: HashSet<i32>,
     /// Who has set out for it.
@@ -114,7 +114,7 @@ impl Directory {
         for &player in &players {
             self.board.joined(player);
         }
-        self.next_copy += 1;
+        let copy = self.copies.next(CopyKind::Matched);
         self.runs.insert(
             id,
             Run {
@@ -124,7 +124,7 @@ impl Directory {
                     .iter()
                     .map(|(player, role)| (player.id, *role))
                     .collect(),
-                copy: self.next_copy,
+                copy,
                 been: HashSet::new(),
                 entered: HashSet::new(),
                 cleared: false,
@@ -225,9 +225,9 @@ impl Directory {
             .is_some_and(|run| run.content.dungeon == dungeon)
     }
 
-    /// Brings `player` into its party's copy of the dungeon `zone`, if it has one. Returns its
-    /// number.
-    pub(super) fn enter_copy(&mut self, player: i32, zone: i32) -> Option<u64> {
+    /// Brings `player` onto the run of its party in the dungeon `zone`, if it has one. Returns
+    /// its copy.
+    pub(super) fn enter_copy(&mut self, player: i32, zone: i32) -> Option<CopyId> {
         let run = self.run_of(player)?;
         (run.content.dungeon == zone).then(|| {
             run.inside.insert(player);
@@ -236,21 +236,27 @@ impl Directory {
         })
     }
 
-    /// `player` is about to be on continent `zone`. Returns the number of its party's copy of
-    /// the dungeon there.
-    pub fn moved(&mut self, player: i32, zone: i32) -> io::Result<Option<u64>> {
+    /// `player` is about to be on continent `zone`. Returns the copy of the dungeon there that it
+    /// comes into: **the one place that decides that**, whatever way it came.
+    pub fn moved(&mut self, player: i32, zone: i32) -> io::Result<Option<CopyId>> {
         // Nobody waits for a dungeon while it is in one.
         if tera_assets::dungeon_place(zone).is_some() {
             self.leave_queue(player, "SMT_DUNGEONMATCHING_CANCEL")?;
         }
-        if let Some(copy) = self.enter_copy(player, zone) {
+        self.end_visit(player, zone);
+        // Whoever stands in a copy with a right stays there.
+        let around = self.guest_copy(player, zone);
+        let around = around.or_else(|| self.copy_around(player, zone).map(|(copy, _)| copy));
+        if around.is_none()
+            && let Some(copy) = self.enter_copy(player, zone)
+        {
+            self.step_into(player, Some(copy));
             return Ok(Some(copy));
         }
-        let Some(run) = self.run_of(player) else {
-            return Ok(None);
-        };
+        let copy = around.or_else(|| self.place(player, zone));
+        self.step_into(player, copy);
         // Whoever comes out may go back in.
-        if run.leave(player)
+        if self.run_of(player).is_some_and(|run| run.leave(player))
             && let Some(member) = self
                 .members(player)
                 .iter()
@@ -258,23 +264,63 @@ impl Directory {
         {
             send(member, S_ENTER_DUNGEON_POP_UP_REOPEN {}.encode()?);
         }
-        Ok(None)
+        Ok(copy)
     }
 
-    /// The number of the copy of `dungeon` that `player`'s party has to itself, and whether the
-    /// player has been on the run there before.
-    pub fn copy_of(&mut self, player: i32, dungeon: i32) -> Option<(u64, bool)> {
-        let run = self.run_of(player)?;
-        (run.content.dungeon == dungeon).then(|| (run.copy, run.been.contains(&player)))
+    /// The copy of `dungeon` that `player` would come into, if there is one, and whether the
+    /// player has been in it before.
+    pub fn copy_of(&self, player: i32, dungeon: i32) -> Option<(CopyId, bool)> {
+        if let Some(copy) = self.guest_copy(player, dungeon) {
+            return Some((copy, false));
+        }
+        let run = self.group(player).and_then(|id| self.runs.get(&id));
+        let run = run.filter(|run| run.content.dungeon == dungeon);
+        self.copy_around(player, dungeon)
+            .or_else(|| run.map(|run| (run.copy, run.been.contains(&player))))
+            .or_else(|| self.own_copy(player, dungeon))
     }
 
-    /// `player` is on the run in `dungeon` now.
+    /// The copy of the matched run that `player` is on, while it is inside.
+    pub(super) fn run_copy(&self, player: i32) -> Option<CopyId> {
+        let run = self.group(player).and_then(|id| self.runs.get(&id))?;
+        run.is_inside(player).then_some(run.copy)
+    }
+
+    /// The copy of the matched run of `player`'s party.
+    pub(super) fn run_of_copy(&self, player: i32) -> Option<CopyId> {
+        let run = self.group(player).and_then(|id| self.runs.get(&id));
+        run.map(|run| run.copy)
+    }
+
+    /// Whether `copy` is that of the run of `player`'s party in `dungeon`, and the player has
+    /// arrived in it.
+    pub(super) fn has_been_on_run(&self, player: i32, dungeon: i32, copy: CopyId) -> bool {
+        let run = self.group(player).and_then(|id| self.runs.get(&id));
+        run.is_some_and(|run| {
+            run.copy == copy && run.content.dungeon == dungeon && run.been.contains(&player)
+        })
+    }
+
+    /// Whether `copy` has not ended.
+    pub(super) fn exists(&self, copy: CopyId) -> bool {
+        self.has_copy(copy) || self.runs.values().any(|run| run.copy == copy)
+    }
+
+    /// `player` has arrived in its copy of `dungeon`.
     pub fn note_entry(&mut self, player: i32, dungeon: i32) {
-        if let Some(run) = self.run_of(player)
+        if self.copy_around(player, dungeon).is_none()
+            && let Some(run) = self.run_of(player)
             && run.content.dungeon == dungeon
         {
+            let first = run.been.is_empty();
             run.been.insert(player);
+            // The party plays that one now, and not the one it had. Until somebody comes, it may
+            // still go back there.
+            if first && let Some(id) = self.group(player) {
+                self.end_claims(id, Some(dungeon));
+            }
         }
+        self.note_visit(player, dungeon);
     }
 
     /// `player` has cleared `dungeon`; nobody else is wanted there.
@@ -346,6 +392,7 @@ impl Directory {
     /// nobody may come back to it. A party stays together, unless the pool has made it.
     pub fn end_runs(&mut self, now: Instant) -> io::Result<()> {
         self.expire_questions(now)?;
+        self.end_copies(now);
         self.ask_to_join()?;
         self.end_absences(now)?;
         self.kick_latecomers(now)?;
@@ -370,12 +417,13 @@ impl Directory {
         Ok(())
     }
 
-    /// The copies of dungeons whose runs have ended, except those that `occupied` still holds.
-    pub fn take_ended_copies(&mut self, occupied: impl Fn(u64) -> bool) -> Vec<u64> {
+    /// The copies of dungeons that have ended, except those that `occupied` still holds.
+    pub fn take_ended_copies(&mut self, occupied: impl Fn(CopyId) -> bool) -> Vec<CopyId> {
         let (stay, over) = std::mem::take(&mut self.ended_copies)
             .into_iter()
             .partition(|&copy| occupied(copy));
         self.ended_copies = stay;
+        self.forget_guests(&over);
         over
     }
 }
@@ -473,7 +521,7 @@ mod tests {
         // Both share a copy; going back in counts no second entry.
         let copy = parties.moved(1, 9087).unwrap();
         assert!(copy.is_some() && copy == parties.moved(2, 9087).unwrap());
-        let known = |copy: Option<u64>, been| copy.map(|copy| (copy, been));
+        let known = |copy: Option<CopyId>, been| copy.map(|copy| (copy, been));
         assert_eq!(parties.copy_of(1, 9087), known(copy, false));
         parties.note_entry(1, 9087);
         assert_eq!(parties.copy_of(1, 9087), known(copy, true));

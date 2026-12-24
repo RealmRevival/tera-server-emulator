@@ -15,6 +15,8 @@ use tera_datacenter::{Applicant, NpcSpawn, RuntimeCatalog, WorkNpcSpawn};
 use tera_protocol::packets::S_SPAWN_NPC;
 use tokio::time::Instant;
 
+use crate::party::CopyKind;
+
 const NPC_SPAWN_GRACE: Duration = Duration::from_millis(1_500);
 
 impl SpawnedNpc {
@@ -153,6 +155,7 @@ impl NpcRegistry {
         } else {
             crate::game::terrain::settle(space.zone_id(), spawn.xyz)
         };
+        let encore = self.events.current_encore();
         self.npcs.insert(
             id,
             SpawnedNpc {
@@ -241,6 +244,8 @@ impl NpcRegistry {
                 path_retry_at: None,
                 path_failures: 0,
                 chased: None,
+                back: false,
+                encore,
                 in_fight: false,
                 ai_switched: false,
                 recovers_at,
@@ -325,7 +330,7 @@ impl NpcRegistry {
         self.ensure_space(space, catalog);
         let mut result = NpcVisibility::default();
         let now = tokio::time::Instant::now();
-        if matches!(space, WorldSpace::Solo(..)) {
+        if space.is_for(CopyKind::Private) {
             self.sync_encounters(space, catalog, known, already_visible, &mut result, now);
         }
         let viewer = Viewer::new(catalog, known, who);
@@ -344,7 +349,7 @@ impl NpcRegistry {
                 if already_visible.remove(&npc.game_id) {
                     // Quest phases are per viewer. A player leaving a phase must not
                     // interrupt an attack against someone still watching the shared NPC.
-                    if matches!(space, WorldSpace::Solo(..)) {
+                    if space.is_for(CopyKind::Private) {
                         npc.alert_target = None;
                         npc.aggro_target = None;
                         npc.active_attack = None;
@@ -472,6 +477,7 @@ impl NpcRegistry {
             let present = self.npcs.within(space).any(|npc| {
                 npc.alive
                     && npc.encounter.is_none()
+                    && npc.encore.is_none()
                     && npc.template.key == spawn.npc
                     && dist_sq_2d(npc.spawn_xyz, at) < 100.0 * 100.0
             });

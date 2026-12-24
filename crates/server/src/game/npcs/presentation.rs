@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Static scene presentation and per-viewer phase decisions.
-use super::{SpawnedNpc, WorldSpace};
+use super::SpawnedNpc;
+use crate::party::CopyKind;
 use std::collections::{HashMap, HashSet};
 use tera_database::SavedQuest;
 use tera_datacenter::{Applicant, NpcTemplate, QuestNpc, RuntimeCatalog, TaskKind};
@@ -133,7 +134,7 @@ impl<'a> Viewer<'a> {
         npc.encounter.is_some()
             || self.finds(&npc.template)
             || (npc.event_territory.is_some()
-                && !matches!(npc.space, WorldSpace::Solo(..))
+                && !npc.space.is_for(CopyKind::Private)
                 && tera_assets::dungeon_place(zone).is_some()
                 && !is_objective_arrow(&npc.template))
     }

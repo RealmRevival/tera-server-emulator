@@ -12,6 +12,10 @@ impl NpcRegistry {
         action: &DungeonEventAction,
         now: Instant,
     ) {
+        let layer = self.events.layer(space);
+        if layer.encore.is_some() && belongs_to_dungeon(action) {
+            return;
+        }
         match action {
             DungeonEventAction::Message(message) => {
                 self.event_message(online, (space, mission), message);
@@ -33,7 +37,7 @@ impl NpcRegistry {
                 let ids: Vec<u64> = self
                     .npcs
                     .within(space)
-                    .filter(|candidate| candidate.matches(space, *npc))
+                    .filter(|candidate| candidate.matches(layer, *npc))
                     .map(|candidate| candidate.game_id)
                     .collect();
                 for id in ids {
@@ -44,7 +48,7 @@ impl NpcRegistry {
                 for npc in self
                     .npcs
                     .within(space)
-                    .filter(|npc| npc.matches(space, script.npc))
+                    .filter(|npc| npc.matches(layer, script.npc))
                 {
                     if let Ok(frame) = (S_START_ACTION_SCRIPT {
                         GameId: npc.game_id,
@@ -64,13 +68,8 @@ impl NpcRegistry {
                 self.set_timer(online, space, timer, now);
             }
             DungeonEventAction::EventState(toggle) => {
-                if toggle.enabled {
-                    self.events
-                        .disabled_groups
-                        .remove(&(space, toggle.group_id));
-                } else {
-                    self.events.disabled_groups.insert((space, toggle.group_id));
-                }
+                let key = (self.events.layer(space), toggle.group_id);
+                self.events.groups.insert(key, toggle.enabled);
             }
             DungeonEventAction::KillInTerritory(kill) => {
                 let ids: Vec<u64> = self
@@ -78,6 +77,7 @@ impl NpcRegistry {
                     .within(space)
                     .filter(|npc| {
                         npc.alive
+                            && npc.layer() == layer
                             && npc.event_territory == Some(kill.territory)
                             && kill
                                 .template_id
@@ -94,7 +94,8 @@ impl NpcRegistry {
             }
             DungeonEventAction::TurnAi(turn) => {
                 for npc in self.npcs.within_mut(space).filter(|npc| {
-                    npc.event_territory == Some(turn.territory)
+                    npc.layer() == layer
+                        && npc.event_territory == Some(turn.territory)
                         && turn
                             .template_id
                             .is_none_or(|id| npc.template.key.template_id == id)
@@ -164,7 +165,7 @@ impl NpcRegistry {
                 for npc in self
                     .npcs
                     .within_mut(space)
-                    .filter(|npc| npc.matches(space, change.npc))
+                    .filter(|npc| npc.matches(layer, change.npc))
                 {
                     npc.combat_ai.change_pattern_list(change.list);
                 }
@@ -176,7 +177,7 @@ impl NpcRegistry {
                 for npc in self
                     .npcs
                     .within_mut(space)
-                    .filter(|npc| npc.matches(space, change.npc))
+                    .filter(|npc| npc.matches(layer, change.npc))
                 {
                     npc.take_ai(ai);
                     npc.ai_switched = change.ai != 0;
@@ -206,7 +207,7 @@ impl NpcRegistry {
             }
             DungeonEventAction::NpcSkill(order) => {
                 for npc in self.npcs.within_mut(space) {
-                    if npc.matches(space, order.npc) {
+                    if npc.matches(layer, order.npc) {
                         npc.ordered = Some(order.skill);
                     }
                 }
@@ -272,7 +273,7 @@ impl NpcRegistry {
             for speaker in self
                 .npcs
                 .within(space)
-                .filter(|candidate| candidate.matches(space, npc))
+                .filter(|candidate| candidate.matches(self.events.layer(space), npc))
             {
                 if let Ok(frame) = (S_QUEST_BALLOON {
                     Message: message.text.clone(),
@@ -308,8 +309,15 @@ impl NpcRegistry {
         now: Instant,
     ) {
         let duration_ms = catalog.abnormality_duration(abnormality.id).unwrap_or(0);
+        let layer = self.events.layer(space);
         let Some(target) = abnormality.npc else {
+            if layer.encore.is_some() {
+                self.lend(online, layer, abnormality, duration_ms, now);
+                return;
+            }
             for player in online.players.within(space) {
+                // From now on it is the dungeon's.
+                self.end_loan(online, space, player.id, abnormality.id);
                 if abnormality.remove {
                     let event = WorkEvent::EndAbnormality(abnormality.id);
                     let _ = player.work_mailbox.try_send(event);
@@ -330,7 +338,7 @@ impl NpcRegistry {
         for npc in self
             .npcs
             .within_mut(space)
-            .filter(|npc| npc.matches(space, target))
+            .filter(|npc| npc.matches(layer, target))
         {
             let by = Applied {
                 catalog,
@@ -363,4 +371,18 @@ impl SpawnedNpc {
             self.next_attack_at = None;
         }
     }
+}
+
+/// Whether a step changes what belongs to the dungeon and to everybody in it. The fight of one who is
+/// back for a quest goes without such steps, so that nothing has to be put back after it.
+fn belongs_to_dungeon(action: &DungeonEventAction) -> bool {
+    matches!(
+        action,
+        DungeonEventAction::AbnormalityTerritory(_)
+            | DungeonEventAction::CameraSet(_)
+            | DungeonEventAction::Sound(_)
+            | DungeonEventAction::DynamicGeo(_)
+            | DungeonEventAction::Shuttle(_)
+            | DungeonEventAction::MovePlayers(_)
+    )
 }

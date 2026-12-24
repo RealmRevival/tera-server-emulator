@@ -411,6 +411,20 @@ packet S_ENTER_DUNGEON {
 packet C_RESET_ALL_DUNGEON {
 }
 
+# The question to a party whether its dungeons shall begin anew; the leader sees that it waits.
+packet S_VOTE_RESET_ALL_DUNGEON {
+    bool Leader;
+}
+
+# The leader takes the question back with a no.
+packet C_VOTE_RESET_ALL_DUNGEON {
+    bool Agrees;
+}
+
+# Closes the window of the question.
+packet S_CANCEL_VOTE_RESET_ALL_DUNGEON {
+}
+
 # A player's dungeon clears (the profile window). Layouts from tera-data; arrays first.
 packet C_DUNGEON_CLEAR_COUNT_LIST {
     string Name;

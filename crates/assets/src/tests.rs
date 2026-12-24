@@ -962,13 +962,31 @@ fn only_reapers_begin_elsewhere_and_stay_until_their_story_lets_them_go() {
 }
 
 #[test]
+fn few_monsters_of_dungeons_come_back() {
+    assert_eq!(dungeon_respawn(9051, 451, 900), Some((10_000, 5_000)));
+    assert_eq!(dungeon_respawn(9087, 487, 3006), None);
+    // One death is enough to clear a dungeon, so whoever does that needs no count.
+    assert!(dungeon_clears().iter().all(|clear| clear.kill_count == 1));
+}
+
+#[test]
 fn dungeons_know_their_exit_and_the_quests_they_send_back() {
     let shrine = dungeon_place(9829).unwrap();
     assert_eq!((shrine.private, shrine.exit.unwrap().0), (true, 5));
     // Five may enter the Bastion of Lok, one the Secret Base of the story.
     assert!(!dungeon_place(9087).unwrap().private && dungeon_place(3001).unwrap().private);
-    assert_eq!(private_dungeons().count(), 59);
-    for dungeon in private_dungeons() {
+    let all = crate::services::dungeon_places().values();
+    let private = all.clone().filter(|place| place.private);
+    assert_eq!(private.clone().count(), 59);
+    let kept = |minutes| {
+        all.clone()
+            .filter(|place| place.keep_min == minutes)
+            .count()
+    };
+    let counts = [Some(0), Some(1), Some(10), Some(30), None].map(kept);
+    assert_eq!(counts, [46, 4, 1, 176, 1]);
+    assert_eq!(dungeon_place(3031).unwrap().keep_min, None);
+    for dungeon in private.map(|place| place.continent_id) {
         let exit = dungeon_place(dungeon).unwrap().exit.unwrap();
         assert_ne!(exit.0, dungeon, "leads outside");
     }

@@ -6,15 +6,18 @@
 
 mod absence;
 mod board;
+mod copies;
 mod loot;
 mod matched;
 mod queue;
 mod raids;
 mod ready;
 mod recruit;
+mod reset;
 mod rolls;
 mod votes;
 
+pub use copies::{CopyId, CopyKind, Departure};
 pub use loot::{DropOwners, Pickup};
 pub use matched::Content;
 
@@ -87,9 +90,10 @@ pub struct Directory {
     checks: HashMap<u64, ready::ReadyCheck>,
     /// The dungeon each matched party goes to.
     runs: HashMap<u64, matched::Run>,
-    next_copy: u64,
-    /// Copies of dungeons whose runs have ended.
-    ended_copies: Vec<u64>,
+    /// The copies of dungeons of all others.
+    copies: copies::Copies,
+    /// Copies that have ended.
+    ended_copies: Vec<CopyId>,
     /// Those who wait to be matched, by ID and as they were when they asked.
     pool: crate::matching::Pool<Content>,
     waiting: HashMap<i32, Player>,
@@ -339,9 +343,18 @@ impl Directory {
         self.board.joined(recipient.id);
         self.leave_queue(sender.id, "SMT_DUNGEONMATCHING_CANCEL2")?;
         self.leave_queue(recipient.id, "SMT_DUNGEONMATCHING_CANCEL2")?;
-        let group = self.group(sender.id).unwrap_or(u64::from(id));
-        let members = self.groups.entry(group).or_insert_with(|| vec![sender]);
-        members.push(recipient.clone());
+        let group = match self.group(sender.id) {
+            Some(group) => {
+                self.join_party(group, recipient.id);
+                group
+            }
+            None => {
+                self.form_party(u64::from(id), &[sender.id, recipient.id]);
+                self.groups.insert(u64::from(id), vec![sender]);
+                u64::from(id)
+            }
+        };
+        self.groups.get_mut(&group).unwrap().push(recipient.clone());
         self.publish(group)?;
         self.show_markers(&recipient)
     }
@@ -521,6 +534,8 @@ impl Directory {
         }
         self.next_id += 1;
         let id = u64::from(self.next_id) | (1 << 40);
+        let players: Vec<i32> = group.iter().map(|member| member.id).collect();
+        self.form_party(id, &players);
         self.groups.insert(id, group);
         self.publish(id)?;
         Ok(joined)
@@ -668,6 +683,7 @@ impl Directory {
         self.settle_check(id, None, false)?;
         self.checks.remove(&id);
         self.end_run(id)?;
+        self.end_claims(id, None);
         for member in self.groups.remove(&id).unwrap_or_default() {
             if self.absent.remove(&member.id).is_none() {
                 self.heirs.insert(member.id, id);
@@ -708,6 +724,10 @@ impl Directory {
         if code == opcode::C_VOTE_DISMISS_PARTY {
             let agrees = C_VOTE_DISMISS_PARTY::decode(packet)?.Agrees;
             return self.answer_ballot(player, votes::Motion::Dismiss, agrees);
+        }
+        if code == opcode::C_VOTE_RESET_ALL_DUNGEON {
+            let agrees = C_VOTE_RESET_ALL_DUNGEON::decode(packet)?.Agrees;
+            return self.answer_ballot(player, votes::Motion::Reset, agrees);
         }
         if code == opcode::C_PARTY_LOOTING_METHOD_VOTE {
             let agrees = C_PARTY_LOOTING_METHOD_VOTE::decode(packet)?.Agrees;

@@ -61,7 +61,7 @@ flyspeed	std	movement	in		<multiplier>	Set the flight speed multiplier.
 force_load_topo	std	movement	in			Reload the current zone.
 free_flight	std	movement	in		on|off	Keep the flight gauge from draining.
 gopos	std	movement	in	x:int:-1000000:1000000:0;y:int:-1000000:1000000:0;z:int:-1000000:1000000:0		Teleport to a position in your zone.
-goto	std	movement	in		<character>	Teleport to another character.
+goto	std	movement	in	name:text:::Boris	<character>	Teleport to another character.
 iwanttomove	std	movement	in	zone:int:1:100000:5;x:int:-1000000:1000000:16260;y:int:-1000000:1000000:1253;z:int:-1000000:1000000:-4410		Teleport to a zone and position.
 jumpto	std	movement	in	zone:int:1:65535:827;template:int:1:2000000000:5017	<hunting_zone> <npc_template>	Teleport to an NPC.
 move_to_village	std	movement	in			Teleport to the nearest village.
