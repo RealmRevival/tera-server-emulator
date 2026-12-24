@@ -364,18 +364,23 @@ pub fn collection_exp(grade: i32, user_level: i32) -> i64 {
     EXP_TABLE[effective - 1]
 }
 
-/// Base kill XP. Both level and shape must still match the GF template.
+/// Base kill XP of a monster, which has to look as it did when its value was recorded. GF moved
+/// some of them, bosses above all, to another level: they keep the value of the nearest one.
 /// A recorded zero is distinct from an absent reward.
 pub fn monster_exp(zone: u16, template: u32, shape: u32, level: i32) -> Option<i64> {
-    type Key = (u16, u32, u32, i32);
-    static XP: OnceLock<HashMap<Key, i64>> = OnceLock::new();
-    XP.get_or_init(|| {
-        rows(crate::tables::MONSTER_EXP)
-            .map(|r| ((r.get(0), r.get(1), r.get(2), r.get(3)), r.get(4)))
-            .collect()
-    })
-    .get(&(zone, template, shape, level))
-    .copied()
+    type Key = (u16, u32, u32);
+    static XP: OnceLock<HashMap<Key, Vec<(i32, i64)>>> = OnceLock::new();
+    let table = XP.get_or_init(|| {
+        let mut table = HashMap::<Key, Vec<_>>::new();
+        for r in rows(crate::tables::MONSTER_EXP) {
+            let key = (r.get(0), r.get(1), r.get(2));
+            table.entry(key).or_default().push((r.get(3), r.get(4)));
+        }
+        table
+    });
+    let recorded = table.get(&(zone, template, shape))?.iter();
+    let nearest = recorded.min_by_key(|(at, _)| (at - level).abs());
+    nearest.map(|&(_, exp)| exp)
 }
 
 /// What a monster still gives somebody of a higher level, as shares of the whole.

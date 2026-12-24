@@ -66,7 +66,9 @@ fn tables_parse_and_cover_every_class_and_level() {
     );
     assert_eq!(constant("aggro_new_target_bonus"), 100.0);
     assert_eq!(monster_exp(828, 5000, 300722, 5), Some(820));
-    assert_eq!(monster_exp(828, 5000, 300722, 6), None);
+    // GF raised it from level 71 to 73; what is recorded for it still counts.
+    assert_eq!(monster_exp(920, 3000, 303440, 71), Some(391_248_000));
+    assert_eq!(monster_exp(920, 3000, 303440, 73), Some(391_248_000));
     assert_eq!(monster_exp(828, 5000, 300723, 5), None);
     assert_eq!(monster_exp(827, 5019, 300933, 2), Some(149));
     assert_eq!(monster_exp(599, 124, 301600, 1), Some(0));

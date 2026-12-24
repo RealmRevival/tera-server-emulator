@@ -57,6 +57,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Deliveries ask only for the goods themselves: "Cultists' Conspiracy" and four fishing missions can be finished.
 - Loot that lies on the ground is shown to players who arrive later.
 - Saleron talks to players on the platform before him, so the main story goes on there.
+- Bosses such as Nightmare Antaroth, Nightmare Lachelith and Nightmare Kylos give experience worth the fight instead of about 2,500 points.
 
 ## [0.6.0-alpha] - 2026-12-23
 

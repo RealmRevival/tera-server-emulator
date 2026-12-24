@@ -10,7 +10,7 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `area/camps.tsv`, `services/camp_menus.tsv` | Where the camps lie that NPCs send players to, and the camps and fees of each menu |
 | `area/item_sections.tsv` | Area sections with item rules: fence, height bounds and the enabled, disabled and sellable item lists. The server sends them on entering and leaving a section so territory-only items (such as Stepstone's Flare Gun) can be used. |
 | `quest/fixed_poses.tsv` | Hand-checked scene overrides. Keep the model pose by suppressing ambient movement and social animations for the matching template and shape. |
-| `progression/monster_exp.tsv` | Base kill XP rounded to whole points. Used for matching zone, template, shape and level when the client catalog has no positive XP. |
+| `progression/monster_exp.tsv` | Base kill XP rounded to whole points. Used for matching zone, template and shape when the client catalog has no positive XP; the level tells for which one the value was recorded. |
 | `combat/classes/stats.tsv` | Class power, endurance, attack speed, critical factor, resist and power, and directional critical adjustment |
 | `combat/constants.tsv` | Named combat, recovery, loot, aggro, party and interaction constants |
 | `combat/level_adjust.tsv` | Damage and critical adjustment per level gap |
