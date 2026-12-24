@@ -9,6 +9,7 @@
 mod care;
 mod clothes;
 mod helps;
+mod looks;
 
 use std::{f32::consts::PI, io, sync::Arc, time::Duration};
 
@@ -174,6 +175,14 @@ pub async fn dispatch(
             let request = C_UNEQUIP_SERVANT_ITEM::decode(packet)?;
             clothes::unequip(db, catalog, visit, request).await
         }
+        opcode::C_REQUEST_CHANGE_LOOKS_SERVANT if visit.entered() => {
+            C_REQUEST_CHANGE_LOOKS_SERVANT::decode(packet)?;
+            looks::offer(db, &catalog, visit).await
+        }
+        opcode::C_CHANGE_LOOKS_SERVANT if visit.entered() => {
+            let request = C_CHANGE_LOOKS_SERVANT::decode(packet)?;
+            looks::change(db, catalog, visit, request).await
+        }
         _ => Ok(Vec::new()),
     }
 }
@@ -203,19 +212,24 @@ fn abilities(catalog: &RuntimeCatalog, companion: &Companion) -> Vec<ServantAbil
         .collect()
 }
 
+/// All companions of the player.
+async fn owned(db: Database, visit: &Visit) -> io::Result<Vec<Companion>> {
+    let owner = visit.character().Id;
+    with_database(db, move |store| {
+        store
+            .companions(owner, store.clock().now())
+            .map_err(io::Error::other)
+    })
+    .await
+}
+
 async fn list(
     db: Database,
     catalog: &RuntimeCatalog,
     visit: &Visit,
     mode: u8,
 ) -> io::Result<Vec<u8>> {
-    let owner = visit.character().Id;
-    let owned = with_database(db, move |store| {
-        store
-            .companions(owner, store.clock().now())
-            .map_err(io::Error::other)
-    })
-    .await?;
+    let owned = owned(db, visit).await?;
     let servants = owned
         .iter()
         .filter_map(|companion| {
@@ -237,7 +251,7 @@ async fn list(
                 SlotOrder: companion.slot_order,
                 StyleItem: companion.clothes.map_or(0, |worn| worn.template as i32),
                 StyleItemId: companion.clothes.map_or(0, |worn| worn.db_id as u64),
-                ..Default::default()
+                ChangedLook: companion.look,
             })
         })
         .collect();
@@ -459,6 +473,7 @@ fn actor(catalog: &RuntimeCatalog, visit: &Visit, companion: &Companion) -> Opti
             -1
         },
         StyleItem: companion.clothes.map_or(0, |worn| worn.template as i32),
+        ChangedLook: companion.look,
         ..Default::default()
     }))
 }

@@ -125,6 +125,11 @@ CREATE TABLE IF NOT EXISTS companion_clothes (
     companion_id INTEGER PRIMARY KEY REFERENCES owned_companions(id) ON DELETE CASCADE,
     instance INTEGER NOT NULL UNIQUE REFERENCES inventory_items(db_id) ON DELETE CASCADE
 );
+-- The kind of companion as which a companion appears, if not as its own.
+CREATE TABLE IF NOT EXISTS companion_looks (
+    companion_id INTEGER PRIMARY KEY REFERENCES owned_companions(id) ON DELETE CASCADE,
+    look INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS character_dungeon_entries (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     continent_id INTEGER NOT NULL,

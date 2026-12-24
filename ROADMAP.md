@@ -173,6 +173,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Reward-choice UI, XP thresholds, per-template loot rules and party credit.
 - [ ] The companion window: adopting a store pet, the list, summoning, swapping and dismissing, its return after a map change and login, and the view from a second client. Then the switch for Auto-Loot, the energy that falls, and food by a right click.
 - [ ] Clothes of partners: put a piece on a partner that is out by a right click and by dragging it into the window, agree to the question, look at it from a second client, and take it off again.
+- [ ] The look of companions: use a Companion Appearance Change Voucher, choose two companions, and look at the result in the list, beside the player and from a second client.
 - [ ] Companions beyond that: special storage, potions, eating by themselves, gathering and big fish, names, deleting, sorting and more storage; then partner skills, gifts, fusion, evolution and adventures.
 - [ ] Changing the bank page (`C_VIEW_WARE` has no send counter, unlike `C_PUT_WARE_ITEM` and `C_GET_WARE_ITEM`).
 - [ ] Put an ephemeral and a lasting etching on worn and on other gear: does the client ask first, and what do the tooltip and its time say?

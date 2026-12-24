@@ -29,6 +29,31 @@ pub struct Companion {
     pub switches: Vec<i32>,
     /// What it wears.
     pub clothes: Option<Clothes>,
+    /// The kind whose look it has taken; 0 for its own.
+    pub look: i32,
+}
+
+/// A companion that takes the look of another one.
+#[derive(Clone, Copy, Debug)]
+pub struct Remodel {
+    pub target: i64,
+    /// The one that is used up.
+    pub material: i64,
+    /// The item it costs.
+    pub voucher: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LookOutcome {
+    /// The companion with its new look.
+    Changed(Companion),
+    /// Both look alike already.
+    Same,
+    /// One of them wears something.
+    Dressed,
+    NoVoucher,
+    /// The owner has not both of them.
+    Nothing,
 }
 
 /// A piece of clothing on a companion.
@@ -122,7 +147,8 @@ const COLUMNS: &str = "id,template,name,level,exp,energy,fellowship,expires_at,s
     (SELECT group_concat(ability) FROM companion_switches WHERE companion_id=id),
     (SELECT instance FROM companion_clothes WHERE companion_id=id),
     (SELECT item_id FROM companion_clothes JOIN inventory_items ON db_id=instance
-     WHERE companion_id=id)";
+     WHERE companion_id=id),
+    COALESCE((SELECT look FROM companion_looks WHERE companion_id=id),0)";
 
 fn read(row: &Row<'_>) -> Result<Companion> {
     Ok(Companion {
@@ -145,7 +171,18 @@ fn read(row: &Row<'_>) -> Result<Companion> {
             (Some(db_id), Some(template)) => Some(Clothes { db_id, template }),
             _ => None,
         },
+        look: row.get(12)?,
     })
+}
+
+/// The companion `id`, if `owner` has it at Unix time `now`.
+fn owned(tx: &Transaction<'_>, owner: i32, id: i64, now: i64) -> Result<Option<Companion>> {
+    tx.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM owned_companions
+         WHERE id=?1 AND character_id=?2 AND (expires_at=0 OR expires_at>?3)"
+    ))?
+    .query_row(params![id, owner, now], read)
+    .optional()
 }
 
 /// Lets the companions of `owner` go whose time is over. What they wore goes back by mail, as it
@@ -302,17 +339,7 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let eater = tx
-            .query_row(
-                &format!(
-                    "SELECT {COLUMNS} FROM owned_companions
-                     WHERE id=?1 AND character_id=?2 AND (expires_at=0 OR expires_at>?3)"
-                ),
-                params![companion, owner, now],
-                read,
-            )
-            .optional()?;
-        let Some(mut eater) = eater else {
+        let Some(mut eater) = owned(&tx, owner, companion, now)? else {
             return Ok(MealOutcome::Nothing);
         };
         let room = meal.max_energy - eater.energy;
@@ -494,6 +521,55 @@ impl Store {
                 UndressOutcome::Undressed
             }
         })
+    }
+
+    /// Gives a companion of `owner` the look of another one, which is gone after that.
+    pub fn change_companion_look(
+        &mut self,
+        owner: i32,
+        remodel: Remodel,
+        now: i64,
+    ) -> Result<LookOutcome> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let target = owned(&tx, owner, remodel.target, now)?;
+        let material = owned(&tx, owner, remodel.material, now)?;
+        let (Some(target), Some(material)) = (target, material) else {
+            return Ok(LookOutcome::Nothing);
+        };
+        let looks_like = |one: &Companion| {
+            if one.look == 0 {
+                one.template
+            } else {
+                one.look
+            }
+        };
+        let look = looks_like(&material);
+        // Nobody is the material for itself: that would be the same look, too.
+        if target.id == material.id || looks_like(&target) == look {
+            return Ok(LookOutcome::Same);
+        }
+        if target.clothes.is_some() || material.clothes.is_some() {
+            return Ok(LookOutcome::Dressed);
+        }
+        if !consume_inventory_item(&tx, owner, remodel.voucher, None)? {
+            return Ok(LookOutcome::NoVoucher);
+        }
+        tx.execute("DELETE FROM owned_companions WHERE id=?1", [material.id])?;
+        tx.execute(
+            "DELETE FROM companion_looks WHERE companion_id=?1",
+            [target.id],
+        )?;
+        if look != target.template {
+            tx.execute(
+                "INSERT INTO companion_looks (companion_id,look) VALUES (?1,?2)",
+                params![target.id, look],
+            )?;
+        }
+        tx.commit()?;
+        let look = if look == target.template { 0 } else { look };
+        Ok(LookOutcome::Changed(Companion { look, ..target }))
     }
 
     /// What companions of `owner` use by themselves, as items and percentages.
@@ -784,6 +860,82 @@ mod tests {
         assert_eq!(mail.len(), 1);
         assert_eq!((mail[0].db_id, mail[0].soulbound), (first, true));
         assert_eq!(db.companions(1, 0).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_look_costs_the_other_companion_and_a_voucher() {
+        let mut db = store();
+        let mut adopt = |template| {
+            let new = NewCompanion { template, ..pet(0) };
+            match db.adopt_companion(1, 100, None, new, 10, 0).unwrap() {
+                AdoptOutcome::Adopted(id) => id,
+                other => panic!("{other:?}"),
+            }
+        };
+        let (first, second, third) = (adopt(84), adopt(80), adopt(84));
+        db.exchange(1, &[(300, 2)], 0).unwrap().unwrap();
+        let vouchers = |db: &Store| -> u32 {
+            let bag = db.items(1, Container::Inventory).unwrap();
+            let vouchers = bag.iter().filter(|item| item.template == 300);
+            vouchers.map(|item| item.amount).sum()
+        };
+        let change = |db: &mut Store, owner, target, material| {
+            let remodel = Remodel {
+                target,
+                material,
+                voucher: 300,
+            };
+            db.change_companion_look(owner, remodel, 0).unwrap()
+        };
+        assert_eq!(change(&mut db, 2, first, second), LookOutcome::Nothing);
+        assert_eq!(change(&mut db, 1, first, 999), LookOutcome::Nothing);
+        assert_eq!(change(&mut db, 1, first, first), LookOutcome::Same);
+        assert_eq!(change(&mut db, 1, first, third), LookOutcome::Same);
+        assert_eq!((db.companions(1, 0).unwrap().len(), vouchers(&db)), (3, 2));
+
+        let changed = change(&mut db, 1, first, second);
+        assert!(matches!(changed, LookOutcome::Changed(one) if (one.id, one.look) == (first, 80)));
+        assert_eq!(change(&mut db, 1, first, second), LookOutcome::Nothing);
+        let owned = db.companions(1, 0).unwrap();
+        let known = owned.iter().map(|one| (one.id, one.template, one.look));
+        assert_eq!(known.collect::<Vec<_>>(), [(first, 84, 80), (third, 84, 0)]);
+        // A look that was taken passes on, and the own one comes back as such.
+        let changed = change(&mut db, 1, first, third);
+        assert!(matches!(changed, LookOutcome::Changed(one) if one.look == 0));
+        assert_eq!(db.companions(1, 0).unwrap()[0].look, 0);
+        assert_eq!(vouchers(&db), 0);
+    }
+
+    #[test]
+    fn a_dressed_companion_changes_no_look_and_neither_does_one_without_voucher() {
+        let mut db = store();
+        db.limit_stacks(|item| if item < 500 { 10 } else { 1 })
+            .unwrap();
+        let mut adopt = |template| {
+            let new = NewCompanion { template, ..pet(0) };
+            match db.adopt_companion(1, 100, None, new, 10, 0).unwrap() {
+                AdoptOutcome::Adopted(id) => id,
+                other => panic!("{other:?}"),
+            }
+        };
+        let (first, second) = (adopt(1001), adopt(1007));
+        db.exchange(1, &[(500, 1)], 0).unwrap().unwrap();
+        let bag = db.items(1, Container::Inventory).unwrap();
+        let dress = bag.iter().find(|item| item.template == 500).unwrap().db_id;
+        db.dress_companion(1, first, dress, 0).unwrap();
+        let change = |db: &mut Store, target, material| {
+            let remodel = Remodel {
+                target,
+                material,
+                voucher: 300,
+            };
+            db.change_companion_look(1, remodel, 0).unwrap()
+        };
+        assert_eq!(change(&mut db, first, second), LookOutcome::Dressed);
+        assert_eq!(change(&mut db, second, first), LookOutcome::Dressed);
+        db.undress_companion(1, first).unwrap();
+        assert_eq!(change(&mut db, first, second), LookOutcome::NoVoucher);
+        assert_eq!(db.companions(1, 0).unwrap().len(), 2);
     }
 
     #[test]

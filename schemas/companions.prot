@@ -193,6 +193,45 @@ packet S_UNEQUIP_SERVANT_ITEM {
     uint64 CompanionId;
 }
 
+# The voucher for a new look, or the button of its window. The answer opens the window.
+packet C_REQUEST_CHANGE_LOOKS_SERVANT {
+}
+
+struct ServantLook {
+    string Name;
+    uint64 CompanionId;
+    int32 Type;
+    int32 ServantId;
+    int32 Level;
+    int32 Exp;
+    int32 Energy;
+    int32 MaxEnergy;
+    int32 Fellowship;
+    int32 SlotOrder = -1;
+    int32 StyleItem = 0;
+    # It stays for some days only.
+    bool Timed = false;
+    int32 ChangedLook = 0;
+}
+
+packet S_REQUEST_CHANGE_LOOKS_SERVANT {
+    array<ServantLook> Servants;
+}
+
+# The first companion takes the look of the second one, which is gone after that.
+packet C_CHANGE_LOOKS_SERVANT {
+    stamp Stamp;
+    uint64 CompanionId;
+    uint64 MaterialId;
+    uint64 VoucherId;
+    int32 Voucher;
+}
+
+# Shows the result in the window; anything but true does nothing.
+packet S_CHANGE_LOOKS_SERVANT {
+    bool Success;
+}
+
 # The windows for automatic food and automatic potions. The first place is food for pets or a
 # potion for HP, the second a present for partners or a potion for MP; each with the percentage
 # below which it is used. 0 is an empty place. The settings belong to the character.

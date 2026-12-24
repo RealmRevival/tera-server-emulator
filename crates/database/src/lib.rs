@@ -35,8 +35,8 @@ pub use broker::{
 };
 pub use clock::{Clock, ClockStart, computer_time};
 pub use companions::{
-    AdoptOutcome, Clothes, Companion, CompanionCare, DressOutcome, Meal, MealOutcome, NewCompanion,
-    ReleaseOutcome, RenameOutcome, UndressOutcome,
+    AdoptOutcome, Clothes, Companion, CompanionCare, DressOutcome, LookOutcome, Meal, MealOutcome,
+    NewCompanion, ReleaseOutcome, Remodel, RenameOutcome, UndressOutcome,
 };
 pub use contacts::Contact;
 pub use crafting::{KnownRecipe, Lesson, Work, Worked};

@@ -38,6 +38,7 @@ mod coins;
 mod combat;
 mod combining;
 mod companion_clothes;
+mod companion_looks;
 mod companions;
 mod crafting;
 mod crystals;
