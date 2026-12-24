@@ -309,7 +309,8 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Lift `held_back` from the immunity of Kartunan (47701000) once his helper has its territory (42700019).
 - [ ] Leaps of monsters that are as long as the way to the target (`adjustAnimToTarget`) and those that do not end at it (`pushtarget`).
 - [x] Monsters walk into the reach of the attack they chose, step back and move by their target.
-- [ ] Rest of the monster AI: the rule against players who only run, the counter of monsters after a block of their own (414:8000), works of several monsters together, and a way home that counts from where the fight began.
+- [x] Monsters answer players who only run.
+- [ ] Rest of the monster AI: the message with their answer to runners, the counter of monsters after a block of their own (414:8000), works of several monsters together, and a way home that counts from where the fight began.
 - [ ] Physical and magical attack and defence of the bosses only GF has (no source).
 - [ ] Masterwork stat bonuses (need state per item), and the base value record the client reads for Mahtnan and Frost Flower gear.
 - [ ] Value 7 of the knockdown triggers (208) and the trigger 107 (hits taken). Passivities of cards.

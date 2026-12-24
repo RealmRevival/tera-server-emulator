@@ -153,6 +153,8 @@ pub(super) struct CombatAiState {
     pub(super) following: Option<f32>,
     /// The skill it has chosen and walks into the reach of.
     pub(super) approach: Option<Approach>,
+    /// What the rule against runners looks at.
+    pub(super) patience: Patience,
     /// Since when it has found nothing to do where it stands, and how near it comes for that.
     pub(super) at_a_loss: Option<(Instant, f32)>,
     /// It shoots, but something stands between it and its target.
@@ -425,8 +427,16 @@ impl CombatAiState {
     }
 
     /// Notes whether an impact of the current attack hit a player, for `IsHit`.
-    pub(super) fn note_hit(&mut self, landed: bool) {
+    pub(super) fn note_hit(&mut self, landed: bool, now: Instant) {
         self.last_hit |= landed;
+        if landed {
+            self.patience.hit_at = Some(now);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_hit(&self) -> bool {
+        self.last_hit && self.patience.hit_at.is_some()
     }
 
     /// Counts a hit the NPC took, for `GetDamagedCount` and `GetDamagePerSec`.
@@ -556,7 +566,7 @@ impl CombatAiState {
         self.ignores_new_target || self.recent.is_empty()
     }
 
-    fn is_walking(&self) -> bool {
+    pub(super) fn is_walking(&self) -> bool {
         self.moving.is_some() || self.following.is_some() || self.approach.is_some()
     }
 
@@ -602,6 +612,50 @@ pub(super) enum Chosen {
     Approach,
 }
 
+/// For how long an NPC has put up with a target that it does not get hold of (`CounterFlee`).
+#[derive(Default)]
+pub(super) struct Patience {
+    /// Since when it has been walking without a break.
+    pub(super) walking_since: Option<Instant>,
+    /// When it last hit a player.
+    hit_at: Option<Instant>,
+    /// Its target, and since when: only what that one does meanwhile counts.
+    target: Option<(i32, Instant)>,
+    /// When its target of that time last used a skill.
+    target_acted_at: Option<Instant>,
+    /// The work that answers is under way, and it walks so many times as fast into its reach.
+    answering: Option<f32>,
+}
+
+impl Patience {
+    /// Whether it is at an end. The times of hits and skills begin with the fight, at `started`;
+    /// another target begins neither anew.
+    fn is_over(
+        &mut self,
+        rule: tera_datacenter::NpcAiCounterFlee,
+        started: Instant,
+        (target, used_skill_at): (i32, Option<Instant>),
+        now: Instant,
+    ) -> bool {
+        let since = match self.target {
+            Some((known, since)) if known == target => since,
+            _ => {
+                self.target = Some((target, now));
+                now
+            }
+        };
+        let acted = used_skill_at.filter(|&at| at >= since);
+        self.target_acted_at = self.target_acted_at.max(acted);
+        let longer = |from: Option<Instant>, ms: u32| {
+            let from = from.unwrap_or(started).max(started);
+            now.saturating_duration_since(from) > Duration::from_millis(u64::from(ms))
+        };
+        self.walking_since.is_some() && longer(self.walking_since, rule.longest_walk_ms)
+            || longer(self.hit_at, rule.without_hit_ms)
+            || longer(self.target_acted_at, rule.target_idle_ms)
+    }
+}
+
 /// A chosen skill whose target is not in reach yet.
 #[derive(Clone, Copy)]
 pub(super) struct Approach {
@@ -620,6 +674,56 @@ impl SpawnedNpc {
         {
             self.combat_ai.last_aggro_target = Some(previous);
         }
+    }
+
+    /// The work its rule against runners starts now, if its patience with this player is at an end.
+    pub(super) fn answer_to_a_runner(
+        &mut self,
+        target: i32,
+        used_skill_at: Option<Instant>,
+        now: Instant,
+    ) -> Option<tera_datacenter::NpcAiCounterFlee> {
+        let profile = self.template.behavior.combat_ai.as_ref()?;
+        let rule = profile.counter_flee?;
+        let work = profile.attack(rule.work)?;
+        let stays = self.is_rooted();
+        let busy = self.combat_ai.is_busy();
+        let state = &mut self.combat_ai;
+        let started = state.started.unwrap_or(now);
+        let over = (state.patience).is_over(rule, started, (target, used_skill_at), now);
+        if state.patience.answering.is_some() {
+            if busy {
+                return None;
+            }
+            state.patience.answering = None;
+        }
+        // The scene that waits at a fixed place would never play.
+        if !over || state.keeps_walking() || state.flee_remaining > 0.0 {
+            return None;
+        }
+        // It answers again and again until it hits. What cannot bring that about would hold it
+        // forever, so it waits as long as before the first time. An emulator choice.
+        let strikes = |action| match action {
+            NpcAiAction::Skill(id) => {
+                let mut skills = self.attack_skills.iter();
+                skills.any(|skill| skill.skill_id == id && skill.deals_damage())
+            }
+            _ => false,
+        };
+        if stays || !work.walks_into_reach || !strikes(work.action) {
+            state.patience.hit_at = Some(now);
+            state.patience.target_acted_at = Some(now);
+        }
+        state.patience.walking_since = None;
+        state.patience.answering = Some(rule.speed_rate);
+        Some(rule)
+    }
+
+    /// How many times as fast as otherwise it walks now.
+    pub(super) fn haste(&self) -> f32 {
+        let answering = self.combat_ai.patience.answering;
+        let rate = answering.filter(|_| self.combat_ai.approach.is_some());
+        rate.unwrap_or(1.0)
     }
 
     /// The work for a new target at `place`, if the AI has one.

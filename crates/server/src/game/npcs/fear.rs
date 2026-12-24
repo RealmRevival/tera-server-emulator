@@ -70,6 +70,8 @@ impl SpawnedNpc {
             self.next_attack_at = None;
         }
         self.combat_ai.moving = None;
+        self.combat_ai.following = None;
+        self.combat_ai.patience.walking_since = None;
         self.stop_moving(online);
     }
 

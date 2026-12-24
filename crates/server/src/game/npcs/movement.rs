@@ -45,9 +45,11 @@ impl SpawnedNpc {
 
     /// Run speed after abnormalities.
     pub(super) fn run_speed(&self) -> i16 {
-        self.effects
+        let speed = self
+            .effects
             .run_speed
-            .unwrap_or_else(|| self.own_run_speed(Instant::now()))
+            .unwrap_or_else(|| self.own_run_speed(Instant::now()));
+        (f32::from(speed) * self.haste()).round() as i16
     }
 
     /// Whether an abnormality leaves the NPC no run speed, which ends its run.

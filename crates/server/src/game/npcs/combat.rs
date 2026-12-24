@@ -554,7 +554,7 @@ impl NpcRegistry {
                 timing,
             );
             self.recoils.extend(hits.recoils);
-            npc.combat_ai.note_hit(hits.landed);
+            npc.combat_ai.note_hit(hits.landed, now);
             attack.note_struck(&impact, hits.struck);
             if hits.target_died {
                 // The killed player leaves the hate list; the next entry becomes the target.
@@ -792,7 +792,7 @@ impl SpawnedNpc {
                     timing,
                 );
                 npc_fight.2.extend(hits.recoils);
-                self.combat_ai.note_hit(hits.landed);
+                self.combat_ai.note_hit(hits.landed, now);
                 attack.note_struck(&impact, hits.struck);
                 if hits.target_died {
                     target_died = true;

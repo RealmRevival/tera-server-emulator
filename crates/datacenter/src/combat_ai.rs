@@ -37,6 +37,27 @@ pub struct NpcCombatAi {
     pub last: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cuts: Vec<NpcAiCut>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter_flee: Option<NpcAiCounterFlee>,
+}
+
+/// `CounterFlee`: the work an NPC starts in place of what it does when one of three times has
+/// passed. Against players who only run.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpcAiCounterFlee {
+    pub work: u32,
+    /// Its rage begins, too.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub to_anger: bool,
+    /// How many times as fast it walks into the reach of the work.
+    pub speed_rate: f32,
+    /// How long it may walk without a break.
+    pub longest_walk_ms: u32,
+    /// How long it may hit nobody.
+    pub without_hit_ms: u32,
+    /// How long its target may use no skill.
+    pub target_idle_ms: u32,
 }
 
 /// `AggroChangeAttack`: the work an NPC starts at once when another player becomes its target,
@@ -832,6 +853,7 @@ impl NpcCombatAi {
             new_target.near = new_target.near.filter(|work| works.contains(work));
             new_target.far = new_target.far.filter(|work| works.contains(work));
         }
+        ai.counter_flee = ai.counter_flee.filter(|rule| works.contains(&rule.work));
         ai.cuts.retain_mut(|cut| {
             cut.conditions = conditions(&cut.conditions);
             works.contains(&cut.work)
