@@ -500,11 +500,14 @@ fn no_longer_waiting(gone: &[i32]) -> io::Result<Vec<u8>> {
 }
 
 impl Online {
-    /// Those `id` can hurt now: the opponent of its running duel, or the other team while a
-    /// round is fought.
+    /// Those `id` can hurt now: the opponent of its running duel, the other team of its duel
+    /// between groups, or that of its match while a round is fought.
     pub(crate) fn rivals(&self, id: i32) -> Vec<&Player> {
         if let Some(opponent) = self.duel_opponent(id) {
             return vec![opponent];
+        }
+        if self.fights_in_group(id) {
+            return self.group_rivals(id);
         }
         let Some(own) = self.players.get(&id) else {
             return Vec::new();
@@ -525,6 +528,7 @@ impl Online {
         if self
             .duel_opponent(id)
             .is_some_and(|rival| rival.id == other)
+            || self.are_group_rivals(id, other)
         {
             return true;
         }

@@ -141,6 +141,25 @@ impl Directory {
         self.publish(id)
     }
 
+    /// Makes one party of `members`, a raid when they are too many for a party.
+    pub(crate) fn team_up(&mut self, members: Vec<Player>) -> io::Result<()> {
+        if members.len() < 2 {
+            return Ok(());
+        }
+        for member in &members {
+            self.leave(member.id)?;
+            self.leave_queue(member.id, "SMT_DUNGEONMATCHING_CANCEL2")?;
+            self.board.joined(member.id);
+        }
+        self.next_id += 1;
+        let id = u64::from(self.next_id) | (1 << 40);
+        if members.len() > LIMIT {
+            self.raids.insert(id, Raid::default());
+        }
+        self.groups.insert(id, members);
+        self.publish(id)
+    }
+
     /// A party of `player` alone, which nobody has heard of yet.
     fn begin_alone(&mut self, player: &Player) -> u64 {
         self.next_id += 1;
@@ -443,6 +462,26 @@ mod tests {
         let (new, _new, _) = player(40);
         join(&mut parties, &leader, new);
         assert_eq!(squad(&parties, 7), [2, 4, 5, 7, 40]);
+    }
+
+    #[test]
+    fn a_team_is_a_party_or_a_raid_and_leaves_the_old_one() {
+        let mut parties = Directory::default();
+        let (players, _inboxes): (Vec<_>, Vec<_>) = (1..=8)
+            .map(|id| {
+                let (player, inbox, work) = player(id);
+                (player, (inbox, work))
+            })
+            .unzip();
+        parties.team_up(players[..1].to_vec()).unwrap();
+        assert!(ids(&parties, 1).is_empty());
+        parties.team_up(players[..5].to_vec()).unwrap();
+        assert_eq!(ids(&parties, 1), [1, 2, 3, 4, 5]);
+        assert_eq!(parties.raid_size(1), None);
+        parties.team_up(players[1..].to_vec()).unwrap();
+        assert_eq!(ids(&parties, 2), [2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(parties.raid_size(2), Some(7));
+        assert!(ids(&parties, 1).is_empty());
     }
 
     #[test]

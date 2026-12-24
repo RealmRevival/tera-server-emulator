@@ -812,7 +812,7 @@ fn reached(
                     player.hp <= 0
                 } else {
                     player.targetable()
-                }) && !online.are_rivals(own_id, player.id)
+                }) && online.may_help(own_id, player.id)
                     && if itself || player.id == own_id {
                         player.id == own_id && !area.others_only
                     } else {

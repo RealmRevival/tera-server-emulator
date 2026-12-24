@@ -208,7 +208,7 @@ pub fn sheltered(
         };
         for ally in struck.iter().filter_map(|id| online.players.get(id)) {
             if ally.id != blocker.id
-                && !online.are_rivals(blocker.id, ally.id)
+                && online.may_help(blocker.id, ally.id)
                 && shelters(
                     &stance,
                     [blocker.x, blocker.y, blocker.z],

@@ -86,6 +86,16 @@ pub(crate) async fn pick_up(
     let Some(drop) = npcs.lock().claim_drop(space, id, owner, xyz) else {
         return Ok(Vec::new());
     };
+    // In a fight of groups nobody is healed by the motes of others.
+    if catalog.items.pickup_effect(drop.item_id).is_some() {
+        let online = visit.online().lock();
+        let mut makers = drop.owners.players.iter();
+        if !makers.any(|&maker| online.may_help(maker, owner)) && online.fights_in_group(owner) {
+            std::mem::drop(online);
+            npcs.lock().restore_drop(drop);
+            return Ok(Vec::new());
+        }
+    }
     match visit.pick_up(drop)? {
         Pickup::Take(drop) => take_drop(db, catalog, npcs, visit, drop).await,
         Pickup::Settled => Ok(Vec::new()),

@@ -278,6 +278,7 @@ async fn run(
                         let mut online = sim_players.lock();
                         let now = tokio::time::Instant::now();
                         let _ = online.tick_duels(now);
+                        let _ = online.tick_group_duels(now);
                         let _ = online.tick_trades(now);
                         let _ = online.tick_haggling(now);
                         let _ = online.expire_foundings(now);
@@ -286,6 +287,7 @@ async fn run(
                     // Party invitations nobody answered, and dice rolls whose window closed;
                     // drops nobody won go back down.
                     if ticks.is_multiple_of((1000 / tick_ms).max(1)) {
+                        let _ = handlers::group_duel::end_teams(&sim_parties, &sim_players);
                         let ended_copies;
                         let unclaimed = {
                             let mut parties = sim_parties.lock();

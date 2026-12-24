@@ -68,6 +68,7 @@ mod friends;
 mod gear;
 mod glyphs;
 mod gm;
+mod group_duels;
 mod guardian;
 mod guilds;
 mod haggling;

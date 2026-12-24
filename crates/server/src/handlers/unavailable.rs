@@ -85,7 +85,7 @@ mod tests {
             notices.answer(code, None, now).unwrap().len()
         };
         assert_eq!(told(opcode::C_PONG, 0), 0);
-        assert_eq!(told(opcode::C_CREATE_GROUP_DUEL, 0), 1);
+        assert_eq!(told(opcode::C_USER_REPORT, 0), 1);
         assert_eq!(told(opcode::C_PETITION_CREATE, 500), 0);
         assert_eq!(told(opcode::C_PETITION_CREATE, 1_000), 1);
     }

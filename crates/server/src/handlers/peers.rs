@@ -199,6 +199,7 @@ impl Online {
 
     pub fn remove(&mut self, actor: i32) {
         let _ = self.leave_duel(actor);
+        let _ = self.depart_from_group_duel(actor);
         let _ = self.leave_trade(actor);
         let _ = self.leave_talk(actor);
         self.set_engaged(actor, false);

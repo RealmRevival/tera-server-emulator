@@ -221,7 +221,8 @@ impl Online {
         if distance > RANGE {
             return Some("SMT_OPPONENT_TOO_FAR");
         }
-        if own.duel.is_some() || other.duel.is_some() {
+        let duels = |id| self.bound_by_group_duel(id);
+        if own.duel.is_some() || other.duel.is_some() || duels(requester) || duels(other.id) {
             return Some("SMT_TRADE_CANT_TRADE_PK_OR_DUEL");
         }
         (own.hp <= 0 || other.hp <= 0 || own.off_ground() || other.off_ground())

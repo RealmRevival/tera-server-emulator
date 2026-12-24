@@ -1033,6 +1033,7 @@ pub struct Online {
     pub(crate) presence: HashMap<i32, Presence>,
     pub duels: crate::duel::Requests,
     pub battlegrounds: crate::battlegrounds::Battlegrounds,
+    pub group_duels: crate::group_duel::GroupDuels,
     pub trades: crate::trade::Trades,
     pub(crate) haggling: super::haggling::Haggling,
     /// Items that somebody has linked in the chat.

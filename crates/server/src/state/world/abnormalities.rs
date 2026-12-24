@@ -495,11 +495,13 @@ impl Visit {
         hp: i64,
     ) -> io::Result<(i64, Option<Vec<u8>>)> {
         let mut online = self.online.lock();
+        let in_group = online.fights_in_group(self.character().Id);
         let Some(player) = online.players.get_mut(&self.character().Id) else {
             return Ok((self.damage_guard.limit(damage, hp).min(hp), None));
         };
         let absorbed = player.absorb(damage);
-        let most = if player.duel.is_some() { hp - 1 } else { hp };
+        let duels = player.duel.is_some() || in_group;
+        let most = if duels { hp - 1 } else { hp };
         let frame = (absorbed > 0)
             .then(|| {
                 S_ABNORMALITY_DAMAGE_ABSORB {

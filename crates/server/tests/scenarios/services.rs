@@ -760,7 +760,7 @@ async fn buttons_of_missing_systems_say_so() {
     // What the client sends by itself gets no message, and one click gets one.
     alice.write(frame(opcode::C_CHECK_RTT, &[]).unwrap()).await;
     assert_eq!(told(alice.frames_so_far().await), 0);
-    for request in [opcode::C_CREATE_GROUP_DUEL, opcode::C_PETITION_CREATE] {
+    for request in [opcode::C_USER_REPORT, opcode::C_PETITION_CREATE] {
         alice.write(frame(request, &[]).unwrap()).await;
     }
     assert_eq!(told(alice.frames_so_far().await), 1);

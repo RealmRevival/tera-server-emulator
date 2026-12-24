@@ -357,6 +357,10 @@ impl Visit {
     /// The members of the party whom its buffs reach, the character included: in a raid its
     /// group. Empty without a party.
     pub(crate) fn squad(&self) -> HashSet<i32> {
+        // The team of a duel between groups can be larger than a group of a raid.
+        if let Some(team) = self.online.lock().duel_team(self.character().Id) {
+            return team.into_iter().collect();
+        }
         let parties = self.parties.lock();
         let members = parties.squad(self.character().Id);
         members.map(|member| member.id).collect()

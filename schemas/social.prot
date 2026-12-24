@@ -995,3 +995,127 @@ packet S_DUEL_TAG {
     uint64 Winner;
     uint64 Loser;
 }
+
+# Duels between groups. A slot of a team: GameId and the numbers are -1 where nobody stands.
+struct GroupDuelSlot {
+    string Name;
+    bool Empty;
+    bool Ready;
+    uint64 GameId;
+    int32 Level;
+    int32 Class;
+    bool Open;
+    bool Unknown;
+    int64 Bet;
+    bool Represents;
+}
+
+# An item somebody has bet. This server has no bets, so its fields are not told apart.
+struct GroupDuelBet {
+    fixedbytes<59> Item;
+}
+
+# Goal: how many of a team have to be out, 0 for all.
+packet S_GROUP_DUEL_INIT {
+    array<GroupDuelSlot> First;
+    array<GroupDuelSlot> Second;
+    array<GroupDuelBet> FirstBets;
+    array<GroupDuelBet> SecondBets;
+    string Message;
+    int32 Goal;
+    bool AnybodyMayJoin;
+    int32 LimitSeconds;
+    byte OwnTeam;
+    int32 OwnSlot;
+    byte MasterTeam;
+    int32 MasterSlot;
+    bool Started;
+    int64 FirstMoney;
+    int64 SecondMoney;
+    int64 OwnMoney;
+    int64 Reward;
+}
+
+struct GroupDuelRecordSlot {
+    string Name;
+    bool Empty;
+    int32 Level;
+    int32 Class;
+}
+
+# How the last duel ended. Both teams have won in a draw.
+packet S_GROUP_DUEL_RECORD {
+    array<GroupDuelRecordSlot> First;
+    array<GroupDuelRecordSlot> Second;
+    array<GroupDuelBet> FirstBets;
+    array<GroupDuelBet> SecondBets;
+    int32 Goal;
+    int32 LimitSeconds;
+    byte OwnTeam;
+    int32 OwnSlot;
+    bool Finished;
+    bool FirstWon;
+    bool SecondWon;
+    int64 FirstMoney;
+    int64 SecondMoney;
+    int64 OwnMoney;
+    int64 Reward;
+}
+
+packet S_GROUP_DUEL_FIN {
+}
+
+# The advertisement of the player's own duel, for the window that changes it.
+packet S_RESULT_GROUP_DUEL_MSG {
+    string Message;
+}
+
+# Starts: the fight begins in so many seconds; otherwise it ends then.
+packet S_COUNTDOWN_GROUP_DUEL {
+    bool Starts;
+    int32 Seconds;
+}
+
+packet C_CREATE_GROUP_DUEL {
+    string Message;
+    int32 Goal;
+    bool AnybodyMayJoin;
+}
+
+packet C_CHANGE_GROUP_DUEL_SETTING {
+    string Message;
+    int32 Goal;
+    bool AnybodyMayJoin;
+}
+
+packet C_JOIN_GROUP_DUEL {
+    string Name;
+}
+
+packet C_LEAVE_GROUP_DUEL {
+}
+
+packet C_GROUP_DUEL_RECORD {
+}
+
+packet C_BAN_FROM_GROUP_DUEL {
+    byte Team;
+    int32 Slot;
+}
+
+packet C_TOGGLE_GROUP_DUEL_READY {
+    bool Ready;
+}
+
+packet C_TOGGLE_GROUP_DUEL_SLOT {
+    byte Team;
+    int32 Slot;
+    bool Open;
+}
+
+packet C_MOVE_SLOT_IN_GROUP_DUEL {
+    byte FromTeam;
+    int32 FromSlot;
+    byte ToTeam;
+    int32 ToSlot;
+}

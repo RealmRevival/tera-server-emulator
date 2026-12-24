@@ -32,6 +32,7 @@ pub(crate) mod gathering;
 pub(crate) mod gear;
 pub(crate) mod glyphs;
 pub(crate) mod gm;
+pub(crate) mod group_duel;
 pub(crate) mod guardian;
 pub(crate) mod guild;
 pub(crate) mod ingame_store;
@@ -626,6 +627,15 @@ impl Registry {
             C_CANCEL_CONTRACT => C_CANCEL_CONTRACT => Party,
             C_DUEL_CANCEL => C_DUEL_CANCEL => Party,
             C_LEAVE_PARTY => C_LEAVE_PARTY => Party,
+            C_CREATE_GROUP_DUEL => C_CREATE_GROUP_DUEL => Party,
+            C_CHANGE_GROUP_DUEL_SETTING => C_CHANGE_GROUP_DUEL_SETTING => Party,
+            C_JOIN_GROUP_DUEL => C_JOIN_GROUP_DUEL => Party,
+            C_LEAVE_GROUP_DUEL => C_LEAVE_GROUP_DUEL => Party,
+            C_BAN_FROM_GROUP_DUEL => C_BAN_FROM_GROUP_DUEL => Party,
+            C_TOGGLE_GROUP_DUEL_READY => C_TOGGLE_GROUP_DUEL_READY => Party,
+            C_TOGGLE_GROUP_DUEL_SLOT => C_TOGGLE_GROUP_DUEL_SLOT => Party,
+            C_MOVE_SLOT_IN_GROUP_DUEL => C_MOVE_SLOT_IN_GROUP_DUEL => Party,
+            C_GROUP_DUEL_RECORD => C_GROUP_DUEL_RECORD => Party,
             C_DISMISS_PARTY => C_DISMISS_PARTY => Party,
             C_BAN_PARTY_MEMBER => C_BAN_PARTY_MEMBER => Party,
             C_ANSWER_BANNING_PARTY_MEMBER => C_ANSWER_BANNING_PARTY_MEMBER => Party,

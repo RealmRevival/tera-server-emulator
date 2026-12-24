@@ -5,6 +5,7 @@ pub(crate) mod allowance;
 pub(crate) mod battlegrounds;
 pub(crate) mod duel;
 pub(crate) mod followers;
+pub(crate) mod group_duel;
 pub(crate) mod guild;
 pub(crate) mod haggling;
 pub(crate) mod matching;

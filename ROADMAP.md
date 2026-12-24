@@ -137,6 +137,7 @@ Use the [manual regression checklist](docs/manual/Regressions/0001.md) to record
 - [ ] The battle of Shadetree (59906): one Argon Predator and one of each ally, also after a new login in the middle of it, and everything once more after giving the quest up inside and taking it again.
 - [ ] "Cultists' Conspiracy" (706, level 21): mix five of the goods and hand them over; the tool is gone afterwards.
 - [ ] The Bay Gelding and the Tulpar of 59911: their speed, and with the Tulpar take off, boost, run out of energy, glide, land, and get off in the air; also a long flight with boosts, a slope, and a fall that ends on a roof.
+- [ ] A duel between groups with four players: the window with its slots, level and class, hostile names, the HP of the other team, and the result.
 - [ ] A jump gear on the floating islands: the key shows, the flight looks right for the jumper and for others, and it walks on from the landing. A campfire: its look, the icon, cooldowns that run twice as fast.
 - [ ] Measure the reports of shuttles and the places that come with a cast like all other ways, and check the height of players on foot.
 - [ ] Hand in 59906 with a full bag: Walgrey stays, also after a new login, and pays once there is room.
@@ -242,7 +243,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Remaining anger rules: the template abnormalities applied on entering and leaving anger mode and anger on counter-flee. `onChangeAngerMode` and party-death anger are in place.
 - [ ] The remaining AI terms (63 of 90,005 works, 26 of them disabled with a bare `0`): `GetReactionGageRatio`, NPC skill-category selectors and reaction-gauge selectors; abnormality stacks for the `...AbnormalCount` selectors; the skill's minimum range for `PcTargetByDirectionEx`. Reaction selectors accept any reaction kind, since only push and air reactions are modelled.
 - [ ] Remaining AI queries: territory queries. `IsHit` is inferred as "the last attack landed".
-- [ ] Player-vs-player combat. Duels deal damage, with blocks and the `ignoreDefence` flag (3,604 catalog skills). Open-world PK and group duels are missing.
+- [ ] Player-vs-player combat. Duels deal damage, with blocks and the `ignoreDefence` flag (3,604 catalog skills). Duels between groups work without bets. Open-world PK is missing.
 - [ ] The monster answer to repeated blocks (forcing an attack after repeated blocks); implement it with GF evidence.
 - [ ] Distance and length of knockdowns by grade (targets of level 6 to 25), motion 7 of NPC areas, slides on staggers (`MiniReactionPush`), a roll for air reactions, and glyphs that add a knockdown (passivity 190).
 - [ ] Remaining per-skill abnormality conditions.
