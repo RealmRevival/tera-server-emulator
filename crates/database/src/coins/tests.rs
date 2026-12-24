@@ -375,8 +375,14 @@ fn a_database_of_release_0_5_1_keeps_its_runs() {
     drop(old);
     let mut store = Store::open(&path).unwrap();
     store.grow_coins(|_| RULES).unwrap();
+    assert!(store.finish_upgrade().unwrap().is_none(), "nothing moves");
     store.start_clock_at(SEEN).unwrap();
     store.carry_runs_over().unwrap();
+    // The file as it was lies beside it, with the kill.
+    let copy = Connection::open(store.saved_copy().unwrap()).unwrap();
+    let sql = "SELECT kills FROM character_dungeon_run_kills";
+    assert_eq!(copy.query_row(sql, [], |row| row.get::<_, i32>(0)), Ok(1));
+    drop(copy);
     let terms = RunTerms {
         day,
         copy: 1,

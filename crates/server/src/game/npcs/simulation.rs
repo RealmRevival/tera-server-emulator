@@ -144,6 +144,8 @@ impl NpcRegistry {
         let mut gone = Vec::new();
         let mut resets = Vec::new();
         let mut homebound = HashSet::new();
+        // Copies of dungeons in which somebody is back whom players may never have seen.
+        let mut refreshed = HashSet::new();
         let mut shares = Vec::new();
         for npc in npcs.awake_mut() {
             if let Some(act) = npc.last_act {
@@ -209,6 +211,9 @@ impl NpcRegistry {
                     npc.in_fight = false;
                     npc.moving_speed = None;
                     npc.state = NpcStatus::Peace;
+                    if npc.space.copy().is_some() {
+                        refreshed.insert(npc.space);
+                    }
                     if let Ok(frame) = npc.spawn_packet().encode() {
                         for player in online.players.within(npc.space) {
                             if player.visible_npcs.contains(&npc.game_id) {
@@ -393,7 +398,7 @@ impl NpcRegistry {
             if let Some(decoy) = npc.decoy {
                 if npc_index
                     .get(&decoy)
-                    .is_some_and(|target| target.space == npc.space)
+                    .is_some_and(|target| target.space() == npc.space)
                 {
                     npc.npc_target = Some(decoy);
                 } else {
@@ -410,7 +415,7 @@ impl NpcRegistry {
                     if npc.in_fight && npc.active_attack.is_none() {
                         npc.next_attack_at = None;
                         npc.leave_combat(&online);
-                        resets.push((npc.space, npc.template.key));
+                        resets.extend(npc.reset_key());
                     }
                     continue;
                 };
@@ -418,7 +423,7 @@ impl NpcRegistry {
                 let Some(target_xyz) = npc_index
                     .get(&other)
                     .filter(|target| {
-                        target.space == npc.space
+                        target.space() == npc.space
                             && (!target.returning || npc.decoy == Some(other))
                             && within_leash
                     })
@@ -428,7 +433,7 @@ impl NpcRegistry {
                     npc.next_attack_at = None;
                     npc.combat_ai.reset();
                     npc.leave_combat(&online);
-                    resets.push((npc.space, npc.template.key));
+                    resets.extend(npc.reset_key());
                     continue;
                 };
                 let gave_up = npc.engage(
@@ -441,7 +446,7 @@ impl NpcRegistry {
                 );
                 if gave_up {
                     npc.give_up(&online);
-                    resets.push((npc.space, npc.template.key));
+                    resets.extend(npc.reset_key());
                     homebound.extend(npc.own_party());
                 }
                 continue;
@@ -486,7 +491,7 @@ impl NpcRegistry {
                 }
                 npc.combat_ai.reset();
                 npc.leave_combat(&online);
-                resets.push((npc.space, npc.template.key));
+                resets.extend(npc.reset_key());
                 // One that merely has nobody left to hate leaves the others fighting.
                 if !within_leash {
                     homebound.extend(npc.own_party());
@@ -505,7 +510,7 @@ impl NpcRegistry {
             // It found no way to its target. At its spawn point it is home at once.
             if gave_up {
                 npc.give_up(&online);
-                resets.push((npc.space, npc.template.key));
+                resets.extend(npc.reset_key());
                 homebound.extend(npc.own_party());
             }
         }
@@ -520,17 +525,17 @@ impl NpcRegistry {
                     .is_some_and(|party| homebound.contains(&party))
         }) {
             npc.give_up(&online);
-            resets.push((npc.space, npc.template.key));
+            resets.extend(npc.reset_key());
         }
 
         super::aggro::share_aggro(npcs, &online, shares);
 
         // 3. Scripted zone events started by AI works, health thresholds and flags.
-        let groups: Vec<(WorldSpace, u32)> = npcs
+        let groups: Vec<(events::Layer, u32)> = npcs
             .awake_mut()
             .filter_map(|npc| {
                 let group = npc.combat_ai.pending_event.take()?;
-                Some((npc.space, group))
+                Some((npc.layer(), group))
             })
             .collect();
         let summons: Vec<(u64, u32)> = npcs
@@ -548,8 +553,8 @@ impl NpcRegistry {
         for id in gone {
             self.forget_if_scripted(id);
         }
-        for (space, group) in groups {
-            self.queue_group(space, group);
+        for (layer, group) in groups {
+            self.in_encore(layer.encore, |world| world.queue_group(layer.space, group));
         }
         for (summoner, group) in summons {
             self.queue_summons(&online, summoner, group, now);
@@ -559,10 +564,15 @@ impl NpcRegistry {
         for party in homebound {
             self.revive_party(party, now);
         }
-        for (space, key) in resets {
-            self.queue_npc_reset(space, key);
+        for (layer, key) in resets {
+            self.in_encore(layer.encore, |world| {
+                world.queue_npc_reset(layer.space, key);
+            });
         }
         self.run_events(&mut online, now);
+        for space in refreshed {
+            events::notify_space(&online, space, || crate::online::WorkEvent::RefreshNpcs);
+        }
         self.npcs.settle(|space| by_space.contains_key(&space));
     }
 }

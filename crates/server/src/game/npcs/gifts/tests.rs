@@ -541,3 +541,14 @@ fn an_npc_without_ai_blows_itself_up_only_if_it_has_nothing_else() {
     npc.attack_skills.remove(0);
     assert_eq!(npc.select_attack(20.0, 150.0, None).unwrap().skill_id, 2);
 }
+
+/// One that is back for a quest helps nobody of the dungeon, and gets no help from there.
+#[test]
+fn a_buff_stays_on_the_side_of_the_fight_for_a_quest() {
+    let mut pack = Pack::new();
+    let back = pack.npc(1);
+    back.encore = Some(back.template.key);
+    pack.give(&[gift(3, OwnSide::Allies)]);
+    pack.give_asking(2, &[(gift(10, OwnSide::Allies), None)]);
+    assert_eq!((pack.holders(3), pack.holders(10)), (vec![1], vec![2]));
+}

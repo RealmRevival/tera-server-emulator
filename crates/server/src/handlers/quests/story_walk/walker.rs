@@ -952,7 +952,7 @@ impl Walker {
             id,
             xyz,
             &template,
-            &std::collections::HashSet::from([1]),
+            (&std::collections::HashSet::from([1]), false),
             &scene,
         )
         .await

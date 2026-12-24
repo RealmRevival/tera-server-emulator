@@ -24,7 +24,7 @@
 //! `onChangeAngerMode` skill next, and the death of a party member during a fight starts anger
 //! mode with `modeOnProbabilityWhenPartyMemberDead`.
 
-use super::*;
+use super::{fights::Side, *};
 use tera_datacenter::NpcAggroRule;
 
 /// Where eyes sit on a body, as a share of its height, and the tallest body counted: a boss
@@ -62,6 +62,7 @@ pub struct AggroSource<'a> {
 /// Spread entries one NPC shares this second.
 pub(super) struct AggroShare {
     space: WorldSpace,
+    side: Side,
     from: u64,
     xyz: [f32; 3],
     clan: String,
@@ -273,6 +274,7 @@ impl SpawnedNpc {
         entries.truncate(SHARED_ENTRIES);
         (!entries.is_empty()).then(|| AggroShare {
             space: self.space,
+            side: self.side(),
             from: self.game_id,
             xyz: self.xyz,
             clan: rule.clan_name.clone(),
@@ -449,6 +451,7 @@ pub(super) fn share_aggro(
     for share in shares {
         for npc in npcs.within_mut(share.space) {
             if npc.game_id == share.from
+                || !share.side.meets(npc.side())
                 || !npc.alive
                 || npc.returning
                 || npc.is_thing()
@@ -507,6 +510,15 @@ impl super::NpcRegistry {
 /// How far from the helped player monsters notice the help.
 const SUPPORT_NOTICE: f32 = 1_500.0;
 
+impl SpawnedNpc {
+    /// Whoever heals or protects those who fight one that is back for a quest takes part as well.
+    fn note_helper(&mut self, helper: i32) {
+        if self.encore.is_some() {
+            self.hitters.insert(helper);
+        }
+    }
+}
+
 impl super::NpcRegistry {
     /// Records that `helper_id` helped `helped_id`, who stands at `xyz`: every monster near
     /// enough that hates the helped player hates the helper by `amount` more.
@@ -528,6 +540,7 @@ impl super::NpcRegistry {
                     < SUPPORT_NOTICE * SUPPORT_NOTICE
             {
                 npc.add_aggro(helper_id, amount);
+                npc.note_helper(helper_id);
             }
         }
     }
@@ -552,6 +565,7 @@ impl super::NpcRegistry {
                 && npc.threat.contains_key(&healed_id)
             {
                 npc.add_aggro(healer_id, threat);
+                npc.note_helper(healer_id);
             }
         }
     }

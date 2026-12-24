@@ -214,7 +214,7 @@ impl NpcRegistry {
         if !npc.alive && npc.last_act.is_none() {
             return;
         };
-        let space = npc.space;
+        let (space, encore) = (npc.space, npc.encore);
         let key = npc.template.key;
         let strength = tera_assets::npc_reaction_stats(key.hunting_zone_id, key.template_id)
             .abnormality_strength;
@@ -242,7 +242,7 @@ impl NpcRegistry {
                 due.reached.lock().extend(due.once(receiver));
                 for &(zone, group) in &due.gift.events {
                     if zone == space.zone_id() {
-                        self.queue_group(space, group);
+                        self.in_encore(encore, |world| world.queue_group(space, group));
                     }
                 }
                 for removal in due.removals {
@@ -364,7 +364,7 @@ impl NpcRegistry {
                 })
         };
         // The index holds the NPCs with players around.
-        let near = near.within(caster.space);
+        let near = near.around(caster.side());
         let near = near.filter_map(|(id, _)| self.npcs.get(&id));
         let mut found: Vec<(f32, Receiver)> = near
             .filter(|npc| {

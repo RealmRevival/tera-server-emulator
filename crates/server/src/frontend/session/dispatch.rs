@@ -437,7 +437,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                     active.end_abnormalities(|carried| carried == id)?
                                 }
                                 online::WorkEvent::TakeOff(removal) => active.apply_removal(*removal)?,
-                                online::WorkEvent::NpcKilled { npc_id, xyz, template, hitters } => {
+                                online::WorkEvent::NpcKilled { npc_id, xyz, template, hitters, encore } => {
                                     let scene = active.kill_scene();
                                     crate::combat::loot::on_monster_killed(
                                         ctx.db.clone(),
@@ -447,7 +447,7 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                                         npc_id,
                                         xyz,
                                         &template,
-                                        &hitters,
+                                        (&hitters, encore),
                                         &scene,
                                     )
                                     .await?

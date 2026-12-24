@@ -485,6 +485,7 @@ async fn world_visit(
         replies.extend(v.dialogs.spawn_actors(catalog, zone, &rows, who)?);
         replies.extend(dialog::sync_world_npcs_with(catalog, npcs, v, &rows)?);
         quests::report_tasks(npcs, v, &rows);
+        quests::renew_monsters(db.clone(), catalog, npcs, v, &rows).await?;
         replies.extend(quests::escort::sync(catalog, v, &rows)?);
         replies.extend(quests::timed::sync(catalog, v, &rows)?);
         replies.extend(crate::companions::enter(db.clone(), catalog, v).await?);

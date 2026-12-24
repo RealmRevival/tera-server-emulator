@@ -155,6 +155,7 @@ impl NpcRegistry {
         } else {
             crate::game::terrain::settle(space.zone_id(), spawn.xyz)
         };
+        let encore = self.events.current_encore();
         self.npcs.insert(
             id,
             SpawnedNpc {
@@ -243,6 +244,8 @@ impl NpcRegistry {
                 path_retry_at: None,
                 path_failures: 0,
                 chased: None,
+                back: false,
+                encore,
                 in_fight: false,
                 ai_switched: false,
                 recovers_at,
@@ -474,6 +477,7 @@ impl NpcRegistry {
             let present = self.npcs.within(space).any(|npc| {
                 npc.alive
                     && npc.encounter.is_none()
+                    && npc.encore.is_none()
                     && npc.template.key == spawn.npc
                     && dist_sq_2d(npc.spawn_xyz, at) < 100.0 * 100.0
             });

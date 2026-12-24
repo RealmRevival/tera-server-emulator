@@ -16,10 +16,11 @@ use crate::game::terrain;
 const PLACE_TRIES: usize = 100;
 const ROOMY_TRIES: usize = 12;
 
-/// A party of an event territory: parties are numbered within their hunting zone.
+/// A party of an event territory: parties are numbered within their hunting zone. Whom the fight of
+/// one that is back brings is another party than that of the dungeon.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::game::npcs) struct PartyKey {
-    pub(super) space: WorldSpace,
+    pub(super) layer: Layer,
     hunting_zone: u16,
     party: u32,
 }
@@ -27,7 +28,7 @@ pub(in crate::game::npcs) struct PartyKey {
 /// An NPC that comes back to its place.
 pub(super) struct Respawn {
     at: Instant,
-    pub(super) space: WorldSpace,
+    pub(super) layer: Layer,
     territory: u32,
     place: EventTerritoryNpc,
     /// Only if its party is at peace by then.
@@ -36,9 +37,9 @@ pub(super) struct Respawn {
 
 impl PartyKey {
     /// The party of the NPC that stands at `place`.
-    pub(super) fn of(space: WorldSpace, place: &EventTerritoryNpc) -> Option<Self> {
+    pub(super) fn of(layer: Layer, place: &EventTerritoryNpc) -> Option<Self> {
         Some(Self {
-            space,
+            layer,
             hunting_zone: place.npc.hunting_zone_id,
             party: place.party?,
         })
@@ -47,7 +48,7 @@ impl PartyKey {
     #[cfg(test)]
     pub fn new(space: WorldSpace, hunting_zone: u16, party: u32) -> Self {
         Self {
-            space,
+            layer: space.into(),
             hunting_zone,
             party,
         }
@@ -76,9 +77,9 @@ fn party_places(
         .zip(party)
         .into_iter()
         .flat_map(|(territory, party)| {
-            let own = catalog.combat.hunting_zones(party.space.zone_id());
+            let own = catalog.combat.hunting_zones(party.layer.space.zone_id());
             let members = territory.npcs_of(own);
-            members.filter(move |member| PartyKey::of(party.space, member) == Some(party))
+            members.filter(move |member| PartyKey::of(party.layer, member) == Some(party))
         })
         .flat_map(|member| std::iter::repeat_n(*member, usize::from(member.count)))
         .collect()
@@ -107,12 +108,13 @@ impl NpcRegistry {
         space: WorldSpace,
         territory: u32,
     ) {
-        if self.is_held(space, territory) {
+        let layer = self.events.layer(space);
+        if self.is_held(layer, territory) {
             return;
         }
-        self.events.cleared.insert((space, territory));
+        self.events.cleared.insert((layer, territory));
         let cleared = std::mem::take(&mut self.events.cleared);
-        let done = |id: &u32| cleared.contains(&(space, *id));
+        let done = |id: &u32| cleared.contains(&(layer, *id));
         self.queue_matching(space, |trigger| match trigger {
             DungeonEventTrigger::Eliminate(id) | DungeonEventTrigger::EliminateRepeatedly(id) => {
                 *id == territory
@@ -125,18 +127,22 @@ impl NpcRegistry {
         self.events.cleared = cleared;
     }
 
-    /// Whether a living NPC of `territory` is in `space`. Its summons count, except those that
+    /// Whether a living NPC of `territory` is there, of the same `layer`. Its summons count, except those that
     /// leave with a dead summoner (an emulator choice, as nothing would clear it after them).
-    pub(in crate::game::npcs) fn is_held(&self, space: WorldSpace, territory: u32) -> bool {
+    pub(in crate::game::npcs) fn is_held(&self, layer: Layer, territory: u32) -> bool {
         let leaving = |npc: &SpawnedNpc| {
             npc.summoner.is_some_and(|summoner| {
                 let owner = self.npcs.get(&summoner.id);
                 summoner.leaves_with_owner && !owner.is_some_and(|owner| owner.alive)
             })
         };
-        self.npcs
-            .within(space)
-            .any(|npc| npc.alive && npc.event_territory == Some(territory) && !leaving(npc))
+        let mut there = self.npcs.within(layer.space);
+        there.any(|npc| {
+            npc.alive
+                && npc.layer() == layer
+                && npc.event_territory == Some(territory)
+                && !leaving(npc)
+        })
     }
 
     /// Those of `territories` that have living NPCs, with their removals so far. A step that
@@ -144,14 +150,16 @@ impl NpcRegistry {
     /// that no dungeon stops there).
     pub(super) fn still_held(&self, space: WorldSpace, territories: &[u32]) -> Vec<(u32, u32)> {
         let held = territories.iter().copied();
-        held.filter(|&id| self.is_held(space, id))
+        let layer = self.events.layer(space);
+        held.filter(|&id| self.is_held(layer, id))
             .map(|id| (id, self.removals(space, id)))
             .collect()
     }
 
     fn removals(&self, space: WorldSpace, territory: u32) -> u32 {
         let removals = &self.events.removals;
-        removals.get(&(space, territory)).copied().unwrap_or(0)
+        let layer = self.events.layer(space);
+        removals.get(&(layer, territory)).copied().unwrap_or(0)
     }
 
     /// Ends the events that wait for a wave another event took away: nobody can clear it any
@@ -159,27 +167,12 @@ impl NpcRegistry {
     pub(super) fn end_called_off_events(&mut self) {
         let mut running = std::mem::take(&mut self.events.running);
         running.retain(|run| {
+            self.events.encore = run.layer.encore;
             let mut waits = run.waits_for.iter();
-            waits.all(|&(id, removals)| self.removals(run.space, id) == removals)
+            waits.all(|&(id, removals)| self.removals(run.layer.space, id) == removals)
         });
+        self.events.encore = None;
         self.events.running = running;
-    }
-
-    /// The NPC of `place` comes back at `at`.
-    pub(super) fn bring_back(
-        &mut self,
-        space: WorldSpace,
-        territory: u32,
-        place: EventTerritoryNpc,
-        at: Instant,
-    ) {
-        self.events.respawns.push(Respawn {
-            at,
-            space,
-            territory,
-            place,
-            at_peace: false,
-        });
     }
 
     /// Notes when an NPC that just died comes back. Members of a party that spawns together
@@ -193,8 +186,6 @@ impl NpcRegistry {
         };
         let space = npc.space;
         let Some(at) = npc.respawn_at else {
-            let fallen = self.events.fallen.entry((space, territory)).or_default();
-            fallen.push(place);
             return;
         };
         let mut back = vec![place];
@@ -210,8 +201,15 @@ impl NpcRegistry {
             };
             back = party_places(catalog, territory, party);
         }
+        let layer = npc.layer();
         for place in back {
-            self.bring_back(space, territory, place, at);
+            self.events.respawns.push(Respawn {
+                at,
+                layer,
+                territory,
+                place,
+                at_peace: false,
+            });
         }
     }
 
@@ -220,7 +218,7 @@ impl NpcRegistry {
     pub(in crate::game::npcs) fn revive_party(&mut self, party: PartyKey, now: Instant) {
         let member = self
             .npcs
-            .within(party.space)
+            .within(party.layer.space)
             .find(|npc| npc.alive && npc.event_party == Some(party) && npc.event_place.is_some());
         let (Some(territory), Some(catalog)) = (
             member.and_then(|npc| npc.event_territory),
@@ -232,7 +230,7 @@ impl NpcRegistry {
             if let Some(respawn) = place.respawn.filter(|respawn| respawn.party) {
                 self.events.respawns.push(Respawn {
                     at: now + Duration::from_millis(u64::from(respawn.after_ms)),
-                    space: party.space,
+                    layer: party.layer,
                     territory,
                     place,
                     at_peace: true,
@@ -255,21 +253,24 @@ impl NpcRegistry {
         self.events.respawns = waiting;
         let mut changed = HashSet::new();
         for respawn in due {
-            if self.is_spent(respawn.space, respawn.place.npc.key()) {
+            let space = respawn.layer.space;
+            let of_dungeon = respawn.layer.encore.is_none();
+            if of_dungeon && self.is_spent(space, respawn.place.npc.key()) {
                 continue;
             }
             let events = catalog.combat.dungeon_events();
             let Some(territory) = events.territory(respawn.territory) else {
                 continue;
             };
-            let there = self.npcs.within(respawn.space).filter(|npc| {
+            let there = self.npcs.within(space).filter(|npc| {
                 npc.alive
+                    && npc.layer() == respawn.layer
                     && npc.event_territory == Some(respawn.territory)
                     && npc.event_place == Some(respawn.place)
             });
             if respawn.at_peace {
-                let party = PartyKey::of(respawn.space, &respawn.place);
-                let members = self.npcs.within(respawn.space);
+                let party = PartyKey::of(respawn.layer, &respawn.place);
+                let members = self.npcs.within(space);
                 let mut members =
                     members.filter(|npc| npc.is_authored() && npc.event_party == party);
                 // It fights again, or its last member has died since: then the whole party comes
@@ -282,8 +283,10 @@ impl NpcRegistry {
             }
             let twins = territory.npcs.iter().filter(|row| **row == respawn.place);
             if there.count() < twins.map(|row| usize::from(row.count)).sum() {
-                self.place_npc(respawn.space, &catalog, territory, &respawn.place);
-                changed.insert(respawn.space);
+                self.events.encore = respawn.layer.encore;
+                self.place_npc(space, &catalog, territory, &respawn.place);
+                self.events.encore = None;
+                changed.insert(space);
             }
         }
         for space in changed {
@@ -291,12 +294,17 @@ impl NpcRegistry {
         }
     }
 
+    /// Whether an NPC of an event territory is due to come back by itself.
+    pub(super) fn awaits(&self, space: WorldSpace, npc: tera_datacenter::QuestNpc) -> bool {
+        let mut all = self.events.respawns.iter();
+        all.any(|it| it.layer.space == space && it.place.npc.key() == npc)
+    }
+
     /// Drops the NPCs of a territory that wait to come back.
     pub(super) fn cancel_respawns(&mut self, space: WorldSpace, territory: u32) {
-        self.events
-            .respawns
-            .retain(|respawn| (respawn.space, respawn.territory) != (space, territory));
-        self.events.fallen.remove(&(space, territory));
+        let layer = self.events.layer(space);
+        let respawns = &mut self.events.respawns;
+        respawns.retain(|respawn| (respawn.layer, respawn.territory) != (layer, territory));
     }
 
     /// Puts one NPC on `place`; returns its game ID.
@@ -328,8 +336,18 @@ impl NpcRegistry {
         let npc = self.insert_spawn(space, catalog, &spawn, None)?;
         npc.event_territory = Some(territory.id);
         npc.event_place = Some(*place);
-        npc.event_party = PartyKey::of(space, place);
-        Some(npc.game_id)
+        npc.event_party = PartyKey::of(npc.layer(), place);
+        let id = npc.game_id;
+        // It is there again, so nobody has to bring it back.
+        if self.events.encore.is_none()
+            && let Some(fallen) = self.events.fallen.get_mut(&space)
+        {
+            let its = |one: &clears::Fallen| (one.territory, one.place) == (territory.id, *place);
+            if let Some(at) = fallen.iter().position(its) {
+                fallen.swap_remove(at);
+            }
+        }
+        Some(id)
     }
 
     /// Where a party placed in formation stands, measured from its own places: the same for
@@ -341,7 +359,7 @@ impl NpcRegistry {
         territory: &EventTerritory,
         place: &EventTerritoryNpc,
     ) -> [f32; 3] {
-        let Some(party) = PartyKey::of(space, place) else {
+        let Some(party) = PartyKey::of(self.events.layer(space), place) else {
             return [0.0; 3];
         };
         let together = self

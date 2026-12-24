@@ -5,7 +5,7 @@
 //! 1. [`set_aside`], when the file is opened: saves a copy of it beside it and renames the tables
 //!    that have another form now.
 //! 2. [`Store::finish_upgrade`], once the store knows stack sizes, lifetimes and the time: moves
-//!    their content into the present tables and drops them.
+//!    their content into the present tables, if there still is a place for it, and drops them.
 //!
 //! A server that stops between the two goes on with the second one at its next start.
 
@@ -16,12 +16,17 @@ use crate::{
 use rusqlite::{Connection, Result, Transaction, TransactionBehavior, params};
 use std::path::{Path, PathBuf};
 
-/// Tables of releases up to 0.4.0, a column only they have, and what they are called while they
-/// wait for the second step.
-const FORMER: [(&str, &str, &str); 2] = [
+/// Tables of older releases, a column only they have, and what they are called while they wait for
+/// the second step.
+const FORMER: [(&str, &str, &str); 3] = [
     ("character_parcels", "claimed", "former_parcels"),
     ("character_companions", "item_id", "former_companions"),
+    ("character_dungeon_run_kills", "kills", FORMER_KILLS),
 ];
+
+/// Releases 0.5.0 and 0.5.1 counted the kills of a run. Nothing does any more, and the rows would
+/// keep their run from going over to another copy.
+const FORMER_KILLS: &str = "former_dungeon_run_kills";
 
 fn has_column(db: &Connection, table: &str, column: &str) -> Result<bool> {
     db.query_row(
@@ -121,7 +126,9 @@ impl Store {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mails = has_column(&tx, "former_parcels", "claimed")?;
         let companions = has_column(&tx, "former_companions", "item_id")?;
+        tx.execute_batch(&format!("DROP TABLE IF EXISTS {FORMER_KILLS}"))?;
         if !mails && !companions {
+            tx.commit()?;
             return Ok(None);
         }
         let mut done = Upgraded::default();

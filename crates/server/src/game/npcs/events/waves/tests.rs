@@ -22,7 +22,7 @@ pub(in crate::game::npcs::events) struct Scene {
     pub registry: NpcRegistry,
     pub players: Players,
     pub now: Instant,
-    inbox: (mpsc::Receiver<Vec<u8>>, mpsc::Receiver<WorkEvent>),
+    pub inbox: (mpsc::Receiver<Vec<u8>>, mpsc::Receiver<WorkEvent>),
 }
 
 /// One NPC of a territory; template 5000 or 6000.
@@ -54,7 +54,7 @@ impl Scene {
     }
 
     /// [`Self::new`] with more sections of world content.
-    fn with(events: &[String], territories: &[String], more: &str) -> Self {
+    pub fn with(events: &[String], territories: &[String], more: &str) -> Self {
         let world = format!(
             r#"{{"dungeonEvents": [{}], "eventTerritories": [{}]{more}}}"#,
             events.join(","),
@@ -131,10 +131,10 @@ impl Scene {
 
     pub fn flag(&self, name: &str) -> bool {
         let flags = &self.registry.events.flags;
-        flags.get(&(SPACE, name.to_owned())) == Some(&1)
+        flags.get(&(SPACE.into(), name.to_owned())) == Some(&1)
     }
 
-    fn clear_flag(&mut self, name: &str) {
+    pub fn clear_flag(&mut self, name: &str) {
         self.registry.set_event_flag(SPACE, name, 0);
     }
 }

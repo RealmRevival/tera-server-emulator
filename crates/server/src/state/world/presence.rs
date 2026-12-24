@@ -249,8 +249,9 @@ impl Visit {
     }
 
     /// The character has paid its run in the copy with this number.
-    pub(crate) fn note_paid(&self, copy: u64) {
-        self.parties.lock().note_paid(self.character().Id, copy);
+    pub(crate) fn note_paid(&self, copy: u64, now: bool) {
+        let player = self.character().Id;
+        self.parties.lock().note_paid(player, copy, now);
     }
 
     /// The character has arrived in the dungeon it is in.

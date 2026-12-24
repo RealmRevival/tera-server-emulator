@@ -10,14 +10,14 @@ use super::*;
 const DEFAULT_MAX: i32 = 100;
 /// `S_DUNGEON_EVENT_GAGE` types: the first bar, an update and its removal.
 const GAUGE_SHOW: i32 = 1;
-const GAUGE_UPDATE: i32 = 3;
-const GAUGE_HIDE: i32 = 5;
+pub(super) const GAUGE_UPDATE: i32 = 3;
+pub(super) const GAUGE_HIDE: i32 = 5;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Gauge {
     value: i32,
     max: i32,
-    shown: bool,
+    pub(super) shown: bool,
 }
 
 impl Default for Gauge {
@@ -44,7 +44,7 @@ impl Gauge {
         }
     }
 
-    fn percent(self) -> i32 {
+    pub(super) fn percent(self) -> i32 {
         (i64::from(self.value) * 100 / i64::from(self.max.max(1))) as i32
     }
 }
@@ -59,7 +59,9 @@ impl NpcRegistry {
         change: &EventGaugeChange,
     ) {
         let key = gauge_key(&change.name);
-        let gauge = self.events.gauges.entry((space, key.clone())).or_default();
+        let layer = self.events.layer(space);
+        self.note_gauge(layer, &key, &change.name, &change.text);
+        let gauge = self.events.gauges.entry((layer, key.clone())).or_default();
         let before = gauge.value;
         gauge.apply(change);
         let after = *gauge;
@@ -90,20 +92,20 @@ impl NpcRegistry {
         self.sync_gauges(space);
     }
 
-    /// Gives every NPC of the space the current gauges, for `GetEventGage`.
+    /// Gives every NPC of the space the current gauges of its layer, for `GetEventGage`.
     pub(super) fn sync_gauges(&mut self, space: WorldSpace) {
-        let values: HashMap<String, i32> = self
-            .events
-            .gauges
-            .iter()
-            .filter(|((gauge_space, _), _)| *gauge_space == space)
-            .map(|((_, name), gauge)| (name.clone(), gauge.value))
-            .collect();
-        if values.is_empty() {
-            return;
+        let mut values: HashMap<Layer, HashMap<String, i32>> = HashMap::new();
+        for ((layer, name), gauge) in &self.events.gauges {
+            if layer.space == space {
+                let its = values.entry(*layer).or_default();
+                its.insert(name.clone(), gauge.value);
+            }
         }
         for npc in self.npcs.within_mut(space) {
-            npc.combat_ai.gauges.clone_from(&values);
+            match values.get(&npc.layer()) {
+                Some(values) => npc.combat_ai.gauges.clone_from(values),
+                None => npc.combat_ai.gauges.clear(),
+            }
         }
     }
 }

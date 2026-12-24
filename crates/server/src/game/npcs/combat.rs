@@ -516,10 +516,12 @@ impl NpcRegistry {
                 true => Obstacles::of(self.npcs.within(space)),
                 false => Obstacles::default(),
             };
+            let side = self.npcs.get(&deadline.npc_id).map(SpawnedNpc::side);
             let fighters: Vec<(Candidate, bool)> = self
                 .npcs
                 .within(space)
                 .filter(|other| other.game_id != deadline.npc_id && other.alive && !other.returning)
+                .filter(|other| side.is_some_and(|side| side.meets(other.side())))
                 .map(|other| {
                     let hostile = !other.template.is_villager && other.can_be_attacked();
                     let candidate = Candidate {
@@ -767,7 +769,7 @@ impl SpawnedNpc {
             if !use_deadlines && attack.arrow_at.is_some_and(|at| at <= now) {
                 attack.arrow_at = None;
                 self.send_arrow(online, &attack, |id| {
-                    npc_fight.0.get(&id).map(|npc| (npc.space, npc.xyz))
+                    npc_fight.0.get(&id).map(|npc| (npc.space(), npc.xyz))
                 });
             }
 

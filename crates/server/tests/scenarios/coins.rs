@@ -7,6 +7,8 @@ use tera_database::Container;
 
 /// Bastion of Lok, where its list of an NPC leads to, and its last monster.
 const LOK: i32 = 9087;
+/// The last dungeon of the main story. An event brings its boss.
+const END: i32 = 3011;
 const DOOR: [f32; 3] = [76_339.0, 583.0, 310.0];
 const DESTINATION: i32 = 2031501;
 const PRICE: i32 = 40;
@@ -38,7 +40,15 @@ const QUESTS: &str = r#"[{"QuestId":800001,"IsMission":false,"Title":"Bastion of
     {"Id":1,"NextId":2,"Kind":2,"Objectives":[
         {"Targets":[{"HuntingZoneId":487,"TemplateId":101}],"RequiredCount":1}]},
     {"Id":2,"Kind":1,"Objectives":[
-        {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":1}]}]}]"#;
+        {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":1}]}]},
+    {"QuestId":5003,"IsMission":false,"Title":"Guards","Tasks":[
+    {"Id":1,"NextId":2,"Kind":2,"Objectives":[
+        {"Targets":[{"HuntingZoneId":487,"TemplateId":102}],"RequiredCount":4}]},
+    {"Id":2,"Kind":1,"Objectives":[
+        {"Targets":[{"HuntingZoneId":9999,"TemplateId":9999}],"RequiredCount":1}]}]},
+    {"QuestId":5002,"IsMission":true,"Title":"An End to War","Tasks":[
+    {"Id":11,"Kind":2,"Objectives":[
+        {"Targets":[{"HuntingZoneId":3011,"TemplateId":2007}],"RequiredCount":1}]}]}]"#;
 
 /// One request, which comes back after each report and leads into the dungeon.
 fn vanguard() -> String {
@@ -129,7 +139,7 @@ impl World {
             .map(|(dungeon, (zone, template))| {
                 format!(
                     r#"{{"Npc":{{"HuntingZoneId":{zone},"TemplateId":{template}}},
-                    "Name":"Guardian","Level":20,"MaxHp":{hp},"Exp":0,
+                    "Name":"Guardian","Level":20,"MaxHp":{hp},"Exp":5,
                     "Behavior":{{"RespawnMs":100}},
                     "Loot":[{{"ItemId":{DROP},"MinAmount":1,"MaxAmount":1,
                         "ChanceBasisPoints":10000}}],
@@ -168,7 +178,13 @@ impl World {
                 {{"zoneId": {ARENA}, "trigger": "initialize", "tasks": [
                     {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}},
                 {{"zoneId": {CANYON}, "trigger": "initialize", "tasks": [
-                    {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}}]}}"#
+                    {{"action": {{"flag": {{"name": "open", "value": 1}}}}}}]}},
+                {{"zoneId": {END}, "trigger": "initialize", "tasks": [
+                    {{"action": {{"spawn": 77}}}}]}}],
+              "eventTerritories": [{{"id": 77, "eventOnly": true, "npcs": [
+                {{"npc": {{"huntingZoneId": 3011, "templateId": 2007}},
+                    "x": {}, "y": {y}, "z": {z}}}]}}]}}"#,
+            x + 20.0
         );
         catalog.apply_world_content(&events).unwrap();
         let catalog = Arc::new(catalog);
@@ -425,6 +441,106 @@ async fn a_dungeon_that_is_not_kept_is_another_run_each_time() {
     go(&mut alice, SHORT, DOOR).await;
     assert_ne!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, SHORT);
     drop(alice);
+    world.server.await.unwrap();
+}
+
+/// She has killed the last boss of the main story before her quest was that far. It comes back for
+/// that, but the clear and what it drops are given once for a copy.
+#[tokio::test]
+async fn a_boss_that_comes_back_for_a_quest_brings_no_second_clear() {
+    let world = World::with(MOST, &[(END, (3011, 2007))], 1, 1).await;
+    let guild = "INSERT INTO guilds(id, name, name_key, leader_id, founded)
+             VALUES (7, 'Hunters', 'hunters', 1, 5);
+         INSERT INTO guild_ranks(guild_id, id, name) VALUES (7, 1, 'Master');
+         INSERT INTO guild_members(character_id, guild_id, rank_id) VALUES (1, 7, 1);";
+    world.sql.execute_batch(guild).unwrap();
+    // The quest of her guild counts dead monsters.
+    let now = world.db.lock().clock().now();
+    let accepted = world.db.lock().accept_guild_quest(1, 10_002, |_| 0, now);
+    assert_eq!(accepted.unwrap(), Ok(7));
+    let counted = || {
+        let board = world.db.lock().guild_quest_board(7, 1, now).unwrap();
+        board.running[0].value
+    };
+    let mut alice = world.alice().await;
+    go(&mut alice, END, DOOR).await;
+    let frames = swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
+    assert_eq!(all::<S_PLAYER_CHANGE_EXP>(&frames).len(), 1);
+    let mut drops = all::<S_SPAWN_DROPITEM>(&frames).len();
+    drops += all::<S_SPAWN_DROPITEM>(&alice.frames_so_far().await).len();
+    let clears = || world.db.lock().dungeon_clears(1).unwrap();
+    assert_eq!((drops, clears()), (1, vec![(END, 1)]));
+    assert_eq!(counted(), 1);
+
+    let quest = tera_database::QuestStart {
+        id: 5002,
+        step: 11,
+        target_count: 1,
+    };
+    assert!(world.db.lock().accept_quest(1, quest).unwrap());
+    go(&mut alice, 5, OUTSIDE).await;
+    alice.frames_so_far().await;
+    go(&mut alice, END, DOOR).await;
+    // It takes a moment to come back.
+    alice.frames_so_far().await;
+    let frames = swing_until(&mut alice, opcode::S_ACTION_END).await;
+    assert!(all::<S_EACH_SKILL_RESULT>(&frames).is_empty());
+    tokio::time::sleep(Duration::from_millis(5_300)).await;
+    let frames = swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
+    assert!(all::<S_SPAWN_DROPITEM>(&frames).is_empty());
+    assert!(all::<S_PLAYER_CHANGE_EXP>(&frames).is_empty());
+    let frames = alice.frames_so_far().await;
+    // The drop of the first kill may still lie there; there is no other.
+    assert!(all::<S_SPAWN_DROPITEM>(&frames).len() <= 1);
+    assert_eq!((clears(), counted()), (vec![(END, 1)], 1));
+    let journal = world.db.lock().quest_journal(1).unwrap();
+    assert!(
+        journal
+            .iter()
+            .all(|row| row.id != 5002 || row.completed || row.step != 11)
+    );
+    drop(alice);
+    world.server.await.unwrap();
+}
+
+/// Her hunt asks for four, and one stands in the dungeon: it comes back until she has them, and not
+/// again. Boris stands by. The first kill he shares would begin his run, but this one pays nobody
+/// anything, so it costs him nothing.
+#[tokio::test]
+async fn one_that_comes_back_for_a_hunt_costs_who_stands_by_nothing() {
+    let world = World::with(MOST, &[(LOK, OTHER)], 1, 2).await;
+    let quest = tera_database::QuestStart {
+        id: 5003,
+        step: 1,
+        target_count: 4,
+    };
+    assert!(world.db.lock().accept_quest(1, quest).unwrap());
+    let mut alice = world.alice().await;
+    let mut boris = world.enter("second", 2).await;
+    form_party(&mut alice, &mut boris, "Boris").await;
+    go(&mut alice, LOK, DOOR).await;
+    swing_until(&mut alice, opcode::S_PLAYER_CHANGE_ACTPOINT).await;
+    go(&mut boris, LOK, DOOR).await;
+    boris.frames_so_far().await;
+    let step = || {
+        let journal = world.db.lock().quest_journal(1).unwrap();
+        let row = journal.into_iter().find(|row| row.id == 5003).unwrap();
+        (row.step, row.progress)
+    };
+    assert_eq!(step(), (1, 1));
+    for now in [(1, 2), (1, 3), (2, 0)] {
+        tokio::time::sleep(Duration::from_millis(5_300)).await;
+        swing_until(&mut alice, opcode::S_EACH_SKILL_RESULT).await;
+        alice.frames_so_far().await;
+        assert_eq!(step(), now);
+    }
+    tokio::time::sleep(Duration::from_millis(5_300)).await;
+    let frames = swing_until(&mut alice, opcode::S_ACTION_END).await;
+    assert!(all::<S_EACH_SKILL_RESULT>(&frames).is_empty());
+    let frames = boris.frames_so_far().await;
+    assert!(told(&frames).is_empty());
+    assert_eq!(world.db.lock().coins(2).unwrap().amount, MOST);
+    drop((alice, boris));
     world.server.await.unwrap();
 }
 

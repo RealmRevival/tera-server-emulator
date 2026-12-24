@@ -3,8 +3,9 @@
 use super::*;
 
 impl SpawnedNpc {
-    pub(super) fn matches(&self, space: WorldSpace, npc: EventNpc) -> bool {
-        self.space == space && self.alive && self.template.key == npc.key()
+    /// Whether a step of the scripts of `layer` for `npc` means it.
+    pub(super) fn matches(&self, layer: Layer, npc: EventNpc) -> bool {
+        self.layer() == layer && self.alive && self.template.key == npc.key()
     }
 }
 
@@ -35,6 +36,8 @@ impl NpcRegistry {
             return;
         };
         self.cancel_respawns(space, territory_id);
+        // The dungeon and the fight of one who is back fill it each for themselves.
+        let layer = self.events.layer(space);
         let mut claimed = HashSet::new();
         let own = catalog.combat.hunting_zones(space.zone_id());
         let rows: Vec<_> = territory.npcs_of(own).collect();
@@ -42,7 +45,7 @@ impl NpcRegistry {
         let draws = rows.iter().any(|row| row.chance.is_some());
         let taken = draws
             && self.npcs.values().any(|npc| {
-                npc.alive && npc.space == space && npc.event_territory == Some(territory_id)
+                npc.alive && npc.layer() == layer && npc.event_territory == Some(territory_id)
             });
         let drawn = (draws && !taken)
             .then(|| tera_datacenter::EventTerritory::draw(&rows, self.unit_roll()))
@@ -56,6 +59,8 @@ impl NpcRegistry {
                 .within(space)
                 .filter(|npc| {
                     !claimed.contains(&npc.game_id)
+                        && npc.layer() == layer
+                        && !npc.back
                         && match npc.event_place {
                             Some(place) => {
                                 npc.event_territory == Some(territory_id) && place == *row
@@ -89,12 +94,18 @@ impl NpcRegistry {
                 {
                     npc.event_territory = Some(territory_id);
                     npc.event_place = Some(*row);
-                    npc.event_party = PartyKey::of(space, row);
+                    npc.event_party = PartyKey::of(layer, row);
                     claimed.insert(id);
                     missing -= 1;
                 }
             }
-            if self.is_spent(space, row.npc.key()) {
+            // Who is dead for good does not come again, but the fight of one who is back has its
+            // helpers, since it pays nothing. Nor does he bring himself.
+            let missed = match layer.encore {
+                None => self.is_spent(space, row.npc.key()),
+                Some(back) => back == row.npc.key(),
+            };
+            if missed {
                 continue;
             }
             for _ in 0..missing {
@@ -102,7 +113,7 @@ impl NpcRegistry {
             }
         }
         if !claimed.is_empty() {
-            self.events.cleared.remove(&(space, territory_id));
+            self.events.cleared.remove(&(layer, territory_id));
         }
     }
 
@@ -115,12 +126,17 @@ impl NpcRegistry {
     ) {
         let territory = catalog.combat.dungeon_events().territory(territory_id);
         self.cancel_respawns(space, territory_id);
+        let layer = self.events.layer(space);
         let removed: Vec<u64> = self
             .npcs
             .within(space)
             .filter(|npc| {
+                if npc.layer() != layer {
+                    return false;
+                }
                 npc.event_territory == Some(territory_id)
                     || npc.event_territory.is_none()
+                        && !npc.back
                         && npc.summoner.is_none()
                         && npc.player_owner.is_none()
                         && territory.is_some_and(|territory| {
@@ -144,7 +160,7 @@ impl NpcRegistry {
         });
         if called_off {
             let removals = &mut self.events.removals;
-            *removals.entry((space, territory_id)).or_default() += 1;
+            *removals.entry((layer, territory_id)).or_default() += 1;
         }
         for id in removed {
             let Some(npc) = self.npcs.remove(&id) else {
@@ -153,22 +169,7 @@ impl NpcRegistry {
             if npc.alive && !left.contains(&npc.template.key) {
                 left.push(npc.template.key);
             }
-            if let Ok(frame) = (S_DESPAWN_NPC {
-                GameId: id,
-                X: npc.xyz[0],
-                Y: npc.xyz[1],
-                Z: npc.xyz[2],
-                Type: 2,
-                DespawnScript: npc.template.despawn_script_id,
-            })
-            .encode()
-            {
-                for player in online.players.values_mut() {
-                    if space.contains_player(player) && player.visible_npcs.remove(&id) {
-                        let _ = player.mailbox.try_send(frame.clone());
-                    }
-                }
-            }
+            vanish(online, &npc);
         }
         for key in left {
             self.release_from(online, catalog, space, key, Instant::now());
@@ -186,7 +187,9 @@ impl NpcRegistry {
         helper: tera_datacenter::QuestNpc,
         now: Instant,
     ) {
-        let is_helper = |npc: &SpawnedNpc| npc.alive && npc.template.key == helper;
+        let layer = self.events.layer(space);
+        let is_helper =
+            |npc: &SpawnedNpc| npc.alive && npc.layer() == layer && npc.template.key == helper;
         if self.npcs.within(space).any(is_helper) {
             return;
         }
@@ -204,6 +207,26 @@ impl NpcRegistry {
                 {
                     self.event_abnormality(online, catalog, space, it, now);
                 }
+            }
+        }
+    }
+}
+
+/// Takes an NPC that is no more out of the sight of the players.
+pub(super) fn vanish(online: &mut Online, npc: &SpawnedNpc) {
+    if let Ok(frame) = (S_DESPAWN_NPC {
+        GameId: npc.game_id,
+        X: npc.xyz[0],
+        Y: npc.xyz[1],
+        Z: npc.xyz[2],
+        Type: 2,
+        DespawnScript: npc.template.despawn_script_id,
+    })
+    .encode()
+    {
+        for player in online.players.values_mut() {
+            if npc.space.contains_player(player) && player.visible_npcs.remove(&npc.game_id) {
+                let _ = player.mailbox.try_send(frame.clone());
             }
         }
     }

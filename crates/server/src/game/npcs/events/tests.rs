@@ -339,7 +339,7 @@ fn quest_progress_territory_npc_state_and_kill_count_triggers_start_their_groups
         registry
             .events
             .flags
-            .get(&(space, name.to_owned()))
+            .get(&(space.into(), name.to_owned()))
             .copied()
     };
 

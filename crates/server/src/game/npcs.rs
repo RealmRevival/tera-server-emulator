@@ -378,6 +378,12 @@ pub struct SpawnedNpc {
     on_orders: bool,
     /// The skill it has been told to use now.
     ordered: Option<u32>,
+    /// It has come back after its death because a quest asks for it. Its death counts for quests
+    /// alone.
+    back: bool,
+    /// The kind of the one that is back and to whose fight it belongs, or its own kind if it is
+    /// that one.
+    encore: Option<QuestNpc>,
 }
 
 impl SpawnedNpc {
@@ -660,6 +666,8 @@ pub struct DamageResult {
     pub cancelled_attack: Option<CancelledNpcAttack>,
     /// Who took HP from the NPC, once it is dead.
     pub hitters: HashSet<i32>,
+    /// It gives nothing but credit for quests.
+    pub encore: bool,
 }
 
 /// The skill of an object that dies: it is gone when the skill is over.

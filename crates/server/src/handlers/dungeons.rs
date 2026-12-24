@@ -252,7 +252,7 @@ pub(crate) async fn enter(
     };
     visit.dungeon_run.take(&step);
     if step.run.paid {
-        visit.note_paid(copy);
+        visit.note_paid(copy, has_cost(&terms, &step));
     }
     let mut frames = Vec::new();
     let announced = copy != 0 || tera_assets::dungeon_rule(zone).is_some() || terms.coins > 0;
@@ -263,6 +263,11 @@ pub(crate) async fn enter(
         frames.extend(engaged(visit, &terms, held)?);
     }
     Ok(frames)
+}
+
+/// Whether the run has just taken coins or an entry of the day.
+fn has_cost(terms: &RunTerms, step: &tera_database::RunStep) -> bool {
+    step.paid.is_some() && (terms.coins > 0 || terms.daily_limit > 0)
 }
 
 /// Shows what the run took.
@@ -303,7 +308,7 @@ async fn pay(
     Ok(match paid {
         Ok(step) => {
             visit.dungeon_run.take(&step);
-            visit.note_paid(terms.copy);
+            visit.note_paid(terms.copy, has_cost(&terms, &step));
             let frames = match step.paid {
                 Some(held) => engaged(visit, &terms, held)?,
                 None => Vec::new(),
@@ -338,6 +343,7 @@ pub(crate) async fn before_kill(
     db: &Database,
     catalog: &RuntimeCatalog,
     visit: &mut Visit,
+    share: &crate::online::KillShare,
     npc: QuestNpc,
 ) -> io::Result<(Vec<Vec<u8>>, bool)> {
     let run = &visit.dungeon_run;
@@ -347,6 +353,10 @@ pub(crate) async fn before_kill(
     if run.zone == 0 || run.zone != visit.location().0 {
         return Ok((Vec::new(), true));
     }
+    // It pays only quests, so it begins no run for those who have not fought.
+    if share.encore && !share.struck && run.is_due() {
+        return Ok((Vec::new(), false));
+    }
     let clear = tera_assets::dungeon_clear(run.zone, npc.hunting_zone_id, npc.template_id);
     let (frames, paid) = match run.is_due() {
         true if visit.is_stranger_here() => (Vec::new(), false),
@@ -354,7 +364,8 @@ pub(crate) async fn before_kill(
         false => (Vec::new(), true),
     };
     let run = &mut visit.dungeon_run;
-    run.clears = paid && !run.cleared && clear.is_some();
+    // The first one has cleared it, whoever was there.
+    run.clears = paid && !run.cleared && clear.is_some() && !share.encore;
     Ok((frames, paid))
 }
 

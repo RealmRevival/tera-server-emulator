@@ -206,8 +206,11 @@ impl NpcRegistry {
             return;
         };
         let (space, target, hated) = (npc.space, npc.aggro_target, npc.threat.clone());
+        let encore = npc.encore;
         let there: HashSet<u64> = self.npcs.within(space).map(|npc| npc.game_id).collect();
-        self.spawn_territory(online, &catalog, space, territory.id);
+        self.in_encore(encore, |world| {
+            world.spawn_territory(online, &catalog, space, territory.id);
+        });
         for npc in self.npcs.within_mut(space) {
             if there.contains(&npc.game_id) {
                 continue;
@@ -313,6 +316,7 @@ impl NpcRegistry {
                 };
                 let (territory, party) = (owner.event_territory, owner.event_party);
                 let hated = owner.threat.clone();
+                let encore = owner.encore;
                 let xyz = summon.place(owner.xyz);
                 let spawn = NpcSpawn {
                     zone_id: summon.space.zone_id(),
@@ -336,6 +340,7 @@ impl NpcRegistry {
                         fought: false,
                         came_at: Some(now),
                     });
+                    npc.encore = encore;
                     npc.event_territory = territory;
                     npc.event_party = party;
                     if summon.member.flies {
@@ -381,15 +386,15 @@ impl NpcRegistry {
             .iter()
             .filter_map(|id| self.npcs.get(id))
             .filter(|npc| !returns(npc))
-            .filter_map(|npc| Some((npc.space, npc.event_territory?)))
-            .filter(|&(space, territory)| self.is_held(space, territory))
+            .filter_map(|npc| Some((npc.layer(), npc.event_territory?)))
+            .filter(|&(layer, territory)| self.is_held(layer, territory))
             .collect();
         let mut left = HashSet::new();
         for id in orphans {
             let Some(npc) = self.npcs.remove(&id) else {
                 continue;
             };
-            left.insert((npc.space, npc.template.key));
+            left.extend(npc.reset_key());
             if let Ok(frame) = (S_DESPAWN_NPC {
                 GameId: id,
                 X: npc.xyz[0],
@@ -407,12 +412,16 @@ impl NpcRegistry {
                 }
             }
         }
-        for (space, territory) in held {
-            self.check_eliminate_trigger(space, territory);
+        for (layer, territory) in held {
+            self.in_encore(layer.encore, |world| {
+                world.check_eliminate_trigger(layer.space, territory);
+            });
         }
         if let Some(catalog) = self.catalog.clone() {
-            for (space, key) in left {
-                self.release_from(online, &catalog, space, key, now);
+            for (layer, key) in left {
+                self.in_encore(layer.encore, |world| {
+                    world.release_from(online, &catalog, layer.space, key, now);
+                });
             }
         }
         for space in changed {

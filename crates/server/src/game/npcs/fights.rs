@@ -10,15 +10,56 @@ use tokio::time::Instant;
 
 use tera_protocol::{packets::*, wire::Packet};
 
-use super::{NpcRegistry, SpawnedNpc, WorldSpace, dist_sq_2d};
+use super::{NpcRegistry, SpawnedNpc, WorldSpace, dist_sq_2d, events::Layer};
 use crate::game::target_count::Crowd;
 use crate::online::Online;
+
+/// Which NPCs of a space have to do with each other. Whoever is back for a quest and those it has
+/// brought neither strike nor help nor notice the NPCs of the dungeon, and the other way round:
+/// that fight leaves the dungeon as it is (an emulator choice). What a player summons fights with
+/// everybody.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct Side {
+    layer: Layer,
+    of_player: bool,
+}
+
+impl Side {
+    pub(super) fn meets(self, other: Self) -> bool {
+        self.layer.space == other.layer.space
+            && (self.of_player || other.of_player || self.layer == other.layer)
+    }
+}
+
+#[cfg(test)]
+impl From<WorldSpace> for Side {
+    fn from(space: WorldSpace) -> Self {
+        Self {
+            layer: space.into(),
+            of_player: false,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Side {
+    /// The side of `kind`, who is back for a quest.
+    pub(super) fn of_encore(space: WorldSpace, kind: tera_datacenter::QuestNpc) -> Self {
+        Self {
+            layer: Layer {
+                space,
+                encore: Some(kind),
+            },
+            of_player: false,
+        }
+    }
+}
 
 /// Where an NPC stood at the start of the tick, for target searches, hit checks and the AI's
 /// NPC selectors.
 #[derive(Clone)]
 pub(super) struct NpcSnapshot {
-    pub(super) space: WorldSpace,
+    pub(super) side: Side,
     pub(super) xyz: [f32; 3],
     /// Its widest hit cylinder.
     pub(super) body: crate::game::hit_area::Body,
@@ -70,6 +111,12 @@ pub(super) struct Recoil {
     pub(super) damage: i64,
 }
 
+impl NpcSnapshot {
+    pub(super) fn space(&self) -> WorldSpace {
+        self.side.layer.space
+    }
+}
+
 #[derive(Default)]
 pub(super) struct NpcIndex {
     all: HashMap<u64, NpcSnapshot>,
@@ -91,13 +138,19 @@ impl NpcIndex {
         let ids = self.spaces.get(&space).into_iter().flatten();
         ids.map(|id| (*id, &self.all[id]))
     }
+
+    /// Those that have to do with one of `side`.
+    pub(super) fn around(&self, side: Side) -> impl Iterator<Item = (u64, &NpcSnapshot)> {
+        let there = self.within(side.layer.space);
+        there.filter(move |(_, npc)| side.meets(npc.side))
+    }
 }
 
 impl FromIterator<(u64, NpcSnapshot)> for NpcIndex {
     fn from_iter<T: IntoIterator<Item = (u64, NpcSnapshot)>>(npcs: T) -> Self {
         let mut index = Self::default();
         for (id, npc) in npcs {
-            index.spaces.entry(npc.space).or_default().push(id);
+            index.spaces.entry(npc.space()).or_default().push(id);
             index.all.insert(id, npc);
         }
         index
@@ -105,6 +158,13 @@ impl FromIterator<(u64, NpcSnapshot)> for NpcIndex {
 }
 
 impl SpawnedNpc {
+    pub(super) fn side(&self) -> Side {
+        Side {
+            layer: self.layer(),
+            of_player: self.player_owner.is_some(),
+        }
+    }
+
     /// A villager that fights: placed aggressive, with a view radius and an authored AI.
     pub(super) fn is_ally_fighter(&self) -> bool {
         let behavior = &self.template.behavior;
@@ -127,7 +187,7 @@ impl SpawnedNpc {
         let radius = self.template.behavior.aggro_radius;
         let leash_sq = self.leash_sq();
         index
-            .within(self.space)
+            .around(self.side())
             .filter(|(_, other)| other.hostile && !other.returning)
             .filter(|(_, other)| super::dist_sq_3d(self.spawn_xyz, other.xyz) <= leash_sq)
             .map(|(id, other)| (id, dist_sq_2d(self.xyz, other.xyz)))
@@ -148,7 +208,7 @@ impl NpcRegistry {
                 (
                     npc.game_id,
                     NpcSnapshot {
-                        space: npc.space,
+                        side: npc.side(),
                         xyz: npc.xyz,
                         body: npc.body(),
                         solid: npc.solid_bodies().collect(),

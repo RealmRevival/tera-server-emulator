@@ -401,7 +401,7 @@ pub struct GmReply {
 }
 
 /// What a party member gets for a kill.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct KillShare {
     /// Its experience; 0 for the dead, for who is too far away and for who is far above the
     /// monster.
@@ -410,6 +410,11 @@ pub struct KillShare {
     pub counts: bool,
     /// The experience for enhancement points it gets.
     pub ep: i64,
+    /// It took HP from the NPC, or helped those who fought one that was back for a quest.
+    pub struck: bool,
+    /// The NPC belonged to the fight of one that is back for a quest: only quests get anything
+    /// of it.
+    pub encore: bool,
 }
 
 pub enum WorkEvent {
@@ -499,6 +504,8 @@ pub enum WorkEvent {
         template: Box<tera_datacenter::NpcTemplate>,
         /// The players who took HP from it.
         hitters: HashSet<i32>,
+        /// See [`KillShare::encore`].
+        encore: bool,
     },
     /// A party teammate in the same world space killed an NPC, without its loot.
     PartyNpcKilled {

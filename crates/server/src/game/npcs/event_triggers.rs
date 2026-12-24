@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use tera_datacenter::{DungeonEventTrigger, EventNpc, EventNpcState, QuestNpc};
 
-use super::{NpcRegistry, NpcStatus, WorldSpace};
+use super::{NpcRegistry, NpcStatus, WorldSpace, events::Layer};
 use crate::party::CopyKind;
 
 /// Per-space state of the player-driven triggers and kill counters.
@@ -19,7 +19,7 @@ pub(super) struct TriggerState {
     /// The quests a player had in a map of its own and has no more.
     given_up: HashSet<(WorldSpace, i32)>,
     /// Running `killCount` counters by name.
-    kill_counters: HashMap<(WorldSpace, String), KillCounter>,
+    kill_counters: HashMap<(Layer, String), KillCounter>,
     /// The last state an NPC reported, for `npcState`.
     /// Players per space, for `userCountInDungeon`.
     space_counts: HashMap<WorldSpace, u32>,
@@ -36,11 +36,14 @@ struct KillCounter {
 }
 
 impl TriggerState {
+    pub(super) fn forget_layers(&mut self, gone: impl Fn(Layer) -> bool) {
+        self.kill_counters.retain(|(layer, _), _| !gone(*layer));
+    }
+
     pub(super) fn forget_space(&mut self, gone: impl Fn(WorldSpace) -> bool) {
         self.inside.retain(|(space, _), _| !gone(*space));
         self.quest_steps.retain(|(space, _), _| !gone(*space));
         self.given_up.retain(|(space, _)| !gone(*space));
-        self.kill_counters.retain(|(space, _), _| !gone(*space));
         self.space_counts.retain(|space, _| !gone(*space));
         self.territory_counts.retain(|(space, _), _| !gone(*space));
         self.annihilated.retain(|space| !gone(*space));
@@ -62,14 +65,15 @@ impl TriggerState {
 
 impl NpcRegistry {
     /// Whether a quest that the player had on this map of its own and gave up is back among its
-    /// `steps`. The scenes of the map have been played, so it has to start over for the quest.
+    /// `steps`. The scenes of the map have been played, so it has to start over for the quest. A
+    /// dungeon with a price or a limit does not: that would be a second run for nothing.
     pub(crate) fn begins_again(
         &mut self,
         space: WorldSpace,
         char_id: i32,
         steps: &[(i32, i32)],
     ) -> bool {
-        if !space.is_for(CopyKind::Private) {
+        if !space.is_for(CopyKind::Private) || self.has_price(space) {
             return false;
         }
         let triggers = &mut self.events.triggers;
@@ -99,7 +103,6 @@ impl NpcRegistry {
                     matches!(trigger, DungeonEventTrigger::QuestProgress(step)
                         if step.quest == quest && step.task == task)
                 });
-                self.renew_monsters(space, char_id, (quest, task));
             }
         }
     }
@@ -185,8 +188,10 @@ impl NpcRegistry {
         party: Option<super::events::PartyKey>,
     ) {
         let now = tokio::time::Instant::now();
+        let layer = self.events.layer(space);
         for npc in self.npcs.within_mut(space) {
             let member = npc.alive
+                && npc.layer() == layer
                 && npc
                     .template
                     .behavior
@@ -203,6 +208,25 @@ impl NpcRegistry {
     pub(super) fn on_npc_death(
         &mut self,
         space: WorldSpace,
+        npc_id: u64,
+        key: QuestNpc,
+        event_territory: Option<u32>,
+        party: Option<super::events::PartyKey>,
+    ) {
+        let npc = self.npcs.get(&npc_id);
+        let (back, encore) = npc.map_or((false, None), |npc| (npc.back, npc.encore));
+        if back {
+            // The scripts have counted the first one.
+            return;
+        }
+        self.in_encore(encore, |world| {
+            world.count_death(space, key, event_territory, party);
+        });
+    }
+
+    fn count_death(
+        &mut self,
+        space: WorldSpace,
         key: QuestNpc,
         event_territory: Option<u32>,
         party: Option<super::events::PartyKey>,
@@ -212,13 +236,14 @@ impl NpcRegistry {
         }
         self.notify_party_death(space, key, party);
         self.note_spent(space, key);
+        let layer = self.events.layer(space);
         let reached: Vec<(String, u32)> = self
             .events
             .triggers
             .kill_counters
             .iter_mut()
-            .filter(|((counter_space, _), counter)| {
-                *counter_space == space
+            .filter(|((at, _), counter)| {
+                *at == layer
                     && counter.active
                     && (counter.npcs.is_empty() || counter.npcs.iter().any(|npc| npc.key() == key))
             })
@@ -244,10 +269,11 @@ impl NpcRegistry {
         start: bool,
         npcs: &[EventNpc],
     ) {
+        let layer = self.events.layer(space);
         let counters = &mut self.events.triggers.kill_counters;
         if start {
             counters.insert(
-                (space, name.to_owned()),
+                (layer, name.to_owned()),
                 KillCounter {
                     npcs: npcs.to_vec(),
                     count: 0,
@@ -255,8 +281,8 @@ impl NpcRegistry {
                 },
             );
         } else {
-            for ((counter_space, counter_name), counter) in counters.iter_mut() {
-                if *counter_space == space && (name.is_empty() || counter_name == name) {
+            for ((at, counter_name), counter) in counters.iter_mut() {
+                if *at == layer && (name.is_empty() || counter_name == name) {
                     counter.active = false;
                 }
             }
@@ -394,12 +420,14 @@ impl NpcRegistry {
                 NpcStatus::Caution => EventNpcState::Caution,
                 _ => continue,
             };
-            entered.push((npc.space, npc.template.key, state));
+            entered.push(((npc.space, npc.encore), npc.template.key, state));
         }
-        for (space, key, state) in entered {
-            self.queue_matching(space, |trigger| {
-                matches!(trigger, DungeonEventTrigger::NpcState { npc, state: wanted }
-                    if npc.key() == key && *wanted == state)
+        for ((space, encore), key, state) in entered {
+            self.in_encore(encore, |world| {
+                world.queue_matching(space, |trigger| {
+                    matches!(trigger, DungeonEventTrigger::NpcState { npc, state: wanted }
+                        if npc.key() == key && *wanted == state)
+                });
             });
         }
     }

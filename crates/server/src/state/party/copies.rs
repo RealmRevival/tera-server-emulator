@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! The copies of dungeons, and who may be in them. Nobody shares a dungeon with strangers.
+//! The copies of dungeons, and who may be in them. No party leads anybody among strangers.
 //!
-//! 1. **Right.** A player may be in a copy as a member of the party it was made for, or by a right
+//! 1. **Right.** A player may be in a copy as a member of a party that has it, or by a right
 //!    of its own: by making it alone, by paying in it, or by having been in it when the party
 //!    ended. Whoever leaves a party loses the membership, never that right.
 //! 2. **Which copy.** Whoever stands in one with a right stays in it, whatever changes. Whoever
@@ -9,9 +9,14 @@
 //!    else a new one. To arrive in another copy ends the right in the older one.
 //! 3. **Party.** It has one copy of a dungeon. It takes the one a member stands in, when it forms,
 //!    when that member joins, or when somebody enters. If nobody stands in one when it forms, it
-//!    takes the one its leader has a right in, unless somebody else is in there.
+//!    takes the one its leader has a right in, unless somebody else is in there. Two parties may
+//!    have the same one, if somebody who has a right in it has changed the party: whichever comes
+//!    first has it, and the other one gets a new one. Whoever of the other one is inside stays, and
+//!    whoever has paid there comes back into it, so only these may meet another party.
 //! 4. **Reset.** A player gives up its own rights, a party its claim and the rights of the members
-//!    who are there. Nobody of them may stand inside.
+//!    who are there. Nobody of them may stand inside. To give up a quest that leads there does the
+//!    same for the player, a paid run included, since the quest would not find its scenes again.
+//!    A quest that goes back by itself never costs a paid run.
 //! 5. **End.** A copy ends when nobody stands in it and either nobody has a right in it or the
 //!    time of its dungeon is over (`keep_min` in `services/dungeon_places.tsv`). Whoever loses the
 //!    connection stands there for some minutes more ([`Departure::Lost`]).
@@ -76,10 +81,15 @@ impl CopyId {
 struct Copy {
     id: CopyId,
     dungeon: i32,
-    /// The party whose members may be in it.
-    party: Option<u64>,
+    /// The parties whose members may be in it: more than one if somebody who has paid in it has
+    /// changed the party.
+    parties: BTreeSet<u64>,
+    /// Those that got a new one because another party was playing here.
+    former: BTreeSet<u64>,
     /// Who has a right of its own.
     rights: HashSet<i32>,
+    /// Who has paid a run in it.
+    paid: HashSet<i32>,
     /// Whose right ends with the step out.
     lapsing: HashSet<i32>,
     /// Who has arrived in it and in no other one since.
@@ -105,6 +115,7 @@ impl Copy {
     /// Nothing connects `player` with it any more, but for its party.
     fn forget(&mut self, player: i32) {
         self.rights.remove(&player);
+        self.paid.remove(&player);
         self.lapsing.remove(&player);
         self.been.remove(&player);
     }
@@ -204,7 +215,7 @@ impl Copies {
             late.into_iter().for_each(|player| copy.forget(player));
         }
         self.end_those(|copy| {
-            let wanted = copy.party.is_some() || !copy.rights.is_empty();
+            let wanted = !copy.parties.is_empty() || !copy.rights.is_empty();
             copy.is_empty() && (!wanted || now >= copy.ends_at)
         })
     }
@@ -246,8 +257,8 @@ impl Directory {
 
     /// Whether `player` may be in `copy`.
     fn may_be_in(&self, player: i32, copy: &Copy) -> bool {
-        let party = copy.party.filter(|_| copy.id.kind == CopyKind::Party);
-        copy.rights.contains(&player) || party.is_some() && party == self.group(player)
+        let party = self.group(player);
+        copy.rights.contains(&player) || party.is_some_and(|id| copy.parties.contains(&id))
     }
 
     /// The copy of `zone` in which `player` stands with a right, and whether it has arrived.
@@ -267,19 +278,46 @@ impl Directory {
         let party = self.group(player).filter(|_| kind == CopyKind::Party);
         let copy = match party {
             None => all.find(|copy| copy.rights.contains(&player)),
-            Some(id) => all.clone().find(|copy| copy.party == Some(id)).or_else(|| {
-                let mut members = self.groups[&id].iter();
-                members.find_map(|member| all.clone().find(|copy| is_free(copy, member.id)))
-            }),
+            Some(id) => all
+                .clone()
+                .find(|copy| {
+                    let had = copy.parties.contains(&id) || copy.former.contains(&id);
+                    had && copy.paid.contains(&player)
+                })
+                .or_else(|| {
+                    let mut all = all.clone();
+                    all.find(|copy| copy.parties.contains(&id) && self.is_free_for(id, copy))
+                })
+                .or_else(|| {
+                    let mut members = self.groups[&id].iter();
+                    let free = |copy: &&Copy| self.is_free_for(id, copy);
+                    let all = all.filter(free);
+                    members.find_map(|member| all.clone().find(|copy| brings(copy, member.id)))
+                }),
         }?;
         Some((copy.id, copy.been.contains(&player)))
     }
 
-    /// `player` has paid its run in the copy with this number.
-    pub fn note_paid(&mut self, player: i32, number: u64) {
+    /// Whether no other party that has `copy` stands in it.
+    fn is_free_for(&self, party: u64, copy: &Copy) -> bool {
+        let mut there = copy.inside.iter().chain(copy.held.keys());
+        there.all(|&one| {
+            let other = self.group(one).filter(|&other| other != party);
+            other.is_none_or(|other| !copy.parties.contains(&other))
+        })
+    }
+
+    /// The run of `player` in the copy with this number is paid, and `now` if it has cost
+    /// something this moment.
+    pub fn note_paid(&mut self, player: i32, number: u64, now: bool) {
         let mut all = self.copies.all.iter_mut();
         if let Some(copy) = all.find(|copy| copy.id.number == number) {
             copy.rights.insert(player);
+            copy.paid.insert(player);
+            // Whatever it had given up before, what it has just bought is its own.
+            if now {
+                copy.lapsing.remove(&player);
+            }
         }
     }
 
@@ -358,18 +396,28 @@ impl Directory {
         let party = self.group(player).filter(|_| kind == CopyKind::Party);
         if let Some((id, _)) = self.own_copy(player, zone) {
             let mut all = self.copies.all.iter_mut();
-            if let Some(copy) = all.find(|copy| copy.id == id)
-                && party.is_some()
-            {
-                copy.party = party;
+            if let Some(copy) = all.find(|copy| copy.id == id) {
+                let party = party.filter(|party| !copy.former.contains(party));
+                copy.parties.extend(party);
             }
             return Some(id);
+        }
+        // The party has no other one from now on.
+        if let Some(party) = party {
+            let given_up = self.end_claim(party, |copy| copy.dungeon == zone);
+            for copy in &mut self.copies.all {
+                if given_up.contains(&copy.id) {
+                    copy.former.insert(party);
+                }
+            }
         }
         let id = self.copies.next(kind);
         self.copies.all.push(Copy {
             id,
             dungeon: zone,
-            party,
+            parties: party.into_iter().collect(),
+            former: BTreeSet::new(),
+            paid: HashSet::new(),
             rights: party.is_none().then_some(player).into_iter().collect(),
             lapsing: HashSet::new(),
             been: HashSet::new(),
@@ -440,12 +488,14 @@ impl Directory {
             let all = self.copies.all.iter();
             let mut all = all.filter(|copy| copy.dungeon == dungeon);
             let mut order = members.iter();
-            let stands = order.find_map(|&one| all.clone().find(|copy| is_free(copy, one)));
+            let stands = order.find_map(|&one| {
+                let mut all = all.clone();
+                all.find(|copy| brings(copy, one) && self.is_free_for(id, copy))
+            });
             let leads = || {
                 all.find(|copy| {
                     let mut there = copy.inside.iter().chain(copy.held.keys());
                     copy.id.kind == CopyKind::Party
-                        && copy.party.is_none()
                         && members.first().is_some_and(|one| copy.rights.contains(one))
                         && there.all(|one| members.contains(one))
                 })
@@ -453,7 +503,7 @@ impl Directory {
             let taken = stands.or_else(leads).map(|copy| copy.id);
             let mut all = self.copies.all.iter_mut();
             if let Some(copy) = all.find(|copy| Some(copy.id) == taken) {
-                copy.party = Some(id);
+                copy.parties.insert(id);
             }
         }
     }
@@ -462,12 +512,18 @@ impl Directory {
     pub(super) fn join_party(&mut self, id: u64, player: i32) {
         let all = self.copies.all.iter();
         let known: HashSet<i32> = all
-            .filter(|copy| copy.party == Some(id))
+            .filter(|copy| copy.parties.contains(&id))
             .map(|copy| copy.dungeon)
             .collect();
+        let all = self.copies.all.iter();
+        let brought: Vec<CopyId> = all
+            .filter(|copy| brings(copy, player) && !known.contains(&copy.dungeon))
+            .filter(|copy| self.is_free_for(id, copy))
+            .map(|copy| copy.id)
+            .collect();
         for copy in &mut self.copies.all {
-            if is_free(copy, player) && !known.contains(&copy.dungeon) {
-                copy.party = Some(id);
+            if brought.contains(&copy.id) {
+                copy.parties.insert(id);
             }
         }
     }
@@ -475,38 +531,57 @@ impl Directory {
     /// Party `id` is no more, or not any more in `dungeon`: whoever of its members has been in
     /// its copies has a right of its own there.
     pub(super) fn end_claims(&mut self, id: u64, dungeon: Option<i32>) {
+        self.end_claim(id, |copy| {
+            dungeon.is_none_or(|dungeon| dungeon == copy.dungeon)
+        });
+        self.end_copies(Instant::now());
+    }
+
+    /// Party `id` has none of `those` copies any more, and whoever of its members has been in one, or
+    /// is on the way in, may stay there. Returns which.
+    fn end_claim(&mut self, id: u64, those: impl Fn(&Copy) -> bool) -> Vec<CopyId> {
         let members = self.groups.get(&id).into_iter().flatten();
         let members: Vec<i32> = members.map(|member| member.id).collect();
+        let mut ended = Vec::new();
         for copy in &mut self.copies.all {
-            if copy.party == Some(id) && dungeon.is_none_or(|dungeon| dungeon == copy.dungeon) {
-                copy.party = None;
-                let been = members.iter().filter(|one| copy.been.contains(one));
-                copy.rights.extend(been);
+            if those(copy) && copy.parties.remove(&id) {
+                let there = |one: &&i32| copy.been.contains(one) || copy.holds(**one);
+                let there: Vec<i32> = members.iter().filter(there).copied().collect();
+                copy.rights.extend(there);
+                ended.push(copy.id);
+            }
+        }
+        ended
+    }
+
+    /// A quest of `player` that leads into `dungeons` has gone back: for the player the copies it is
+    /// not in are over, since their scenes have been played. Only a run it has paid stays its own.
+    pub fn forget_visits(&mut self, player: i32, dungeons: &[i32]) {
+        for copy in &mut self.copies.all {
+            if dungeons.contains(&copy.dungeon) && !copy.holds(player) {
+                copy.been.remove(&player);
+                if !copy.paid.contains(&player) {
+                    copy.forget(player);
+                }
             }
         }
         self.end_copies(Instant::now());
     }
 
-    /// A quest of `player` that leads into `dungeons` has gone back: the player has nothing more
-    /// to do with the copies it is not in, since their scenes have been played.
-    pub fn forget_visits(&mut self, player: i32, dungeons: &[i32]) {
+    /// `player` has given up a quest that leads into `dungeons`, and may take it again: it is done
+    /// with their copies, with the one it is in at the step out.
+    pub fn give_up(&mut self, player: i32, dungeons: &[i32]) {
         for copy in &mut self.copies.all {
-            if dungeons.contains(&copy.dungeon) && !copy.holds(player) {
+            if !dungeons.contains(&copy.dungeon) {
+                continue;
+            }
+            if copy.holds(player) {
+                copy.lapsing.insert(player);
+            } else {
                 copy.forget(player);
             }
         }
         self.end_copies(Instant::now());
-    }
-
-    /// `player` has given up a quest that leads into `dungeons`, and may take it again: the same,
-    /// and a copy it is in is done for it with the step out.
-    pub fn give_up(&mut self, player: i32, dungeons: &[i32]) {
-        for copy in &mut self.copies.all {
-            if dungeons.contains(&copy.dungeon) && copy.holds(player) {
-                copy.lapsing.insert(player);
-            }
-        }
-        self.forget_visits(player, dungeons);
     }
 
     /// Ends the copies whose time is over.
@@ -568,8 +643,8 @@ impl Directory {
         for copy in &mut self.copies.all {
             if own.contains(&copy.id) {
                 there.iter().for_each(|&player| copy.forget(player));
-                if matches!(asker, Asker::Party(_)) {
-                    copy.party = None;
+                if let Asker::Party(id) = asker {
+                    copy.parties.remove(&id);
                 }
             }
         }
@@ -581,10 +656,10 @@ impl Directory {
     /// except that of its party.
     fn copies_of(&self, asker: Asker) -> impl Iterator<Item = &Copy> {
         self.copies.all.iter().filter(move |copy| match asker {
-            Asker::Party(id) => copy.party == Some(id),
+            Asker::Party(id) => copy.parties.contains(&id),
             Asker::Player(player) => {
-                let shared = copy.party.is_some() && copy.party == self.group(player);
-                copy.rights.contains(&player) && !shared
+                let shared = |id: u64| copy.parties.contains(&id);
+                copy.rights.contains(&player) && !self.group(player).is_some_and(shared)
             }
         })
     }
@@ -609,13 +684,9 @@ impl Directory {
     }
 }
 
-/// Whether `player` stands in `copy` with a right of its own and no party has it, so that its
-/// party may take it.
-fn is_free(copy: &Copy, player: i32) -> bool {
-    copy.id.kind == CopyKind::Party
-        && copy.party.is_none()
-        && copy.rights.contains(&player)
-        && copy.holds(player)
+/// Whether `player` stands in `copy` with a right of its own, so that its party may take it.
+fn brings(copy: &Copy, player: i32) -> bool {
+    copy.id.kind == CopyKind::Party && copy.rights.contains(&player) && copy.holds(player)
 }
 
 #[cfg(test)]

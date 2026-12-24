@@ -9,6 +9,7 @@ pub(super) use abnormalities::Applied;
 pub(in crate::game::npcs) use abnormalities::Repeat;
 mod clears;
 mod death;
+mod encore;
 mod gauges;
 mod tasks;
 mod territory;
@@ -26,7 +27,7 @@ use tokio::time::Instant;
 use tera_assets::effects::AbnormalityEffectType;
 use tera_datacenter::{
     DungeonEventAction, DungeonEventTrigger, EventAbnormality, EventMessage, EventNpc, NpcSpawn,
-    RuntimeCatalog,
+    QuestNpc, RuntimeCatalog,
 };
 use tera_protocol::{packets::*, wire::Packet};
 
@@ -46,29 +47,51 @@ const MAX_STARTS_PER_TICK: usize = 64;
 /// Radius covering every player of a space for player abnormalities.
 const WHOLE_SPACE: f32 = 1.0e6;
 
+/// Where the scripts of a space keep what they do: in the state of the space itself, or, for the
+/// fight of somebody who is back for a quest, in one of its own above that (see [`encore`]).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct Layer {
+    pub(super) space: WorldSpace,
+    /// The kind of the one that is back.
+    pub(super) encore: Option<QuestNpc>,
+}
+
+impl From<WorldSpace> for Layer {
+    fn from(space: WorldSpace) -> Self {
+        Self {
+            space,
+            encore: None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct EventRuntime {
+    /// The kind of the one who is back for a quest and to whose fight what happens now belongs.
+    encore: Option<QuestNpc>,
+    encores: HashMap<Layer, encore::Encore>,
     running: Vec<RunningEvent>,
     /// Non-repeating events that already ran in a space.
-    fired: HashSet<(WorldSpace, usize)>,
-    flags: HashMap<(WorldSpace, String), i32>,
-    timers: HashMap<(WorldSpace, String), timers::Timer>,
+    fired: HashSet<(Layer, usize)>,
+    flags: HashMap<(Layer, String), i32>,
+    timers: HashMap<(Layer, String), timers::Timer>,
     /// The timer players see, and who has been told.
-    shown_timers: HashMap<WorldSpace, (String, HashSet<i32>)>,
-    disabled_groups: HashSet<(WorldSpace, u32)>,
-    pending: Vec<(WorldSpace, usize)>,
+    shown_timers: HashMap<Layer, (String, HashSet<i32>)>,
+    /// Whether the groups that a step switched are on.
+    groups: HashMap<(Layer, u32), bool>,
+    pending: Vec<(Layer, usize)>,
     /// Territories that lost their last living NPC since the last spawn step.
-    cleared: HashSet<(WorldSpace, u32)>,
+    cleared: HashSet<(Layer, u32)>,
     /// How often a despawn step took living NPCs of a territory away.
-    removals: HashMap<(WorldSpace, u32), u32>,
+    removals: HashMap<(Layer, u32), u32>,
     /// NPCs of event territories that come back.
     respawns: Vec<waves::Respawn>,
     /// Where the random placements of a territory start, by zone; see [`waves`].
     starts: HashMap<(i32, u32), [f32; 3]>,
-    /// NPCs of event territories that are dead for good, by territory.
-    fallen: HashMap<(WorldSpace, u32), Vec<tera_datacenter::EventTerritoryNpc>>,
-    /// Tasks of players that have brought their monsters back: space, player, quest and task.
-    renewed: HashSet<(WorldSpace, i32, i32, i32)>,
+    /// NPCs of event territories that are dead.
+    fallen: HashMap<WorldSpace, Vec<clears::Fallen>>,
+    /// Who has come back for which task: space, player, quest, task and the NPC.
+    renewed: HashSet<(WorldSpace, i32, i32, i32, QuestNpc)>,
     /// The NPCs that clear a dungeon or that a request asks for, once they are dead.
     spent: HashMap<WorldSpace, clears::Spent>,
     /// How far a party placed in formation stands from its own places.
@@ -76,7 +99,7 @@ pub(super) struct EventRuntime {
     /// Player-driven triggers and kill counters.
     pub(super) triggers: super::event_triggers::TriggerState,
     /// Named event gauges (`eventGage`) by space and whitespace-free name.
-    gauges: HashMap<(WorldSpace, String), gauges::Gauge>,
+    gauges: HashMap<(Layer, String), gauges::Gauge>,
     /// Territories whose abnormality a `turnAbnormalityTerritory` step turned on.
     pub(super) abnormal_territories: HashSet<(WorldSpace, u32)>,
     /// Player notices produced outside the tick (territory abnormalities), delivered by it.
@@ -85,7 +108,7 @@ pub(super) struct EventRuntime {
 
 #[derive(Clone)]
 struct RunningEvent {
-    space: WorldSpace,
+    layer: Layer,
     event: usize,
     next_task: usize,
     /// The alternative it runs, of an event with several.
@@ -97,22 +120,42 @@ struct RunningEvent {
 }
 
 impl EventRuntime {
+    /// To whose fight whoever comes now belongs, if it is that of one who is back for a quest.
+    pub(super) fn current_encore(&self) -> Option<QuestNpc> {
+        self.encore
+    }
+
+    /// The layer of `space` in which things happen now.
+    pub(super) fn layer(&self, space: WorldSpace) -> Layer {
+        Layer {
+            space,
+            encore: self.encore,
+        }
+    }
+
+    /// Forgets what the scripts of these layers keep.
+    fn forget_layers(&mut self, gone: impl Fn(Layer) -> bool) {
+        self.running.retain(|run| !gone(run.layer));
+        self.fired.retain(|(layer, _)| !gone(*layer));
+        self.flags.retain(|(layer, _), _| !gone(*layer));
+        self.timers.retain(|(layer, _), _| !gone(*layer));
+        self.shown_timers.retain(|layer, _| !gone(*layer));
+        self.groups.retain(|(layer, _), _| !gone(*layer));
+        self.pending.retain(|(layer, _)| !gone(*layer));
+        self.cleared.retain(|(layer, _)| !gone(*layer));
+        self.removals.retain(|(layer, _), _| !gone(*layer));
+        self.respawns.retain(|respawn| !gone(respawn.layer));
+        self.gauges.retain(|(layer, _), _| !gone(*layer));
+        self.triggers.forget_layers(gone);
+    }
+
     pub(super) fn forget_spaces(&mut self, gone: impl Fn(WorldSpace) -> bool) {
-        self.running.retain(|run| !gone(run.space));
-        self.fired.retain(|(space, _)| !gone(*space));
-        self.flags.retain(|(space, _), _| !gone(*space));
-        self.timers.retain(|(space, _), _| !gone(*space));
-        self.shown_timers.retain(|space, _| !gone(*space));
-        self.disabled_groups.retain(|(space, _)| !gone(*space));
-        self.pending.retain(|(space, _)| !gone(*space));
-        self.cleared.retain(|(space, _)| !gone(*space));
-        self.removals.retain(|(space, _), _| !gone(*space));
-        self.respawns.retain(|respawn| !gone(respawn.space));
-        self.fallen.retain(|(space, _), _| !gone(*space));
+        self.forget_layers(|layer| gone(layer.space));
+        self.encores.retain(|layer, _| !gone(layer.space));
+        self.fallen.retain(|space, _| !gone(*space));
         self.renewed.retain(|(space, ..)| !gone(*space));
         self.spent.retain(|space, _| !gone(*space));
-        self.formations.retain(|party, _| !gone(party.space));
-        self.gauges.retain(|(space, _), _| !gone(*space));
+        self.formations.retain(|party, _| !gone(party.layer.space));
         self.abnormal_territories.retain(|(space, _)| !gone(*space));
         self.triggers.forget_space(gone);
     }
@@ -124,19 +167,21 @@ impl EventRuntime {
         own: impl Fn(usize) -> bool,
         flags: impl Fn(&str) -> bool,
     ) {
+        let layer = Layer::from(space);
         self.running
-            .retain(|run| run.space != space || !own(run.event));
+            .retain(|run| run.layer != layer || !own(run.event));
         self.pending
-            .retain(|&(at, index)| at != space || !own(index));
-        self.fired.retain(|&(at, index)| at != space || !own(index));
+            .retain(|&(at, index)| at != layer || !own(index));
+        self.fired.retain(|&(at, index)| at != layer || !own(index));
         self.flags
-            .retain(|(at, name), _| *at != space || !flags(name));
+            .retain(|(at, name), _| *at != layer || !flags(name));
     }
 
     /// Queues an event that runs once, unless it has.
     pub(super) fn queue_once(&mut self, space: WorldSpace, index: usize) {
-        if !self.fired.contains(&(space, index)) && !self.pending.contains(&(space, index)) {
-            self.pending.push((space, index));
+        let known = (Layer::from(space), index);
+        if !self.fired.contains(&known) && !self.pending.contains(&known) {
+            self.pending.push(known);
         }
     }
 
@@ -156,23 +201,24 @@ impl NpcRegistry {
     /// wait for several flags once all of them are set.
     pub(super) fn set_event_flag(&mut self, space: WorldSpace, name: &str, value: i32) {
         let name = name.trim();
-        self.events.flags.insert((space, name.to_owned()), value);
+        let layer = self.events.layer(space);
+        self.events.flags.insert((layer, name.to_owned()), value);
         if value == 0 {
             return;
         }
-        let flags = std::mem::take(&mut self.events.flags);
+        let flags = &self.events.flags;
         let set = |name: &str| {
-            let flag = flags.get(&(space, name.to_owned()));
+            let flag = flags.get(&(layer, name.to_owned()));
             flag.is_some_and(|value| *value != 0)
         };
-        self.queue_matching(space, |trigger| match trigger {
+        let waiting = self.matching(space, |trigger| match trigger {
             DungeonEventTrigger::Flag(names) => {
                 let mut names = names.split(',').map(str::trim);
                 names.clone().any(|other| other == name) && names.all(set)
             }
             _ => false,
         });
-        self.events.flags = flags;
+        self.queue(space, waiting);
     }
 
     /// Queues the event group an AI work names in the NPC's zone.
@@ -185,7 +231,7 @@ impl NpcRegistry {
     /// Fires `NpcReset` events when an NPC leaves combat and resets. What its lost HP have set
     /// off ends, if it may happen again, and what they were about to set off does not begin. An
     /// NPC that is whole again has the AI it begins with.
-    pub(super) fn queue_npc_reset(&mut self, space: WorldSpace, key: tera_datacenter::QuestNpc) {
+    pub(super) fn queue_npc_reset(&mut self, space: WorldSpace, key: QuestNpc) {
         if let Some(catalog) = self.catalog.clone() {
             let events = catalog.combat.dungeon_events();
             // A death is no wound: that of another NPC of the kind goes on.
@@ -196,12 +242,17 @@ impl NpcRegistry {
                 })
             };
             let ends = |index| by_wounds(index).is_some_and(|event| event.repeat);
+            let layer = self.events.layer(space);
             let running = &mut self.events.running;
-            running.retain(|run| run.space != space || !ends(run.event));
+            running.retain(|run| run.layer != layer || !ends(run.event));
             let pending = &mut self.events.pending;
-            pending.retain(|&(at, index)| at != space || by_wounds(index).is_none());
+            pending.retain(|&(at, index)| at != layer || by_wounds(index).is_none());
             let npcs = self.npcs.within(space).filter(|npc| {
-                npc.ai_switched && npc.template.key == key && !npc.in_fight && npc.heals()
+                npc.ai_switched
+                    && npc.encore == layer.encore
+                    && npc.template.key == key
+                    && !npc.in_fight
+                    && npc.heals()
             });
             for id in npcs.map(|npc| npc.game_id).collect::<Vec<_>>() {
                 if let Some(npc) = self.npcs.get_mut(&id)
@@ -223,17 +274,30 @@ impl NpcRegistry {
         space: WorldSpace,
         matches: impl Fn(&DungeonEventTrigger) -> bool,
     ) {
-        let Some(catalog) = self.catalog.clone() else {
-            return;
-        };
-        let events = catalog.combat.dungeon_events();
-        let missions = self.missions.in_space(space);
-        let of_missions = missions.flat_map(|mission| events.of_mission(mission));
-        for (index, event) in events.in_zone(space.zone_id()).chain(of_missions) {
-            if matches(&event.trigger) {
-                self.events.pending.push((space, index));
-            }
-        }
+        let waiting = self.matching(space, matches);
+        self.queue(space, waiting);
+    }
+
+    /// The events of `space` whose trigger matches.
+    fn matching(
+        &self,
+        space: WorldSpace,
+        matches: impl Fn(&DungeonEventTrigger) -> bool,
+    ) -> Vec<usize> {
+        let events = self.catalog.as_ref().into_iter().flat_map(|catalog| {
+            let events = catalog.combat.dungeon_events();
+            let missions = self.missions.in_space(space);
+            let of_missions = missions.flat_map(|mission| events.of_mission(mission));
+            events.in_zone(space.zone_id()).chain(of_missions)
+        });
+        let waiting = events.filter(|(_, event)| matches(&event.trigger));
+        waiting.map(|(index, _)| index).collect()
+    }
+
+    fn queue(&mut self, space: WorldSpace, events: Vec<usize>) {
+        let layer = self.events.layer(space);
+        let events = events.into_iter().map(|index| (layer, index));
+        self.events.pending.extend(events);
     }
 
     /// Queues the health-threshold events an NPC's current HP has reached, once per life.
@@ -244,6 +308,10 @@ impl NpcRegistry {
         let Some(npc) = self.npcs.get_mut(&npc_id) else {
             return;
         };
+        // What its death sets off has happened with the first one.
+        if npc.hp <= 0 && npc.back {
+            return;
+        }
         let percent = if npc.max_hp > 0 {
             npc.hp.max(0) as f64 * 100.0 / npc.max_hp as f64
         } else {
@@ -256,7 +324,7 @@ impl NpcRegistry {
                 && !npc.hp_events_fired.contains(&index)
             {
                 npc.hp_events_fired.push(index);
-                self.events.pending.push((npc.space, index));
+                self.events.pending.push((npc.layer(), index));
             }
         }
     }
@@ -267,6 +335,7 @@ impl NpcRegistry {
             return;
         };
         self.run_missions(online, &catalog, now);
+        self.end_encores(online, now);
         self.check_npc_states();
         self.check_player_counts(online);
         self.update_geo(online, now);
@@ -281,13 +350,14 @@ impl NpcRegistry {
         let mut starts = 0;
         loop {
             self.end_called_off_events();
-            for (space, index) in std::mem::take(&mut self.events.pending) {
+            for (layer, index) in std::mem::take(&mut self.events.pending) {
                 starts += 1;
                 let Some(event) = events.get(index) else {
                     continue;
                 };
+                self.events.encore = layer.encore;
                 if let DungeonEventTrigger::Group(id) = event.trigger
-                    && self.events.disabled_groups.contains(&(space, id))
+                    && self.events.groups.get(&(layer, id)) == Some(&false)
                 {
                     continue;
                 }
@@ -295,17 +365,17 @@ impl NpcRegistry {
                     .events
                     .running
                     .iter()
-                    .any(|run| run.space == space && run.event == index);
+                    .any(|run| run.layer == layer && run.event == index);
                 // A reset cleans up after every try, even where the data has it once: what it
                 // cleans up comes back with every try, too (emulator choice).
                 let again =
                     event.repeat || matches!(event.trigger, DungeonEventTrigger::NpcReset(_));
-                if running || (!again && !self.events.fired.insert((space, index))) {
+                if running || (!again && !self.events.fired.insert((layer, index))) {
                     continue;
                 }
                 let choice = event.choose(self.unit_roll());
                 self.events.running.push(RunningEvent {
-                    space,
+                    layer,
                     event: index,
                     next_task: 0,
                     choice,
@@ -319,7 +389,9 @@ impl NpcRegistry {
                     return false;
                 };
                 let mission = events.mission_of(run.event);
-                run.waits_for.retain(|(id, _)| self.is_held(run.space, *id));
+                self.events.encore = run.layer.encore;
+                let space = run.layer.space;
+                run.waits_for.retain(|(id, _)| self.is_held(run.layer, *id));
                 while run.resume_at <= now && run.waits_for.is_empty() {
                     let Some(task) = event.tasks.get(run.next_task) else {
                         return false;
@@ -328,14 +400,15 @@ impl NpcRegistry {
                     if task.choice != run.choice {
                         continue;
                     }
-                    self.run_task(online, &catalog, (run.space, mission), &task.action, now);
+                    self.run_task(online, &catalog, (space, mission), &task.action, now);
                     if task.wait_ms > 0 {
                         run.resume_at = now + Duration::from_millis(u64::from(task.wait_ms));
                     }
-                    run.waits_for = self.still_held(run.space, &task.wait_cleared);
+                    run.waits_for = self.still_held(space, &task.wait_cleared);
                 }
                 run.next_task < event.tasks.len()
             });
+            self.events.encore = None;
             // Events started during this pass (flags, kills) run in the next loop.
             running.append(&mut self.events.running);
             self.events.running = running;

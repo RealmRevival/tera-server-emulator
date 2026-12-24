@@ -229,6 +229,7 @@ impl NpcRegistry {
             } else {
                 HashSet::new()
             },
+            encore: npc.encore.is_some(),
         };
         let (event_territory, npc_key) = (npc.event_territory, npc.template.key);
         let event_party = npc.event_party;
@@ -236,7 +237,8 @@ impl NpcRegistry {
             self.check_hp_triggers(npc_id);
         }
         if killed {
-            self.on_npc_death(space, npc_key, event_territory, event_party);
+            self.on_npc_death(space, npc_id, npc_key, event_territory, event_party);
+            self.note_fallen(npc_id);
         }
         self.forget_if_scripted(npc_id);
         Some(result)

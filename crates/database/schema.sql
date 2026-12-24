@@ -843,8 +843,6 @@ CREATE TABLE IF NOT EXISTS character_dungeon_runs (
     left_at INTEGER,
     PRIMARY KEY (character_id, continent_id, copy)
 );
--- Release 0.5.1 counted kills by run here. The rows would hold on to the copy of their run.
-DROP TABLE IF EXISTS character_dungeon_run_kills;
 -- How often a character has been paid today for a small match against somebody of an account.
 CREATE TABLE IF NOT EXISTS battleground_meetings (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,

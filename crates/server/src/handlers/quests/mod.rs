@@ -92,6 +92,98 @@ pub(crate) fn report_tasks(npcs: &WorldNpcs, visit: &Visit, rows: &[SavedQuest])
     npcs.quest_progress(space, owner, &steps);
 }
 
+/// The quest, the task and the NPC of every goal in the journal that is not reached yet.
+async fn open_goals(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    owner: i32,
+    rows: &[SavedQuest],
+) -> io::Result<Vec<(i32, i32, QuestNpc)>> {
+    let active = rows.iter().filter(|row| !row.completed && row.step > 0);
+    let tasks: Vec<(i32, &JournalTask, i32)> = active
+        .filter_map(|row| {
+            let task = catalog.quest(row.id)?.task(row.step)?;
+            Some((row.id, task, row.progress))
+        })
+        .filter(|(_, task, _)| task.target_npcs().next().is_some())
+        .collect();
+    let several = tasks.iter().filter(|(_, task, _)| task.objectives() > 1);
+    let several: Vec<_> = several
+        .map(|(quest, task, _)| (*quest, task.id, task.objectives()))
+        .collect();
+    let mut counted = std::collections::HashMap::new();
+    if !several.is_empty() {
+        counted = with_database(db, move |store| {
+            let read = several.into_iter().map(|(quest, task, goals)| {
+                let mut counts = vec![0; goals];
+                store
+                    .quest_objectives(owner, quest, task, &mut counts)
+                    .map_err(io::Error::other)?;
+                Ok((quest, counts))
+            });
+            read.collect::<io::Result<_>>()
+        })
+        .await?;
+    }
+    let goals = tasks.into_iter().flat_map(|(quest, task, progress)| {
+        let counts = counted.remove(&quest).unwrap_or_else(|| vec![progress]);
+        let open = task.incomplete_target_npcs(&counts);
+        open.into_iter().map(move |npc| (quest, task.id, npc))
+    });
+    Ok(goals.collect())
+}
+
+/// Whom the player still needs for its tasks comes back if it is dead for good in this copy of a
+/// dungeon.
+pub(crate) async fn renew_monsters(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    npcs: &WorldNpcs,
+    visit: &Visit,
+    rows: &[SavedQuest],
+) -> io::Result<()> {
+    let (space, owner) = (visit.world_space(), visit.character().Id);
+    if space.copy().is_some() {
+        let goals = open_goals(db, catalog, owner, rows).await?;
+        npcs.lock().renew_monsters(space, owner, &goals);
+    }
+    Ok(())
+}
+
+/// `killed` has died in a dungeon and counted for the tasks `credited` of the player; `back` if it had
+/// come back for a quest. If more of its kind are needed and none is left, they come back.
+pub(crate) async fn after_kill(
+    db: Database,
+    catalog: &RuntimeCatalog,
+    npcs: &WorldNpcs,
+    visit: &Visit,
+    (killed, back): (QuestNpc, bool),
+    credited: &[(i32, i32)],
+) -> io::Result<()> {
+    let (space, owner) = (visit.world_space(), visit.character().Id);
+    if space.copy().is_none() {
+        return Ok(());
+    }
+    let rows = cached_journal(db.clone(), visit).await?;
+    let mut active = rows.iter().filter(|row| !row.completed);
+    let wanted = active.any(|row| {
+        let task = catalog.quest(row.id).and_then(|quest| quest.task(row.step));
+        task.is_some_and(|task| task.target_npcs().any(|npc| npc == killed))
+    });
+    if !wanted && credited.is_empty() {
+        return Ok(());
+    }
+    let goals = open_goals(db, catalog, owner, &rows).await?;
+    let mut npcs = npcs.lock();
+    if back {
+        let open = |&(quest, task): &(i32, i32)| goals.contains(&(quest, task, killed));
+        let done: Vec<_> = credited.iter().copied().filter(|it| !open(it)).collect();
+        npcs.note_done(space, owner, killed, &done);
+    }
+    npcs.renew_monsters(space, owner, &goals);
+    Ok(())
+}
+
 /// Resends the quest-dependent world a player sees, from a single journal read: NPC quest
 /// markers (when `markers` is set), quest collection nodes, then nearby world NPCs.
 pub async fn sync_world(
@@ -101,8 +193,9 @@ pub async fn sync_world(
     visit: &mut Visit,
     markers: bool,
 ) -> io::Result<Vec<Vec<u8>>> {
-    let rows = cached_journal(db, visit).await?;
+    let rows = cached_journal(db.clone(), visit).await?;
     report_tasks(npcs, visit, &rows);
+    renew_monsters(db, catalog, npcs, visit, &rows).await?;
     let mut frames = Vec::new();
     if markers {
         let who = visit.applicant();

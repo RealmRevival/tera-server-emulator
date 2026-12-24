@@ -114,8 +114,6 @@ impl Directory {
         for &player in &players {
             self.board.joined(player);
         }
-        // A new run is a new dungeon for the party.
-        self.end_claims(id, Some(content.dungeon));
         let copy = self.copies.next(CopyKind::Matched);
         self.runs.insert(
             id,
@@ -314,7 +312,13 @@ impl Directory {
             && let Some(run) = self.run_of(player)
             && run.content.dungeon == dungeon
         {
+            let first = run.been.is_empty();
             run.been.insert(player);
+            // The party plays that one now, and not the one it had. Until somebody comes, it may
+            // still go back there.
+            if first && let Some(id) = self.group(player) {
+                self.end_claims(id, Some(dungeon));
+            }
         }
         self.note_visit(player, dungeon);
     }

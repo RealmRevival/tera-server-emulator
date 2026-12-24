@@ -92,6 +92,22 @@ impl GeoRuntime {
         self.signs.retain(|_, sign| !gone(sign.space));
     }
 
+    /// A door that is shut.
+    #[cfg(test)]
+    pub(super) fn put_door(&mut self, space: WorldSpace, id: u32) {
+        let door = Door {
+            game_id: 1,
+            open: false,
+        };
+        self.doors.insert((space, id), door);
+    }
+
+    #[cfg(test)]
+    pub(super) fn open_doors(&self, space: WorldSpace) -> impl Iterator<Item = u32> {
+        let its = self.doors.iter().filter(move |((at, _), _)| *at == space);
+        its.filter(|(_, door)| door.open).map(|((_, id), _)| *id)
+    }
+
     /// Drops the signs of a player who left the world.
     pub(super) fn forget_owner(&mut self, owner: i32) {
         self.signs.retain(|_, sign| sign.owner != owner);
