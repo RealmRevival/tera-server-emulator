@@ -25,9 +25,9 @@ pub(crate) struct Gain {
     pub reduction: f64,
 }
 
-/// Every character learns as fast as the next one (an emulator choice). GF had an EP level it
-/// expected of each day, and raised gains and limits up to threefold for who was behind it and
-/// lowered them to a tenth for who was ahead.
+/// What gains and limits are multiplied by: threefold for everybody. An EP level was expected of
+/// each day since October 2015, and who was behind it learned faster, up to threefold. From 2021
+/// on that level lay so far above the last one that everybody had the most.
 pub(crate) fn day_factor() -> f64 {
     constant("ep_day_factor")
 }
@@ -177,21 +177,24 @@ mod tests {
         assert_eq!(reduction(10, 0), 1.0);
 
         let ep = system();
-        // Level 4 has a limit of 500 a day.
+        // Level 4 has a limit of three times 500 a day, and gains are threefold too.
         let mut fresh = state(301, 0, 0);
-        assert_eq!(limit(&ep, &fresh), 500);
+        assert_eq!(limit(&ep, &fresh), 1_500);
         let gained = gain(&ep, &mut fresh, 10, Offer::Limited(10)).unwrap();
         assert_eq!(
             (gained.exp, gained.leveled, gained.reduction),
-            (10, false, 1.0)
+            (30, false, 1.0)
         );
-        assert_eq!((fresh.exp, fresh.today.gained), (311, 10));
-        let mut full = state(301, 500, 0);
-        assert_eq!(gain(&ep, &mut full, 10, Offer::Limited(10)).unwrap().exp, 4);
+        assert_eq!((fresh.exp, fresh.today.gained), (331, 30));
+        let mut full = state(301, 1_500, 0);
+        assert_eq!(
+            gain(&ep, &mut full, 10, Offer::Limited(10)).unwrap().exp,
+            14
+        );
         // Less than one is nothing.
-        let mut over = state(301, 900, 0);
-        assert_eq!(gain(&ep, &mut over, 10, Offer::Limited(10)), None);
-        assert_eq!(over, state(301, 900, 0));
+        let mut over = state(301, 2_700, 0);
+        assert_eq!(gain(&ep, &mut over, 10, Offer::Limited(6)), None);
+        assert_eq!(over, state(301, 2_700, 0));
         assert_eq!(gain(&ep, &mut over, 10, Offer::Limited(0)), None);
         assert_eq!(gain(&ep, &mut over, 10, Offer::Limited(-5)), None);
     }
@@ -199,11 +202,11 @@ mod tests {
     #[test]
     fn a_share_of_a_level_does_not_use_up_the_day() {
         let ep = system();
-        let mut full = state(301, 500, 0);
+        let mut full = state(301, 1_500, 0);
         let gained = gain(&ep, &mut full, 10, Offer::Level(0.1)).unwrap();
-        assert_eq!((gained.exp, gained.reduction), (20, 1.0));
+        assert_eq!((gained.exp, gained.reduction), (60, 1.0));
         // Half of it would have been lost to the limit, and that much is added to it.
-        assert_eq!((full.today.gained, full.today.saved), (520, 10));
+        assert_eq!((full.today.gained, full.today.saved), (1_560, 31));
     }
 
     #[test]
@@ -213,24 +216,24 @@ mod tests {
             begin_day(&ep, &mut state, day);
             (state.today.gained, state.today.saved, state.today.day)
         };
-        assert_eq!(after(state(301, 500, 0), 11), (0, 0, 11));
-        assert_eq!(after(state(301, 540, 0), 11), (0, 0, 11), "no debts");
-        assert_eq!(after(state(301, 100, 50), 11), (0, 450, 11));
-        assert_eq!(after(state(301, 0, 0), 13), (0, 1_500, 13));
-        // No more than ten levels of 200.
-        assert_eq!(after(state(301, 0, 0), 400), (0, 2_000, 400));
+        assert_eq!(after(state(301, 1_500, 0), 11), (0, 0, 11));
+        assert_eq!(after(state(301, 1_540, 0), 11), (0, 0, 11), "no debts");
+        assert_eq!(after(state(301, 100, 50), 11), (0, 1_450, 11));
+        assert_eq!(after(state(301, 0, 0), 13), (0, 4_500, 13));
+        // No more than ten levels of 200, threefold.
+        assert_eq!(after(state(301, 0, 0), 400), (0, 6_000, 400));
         assert_eq!(after(state(301, 70, 5), 10), (70, 5, 10), "the same day");
         assert_eq!(after(state(301, 70, 5), 9), (70, 5, 10), "a clock set back");
         let mut anew = state(301, 500, 0);
         renew(&ep, &mut anew, 0);
-        assert_eq!((anew.today.gained, limit(&ep, &anew)), (0, 500));
+        assert_eq!((anew.today.gained, limit(&ep, &anew)), (0, 1_500));
         // A gain on the next day counts for that one.
-        let mut next = state(301, 500, 0);
+        let mut next = state(301, 1_500, 0);
         assert_eq!(
             gain(&ep, &mut next, 11, Offer::Limited(10)).unwrap().exp,
-            10
+            30
         );
-        assert_eq!(next.today.gained, 10);
+        assert_eq!(next.today.gained, 30);
     }
 
     #[test]

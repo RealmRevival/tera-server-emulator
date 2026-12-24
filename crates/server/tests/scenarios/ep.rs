@@ -492,27 +492,30 @@ async fn pages_are_bought_turned_and_cleared() {
 async fn experience_brings_levels_within_the_limit_of_the_day() {
     let world = world(65, 1).await;
     let (mut alice, _) = world.enter().await;
-    let frames = console(&mut alice, "/@add_epexp 100").await;
+    let frames = console(&mut alice, "/@add_epexp 30").await;
     let news: S_PLAYER_CHANGE_EP = last(&frames);
     let raw = news.encode().unwrap();
     let int = |at: usize| i32::from_le_bytes(raw[at..at + 4].try_into().unwrap());
     assert_eq!(raw.len(), 41);
-    // Gained, all of it, the level, and today out of its limit.
-    assert_eq!((int(4), int(8), int(16)), (100, 401, 4));
-    assert_eq!((int(20), int(24)), (100, 500));
+    // Gained, threefold, all of it, the level, and today out of its limit.
+    assert_eq!((int(4), int(8), int(16)), (90, 391, 4));
+    assert_eq!((int(20), int(24)), (90, 1_500));
     assert_eq!((raw[28], int(29)), (0, 4));
     let share = |at: usize| f32::from_le_bytes(raw[at..at + 4].try_into().unwrap());
-    assert_eq!((share(33), share(37)), (1.0, 1.0));
+    assert_eq!((share(33), share(37)), (3.0, 1.0));
     alice
         .write(frame(opcode::C_LOAD_EP_INFO, &[]).unwrap())
         .await;
     let info = alice.receive_next::<S_LOAD_EP_INFO>().await;
-    assert_eq!((info.GainedToday, info.DailyLimit), (100, 500));
+    assert_eq!((info.GainedToday, info.DailyLimit), (90, 1_500));
 
     // A fresh day is asked for once there is something to forget.
     let frames = consume(&mut alice, DAY, DAY.into()).await;
     let info: S_LOAD_EP_INFO = last(&frames);
-    assert_eq!((info.Exp, info.GainedToday, info.DailyLimit), (401, 0, 500));
+    assert_eq!(
+        (info.Exp, info.GainedToday, info.DailyLimit),
+        (391, 0, 1_500)
+    );
     let frames = consume(&mut alice, DAY, DAY.into()).await;
     assert!(says(&frames, "SMT_EP_CANT_USE_RESET_EP_ITEM"));
     assert_eq!(world.copies(DAY), 1);

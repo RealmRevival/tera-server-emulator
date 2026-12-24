@@ -52,7 +52,7 @@ element_full	4
 element_passivity	15050
 endurance_defence_rate	0.01
 ep_critical_power	2
-ep_day_factor	1
+ep_day_factor	3
 ep_first_exp	300
 ep_from_level	65
 ep_large_monster	10

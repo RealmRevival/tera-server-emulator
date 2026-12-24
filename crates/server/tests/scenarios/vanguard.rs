@@ -400,12 +400,12 @@ async fn a_request_pays_experience_for_enhancement_points() {
     slay(&mut alice).await;
     let paid = report(&mut alice, HIGH).await;
     let news = one::<S_PLAYER_CHANGE_EP>(&paid);
-    assert_eq!((news.Gained, news.Exp, news.GainedToday), (60, 361, 60));
-    assert_eq!(world.db.lock().ep(1).unwrap().exp, 361);
+    assert_eq!((news.Gained, news.Exp, news.GainedToday), (180, 481, 180));
+    assert_eq!(world.db.lock().ep(1).unwrap().exp, 481);
     // It is paid once.
     let again = report(&mut alice, HIGH).await;
     assert!(all::<S_PLAYER_CHANGE_EP>(&again).is_empty());
-    assert_eq!(world.db.lock().ep(1).unwrap().exp, 361);
+    assert_eq!(world.db.lock().ep(1).unwrap().exp, 481);
     drop(alice);
     world.server.await.unwrap();
 }
@@ -419,7 +419,7 @@ async fn boosts_raise_the_points_of_a_request_but_not_its_gold() {
     slay(&mut alice).await;
     let before = world.money(1);
     let paid = report(&mut alice, HIGH).await;
-    assert_eq!(one::<S_PLAYER_CHANGE_EP>(&paid).Gained, 120);
+    assert_eq!(one::<S_PLAYER_CHANGE_EP>(&paid).Gained, 360);
     assert_eq!(world.points(1), [(VANGUARD, 60)]);
     assert_eq!(world.db.lock().skill_polishing(1).unwrap().exp, 275);
     assert_eq!(one::<S_PLAYER_CHANGE_EXP>(&paid).GainedTotalExp, 500);
