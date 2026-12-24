@@ -298,7 +298,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
   | Class | What is missing | Open question |
   | --- | --- | --- |
-  | Gunner | Bombardment hurts nobody (34) | How the client names the place |
   | Berserker | Intimidation: three times the hatred, no pushes, stacks from blocks (65) | Which pushes still count |
   | Warrior, Lancer | What a block brings (182, 184): Defensive Stance II, Cross Parry, Thorn Shield | Order against perfect blocks |
   | Berserker, Archer | The bonus of an overcharge, with 14081, 16026 and three glyphs | Time and amount |
@@ -306,7 +305,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
   | Valkyrie | Ragnarok and Godsfall: 20% more range (259), effects 32 and 153 (58) | What 32 and 153 do |
   | Lancer | Divine Protection: its shield (337; 65) | Whether it stops lethal skills |
   | Archer, Reaper, Sorcerer | Feign Death, Shrouded Escape and Stone Skin do not end hatred (216) | Whether it returns |
-  | Lancer | Pledge of Protection takes over no damage of allies (233; 56) | Before or after defence |
   | Priest, Mystic | Summon: Group (22, 40) | Which zones refuse it |
   | Reaper, Gunner, Brawler | The rescue from a fatal hit once an hour (passivity 242) | What counts as fatal |
   | Berserker | Unbreakable does not keep one HP (275; 65) | |
@@ -386,9 +384,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 ## Engineering
 
-- [ ] The tests on a real catalog are ignored in CI, so they fall behind unseen: four of them had on 2026-12-23. Run them before every release (`cargo test --release -- --ignored` with `TERA_TEST_CATALOG`).
 - [ ] `ItemData@requiredClass` is stored twice in the catalog (`wearers` for gear, `class_masks` for looting); keep one.
-- [ ] Some scenarios (`abnormality_stats`) are reported to fail now and then on a loaded machine. Make timing-bound ones wait for events instead of elapsed time.
 - [ ] Port the encrypted combat-deadline benchmark client to Rust.
 - [ ] Replace the remaining per-ID special cases following the [generalization plan](docs/GENERALIZATION.md).
 - [ ] Measure GF desktop presentation and denser production workloads, compare simulation ownership and entity storage, and record the architecture decision. [Architecture gate](docs/SIMULATION_RESEARCH.md#timing-fixtures-for-the-architecture-decision)
