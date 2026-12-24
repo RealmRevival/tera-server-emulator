@@ -1461,3 +1461,58 @@ fn a_dying_object_keeps_its_last_skill_when_its_territory_is_filled_again() {
     assert!(!scene.registry.npcs.contains_key(&barrel));
     assert_eq!(scene.living(1), there);
 }
+
+/// A work of the AI fills territories too, and its data may say that who comes outlasts its own
+/// fight but not that of the caller.
+#[test]
+fn a_work_brings_territories_that_leave_as_their_data_says() {
+    let ai = r#", "npcCombatAi": [{"npc": {"huntingZoneId": 88, "templateId": 5000}, "flee": null,
+        "attacks": [{"id": 1, "action": {"spawn": 4}, "probability": 1.0, "distanceRate": 1.0,
+            "cooldownMs": 60000, "conditions": []}],
+        "spawns": [{"id": 4, "territories": [{"id": 2}, {"id": 3, "despawnWithOwner": true,
+            "staysOnReset": true, "despawnOnOwnerReset": true}]}]}]"#;
+    for (ends, left) in [
+        ("own", [0, 1]),
+        ("caller's", [1, 0]),
+        ("caller dies", [1, 0]),
+    ] {
+        let mut scene = Scene::with(
+            &[],
+            &[
+                territory(1, "", &[npc(5000, 0, "")]),
+                territory(2, "", &[npc(6000, 100, "")]),
+                territory(3, "", &[npc(6000, 200, "")]),
+            ],
+            ai,
+        );
+        scene.spawn(1);
+        let boss = scene.living(1)[0];
+        let fighter = scene.registry.npcs.get_mut(&boss).unwrap();
+        fighter.threat.insert(1, 300.0);
+        fighter.aggro_target = Some(1);
+        fighter.state = NpcStatus::Combat;
+        let update = |scene: &mut Scene, called: bool| {
+            let now = scene.now;
+            let mut online = scene.players.lock();
+            if called {
+                scene.registry.queue_summons(&online, boss, 4, now);
+            }
+            scene.registry.update_summons(&mut online, now);
+        };
+        update(&mut scene, true);
+        assert_eq!([2, 3].map(|id| scene.living(id).len()), [1, 1]);
+        match ends {
+            "own" => {
+                for id in [scene.living(2)[0], scene.living(3)[0]] {
+                    scene.registry.npcs.get_mut(&id).unwrap().state = NpcStatus::Peace;
+                }
+            }
+            "caller's" => {
+                scene.registry.npcs.get_mut(&boss).unwrap().state = NpcStatus::Peace;
+            }
+            _ => scene.kill(boss),
+        }
+        update(&mut scene, false);
+        assert_eq!([2, 3].map(|id| scene.living(id).len()), left, "{ends}");
+    }
+}

@@ -94,6 +94,10 @@ const TABLES: &[(&str, &str)] = &[
         "npc/combat_ai/spawn_members.tsv",
     ),
     (
+        "npcCombatAi_profiles_spawns_territories",
+        "npc/combat_ai/spawn_territories.tsv",
+    ),
+    (
         "npcCombatAi_profiles_triggers",
         "npc/combat_ai/triggers.tsv",
     ),
