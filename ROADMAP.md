@@ -59,6 +59,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 
 ### 5. Largest missing systems
 
+- [ ] Texts of the client on desktop: menus and quest titles with a German or French client, the timer of a quest with a time limit, a cleared dungeon. Then the category names of the in-game store.
 - [ ] The trade broker on desktop: all four tabs with two characters, the fee in the question, the mail of an offer that ended.
 - [ ] Item lifetimes on desktop: the time in the tooltip, an item that ends while worn, combining two, a riding skill for some days. Then end dates for the 759 event items, a permanent book over a timed skill, and the second check of the hours when a trade completes.
 - [ ] Masterwork gear: the state per item exists, but nothing fills, sends or grants it.

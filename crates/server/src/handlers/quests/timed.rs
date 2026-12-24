@@ -7,13 +7,17 @@ use std::{io, sync::Arc};
 
 use tera_database::SavedQuest;
 use tera_datacenter::{RuntimeCatalog, TaskKind};
+use tera_protocol::{packets::S_CONTENTS_TIMER, wire::Packet};
 use tokio::time::{Duration, Instant};
 
 use crate::{
     persistence::{Database, with_database},
-    social::system_chat,
+    social::quest_message,
     world::Visit,
 };
+
+/// The timer of the client counts down.
+const DOWN: i32 = 2;
 
 /// A running time limit. It belongs to the session: logging in again starts it anew.
 pub struct TimedTask {
@@ -21,6 +25,19 @@ pub struct TimedTask {
     task: i32,
     limit: Duration,
     ends: Instant,
+}
+
+/// Shows the time that is left for the task that ends first, or hides the timer after the last
+/// one. A dungeon with a timer of its own shows that with its next change.
+fn countdown(visit: &Visit) -> io::Result<Vec<u8>> {
+    let next = visit.quest.timed.iter().min_by_key(|clock| clock.ends);
+    let shown = next.map(|clock| S_CONTENTS_TIMER {
+        Shown: true,
+        Total: clock.limit.as_secs() as i32,
+        Seconds: clock.ends.duration_since(Instant::now()).as_secs() as i32,
+        Direction: DOWN,
+    });
+    shown.unwrap_or_default().encode()
 }
 
 /// Starts the clocks of the tasks that became active and drops those of finished ones.
@@ -43,12 +60,13 @@ pub fn sync(
         })
         .collect();
     let clocks = &mut visit.quest.timed;
+    let before = clocks.len();
     clocks.retain(|clock| {
         active
             .iter()
             .any(|&(quest, task, _)| (quest, task) == (clock.quest, clock.task))
     });
-    let mut frames = Vec::new();
+    let mut changed = clocks.len() != before;
     for (quest, task, seconds) in active {
         if clocks
             .iter()
@@ -63,12 +81,13 @@ pub fn sync(
             limit,
             ends: Instant::now() + limit,
         });
-        frames.extend(system_chat(&format!(
-            "This task has a time limit of {} minutes.",
-            seconds.div_ceil(60)
-        ))?);
+        changed = true;
     }
-    Ok(frames)
+    Ok(if changed {
+        vec![countdown(visit)?]
+    } else {
+        Vec::new()
+    })
 }
 
 /// When the next time limit runs out.
@@ -110,7 +129,11 @@ pub async fn tick(
     if restarted.is_empty() {
         return Ok(Vec::new());
     }
-    let mut frames = system_chat("Time ran out; the task starts again.")?;
+    // The task starts again, and so does its time.
+    let mut frames = vec![countdown(visit)?];
+    for &quest in &restarted {
+        frames.extend(quest_message("SMT_FAILED_QUEST", quest)?);
+    }
     frames.extend(super::journal::changed(db, catalog, visit, restarted, Vec::new()).await?);
     Ok(frames)
 }

@@ -110,8 +110,8 @@ async fn clear(client: &mut TestClient) -> Vec<Vec<u8>> {
     let mut seen = Vec::new();
     for _ in 0..200 {
         seen.extend(strike(client).await);
-        let mut lines = all::<S_CHAT>(&seen).into_iter();
-        if lines.any(|line| line.Message.contains("Dungeon cleared")) {
+        let mut told = all::<S_DUNGEON_EVENT_MESSAGE>(&seen).into_iter();
+        if told.any(|told| told.Message == "@dungeon:3032300") {
             return seen;
         }
     }
@@ -191,7 +191,7 @@ async fn a_clear_pays_medals_by_the_grade_of_each_task_once_per_copy() {
     alice.send(C_RESET_ALL_DUNGEON {}).await;
     told_reset(&mut alice).await;
     let frames = ask(&mut alice, request(&[TIME], false)).await;
-    assert!(refused(&frames, "No entries left"));
+    assert!(says(&frames, "SMT_CANT_ENTER_DUNGEON_COUNT_LIMIT"));
     let window = list(&mut alice).await;
     assert_eq!(window.Dungeons[0].Entered, 2);
     assert_eq!(window.Medals, won + 110);

@@ -149,8 +149,8 @@ async fn saved_positions_teleport_players() {
         })
         .await;
     assert_eq!(
-        alice.receive_next::<S_CHAT>().await.Message,
-        "<FONT>The teleport list is full.</FONT>"
+        alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        tera_protocol::sysmsg::format("SMT_TELEPORT_NO_MORE_TELEPORT_POSITION", &[])
     );
 
     alice.send(C_TELEPORT_TO_POS { Index: 0 }).await;
@@ -365,11 +365,9 @@ async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
     }
     reset(&mut alice, DONE).await;
     enter_dungeon(&mut alice).await;
-    let refused = alice.receive_next::<S_CHAT>().await;
-    assert!(
-        refused.Message.contains("No entries left"),
-        "{}",
-        refused.Message
+    assert_eq!(
+        alice.receive_next::<S_SYSTEM_MESSAGE>().await.Message,
+        tera_protocol::sysmsg::format("SMT_CANT_ENTER_DUNGEON_COUNT_LIMIT", &[])
     );
     // In front of the dungeon.
     assert_eq!(alice.receive_next::<S_LOAD_TOPO>().await.Zone, 7031);
@@ -398,16 +396,20 @@ async fn dungeons_turn_away_characters_below_their_level_or_item_level() {
         client
             .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
             .await;
-        let refused = client.receive_next::<S_CHAT>().await.Message;
+        let refused = client.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
         assert_eq!(client.receive_next::<S_LOAD_TOPO>().await.Zone, 7031);
         client
             .write(frame(opcode::C_LOAD_TOPO_FIN, &[]).unwrap())
             .await;
         refused
     };
-    assert!(try_enter(&mut alice).await.contains("level 70"));
+    let told = tera_protocol::sysmsg::format;
+    let reason = told("SMT_ENTER_FAILED_REASON_LEVEL_OVER", &[("level", "70")]);
+    assert_eq!(try_enter(&mut alice).await, reason);
     run(&mut alice, "/@level 70").await;
-    assert!(try_enter(&mut alice).await.contains("item level 484"));
+    let need = [("itemLevel", "484")];
+    let reason = told("SMT_ENTER_FAILED_REASON_ITEMLEVEL_OVER", &need);
+    assert_eq!(try_enter(&mut alice).await, reason);
     drop(alice);
     server.await.unwrap();
 }

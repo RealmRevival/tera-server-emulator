@@ -123,6 +123,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Places in dungeons and battlegrounds can no longer be saved, and those saved before lead nowhere.
 - Hunts in dungeons that ask for more monsters than stand there can be finished in one visit: the monsters come back until the hunt is done, without loot or experience.
 - A character with goods or money at the trade broker cannot be deleted.
+- Menus, quest titles and messages appear in the language of your client instead of English.
 
 ### Fixed
 - Trainers open the window for learning skills.

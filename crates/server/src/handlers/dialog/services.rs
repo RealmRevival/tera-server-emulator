@@ -45,7 +45,7 @@ pub(super) fn push_source_entries(
         && choices.len() < 5
     {
         choices.push(Choice::Shop(index));
-        buttons.push(button("Open Shop", choices.len() as u32, OPTION_BUTTON));
+        buttons.push(button(labels::SHOP, choices.len() as u32, OPTION_BUTTON));
     }
     if matches!(source, ActorSource::WorldNpc { .. }) {
         let flags = catalog.villager_services(contact);
@@ -55,19 +55,19 @@ pub(super) fn push_source_entries(
         let goods = !tera_assets::merchant_items(zone, template).is_empty();
         if other && choices.len() < 5 {
             choices.push(Choice::CurrencyShop);
-            buttons.push(button("Open Shop", choices.len() as u32, OPTION_BUTTON));
+            buttons.push(button(labels::SHOP, choices.len() as u32, OPTION_BUTTON));
         }
         if goods && choices.len() < 5 {
             choices.push(Choice::WorldShop);
-            buttons.push(button("Open Shop", choices.len() as u32, OPTION_BUTTON));
+            buttons.push(button(labels::SHOP, choices.len() as u32, OPTION_BUTTON));
         }
         if flags & tera_datacenter::VILLAGER_SERVICE_BANKER != 0 && choices.len() < 5 {
             choices.push(Choice::Banker);
-            buttons.push(button("Open Bank", choices.len() as u32, OPTION_BUTTON));
+            buttons.push(button(labels::BANK, choices.len() as u32, OPTION_BUTTON));
         }
         if flags & tera_datacenter::VILLAGER_SERVICE_BROKER != 0 && choices.len() < 5 {
             choices.push(Choice::Broker);
-            buttons.push(button("Trade Broker", choices.len() as u32, OPTION_BUTTON));
+            buttons.push(button(labels::BROKER, choices.len() as u32, OPTION_BUTTON));
         }
         if let Some((board, name)) = tera_assets::board(zone, template)
             && choices.len() < 5
@@ -78,7 +78,7 @@ pub(super) fn push_source_entries(
         if tera_assets::teaches_skills(zone, template) && choices.len() < 5 {
             choices.push(Choice::SkillTrainer);
             buttons.push(button(
-                "Tactics & Skills",
+                labels::LEARN_SKILLS,
                 choices.len() as u32,
                 OPTION_BUTTON,
             ));
@@ -87,13 +87,17 @@ pub(super) fn push_source_entries(
             && choices.len() < 5
         {
             choices.push(Choice::FoundGuild);
-            buttons.push(button("Create Guild", choices.len() as u32, OPTION_BUTTON));
+            buttons.push(button(
+                labels::FOUND_GUILD,
+                choices.len() as u32,
+                OPTION_BUTTON,
+            ));
         }
     }
     for service in source_services(catalog, source) {
         let (choice, label) = match service {
-            QuestActorService::Banker => (Choice::Banker, "Open Bank"),
-            QuestActorService::SkillTrainer => (Choice::SkillTrainer, "Tactics & Skills"),
+            QuestActorService::Banker => (Choice::Banker, labels::BANK),
+            QuestActorService::SkillTrainer => (Choice::SkillTrainer, labels::LEARN_SKILLS),
         };
         if choices.len() >= 5 {
             break;
@@ -123,7 +127,7 @@ pub(super) fn push_guild_bank(
     if banker && visit.has_guild_bank() && choices.len() < 5 {
         choices.push(Choice::GuildBank);
         buttons.push(button(
-            "Open Guild Bank",
+            labels::GUILD_BANK,
             choices.len() as u32,
             OPTION_BUTTON,
         ));
@@ -318,7 +322,7 @@ mod tests {
             &mut buttons,
         );
         assert_eq!(buttons.len(), 1);
-        assert_eq!(buttons[0].Text, "Open Shop");
+        assert_eq!(buttons[0].Text, labels::SHOP);
         assert!(matches!(choices[0], Choice::WorldShop));
 
         choices.clear();
@@ -335,7 +339,7 @@ mod tests {
             &mut buttons,
         );
         assert_eq!(buttons.len(), 1);
-        assert_eq!(buttons[0].Text, "Open Bank");
+        assert_eq!(buttons[0].Text, labels::BANK);
         assert!(matches!(choices[0], Choice::Banker));
     }
 }

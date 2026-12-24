@@ -499,6 +499,14 @@ impl<'a> Reader<'a> {
         self.strings.get(&id).cloned()
     }
 
+    /// A reference to a text of the client, which shows it in its own language, when there is
+    /// such a text.
+    fn known_text(&self, reference: &str) -> Option<String> {
+        self.resolve_string(reference)
+            .filter(|text| !text.trim().is_empty())
+            .map(|_| reference.trim().to_owned())
+    }
+
     fn branches(
         &self,
         body: Node<'a>,
@@ -517,7 +525,7 @@ impl<'a> Reader<'a> {
             options.push(BranchOption {
                 next_id,
                 percent: row.number_at("확률")?.max(0) as u32,
-                label: self.resolve_string(&row.text("선택지Text")?),
+                label: self.known_text(&row.text("선택지Text")?),
             });
         }
         if !options.is_empty() {
@@ -538,7 +546,7 @@ impl<'a> Reader<'a> {
                 .map(|option| BranchOption {
                     next_id: option.next_task,
                     percent: option.percent,
-                    label: self.strings.get(&option.label_id).cloned(),
+                    label: self.known_text(&format!("@quest:{}", option.label_id)),
                 })
                 .collect(),
         ))
@@ -751,8 +759,7 @@ impl<'a> Reader<'a> {
             },
             dialog_text_id: 0,
             complete_button: tera_assets::quest_complete_button(quest_id, id)
-                .and_then(|string| self.strings.get(&string).cloned())
-                .filter(|label| !label.trim().is_empty()),
+                .and_then(|string| self.known_text(&format!("@quest:{string}"))),
             area,
             reward_group: body.number_at("보상")?,
             consumed_items: if kind == Kind::DeliverItem {

@@ -13,7 +13,7 @@ use crate::{
     handlers::travel::confined,
     online::WorkEvent,
     persistence::{Database, with_database},
-    social::{system_chat, system_message},
+    social::system_message,
     world::Visit,
 };
 
@@ -57,7 +57,7 @@ pub async fn dispatch(
             })
             .await?;
             if !added {
-                return system_chat("The teleport list is full.");
+                return system_message("SMT_TELEPORT_NO_MORE_TELEPORT_POSITION", &[]);
             }
             Ok(vec![position_list(db, owner).await?])
         }

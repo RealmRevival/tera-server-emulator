@@ -202,10 +202,25 @@ async fn a_party_goes_in_without_the_member_that_is_too_low() {
             level,
             item_level,
         } = gate;
+        let system = |name, parameter, value: f32| {
+            tera_protocol::sysmsg::format(name, &[(parameter, &value.to_string())])
+        };
         // The sword counts by its enchant here: 115 and five for each step.
         for (low_level, low_enchant, reason) in [
-            (level - 1, 120, format!("needs level {level}")),
-            (level, 1, format!("needs item level {item_level}")),
+            (
+                level - 1,
+                120,
+                system("SMT_ENTER_FAILED_REASON_LEVEL_OVER", "level", level as f32),
+            ),
+            (
+                level,
+                1,
+                system(
+                    "SMT_ENTER_FAILED_REASON_ITEMLEVEL_OVER",
+                    "itemLevel",
+                    item_level as f32,
+                ),
+            ),
         ] {
             let temp = tempfile::tempdir().unwrap();
             let path = temp.path().join("test.db");
@@ -254,8 +269,8 @@ async fn a_party_goes_in_without_the_member_that_is_too_low() {
             let entered = alice.receive_next::<S_ENTER_DUNGEON>().await.Id;
             assert_eq!(entered as i32, dungeon);
             assert_eq!(ride(&mut boris, gate).await, dungeon);
-            let told = boris.receive_next::<S_CHAT>().await.Message;
-            assert!(told.contains(&reason), "{dungeon}: {told}");
+            let told = boris.receive_next::<S_SYSTEM_MESSAGE>().await.Message;
+            assert_eq!(told, reason, "{dungeon}");
             assert_eq!(boris.receive_next::<S_LOAD_TOPO>().await.Zone, outside);
             // She is still in there, and both are still a party.
             let frames = alice.frames_so_far().await;

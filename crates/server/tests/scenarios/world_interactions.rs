@@ -33,7 +33,7 @@ async fn merchant_contact_binds_the_dialog_and_basket_to_the_selected_actor() {
     client.send(contact.clone()).await;
     let dialog = client.receive::<S_DIALOG>().await;
     assert_eq!(dialog.GameId, actor.GameId);
-    assert_eq!(dialog.Buttons[0].Text, "Open Shop");
+    assert_eq!(dialog.Buttons[0].Text, "@npc:3");
     let choice = C_DIALOG {
         Id: dialog.Id,
         Index: dialog.Buttons[0].Index,

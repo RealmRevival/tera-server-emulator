@@ -13,7 +13,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 use crate::{
     inventory,
     persistence::{Database, with_database},
-    social::{system_chat, system_message},
+    social::system_message,
     world::Visit,
 };
 
@@ -86,10 +86,10 @@ pub(crate) async fn settle(
     let mut frames = Vec::new();
     if dropped > 0 {
         activate(db, visit, kept).await?;
-        frames.extend(system_chat(&format!(
-            "{dropped} of your active glyphs are off now: you have not learned them, or your \
-             glyph points are not enough. Choose others in the glyph window."
-        ))?);
+        frames.extend(system_message(
+            "SMT_SKILL_CREST_PRESET_RESET_FORCEFULLY",
+            &[],
+        )?);
     }
     frames.push(info(catalog, visit)?);
     Ok(frames)
@@ -170,9 +170,7 @@ pub(crate) async fn dispatch(
         known.sort_unstable();
         known.dedup();
         if strange > 0 {
-            frames.extend(system_chat(&format!(
-                "{strange} glyphs of this set are left out: you have not learned them."
-            ))?);
+            frames.extend(system_message("SMT_SKILL_CREST_RECOMMEND_FAIL", &[])?);
         }
         let fitting = ids(&catalog.fitting_crests(&owner, &known));
         if fitting.len() < known.len() {

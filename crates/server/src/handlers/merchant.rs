@@ -18,7 +18,7 @@ use crate::{
     handlers::{broker, currency_shop, interactions::has_walked_away, training},
     inventory,
     persistence::{Database, with_database},
-    social::{system_chat, system_message},
+    social::system_message,
     world::{StackRef, Visit},
 };
 
@@ -516,9 +516,12 @@ async fn commit(
     if purchases.is_empty() && sales.is_empty() {
         return Ok(vec![empty]);
     }
-    let updated = with_database(db.clone(), move |db| {
-        db.commit_storefront(owner, &purchases, &sales, money_delta)
-            .map_err(io::Error::other)
+    let (only_buys, price) = (sales.is_empty(), -money_delta);
+    let (updated, gold) = with_database(db.clone(), move |db| {
+        let updated = db
+            .commit_storefront(owner, &purchases, &sales, money_delta)
+            .map_err(io::Error::other)?;
+        Ok((updated, db.money(owner).map_err(io::Error::other)?))
     })
     .await?;
     let mut frames = if updated {
@@ -532,7 +535,14 @@ async fn commit(
             .push(crate::achievements::Event::MoneyEarned(money_delta.max(0)));
         inventory::initial(db, catalog, visit).await?
     } else {
-        system_chat("Trade failed. Check inventory space, gold, and the selected items.")?
+        let refusal = if gold < price {
+            "SMT_MERCHANT_CANNOT_TRADE_LOW_MONEY"
+        } else if only_buys {
+            "SMT_INVEN_FULL"
+        } else {
+            "SMT_TRADE_CANCEL"
+        };
+        system_message(refusal, &[])?
     };
     frames.push(empty);
     Ok(frames)

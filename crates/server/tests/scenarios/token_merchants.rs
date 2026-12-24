@@ -59,7 +59,7 @@ fn fixture(directory: &Path, nodules: u32) -> (Database, Arc<RuntimeCatalog>) {
 async fn talk(alice: &mut TestClient, merchant: u64) {
     alice.send(C_NPC_CONTACT { GameId: merchant }).await;
     let menu = alice.receive_next::<S_DIALOG>().await;
-    let entry = menu.Buttons.iter().find(|entry| entry.Text == "Open Shop");
+    let entry = menu.Buttons.iter().find(|entry| entry.Text == "@npc:3");
     alice
         .send(C_DIALOG {
             Id: menu.Id,
@@ -87,7 +87,7 @@ async fn a_merchant_takes_tokens_and_the_token_names_the_merchant() {
     }
 
     // The tokens open nothing by themselves.
-    for (token, answer) in [(NODULE, "Fovarth takes"), (FISH, "takes")] {
+    for token in [NODULE, FISH] {
         alice
             .send(C_USE_ITEM {
                 OwnerId: player_game_id(1),
@@ -95,8 +95,14 @@ async fn a_merchant_takes_tokens_and_the_token_names_the_merchant() {
                 ..Default::default()
             })
             .await;
-        let said = alice.receive_next::<S_CHAT>().await.Message;
-        assert!(said.contains(answer), "{said}");
+        let (zone, template) = tera_assets::token_merchant(token).unwrap();
+        assert_eq!(
+            alice
+                .receive_next::<S_DUNGEON_EVENT_MESSAGE>()
+                .await
+                .Message,
+            format!("{{@creature:{zone}#{template}}}: {{@item:{token}}}")
+        );
     }
     // Auralin has rods, bait and designs for Angler Tokens.
     talk(&mut alice, merchants[&2061]).await;

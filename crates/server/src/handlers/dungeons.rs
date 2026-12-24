@@ -30,7 +30,7 @@ use crate::{
     party::CopyKind,
     persistence::{Database, with_database},
     services::safe_village,
-    social::{system_chat, system_message},
+    social::system_message,
     world::Visit,
 };
 
@@ -103,7 +103,7 @@ fn terms_for(catalog: &RuntimeCatalog, visit: &Visit, place: (i32, u64)) -> Opti
 /// What to tell a player who cannot begin a run.
 fn told(bar: RunBar) -> io::Result<Vec<Vec<u8>>> {
     match bar {
-        RunBar::NoEntries => system_chat("No entries left for this dungeon today."),
+        RunBar::NoEntries => system_message("SMT_CANT_ENTER_DUNGEON_COUNT_LIMIT", &[]),
         RunBar::LacksCoins => Ok(vec![S_PLAYER_LACK_OF_ACTPOINT {}.encode()?]),
     }
 }
@@ -191,12 +191,15 @@ pub async fn on_arrival(
     } else if let Some(rule) = tera_assets::dungeon_rule(zone).filter(|_| arrived) {
         let level = visit.character().Level;
         if level < rule.min_level {
-            let reason = format!("This dungeon needs level {}.", rule.min_level);
-            return refuse(db, visit, system_chat(&reason)?).await;
+            let level = rule.min_level.to_string();
+            let told = system_message("SMT_ENTER_FAILED_REASON_LEVEL_OVER", &[("level", &level)])?;
+            return refuse(db, visit, told).await;
         }
         if visit.item_level() < rule.min_item_level as f32 {
-            let reason = format!("This dungeon needs item level {}.", rule.min_item_level);
-            return refuse(db, visit, system_chat(&reason)?).await;
+            let level = rule.min_item_level.to_string();
+            let reason = "SMT_ENTER_FAILED_REASON_ITEMLEVEL_OVER";
+            let told = system_message(reason, &[("itemLevel", &level)])?;
+            return refuse(db, visit, told).await;
         }
     }
     if arrived && visit.finds_full(zone) {
@@ -506,18 +509,30 @@ pub async fn on_kill(
     visit.note_cleared(copy);
     let ace = super::ace::finish(npcs, visit);
     let pay = ace.as_ref().and_then(|ace| ace.pay(catalog));
-    let (clears, paid) = with_database(db.clone(), move |store| {
+    let (_, paid) = with_database(db.clone(), move |store| {
         store
             .clear_dungeon(owner, zone, copy, pay)
             .map_err(io::Error::other)
     })
     .await?;
-    let mut frames = system_chat(&format!("Dungeon cleared ({clears} in all)."))?;
+    let mut frames = vec![cleared_message()?];
     if let (Some(ace), Some(paid)) = (ace, &paid) {
         frames.extend(ace.show(catalog, visit, paid)?);
     }
     frames.extend(super::rankings::on_clear(db, npcs, visit, zone).await?);
     Ok(frames)
+}
+
+/// What players read when their dungeon is cleared: that it is, and how to reset it. The client
+/// has this text for one dungeon, but it names none.
+fn cleared_message() -> io::Result<Vec<u8>> {
+    S_DUNGEON_EVENT_MESSAGE {
+        Message: "@dungeon:3032300".to_owned(),
+        Type: 71,
+        Chat: false,
+        Channel: 0,
+    }
+    .encode()
 }
 
 /// `C_DUNGEON_CLEAR_COUNT_LIST`: the clears of the named online player for every dungeon with

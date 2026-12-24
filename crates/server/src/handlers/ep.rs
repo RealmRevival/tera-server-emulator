@@ -24,7 +24,7 @@ use crate::{
     game::ep::{self as rules, Gain, Offer},
     inventory,
     persistence::{Database, with_database},
-    social::{system_chat, system_message},
+    social::system_message,
     world::{ItemCooldown, StackRef, Visit},
 };
 
@@ -196,10 +196,8 @@ pub(crate) async fn settle(
     frames.push(info(catalog, visit)?);
     if wrong {
         frames.push(visit.build_stat_update().encode()?);
-        frames.extend(system_chat(
-            "A page of your perks is empty now: you could not have learned them like this. Choose \
-             again in the window for enhancement points.",
-        )?);
+        // A page of the player is empty now: nobody could have learned it like this.
+        frames.extend(system_message("SMT_EP_NOT_LEARNED_PERK", &[])?);
     }
     Ok(frames)
 }

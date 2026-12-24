@@ -10,7 +10,7 @@ mod journeys;
 mod menu;
 use menu::{
     COMPLETE_BUTTON, FOUND_GUILD_MENU, ITEM_DIALOG, MENU_DIALOG, OPTION_BUTTON, QuestButton,
-    build_choices, button, can_offer, quest_button, safe_title,
+    build_choices, button, can_offer, labels, one_line, quest_button,
 };
 mod services;
 #[cfg(test)]
@@ -36,7 +36,7 @@ use crate::{
     persistence::{Database, with_database},
     progression::calculate_progression,
     quests::{self, journal},
-    social::system_chat,
+    social::quest_name,
     territory, work_objects,
     world::Visit,
 };

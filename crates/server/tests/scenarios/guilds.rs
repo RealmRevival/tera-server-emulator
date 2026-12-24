@@ -760,7 +760,7 @@ async fn a_guild_manager_opens_the_founding_window() {
     let entry = menu
         .Buttons
         .iter()
-        .find(|button| button.Text == "Create Guild")
+        .find(|button| button.Text == "@npc:5")
         .unwrap();
     alice
         .send(C_DIALOG {

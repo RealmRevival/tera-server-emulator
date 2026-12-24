@@ -13,7 +13,7 @@ use crate::{
     inventory,
     persistence::{Database, with_database},
     quests::engine::{self, Progress, Scope},
-    social::{system_chat, system_message},
+    social::system_message,
     world::{ItemCooldown, StackRef, Visit},
 };
 
@@ -803,9 +803,9 @@ async fn try_use_quest_item(
             };
             prepare(visit, work, native_merge).map(Some)
         }
-        QuestItemResult::Delivery if finishing.is_none() => Ok(Some(system_chat(
-            "Bring this quest item to the NPC marked on your quest tracker.",
-        )?)),
+        QuestItemResult::Delivery if finishing.is_none() => {
+            Ok(Some(system_message("SMT_CANT_USE_ITEM_NOW", &[])?))
+        }
         QuestItemResult::Rejected if finishing.is_none() => Ok(Some(Vec::new())),
         _ => Ok(None),
     }

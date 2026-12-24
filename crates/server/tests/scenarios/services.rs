@@ -565,7 +565,7 @@ async fn a_trainer_without_a_title_teaches_and_a_title_alone_does_not() {
         });
         for menu in menus {
             let mut entries = menu.Buttons.iter();
-            let Some(entry) = entries.find(|entry| entry.Text == "Tactics & Skills") else {
+            let Some(entry) = entries.find(|entry| entry.Text == "@npc:6") else {
                 continue;
             };
             taught.push(npc.TemplateId);

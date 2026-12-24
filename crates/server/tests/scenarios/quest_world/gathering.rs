@@ -115,7 +115,7 @@ async fn counted_gather_requires_two_collections_before_delivery() {
     assert!(
         beside_growth::<S_DIALOG>(&mut client).await.Buttons[0]
             .Text
-            .starts_with("Complete ")
+            .starts_with("@quest:4013")
     );
     assert_eq!(
         Store::open(&path).unwrap().quest_journal(1).unwrap()[0].step,

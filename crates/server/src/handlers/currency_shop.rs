@@ -16,7 +16,7 @@ use std::{
 
 use tera_assets::{Currency, CurrencyShop};
 use tera_database::ShopPurchase;
-use tera_datacenter::{QuestNpc, RuntimeCatalog};
+use tera_datacenter::RuntimeCatalog;
 use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
@@ -24,7 +24,7 @@ use crate::{
     handlers::interactions::has_walked_away,
     inventory, merchant,
     persistence::{Database, with_database},
-    social::{system_chat, system_message},
+    social::system_message,
     world::{StackRef, Visit},
 };
 
@@ -409,7 +409,10 @@ async fn held(
     }
 }
 
-/// Opens the shop of the token that the player used, or says why there is none. The player must
+/// How events of dungeons write on the screen most often.
+const ON_SCREEN: u32 = 42;
+
+/// Opens the shop of the token that the player used, or says who takes it. The player must
 /// carry the token, as the very stack `instance` when the request names one, and keeps it.
 pub(crate) async fn use_token(
     db: Database,
@@ -434,23 +437,19 @@ pub(crate) async fn use_token(
         return begin(db, catalog, visit, goods, here).await;
     }
     if shop.is_some() {
-        return system_chat("The shop for this token is closed: its event is over.");
+        return system_message("SMT_CANNOT_MAKE_CONTRACT", &[]);
     }
+    // Who takes it, in names of the client.
     if let Some((zone, template)) = tera_assets::token_merchant(token) {
-        let npc = QuestNpc {
-            hunting_zone_id: zone,
-            template_id: template,
+        let told = S_DUNGEON_EVENT_MESSAGE {
+            Message: format!("{{@creature:{zone}#{template}}}: {{@item:{token}}}"),
+            Type: ON_SCREEN,
+            Chat: false,
+            Channel: 0,
         };
-        let name = catalog.combat.npc(npc).map(|npc| npc.name.trim());
-        let name = name.filter(|name| !name.is_empty());
-        let name = name.unwrap_or("A merchant");
-        return system_chat(&format!("{name} takes this token."));
+        return Ok(vec![told.encode()?]);
     }
-    system_chat(if tera_assets::merchant_takes_token(token) {
-        "A merchant takes this token, but does not trade yet."
-    } else {
-        "No shop for this token is known."
-    })
+    system_message("SMT_CANT_USE_ITEM_NOW", &[])
 }
 
 /// Opens the shop for ace medals from the matching window, wherever the player is.
@@ -480,7 +479,7 @@ pub(crate) async fn at_merchant(
     let here = visit.location();
     match Goods::on_offer(catalog, shop) {
         Some(goods) => begin(db, catalog, visit, goods, here).await,
-        None => system_chat("This merchant has nothing to sell yet."),
+        None => system_message("SMT_CANNOT_USE_SERVICE", &[]),
     }
 }
 

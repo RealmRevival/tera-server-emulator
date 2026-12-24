@@ -16,7 +16,7 @@ use crate::{
     followers::{Follower, FollowerKind},
     npcs::WorldNpcs,
     persistence::Database,
-    social::system_chat,
+    social::quest_message,
     world::Visit,
 };
 
@@ -103,21 +103,18 @@ pub async fn tick(
     visit: &mut Visit,
 ) -> io::Result<Vec<Vec<u8>>> {
     let mut frames = check_deadline(&catalog, visit)?;
-    let Some((npc, time_limit_s, ends)) = visit
-        .quest
-        .defence
-        .as_ref()
-        .map(|defence| (defence.npc, defence.time_limit_s, defence.ends))
-    else {
+    let Some((npc, quest, time_limit_s, ends)) = visit.quest.defence.as_ref().map(|defence| {
+        let Defence { npc, quest, .. } = *defence;
+        (npc, quest, defence.time_limit_s, defence.ends)
+    }) else {
         return Ok(frames);
     };
     if npcs.lock().living(visit.world_space(), npc) == Some(false) {
         if let Some(defence) = visit.quest.defence.as_mut() {
             defence.ends = Instant::now() + Duration::from_secs(u64::from(time_limit_s.max(1)));
         }
-        frames.extend(system_chat(
-            "The defended NPC fell; the defence starts again.",
-        )?);
+        // The defence starts again.
+        frames.extend(quest_message("SMT_FAILED_QUEST", quest)?);
         return Ok(frames);
     }
     if Instant::now() >= ends {
@@ -176,12 +173,12 @@ fn sync_escort(
 
 /// A missed time limit restarts the escort: the NPC comes back beside the player.
 pub fn check_deadline(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result<Vec<Vec<u8>>> {
-    let Some((npc, time_limit_s)) = visit
+    let Some((npc, quest, time_limit_s)) = visit
         .quest
         .escort
         .as_ref()
         .filter(|escort| escort.deadline.is_some_and(|due| Instant::now() >= due))
-        .map(|escort| (escort.npc, escort.time_limit_s))
+        .map(|escort| (escort.npc, escort.quest, escort.time_limit_s))
     else {
         return Ok(Vec::new());
     };
@@ -192,7 +189,8 @@ pub fn check_deadline(catalog: &RuntimeCatalog, visit: &mut Visit) -> io::Result
     if let Some(escort) = visit.quest.escort.as_mut() {
         escort.deadline = limit_end(time_limit_s);
     }
-    frames.extend(system_chat("The escort took too long and starts again.")?);
+    // It took too long and starts again.
+    frames.extend(quest_message("SMT_FAILED_QUEST", quest)?);
     Ok(frames)
 }
 

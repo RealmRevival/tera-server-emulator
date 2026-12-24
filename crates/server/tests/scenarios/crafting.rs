@@ -431,7 +431,7 @@ async fn a_craft_shop_without_a_title_sells_its_designs() {
     };
     alice.send(contact).await;
     let menu = alice.receive_next::<S_DIALOG>().await;
-    let entry = menu.Buttons.iter().find(|entry| entry.Text == "Open Shop");
+    let entry = menu.Buttons.iter().find(|entry| entry.Text == "@npc:3");
     let answer = C_DIALOG {
         Id: menu.Id,
         Index: entry.expect("he sells something").Index,
@@ -503,7 +503,7 @@ async fn a_merchant_without_a_title_sells_the_design_for_the_alchemy_test() {
     };
     alice.send(contact).await;
     let menu = alice.receive_next::<S_DIALOG>().await;
-    let entry = menu.Buttons.iter().find(|entry| entry.Text == "Open Shop");
+    let entry = menu.Buttons.iter().find(|entry| entry.Text == "@npc:3");
     let answer = C_DIALOG {
         Id: menu.Id,
         Index: entry.expect("he sells something").Index,

@@ -13,7 +13,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 use crate::{
     npcs::WorldNpcs,
     persistence::{Database, with_database},
-    social::system_chat,
+    social::system_message,
     world::Visit,
 };
 
@@ -186,15 +186,12 @@ pub(crate) async fn on_clear(
         return Ok(Vec::new());
     };
     let ms = time.as_millis() as i64;
-    let best = with_database(db, move |store| {
+    with_database(db, move |store| {
         let best = store.record_dungeon_time(owner, season(), continent, ms);
         best.map_err(io::Error::other)
-    });
-    let ending = match best.await? {
-        true => ", your best time of the season!",
-        false => ".",
-    };
-    system_chat(&format!("Time against the bosses: {}{ending}", shown(time)))
+    })
+    .await?;
+    system_message("SMT_SHOW_ELAPSED_TIME", &[("time", &shown(time))])
 }
 
 #[cfg(test)]

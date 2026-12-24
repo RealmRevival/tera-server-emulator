@@ -35,7 +35,7 @@ use tera_protocol::{opcode, packets::*, wire::Packet};
 
 use crate::{
     online::{Online, Player},
-    social::{system_chat, system_chat_frame, system_message},
+    social::{quest_name, system_message},
 };
 
 pub(crate) const INVITE_TYPE: i32 = 4;
@@ -145,33 +145,23 @@ impl Directory {
         online: &Online,
         sender: i32,
         quest: i32,
-        title: &str,
-    ) -> io::Result<usize> {
+    ) -> io::Result<Vec<String>> {
         let (Some(group), Some(sharer)) = (self.group(sender), online.players.get(&sender)) else {
-            return Ok(0);
+            return Ok(Vec::new());
         };
         let now = Instant::now();
         self.quest_shares.retain(|_, share| share.expires > now);
-        let escape = |text: &str| {
-            text.replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;")
-        };
-        let name = escape(&sharer.name);
-        let quest_name = if title.is_empty() {
-            format!("Quest #{quest}")
-        } else {
-            escape(title)
-        };
-        let frame = system_chat_frame(&format!("{name} wants to share {quest_name}."))?;
-        let mut delivered = 0;
+        let title = quest_name(quest);
+        let names = [("UserName", sharer.name.as_str()), ("QuestName", &title)];
+        let frames = system_message("SMT_QUEST_SHARE_MESSAGE1", &names)?;
+        let mut offered = Vec::new();
         for member in &self.groups[&group] {
             if member.id != sender
                 && let std::collections::hash_map::Entry::Vacant(slot) =
                     self.quest_shares.entry(member.id)
                 && let Some(peer) = online.players.get(&member.id)
                 && online.same_space(sharer, peer)
-                && let Ok(permit) = peer.mailbox.try_reserve()
+                && let Ok(permits) = peer.mailbox.try_reserve_many(frames.len())
             {
                 slot.insert(QuestShare {
                     group,
@@ -179,11 +169,13 @@ impl Directory {
                     quest,
                     expires: now + QUEST_SHARE_DURATION,
                 });
-                permit.send(frame.clone());
-                delivered += 1;
+                for (permit, frame) in permits.zip(&frames) {
+                    permit.send(frame.clone());
+                }
+                offered.push(peer.name.clone());
             }
         }
-        Ok(delivered)
+        Ok(offered)
     }
 
     /// Takes `recipient`'s pending quest offer, if it is still valid.
@@ -210,7 +202,7 @@ impl Directory {
     pub(crate) fn invite(&mut self, sender: Player, recipient: Player) -> io::Result<Vec<Vec<u8>>> {
         if sender.id == recipient.id || sender.mailbox.is_closed() || recipient.mailbox.is_closed()
         {
-            return system_chat("The party invitation could not be sent.");
+            return system_message("SMT_PARTY_CANT_TARTGET_IS_OTHER_PARTY", &[]);
         }
         if let Some(bar) = self.bars_invitation(sender.id, 1) {
             return system_message(bar, &[]);
@@ -263,7 +255,7 @@ impl Directory {
             );
             Ok(vec![request])
         } else {
-            system_chat("The party invitation could not be delivered.")
+            system_message("SMT_OPPONENT_NO_EXIST", &[])
         }
     }
 

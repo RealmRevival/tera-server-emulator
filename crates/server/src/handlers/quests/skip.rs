@@ -11,7 +11,7 @@ use crate::{
     dialog,
     persistence::{Database, with_database},
     quests::journal,
-    social::system_chat,
+    social::system_message,
     world::Visit,
 };
 
@@ -66,9 +66,7 @@ pub(crate) async fn skip_group(
         frames.extend(paid);
     }
     if full {
-        frames.extend(system_chat(
-            "Leave room in your inventory for the quest rewards.",
-        )?);
+        frames.extend(system_message("SMT_INVEN_FULL", &[])?);
     } else {
         // What follows the group begins as after a normal turn-in.
         let seeker = super::starts::Seeker::of(visit);

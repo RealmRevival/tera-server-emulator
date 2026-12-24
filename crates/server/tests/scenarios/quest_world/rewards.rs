@@ -426,8 +426,14 @@ async fn a_delivery_does_not_ask_for_what_its_goods_were_made_of() {
                 })
                 .await;
         }
-        client.frames_so_far().await;
+        let frames = client.frames_so_far().await;
         assert_eq!(db.lock().quest_journal(1).unwrap()[0].step, step);
+        // Whoever brings too little hears so.
+        let quest = [("QuestName", "@quest:706001")];
+        let refusal = tera_protocol::sysmsg::format("SMT_FAILED_QUEST_COMPENSATION", &quest);
+        let told: Vec<S_SYSTEM_MESSAGE> = all(&frames);
+        let refused = told.iter().any(|told| told.Message == refusal);
+        assert_eq!(refused, step == 7, "{told:?}");
     }
     let bag = db.lock().items(1, Container::Inventory).unwrap();
     assert!(

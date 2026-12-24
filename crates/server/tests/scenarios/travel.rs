@@ -483,7 +483,7 @@ async fn an_npc_teleports_for_a_fare_and_offers_what_it_can() {
         ..Default::default()
     };
 
-    pick(&mut alice, actor, "Teleport").await;
+    pick(&mut alice, actor, "@npc:19").await;
     assert_eq!(alice.receive::<S_NPC_MENU_SELECT>().await.Type, 19);
     let page = alice.receive::<S_DIALOG>().await;
     assert_eq!((page.Type, page.GameId, page.Key1), (5, actor, 5000));
@@ -500,7 +500,7 @@ async fn an_npc_teleports_for_a_fare_and_offers_what_it_can() {
 
     // Neither the item nor enough money: nothing is taken, and the player stays.
     db.lock().exchange(1, &[], 50_000 - money).unwrap();
-    pick(&mut alice, actor, "Teleport").await;
+    pick(&mut alice, actor, "@npc:19").await;
     let page = alice.receive_next::<S_DIALOG>().await;
     alice.send(destination(&page, 0)).await;
     alice.receive::<S_DIALOG_CLOSE>().await;
@@ -509,7 +509,7 @@ async fn an_npc_teleports_for_a_fare_and_offers_what_it_can() {
     assert_eq!(db.lock().money(1).unwrap(), 50_000);
 
     db.lock().exchange(1, &[], 20_000).unwrap();
-    pick(&mut alice, actor, "Teleport").await;
+    pick(&mut alice, actor, "@npc:19").await;
     let page = alice.receive_next::<S_DIALOG>().await;
     // The client may also answer with the button's ID.
     alice
@@ -544,7 +544,7 @@ async fn an_npc_teleports_nobody_out_of_a_fight() {
     let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
     alice.send(strike()).await;
     alice.receive_next::<S_ACTION_END>().await;
-    pick(&mut alice, actor, "Teleport").await;
+    pick(&mut alice, actor, "@npc:19").await;
     let page = alice.receive_next::<S_DIALOG>().await;
     let answer = C_DIALOG {
         Id: page.Id,
@@ -572,7 +572,7 @@ async fn a_camp_is_paid_on_departure_and_its_list_closes_behind_the_player() {
     let choice = |camp| C_TELEPORT_TO_CAMP { Camp: camp };
 
     // Walking away closes the list.
-    pick(&mut alice, actor, "Travel to a Camp").await;
+    pick(&mut alice, actor, "@npc:23").await;
     assert_eq!(alice.receive::<S_NPC_MENU_SELECT>().await.Type, 23);
     let contract = alice.receive::<S_REQUEST_CONTRACT>().await;
     assert_eq!(contract.Type, 17);
@@ -592,7 +592,7 @@ async fn a_camp_is_paid_on_departure_and_its_list_closes_behind_the_player() {
 
     // Too little money leaves the list open for another try.
     db.lock().exchange(1, &[], 1_000 - money).unwrap();
-    pick(&mut alice, actor, "Travel to a Camp").await;
+    pick(&mut alice, actor, "@npc:23").await;
     alice.receive_next::<S_TELEPORT_TO_CAMP>().await;
     alice.receive::<S_DIALOG_CLOSE>().await;
     alice.send(choice(13_032)).await;
@@ -635,7 +635,7 @@ async fn a_pegasus_flies_over_two_maps_and_lands_in_another_town() {
     // Without the map a ride is ignored.
     alice.send(ride.clone()).await;
     ping(&mut alice).await;
-    pick(&mut alice, actor, "Fly by Pegasus").await;
+    pick(&mut alice, actor, "@npc:12").await;
     assert_eq!(alice.receive_next::<S_NPC_MENU_SELECT>().await.Type, 12);
     let map = alice.receive::<S_SHOW_PEGASUS_MAP>().await;
     let route = map.Routes.iter().find(|route| route.Route == 9).unwrap();
@@ -704,7 +704,7 @@ async fn a_single_route_starts_at_once_and_a_rider_who_leaves_is_saved_at_the_la
     let mut alice = TestClient::connect(address, "first", 1).await;
     let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
 
-    pick(&mut alice, actor, "Fly by Pegasus").await;
+    pick(&mut alice, actor, "@npc:12").await;
     assert_eq!(alice.receive_next::<S_START_PEGASUS>().await.Pegasus, 2_000);
     alice.receive::<S_SYNC_PEGASUS_TIME>().await;
     // The rider cannot do anything else on the way.
@@ -732,7 +732,7 @@ async fn a_single_route_starts_at_once_and_a_rider_who_leaves_is_saved_at_the_la
     let mut alice = TestClient::connect(address, "first", 1).await;
     move_to(&mut alice, 16_260.0).await;
     let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
-    pick(&mut alice, actor, "Fly by Pegasus").await;
+    pick(&mut alice, actor, "@npc:12").await;
     alice.receive_next::<S_START_PEGASUS>().await;
     let mut elapsed = vec![alice.receive::<S_SYNC_PEGASUS_TIME>().await.ElapsedMs];
     loop {
@@ -757,7 +757,7 @@ async fn a_single_route_starts_at_once_and_a_rider_who_leaves_is_saved_at_the_la
 /// Starts the flight of the only route of 182:6075, which takes 5 s. The two seconds after the
 /// report at 3 s are for slow machines: a report that is late by more is the last one.
 async fn take_off(client: &mut TestClient, actor: u64) {
-    pick(client, actor, "Fly by Pegasus").await;
+    pick(client, actor, "@npc:12").await;
     client.receive_next::<S_START_PEGASUS>().await;
     client.receive::<S_SYNC_PEGASUS_TIME>().await;
 }
@@ -857,7 +857,7 @@ async fn the_pegasus_map_opens_only_beside_its_npc() {
     let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
     let mut alice = TestClient::connect(address, "first", 1).await;
     let actor = alice.receive_next::<S_SPAWN_NPC>().await.GameId;
-    pick(&mut alice, actor, "Fly by Pegasus").await;
+    pick(&mut alice, actor, "@npc:12").await;
     alice.receive_next::<S_SHOW_PEGASUS_MAP>().await;
     alice.receive::<S_DIALOG_CLOSE>().await;
     move_to(&mut alice, 16_900.0).await;
@@ -918,7 +918,7 @@ async fn a_flight_out_of_a_fight_ends_what_lasts_as_long_as_the_fight() {
     command(&mut alice, &format!("abnormality {UNWAVERING} 60000")).await;
     alice.receive_next::<S_ABNORMALITY_BEGIN>().await;
 
-    pick(&mut alice, actor, "Fly by Pegasus").await;
+    pick(&mut alice, actor, "@npc:12").await;
     let ended = alice.receive_next::<S_ABNORMALITY_END>().await;
     assert_eq!(ended.Id, UNWAVERING);
     alice.receive_next::<S_START_PEGASUS>().await;
@@ -951,7 +951,7 @@ async fn a_flight_closes_every_window_and_ends_the_trade() {
         open.push((kind, contract.Id));
     }
     let enchanting = open[3].1;
-    pick(&mut alice, actor, "Fly by Pegasus").await;
+    pick(&mut alice, actor, "@npc:12").await;
     let mut closed = Vec::new();
     while closed.len() < open.len() {
         let contract = alice.receive_next::<S_CANCEL_CONTRACT>().await;
@@ -996,7 +996,7 @@ async fn a_flight_closes_every_window_and_ends_the_trade() {
         })
         .await;
     boris.receive_next::<S_TRADE_BOX>().await;
-    pick(&mut boris, actor, "Fly by Pegasus").await;
+    pick(&mut boris, actor, "@npc:12").await;
     for client in [&mut alice, &mut boris] {
         let ended = client.receive_next::<S_CANCEL_CONTRACT>().await;
         assert_eq!((ended.Type, ended.Id), (3, trade.Id));

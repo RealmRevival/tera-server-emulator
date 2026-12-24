@@ -15,7 +15,7 @@ use crate::{
     battlegrounds::{BATTLEGROUND, Call, Outcome, queue::Unit},
     handlers::vanguard,
     persistence::Database,
-    social::system_chat,
+    social::system_message,
 };
 
 /// `MatchListBattleground@Status` when somebody may not enter.
@@ -349,9 +349,8 @@ async fn pay(
         })
         .await?;
         if paid.is_none() {
-            frames.extend(system_chat(
-                "This match does not pay: you have fought too often against the same players today.",
-            )?);
+            // It has fought too often against the same players today.
+            frames.extend(system_message("SMT_BF_CANT_ACQUIRE_REWARD_ITEM", &[])?);
         }
     }
     let gained = paid.as_ref().map_or(0, |paid| paid.reputation[0].gained);

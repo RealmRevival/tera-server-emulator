@@ -18,7 +18,7 @@ pub(super) fn open_offer(
     visit.dialogs.next_id = visit.dialogs.next_id.wrapping_add(1).max(1);
     let id = visit.dialogs.next_id;
     let packet = S_DIALOG {
-        Buttons: vec![button("Accept", 1, COMPLETE_BUTTON)],
+        Buttons: vec![button(labels::ACCEPT, 1, COMPLETE_BUTTON)],
         QuestRewards: vec![dialog_reward(quest, 0, visit.character().Class)],
         GameId: dialog.actor,
         Type: 2,
@@ -161,7 +161,7 @@ pub(super) async fn open_story(
         .quest(quest_id)
         .and_then(|quest| quest.task(task_id))
         .and_then(|task| task.complete_button.as_deref())
-        .map(|text| safe_title(text, quest_id));
+        .map(one_line);
     let (choices, buttons, rewards) = match turn_in {
         Some((quest, row)) => (
             vec![if pending {
@@ -170,9 +170,7 @@ pub(super) async fn open_story(
                 Choice::TurnIn(quest_id)
             }],
             vec![button(
-                &label
-                    .clone()
-                    .unwrap_or_else(|| format!("Complete {}", safe_title(&quest.title, quest_id))),
+                label.as_deref().unwrap_or(labels::ACCEPT),
                 1,
                 COMPLETE_BUTTON,
             )],
@@ -197,8 +195,8 @@ pub(super) async fn open_story(
                 }
             }
             if choices.is_empty() {
-                let close = label.unwrap_or_else(|| "Continue".to_owned());
-                buttons.push(button(&close, 1, COMPLETE_BUTTON));
+                let next = label.as_deref().unwrap_or(labels::NEXT);
+                buttons.push(button(next, 1, COMPLETE_BUTTON));
                 if pending {
                     choices.push(confirm);
                 }
