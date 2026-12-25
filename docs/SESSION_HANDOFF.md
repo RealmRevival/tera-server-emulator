@@ -1,7 +1,7 @@
 # Session Handoff
 
 ## Latest changes
-- **Class Enhancement**. See STATUS for the trainer filter and provisional store API. Validate the line cost, quest gate and Innate Power transitions before wiring the client. No gameplay activation or catalog rebuild. Run the new asset and database tests before integration.
+- **Class Enhancement**. See PROTOCOL for the header-only request, linked rows and UI callbacks. STATUS covers the trainer filter and provisional store API. Validate the line cost, quest gate and Innate Power transitions before wiring the client. No gameplay activation or catalog rebuild. Run the new asset and database tests before integration.
 - **2026-12-25 event groups end with their monster (`endsOnDeath`, `endsInCombat` in `events/dungeon/events.tsv`, `end_with_npc` and `is_fought_off` in `npcs/events/waves.rs`; no catalog rebuild)**: only the steps still to come are dropped. A timer that already runs is stopped by its own step.
 - **2026-12-25 dungeons help rookies and parties (`handlers/dungeons/bonus.rs`, `services/dungeon_bonuses.tsv`, `Visit::company`, `rookie_luck` in `state/world/kills.rs`; no catalog rebuild)**: `renew` compares every second what the company calls for with what the player has. The copies of matched parties are in `runs`, not in `copies.all`: `Directory::welcome` has to look in both.
 - **2026-12-25 rested characters gain more (`rest.rs` in the database crate, `gain_exp` in `combat/loot.rs`, `progression/rest.tsv`, `area/rest_places.tsv`; no catalog rebuild; databases keep working and get one table)**: `begin_after_rest` counts the time away once, at login, and `use_rest` takes from it with each kill. New characters stand in Highwatch by default, so a last logout has to be later than the creation.

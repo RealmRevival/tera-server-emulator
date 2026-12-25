@@ -2,7 +2,7 @@
 
 ## Class Enhancement
 
-GF lists eight choices in five lines per class for Archer and Slayer at level 65. The four active replacements have zero trainer cost in catalog 168, although their enhancement effects require money and an item. The trainer filter uses both class and skill because IDs overlap. It also affects GM commands that learn the trainer list. This branch does not grant enhancements or remove learned skills. The list still returns no entries.
+GF lists eight choices in five lines per class for Archer and Slayer at level 65. The four active replacements have zero trainer cost in catalog 168, although their enhancement effects require money and an item. The trainer filter uses both class and skill because IDs overlap. It also affects GM commands that learn the trainer list. This branch does not grant enhancements or remove learned skills. The typed list request has a header only in the GF traces. An empty reply is eight bytes. The two-row fixture is synthetic. The list still returns no entries.
 
 The two Class Change quests (Slayer 6310 and Archer 6312) require level 65 and quest 50531 and award the first two materials. The UI text mentions a quest, but the exact activation point is unknown. The store currently checks completion. Its provisional model charges a book and the listed price once per line, then allows free changes. The new table is additive. Selection and Innate Power are mutually exclusive on a line. Cross-line interactions remain unknown.
 

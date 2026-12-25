@@ -136,6 +136,42 @@ pub mod packets {
     }
 
     #[test]
+    fn gf_class_enhancement_list_layout() {
+        let request = C_CLASS_ENHANCE_SKILL_LIST::default().encode().unwrap();
+        assert_eq!(
+            request,
+            crate::frame(C_CLASS_ENHANCE_SKILL_LIST::OPCODE, &[]).unwrap()
+        );
+        let reply = |body: &[u8]| crate::frame(S_CLASS_ENHANCE_SKILL_LIST::OPCODE, body).unwrap();
+        assert_eq!(
+            S_CLASS_ENHANCE_SKILL_LIST::default().encode().unwrap(),
+            reply(&[0; 4])
+        );
+
+        // Synthetic values distinguish the three words without assigning them meanings.
+        let mut body = vec![2, 0, 8, 0, 8, 0, 24, 0];
+        for value in [0x0102_0304_i32, -2, 3] {
+            body.extend(value.to_le_bytes());
+        }
+        body.extend([24, 0, 0, 0]);
+        for value in [4_i32, 5, 6] {
+            body.extend(value.to_le_bytes());
+        }
+        let bytes = reply(&body);
+        let list = S_CLASS_ENHANCE_SKILL_LIST::decode(&bytes).unwrap();
+        let words: Vec<_> = list
+            .Skills
+            .iter()
+            .map(|row| (row.Unk1, row.Unk2, row.Unk3))
+            .collect();
+        assert_eq!(words, [(0x0102_0304, -2, 3), (4, 5, 6)]);
+        assert_eq!(list.encode().unwrap(), bytes);
+        // The second row cannot link back to the first.
+        body[22] = 8;
+        assert!(S_CLASS_ENHANCE_SKILL_LIST::decode(&reply(&body)).is_err());
+    }
+
+    #[test]
     fn gf_dismantling_layouts() {
         let id = 0x0102_0304_0506_0708_u64;
         let words = |values: &[u16]| {

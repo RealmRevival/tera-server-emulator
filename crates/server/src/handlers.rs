@@ -137,7 +137,6 @@ type MoreCardPresetsPacket = RawPacket<{ opcode::C_REQUEST_INCREASE_CARD_PRESET 
 type OwnCardSetsPacket = RawPacket<{ opcode::C_REQUEST_MY_ACTIVATE_CARD_COMBINE_LIST_DATA }>;
 type MileageRewardPacket = RawPacket<{ opcode::C_RQ_RECEIVE_CARD_COMPOSE_MILEAGE_POINTS_REWARD }>;
 type EpInfoPacket = RawPacket<{ opcode::C_LOAD_EP_INFO }>;
-type ClassEnhanceListPacket = RawPacket<{ opcode::C_CLASS_ENHANCE_SKILL_LIST }>;
 type StoreProductsPacket = RawPacket<{ opcode::C_REQUEST_INGAMESTORE_PRODUCT_LIST }>;
 type FacialPacket = RawPacket<{ opcode::C_FACIAL_ATTACHMENT }>;
 type SerenGuidePacket = RawPacket<{ opcode::C_REQUEST_SEREN_GUIDE }>;
@@ -551,7 +550,7 @@ impl Registry {
             C_REQUEST_ACHIEVEMENT_LIST => AchievementListPacket => Services,
             C_APPLY_TITLE => C_APPLY_TITLE => Services,
             C_SKILL_LEARN_LIST => SkillLearnListPacket => Services,
-            C_CLASS_ENHANCE_SKILL_LIST => ClassEnhanceListPacket => Services, // coverage: empty
+            C_CLASS_ENHANCE_SKILL_LIST => C_CLASS_ENHANCE_SKILL_LIST => Services, // coverage: empty
             C_SAVE_CLIENT_ACCOUNT_SETTING => C_SAVE_CLIENT_ACCOUNT_SETTING => AccountSettings,
             C_SAVE_CLIENT_USER_SETTING => C_SAVE_CLIENT_USER_SETTING => UserSettings,
             C_REQUEST_CLIENT_UI_SETTING => C_REQUEST_CLIENT_UI_SETTING => ClientOptions,

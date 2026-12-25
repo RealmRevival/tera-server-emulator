@@ -4,6 +4,13 @@
 
 The GF tables link 16 class choices to 16 effects. Ten change skill IDs and six change icons. Each effect lists 1,000,000 copper and one material. A line index, an effect ID and a sort order in the data do not establish the order or meaning of the three integers in `ClassEnhanceSkillEntry`. The server still returns an empty list. The local store models an open line with no choice, one selected effect or Innate Power. These are storage states only. The client text suggests that enabling Innate Power can affect several selections. Do not serialize these states as packet fields without independent evidence. The open, update and line passive exchanges need separate evidence before any charge or skill change.
 
+### GF 115.02 list framing and UI evidence
+
+- Observed in 12 distinct desktop trace files after deduplication: 14 requests for `C_CLASS_ENHANCE_SKILL_LIST`, each four bytes including the header. There is no payload or stamp. No open, update or passive request was found in that sample.
+- The GF reader described in commit `b68ca380` and the Rust linked-list writer agree on the shape of `S_CLASS_ENHANCE_SKILL_LIST`. Offsets below are from the start of the frame. The emulator writes a 16-bit count at 4 and first-row offset at 6. Both are zero for an empty list. Each contiguous row occupies 16 bytes: two 16-bit offsets (self and next), then three 32-bit words. The last next offset is zero. A synthetic two-row test uses offsets 8 and 24. No populated retail response was observed.
+- Static SkillWindow UI metadata: the list model exposes an ID, an image path and learned and activated states. Selection passes an ID to the game. The skill action and passive button callbacks have no explicit parameters. The passive display receives a name, image path, activation state and availability. These are UI arguments. They do not determine the wire field order, types, or whether the native game sends a counter.
+- Unmapped: both directions of `OPEN_CLASS_ENHANCE_LINE`, `UPDATE_CLASS_ENHANCE_SKILL`, and `ENABLE_CLASS_ENHANCE_LINE_PASSIVE`, plus `S_UPDATE_CLASS_ENHANCE_STATE`. Compare one selection, one unlock, one change on the same line and one passive toggle separately. An emulator trace can establish request bytes only when the client sends them. Server replies from this emulator cannot establish retail semantics.
+
 ## Instance matching (2026-12-23)
 
 Read from the client's writers and handlers; no desktop run has confirmed it. Layouts are in `schemas/matching.prot`.

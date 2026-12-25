@@ -232,7 +232,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] Sell loot and an enchanted weapon to a merchant: does the client show the same sum as the basket, and does it ask before the weapon and before gear with a crystal? If it does, gear with crystals can be sold.
 - [ ] The merchant basket, crafting, equipment upgrade and vault panels.
 - [ ] The exact sort order of the bank.
-- [ ] Map the Class Enhancement list fields, line unlocks, selections and passive activation. Check Archer and Slayer at level 65 before enabling costs. Compare before and after quest completion, switching on a two-choice line, Innate Power across lines, and reconnecting. Confirm how the last three books are obtained.
+- [ ] Identify the three words in a populated Class Enhancement row and map line unlocks, selections and passive activation. Check Archer and Slayer at level 65 before enabling costs. Compare before and after quest completion, switching on a two-choice line, Innate Power across lines, and reconnecting. Confirm how the last three books are obtained.
 - [ ] Dungeon bonuses on desktop: enter Bastion of Lok, as a rookie, alone and as a pair; look at the icons, the message about the rookie, one death, and the way out.
 - [ ] The dungeon clear counts in the profile window (`S_DUNGEON_CLEAR_COUNT_LIST`) after clearing a dungeon.
 - [ ] The looting window of a new party and after a change (does GF start with other values?), server rolls, and the rare-drop dice window (`S_ASK_BIDDING_RARE_ITEM`): roll, pass, timeout, waiting count and the winner's loot; `/roll` in party chat.

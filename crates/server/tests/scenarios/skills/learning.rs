@@ -118,10 +118,10 @@ async fn skill_window_lists_are_answered_over_encrypted_transport() {
     for request in [
         opcode::C_RQ_SKILL_POLISHING_LIST,
         opcode::C_RQ_SKILL_POLISHING_EXP_INFO,
-        opcode::C_CLASS_ENHANCE_SKILL_LIST,
     ] {
         client.write(frame(request, &[]).unwrap()).await;
     }
+    client.send(C_CLASS_ENHANCE_SKILL_LIST::default()).await;
     let polishing = client.receive::<S_RP_SKILL_POLISHING_LIST>().await;
     assert!(polishing.Options.is_empty() && polishing.Levels.is_empty());
     let exp = client.receive::<S_RP_SKILL_POLISHING_EXP_INFO>().await;
