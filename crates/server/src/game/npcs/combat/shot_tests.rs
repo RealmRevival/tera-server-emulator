@@ -40,7 +40,7 @@ impl Range {
         let npc = registry.npcs.get_mut(&archer).unwrap();
         npc.template.is_villager = false;
         npc.template.behavior.attack_range = 400.0;
-        npc.attack_skills = vec![serde_json::from_str(skill).unwrap()];
+        npc.attack_skills = vec![serde_json::from_str(skill).unwrap()].into();
         Self {
             registry,
             players: Players::default(),

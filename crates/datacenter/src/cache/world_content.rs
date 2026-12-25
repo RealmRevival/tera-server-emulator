@@ -1,7 +1,163 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Applying the world content overlay (NPC phases, AI, placements, quest stages).
 
+use serde::de::{IntoDeserializer, value::MapDeserializer};
+use serde_json::Value;
+
 use super::*;
+use crate::combat::WorldContentFile;
+
+/// The sections of [`WorldContentWorkFile`]; the others are for the combat catalog.
+const WORK_SECTIONS: [&str; 7] = [
+    "workshop",
+    "workVisuals",
+    "workEffects",
+    "workHeadings",
+    "teleports",
+    "instanceQuests",
+    "openingQuests",
+];
+
+fn invalid(error: serde_json::Error) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldContentWorkFile {
+    #[serde(default)]
+    workshop: Workshop,
+    #[serde(default)]
+    work_visuals: Vec<WorldWorkVisual>,
+    #[serde(default)]
+    work_effects: Vec<WorldWorkEffect>,
+    #[serde(default)]
+    work_headings: Vec<WorldWorkHeading>,
+    #[serde(default)]
+    teleports: Vec<WorldTeleport>,
+    #[serde(default)]
+    instance_quests: Vec<WorldInstanceQuest>,
+    #[serde(default)]
+    opening_quests: Vec<OpeningQuest>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldInstanceQuest {
+    quest_id: i32,
+    #[serde(default)]
+    starting_items: Vec<QuestItemAmount>,
+    #[serde(default)]
+    required_quest_id: i32,
+    #[serde(default)]
+    start_area: Option<WorldArea>,
+    #[serde(default)]
+    stages: Vec<WorldInstanceStage>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldInstanceStage {
+    task_id: i32,
+    #[serde(default)]
+    consumed_items: Vec<QuestItemAmount>,
+    #[serde(default)]
+    area: Option<WorldArea>,
+    #[serde(default)]
+    movie_id: u32,
+    #[serde(default)]
+    destination: Option<WorldPos>,
+    #[serde(default)]
+    arrival_heading: Option<i16>,
+    /// Item the task asks the player to use (a use-item task stripped from GF).
+    #[serde(default)]
+    use_item_id: u32,
+    #[serde(default)]
+    encounter_spawns: Vec<WorldEncounterSpawn>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldEncounterSpawn {
+    npc: WorldNpcRef,
+    position: WorldPos,
+    #[serde(default)]
+    heading: i16,
+    #[serde(default)]
+    delay_ms: u32,
+    #[serde(default)]
+    boss: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldArea {
+    zone_id: i32,
+    territory_id: i32,
+    #[serde(default)]
+    fence: Vec<WorldFenceVertex>,
+    min_z: f32,
+    max_z: f32,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldFenceVertex {
+    x: f32,
+    y: f32,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldWorkVisual {
+    template_id: i32,
+    npc: WorldNpcRef,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldNpcRef {
+    hunting_zone_id: u16,
+    template_id: u32,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldWorkEffect {
+    template_id: i32,
+    #[serde(default)]
+    quest_id: i32,
+    #[serde(default)]
+    first_task: i32,
+    #[serde(default)]
+    last_task: i32,
+    #[serde(default)]
+    teleport_id: i32,
+    #[serde(default)]
+    departure_script_id: u32,
+    #[serde(default)]
+    departure_script_ms: u64,
+    #[serde(default, deserialize_with = "null_to_default")]
+    grant_items: Vec<QuestItemAmount>,
+    #[serde(default, deserialize_with = "null_to_default")]
+    outcomes: Vec<WorkOutcome>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldWorkHeading {
+    template_id: i32,
+    position: QuestPosition,
+    heading: i16,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldTeleport {
+    id: i32,
+    #[serde(default)]
+    destination: Option<WorldPos>,
+    #[serde(default)]
+    heading: Option<i16>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorldPos {
+    zone_id: i32,
+    x: f32,
+    y: f32,
+    z: f32,
+}
 
 impl RuntimeCatalog {
     /// Applies a world-content JSON file; a missing file is not an error.
@@ -15,151 +171,48 @@ impl RuntimeCatalog {
 
     /// Applies the world-content tables tracked in `assets/world`.
     pub fn load_embedded_world_content(&mut self) -> io::Result<()> {
-        let text = serde_json::to_string(&crate::world_tables::embedded()?)?;
-        self.apply_world_content(&text)
+        self.apply_world_sections(crate::world_tables::embedded_sections())
     }
 
     /// Applies world content given as JSON text.
     pub fn apply_world_content(&mut self, text: &str) -> io::Result<()> {
-        self.combat.apply_world_content(text)?;
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct WorldContentWorkFile {
-            #[serde(default)]
-            workshop: Workshop,
-            #[serde(default)]
-            work_visuals: Vec<WorldWorkVisual>,
-            #[serde(default)]
-            work_effects: Vec<WorldWorkEffect>,
-            #[serde(default)]
-            work_headings: Vec<WorldWorkHeading>,
-            #[serde(default)]
-            teleports: Vec<WorldTeleport>,
-            #[serde(default)]
-            instance_quests: Vec<WorldInstanceQuest>,
-            #[serde(default)]
-            opening_quests: Vec<OpeningQuest>,
+        let sections: serde_json::Map<String, Value> = serde_json::from_str(text)?;
+        self.apply_world_sections(sections.into_iter().map(Ok))
+    }
+
+    /// Reads each section into its own types before it takes the next one, so that the document
+    /// is never in memory as a whole.
+    fn apply_world_sections<N, S>(
+        &mut self,
+        sections: impl Iterator<Item = io::Result<(N, S)>>,
+    ) -> io::Result<()>
+    where
+        N: AsRef<str>,
+        S: for<'de> IntoDeserializer<'de, serde_json::Error>,
+    {
+        let mut work = Vec::new();
+        let mut failed = None;
+        let combat = sections.map_while(|section| match section {
+            Ok((name, items)) => Some((name.as_ref().to_owned(), items)),
+            Err(error) => {
+                failed = Some(error);
+                None
+            }
+        });
+        let combat = combat.filter_map(|(name, items)| {
+            if WORK_SECTIONS.contains(&name.as_str()) {
+                work.push((name, items));
+                return None;
+            }
+            Some((name, items))
+        });
+        let combat = WorldContentFile::deserialize(MapDeserializer::new(combat));
+        if let Some(error) = failed {
+            return Err(error);
         }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct WorldInstanceQuest {
-            quest_id: i32,
-            #[serde(default)]
-            starting_items: Vec<QuestItemAmount>,
-            #[serde(default)]
-            required_quest_id: i32,
-            #[serde(default)]
-            start_area: Option<WorldArea>,
-            #[serde(default)]
-            stages: Vec<WorldInstanceStage>,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct WorldInstanceStage {
-            task_id: i32,
-            #[serde(default)]
-            consumed_items: Vec<QuestItemAmount>,
-            #[serde(default)]
-            area: Option<WorldArea>,
-            #[serde(default)]
-            movie_id: u32,
-            #[serde(default)]
-            destination: Option<WorldPos>,
-            #[serde(default)]
-            arrival_heading: Option<i16>,
-            /// Item the task asks the player to use (a use-item task stripped from GF).
-            #[serde(default)]
-            use_item_id: u32,
-            #[serde(default)]
-            encounter_spawns: Vec<WorldEncounterSpawn>,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct WorldEncounterSpawn {
-            npc: WorldNpcRef,
-            position: WorldPos,
-            #[serde(default)]
-            heading: i16,
-            #[serde(default)]
-            delay_ms: u32,
-            #[serde(default)]
-            boss: bool,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct WorldArea {
-            zone_id: i32,
-            territory_id: i32,
-            #[serde(default)]
-            fence: Vec<WorldFenceVertex>,
-            min_z: f32,
-            max_z: f32,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct WorldFenceVertex {
-            x: f32,
-            y: f32,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct WorldWorkVisual {
-            template_id: i32,
-            npc: WorldNpcRef,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct WorldNpcRef {
-            hunting_zone_id: u16,
-            template_id: u32,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct WorldWorkEffect {
-            template_id: i32,
-            #[serde(default)]
-            quest_id: i32,
-            #[serde(default)]
-            first_task: i32,
-            #[serde(default)]
-            last_task: i32,
-            #[serde(default)]
-            teleport_id: i32,
-            #[serde(default)]
-            departure_script_id: u32,
-            #[serde(default)]
-            departure_script_ms: u64,
-            #[serde(default, deserialize_with = "null_to_default")]
-            grant_items: Vec<QuestItemAmount>,
-            #[serde(default, deserialize_with = "null_to_default")]
-            outcomes: Vec<WorkOutcome>,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct WorldWorkHeading {
-            template_id: i32,
-            position: QuestPosition,
-            heading: i16,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct WorldTeleport {
-            id: i32,
-            #[serde(default)]
-            destination: Option<WorldPos>,
-            #[serde(default)]
-            heading: Option<i16>,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct WorldPos {
-            zone_id: i32,
-            x: f32,
-            y: f32,
-            z: f32,
-        }
-        let content: WorldContentWorkFile = serde_json::from_str(text)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        self.combat.apply_world_content(combat.map_err(invalid)?)?;
+        let work = MapDeserializer::new(work.into_iter());
+        let content = WorldContentWorkFile::deserialize(work).map_err(invalid)?;
         let rules = content.workshop;
         let mut keys = std::collections::HashSet::new();
         if rules.revive_wear > 100

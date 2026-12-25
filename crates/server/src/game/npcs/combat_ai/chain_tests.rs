@@ -98,11 +98,11 @@ impl Fight {
         registry.initialized_spaces.insert(SPACE);
         let npc = registry.npcs.values_mut().next().unwrap();
         npc.template.behavior.leash_range = 10_000.0;
-        npc.template.behavior.combat_ai = Some(NpcCombatAi {
+        npc.template.behavior.combat_ai = Some(Arc::new(NpcCombatAi {
             attacks,
             triggers,
             ..Default::default()
-        });
+        }));
         let id = npc.game_id;
         let (mailbox, inbox) = mpsc::channel(4096);
         for char_id in [1, 2] {
@@ -368,7 +368,14 @@ fn a_new_target_cuts_an_attack_and_its_chain() {
     fight.npc().add_aggro(2, 1_000.0);
     assert_eq!((fight.npc().aggro_target, fight.ended()), (Some(2), None));
     let mut fight = begin(long(false));
-    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    let ai = fight
+        .npc()
+        .template
+        .behavior
+        .combat_ai
+        .as_mut()
+        .map(Arc::make_mut)
+        .unwrap();
     ai.ignores_new_target = true;
     fight.npc().combat_ai.ignores_new_target = true;
     fight.npc().add_aggro(2, 1_000.0);
@@ -446,7 +453,14 @@ fn a_monster_comes_as_near_as_the_works_of_its_pattern_need() {
         triggers: Vec::new(),
         rage: None,
     };
-    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    let ai = fight
+        .npc()
+        .template
+        .behavior
+        .combat_ai
+        .as_mut()
+        .map(Arc::make_mut)
+        .unwrap();
     ai.phases = vec![
         phase(1, vec![weight(1, 1.0), weight(2, 0.1)]),
         phase(2, vec![weight(2, 0.1), weight(99, 10.0)]),
@@ -463,7 +477,14 @@ fn a_taunt_cuts_also_works_that_go_on_for_others() {
         long.probability = 1.0;
         long.ignores_new_target = true;
         let mut fight = Fight::new(vec![long], Vec::new());
-        let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+        let ai = fight
+            .npc()
+            .template
+            .behavior
+            .combat_ai
+            .as_mut()
+            .map(Arc::make_mut)
+            .unwrap();
         ai.ignores_new_target = whole;
         fight.npc().add_aggro(1, 100.0);
         assert_eq!(fight.begun(1), [LONG]);
@@ -537,7 +558,14 @@ fn a_new_target_gets_the_work_for_its_distance() {
         near.cooldown_ms = 60_000;
         near.conditions = never();
         let mut fight = Fight::new(vec![long, near, work(3, &[])], Vec::new());
-        let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+        let ai = fight
+            .npc()
+            .template
+            .behavior
+            .combat_ai
+            .as_mut()
+            .map(Arc::make_mut)
+            .unwrap();
         ai.new_target = Some(tera_datacenter::NpcAiNewTarget {
             near: Some(2),
             far: Some(3),
@@ -582,7 +610,14 @@ fn a_work_with_a_time_cuts_everything_once() {
     long.probability = 1.0;
     long.ignores_new_target = true;
     let mut fight = Fight::new(vec![long, work(2, &[]), work(3, &[])], Vec::new());
-    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    let ai = fight
+        .npc()
+        .template
+        .behavior
+        .combat_ai
+        .as_mut()
+        .map(Arc::make_mut)
+        .unwrap();
     ai.cuts = vec![cut(2, Some([300_000, 300_100]), Vec::new())];
     fight.npc().add_aggro(1, 100.0);
     assert_eq!(fight.begun(1), [LONG]);
@@ -606,7 +641,14 @@ fn a_work_can_take_the_place_of_the_linked_one() {
     let works = || vec![work(1, &[(2, 1.0, false)]), work(2, &[]), work(3, &[])];
     for (expected, chain) in [(true, [3, 0, 0]), (false, [2, 3, 0])] {
         let mut fight = Fight::new(works(), Vec::new());
-        let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+        let ai = fight
+            .npc()
+            .template
+            .behavior
+            .combat_ai
+            .as_mut()
+            .map(Arc::make_mut)
+            .unwrap();
         ai.cuts = vec![cut(3, None, vec![after(1, expected), after(3, false)])];
         assert_eq!(fight.chain(1, 1, 3), chain);
     }
@@ -627,7 +669,14 @@ fn moody(first: NpcAiAttack) -> Fight {
             })
             .collect()
     };
-    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    let ai = fight
+        .npc()
+        .template
+        .behavior
+        .combat_ai
+        .as_mut()
+        .map(Arc::make_mut)
+        .unwrap();
     ai.phases = vec![tera_datacenter::NpcAiPhase {
         last: None,
         list: 1,
@@ -660,7 +709,14 @@ fn an_enraged_monster_has_a_pattern_of_its_own_and_the_same_cooldowns() {
 #[test]
 fn rage_cuts_neither_the_attack_nor_its_chain() {
     let mut fight = moody(work(1, &[]));
-    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    let ai = fight
+        .npc()
+        .template
+        .behavior
+        .combat_ai
+        .as_mut()
+        .map(Arc::make_mut)
+        .unwrap();
     let mut long = work(LONG, &[(1, 1.0, false)]);
     long.probability = 1.0;
     ai.attacks.push(long);
@@ -685,7 +741,7 @@ fn with_entry_skill(fight: &mut Fight) {
     npc.template.anger_gauge = 1_000;
     let mut entry = npc.attack_skills[0].clone();
     entry.skill_id = tera_assets::npc_anger(30, 510).change_skill;
-    npc.attack_skills.push(entry);
+    npc.attack_skills = npc.attack_skills.iter().cloned().chain([entry]).collect();
 }
 
 #[test]
@@ -711,7 +767,14 @@ fn a_taunt_renews_a_rage_without_beginning_it_anew() {
 fn the_skill_that_begins_a_rage_leaves_the_chain_it_came_into() {
     let mut fight = moody(work(1, &[]));
     with_entry_skill(&mut fight);
-    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    let ai = fight
+        .npc()
+        .template
+        .behavior
+        .combat_ai
+        .as_mut()
+        .map(Arc::make_mut)
+        .unwrap();
     let mut long = work(LONG, &[(1, 1.0, false)]);
     long.probability = 1.0;
     ai.attacks.push(long);
@@ -734,7 +797,14 @@ fn the_last_work_plays_when_no_other_can() {
         work
     };
     let mut fight = Fight::new(vec![rested(1), rested(2)], Vec::new());
-    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    let ai = fight
+        .npc()
+        .template
+        .behavior
+        .combat_ai
+        .as_mut()
+        .map(Arc::make_mut)
+        .unwrap();
     ai.last = Some(2);
     fight.npc().add_aggro(1, 100.0);
     assert_eq!(fight.begun(4), [1, 2, 2, 2]);
@@ -747,7 +817,14 @@ fn the_last_work_plays_when_no_other_can() {
 #[test]
 fn an_enraged_monster_has_a_last_work_of_its_own() {
     let mut fight = moody(work(1, &[]));
-    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    let ai = fight
+        .npc()
+        .template
+        .behavior
+        .combat_ai
+        .as_mut()
+        .map(Arc::make_mut)
+        .unwrap();
     let never = NpcAiCondition::HealthBelow(0.0);
     for work in &mut ai.attacks {
         work.conditions = vec![never.clone()];
@@ -766,7 +843,14 @@ fn a_gesture_as_the_last_work_heeds_its_cooldown() {
     gesture.action = NpcAiAction::Social(3);
     gesture.cooldown_ms = 60_000;
     let mut fight = Fight::new(vec![gesture], Vec::new());
-    let ai = fight.npc().template.behavior.combat_ai.as_mut().unwrap();
+    let ai = fight
+        .npc()
+        .template
+        .behavior
+        .combat_ai
+        .as_mut()
+        .map(Arc::make_mut)
+        .unwrap();
     ai.last = Some(1);
     let now = Instant::now();
     let first = fight.npc().choose_work(100.0, now);
@@ -939,15 +1023,19 @@ fn a_step_does_not_lead_a_monster_out_of_its_fight() {
         npc.template.behavior.leash_range = leash;
         (npc.xyz[0], npc.heading) = (-100.0, 0);
         let mut skills = npc.attack_skills.to_vec();
-        skills[0].stage_anim_seqs = vec![vec![tera_datacenter::SkillAnimSeq {
-            duration_ms: 100,
-            xy_rate: 1.0,
-            z_rate: 1.0,
-            distance: 300.0,
-            move_dir: way,
-            pace: Default::default(),
-        }]];
-        npc.attack_skills = skills;
+        skills[0].stage_anim_seqs = vec![
+            vec![tera_datacenter::SkillAnimSeq {
+                duration_ms: 100,
+                xy_rate: 1.0,
+                z_rate: 1.0,
+                distance: 300.0,
+                move_dir: way,
+                pace: Default::default(),
+            }]
+            .into(),
+        ]
+        .into();
+        npc.attack_skills = skills.into();
         let chosen = npc.choose_work(100.0, Instant::now());
         matches!(chosen, Chosen::Act(NpcAiAction::Skill(1101)))
     };
@@ -1004,7 +1092,13 @@ fn impatient(answer: NpcAiAttack) -> Fight {
     let mut fight = Fight::new(vec![plain, answer], Vec::new());
     let npc = fight.npc();
     npc.template.anger_gauge = 1_000;
-    let ai = npc.template.behavior.combat_ai.as_mut().unwrap();
+    let ai = npc
+        .template
+        .behavior
+        .combat_ai
+        .as_mut()
+        .map(Arc::make_mut)
+        .unwrap();
     ai.counter_flee = Some(tera_datacenter::NpcAiCounterFlee {
         work: 2,
         to_anger: true,

@@ -413,7 +413,7 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
     let mut registry = NpcRegistry::default();
     registry.ensure_space(WorldSpace::Shared(5), &catalog);
     let npc = registry.npcs.values_mut().next().unwrap();
-    npc.template.behavior.combat_ai = Some(NpcCombatAi {
+    npc.template.behavior.combat_ai = Some(Arc::new(NpcCombatAi {
         ignores_new_target: false,
         attacks: vec![NpcAiAttack {
             walks_into_reach: false,
@@ -436,7 +436,7 @@ fn authored_attack_checks_range_time_and_work_cooldown() {
         rotations: Vec::new(),
         triggers: Vec::new(),
         ..Default::default()
-    });
+    }));
     let now = Instant::now();
     npc.combat_ai.started = Some(now);
     assert!(matches!(npc.choose_work(80.0, now), Chosen::Wait));
@@ -476,8 +476,9 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
     let npc = registry.npcs.values_mut().next().unwrap();
     npc.attack_skills = vec![
         serde_json::from_value(serde_json::json!({"SkillId": 3104, "AttackRange": 60.0})).unwrap(),
-    ];
-    npc.template.behavior.combat_ai = Some(NpcCombatAi {
+    ]
+    .into();
+    npc.template.behavior.combat_ai = Some(Arc::new(NpcCombatAi {
         ignores_new_target: false,
         attacks: vec![
             NpcAiAttack {
@@ -528,7 +529,7 @@ fn combat_ai_uses_anger_skill_when_enraged_and_checks_angle_and_class() {
         rotations: Vec::new(),
         triggers: Vec::new(),
         ..Default::default()
-    });
+    }));
     let now = Instant::now();
     npc.combat_ai.started = Some(now);
     let (origin, heading) = (npc.xyz, npc.heading);
@@ -619,11 +620,11 @@ fn large_monster() -> NpcRegistry {
         says: None,
         ignores_new_target: false,
     };
-    npc.template.behavior.combat_ai = Some(NpcCombatAi {
+    npc.template.behavior.combat_ai = Some(Arc::new(NpcCombatAi {
         // It has no 1104.
         attacks: vec![work(3, 1103), work(4, 1104), work(1, 1101), work(2, 1102)],
         ..Default::default()
-    });
+    }));
     npc.combat_ai.started = Some(Instant::now());
     registry
 }
@@ -800,8 +801,9 @@ fn a_party_death_can_start_anger_mode_and_anger_casts_the_change_skill_first() {
     npc.attack_skills = vec![
         serde_json::from_value(serde_json::json!({"SkillId": 1204, "DurationMs": 1000})).unwrap(),
         serde_json::from_value(serde_json::json!({"SkillId": 1101, "DurationMs": 1000})).unwrap(),
-    ];
-    npc.template.behavior.combat_ai = Some(NpcCombatAi {
+    ]
+    .into();
+    npc.template.behavior.combat_ai = Some(Arc::new(NpcCombatAi {
         ignores_new_target: false,
         attacks: vec![NpcAiAttack {
             walks_into_reach: false,
@@ -819,7 +821,7 @@ fn a_party_death_can_start_anger_mode_and_anger_casts_the_change_skill_first() {
             ignores_new_target: false,
         }],
         ..Default::default()
-    });
+    }));
     registry.apply_damage(space, id, 1, 10).unwrap();
     let npc = registry.npcs.get_mut(&id).unwrap();
     let now = Instant::now();
@@ -2042,7 +2044,7 @@ fn hp_patterns_and_pattern_list_changes_pick_the_work_weights() {
         triggers: Vec::new(),
         rage: None,
     };
-    npc.template.behavior.combat_ai = Some(NpcCombatAi {
+    npc.template.behavior.combat_ai = Some(Arc::new(NpcCombatAi {
         ignores_new_target: false,
         attacks: vec![work(1, 1101, 1.0), work(2, 1102, 0.0), work(3, 1103, 0.0)],
         phases: vec![
@@ -2051,7 +2053,7 @@ fn hp_patterns_and_pattern_list_changes_pick_the_work_weights() {
             phase(2, true, 0.0, 1.0, 3),
         ],
         ..Default::default()
-    });
+    }));
     let now = Instant::now();
     let chosen = |npc: &mut super::SpawnedNpc| match npc.choose_work(10.0, now) {
         Chosen::Act(NpcAiAction::Skill(skill)) => Some(skill),
@@ -2078,7 +2080,7 @@ fn active_rotate_works_turn_the_npc_and_wait_for_the_turn() {
     let id = *registry.npcs.keys().next().unwrap();
     let npc = registry.npcs.get_mut(&id).unwrap();
     npc.heading = 0;
-    npc.template.behavior.combat_ai = Some(NpcCombatAi {
+    npc.template.behavior.combat_ai = Some(Arc::new(NpcCombatAi {
         ignores_new_target: false,
         attacks: vec![NpcAiAttack {
             walks_into_reach: false,
@@ -2104,7 +2106,7 @@ fn active_rotate_works_turn_the_npc_and_wait_for_the_turn() {
             }],
         }],
         ..Default::default()
-    });
+    }));
     let now = Instant::now();
     assert!(matches!(
         npc.choose_work(10.0, now),
@@ -2749,7 +2751,8 @@ fn an_npc_without_ai_never_picks_a_scripted_kill() {
         skill(2, -500, None),
         skill(3, 0, Some((OwnSide::Caster, -1.0))),
         skill(4, 0, Some((OwnSide::OtherAllies, -1.0))),
-    ];
+    ]
+    .into();
     let mut picked = Vec::new();
     for turn in 0..6 {
         npc.attacks_started = turn;
@@ -2761,7 +2764,7 @@ fn an_npc_without_ai_never_picks_a_scripted_kill() {
     }
     assert_eq!(picked, [2, 4, 2, 4, 2, 4]);
     // For somebody weaker the second one is a kill as well.
-    npc.attack_skills.truncate(3);
+    npc.attack_skills = npc.attack_skills[..3].into();
     assert!(npc.select_attack(20.0, 150.0, Some(500)).is_none());
 }
 

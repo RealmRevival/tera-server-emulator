@@ -11,9 +11,6 @@ use crate::game::hit_area;
 /// A stage counts as shortened once it loses more than this.
 const SHORTENED: f32 = 0.01;
 
-/// The animation sequences of one stage.
-type Stage = Vec<SkillAnimSeq>;
-
 /// The caster's planned way through one action.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Motion {
@@ -47,9 +44,9 @@ pub(super) struct Start {
 }
 
 impl Motion {
-    /// Plans every stage. `walk(from, to)` gives how far that way is free.
+    /// Plans every stage, given by its animation sequences. `walk(from, to)` gives how far that way is free.
     pub(super) fn plan(
-        stages: &[Stage],
+        stages: &[impl std::ops::Deref<Target = [SkillAnimSeq]>],
         durations_ms: &[i32],
         start: &Start,
         mut walk: impl FnMut([f32; 3], [f32; 3]) -> [f32; 3],

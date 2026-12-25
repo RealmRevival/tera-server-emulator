@@ -124,6 +124,7 @@ All notable changes to the TERA emulator. The format follows [Keep a Changelog](
 - Hunts in dungeons that ask for more monsters than stand there can be finished in one visit: the monsters come back until the hunt is done, without loot or experience.
 - A character with goods or money at the trade broker cannot be deleted.
 - Menus, quest titles and messages appear in the language of your client instead of English.
+- The server takes about half the memory.
 
 ### Fixed
 - Trainers open the window for learning skills.

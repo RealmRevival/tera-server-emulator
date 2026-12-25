@@ -127,7 +127,7 @@ pub struct NpcBehaviorRule {
     #[serde(skip)]
     pub balloon: Option<NpcBalloonRule>,
     #[serde(skip)]
-    pub combat_ai: Option<crate::NpcCombatAi>,
+    pub combat_ai: Option<Arc<crate::NpcCombatAi>>,
     /// The NPC's party, for the AI's group queries.
     #[serde(skip)]
     pub party: Option<crate::NpcParty>,
@@ -444,13 +444,13 @@ pub struct NpcAttackSkill {
     #[serde(default, skip_serializing_if = "super::TypeFactors::is_default")]
     pub type_factors: super::TypeFactors,
     #[serde(default, deserialize_with = "null_to_default")]
-    pub impacts: Vec<SkillImpact>,
+    pub impacts: SharedList<SkillImpact>,
     /// Duration of each authored stage in milliseconds.
     #[serde(default, deserialize_with = "null_to_default")]
-    pub stage_durations_ms: Vec<i32>,
+    pub stage_durations_ms: SharedList<i32>,
     /// Animation sequences of each stage.
     #[serde(default, deserialize_with = "null_to_default")]
-    pub stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
+    pub stage_anim_seqs: SharedList<SharedList<SkillAnimSeq>>,
     #[serde(default)]
     pub root_motion_distance: f32,
     /// Authored `Skill@ignoreDefence`: no block stops this attack.

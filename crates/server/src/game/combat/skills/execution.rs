@@ -160,25 +160,29 @@ fn build_stage_plan(
         );
     // A skill without clip data covers its distance evenly over its first stage.
     let plain = |skill: &tera_datacenter::PlayerSkill| {
-        vec![vec![tera_datacenter::SkillAnimSeq {
-            duration_ms: 1_000,
-            xy_rate: 1.0,
-            z_rate: 1.0,
-            distance: skill.root_motion_distance.abs(),
-            move_dir: if skill.root_motion_distance < 0.0 {
-                i16::MIN
-            } else {
-                0
-            },
-            pace: None,
-        }]]
+        vec![
+            vec![tera_datacenter::SkillAnimSeq {
+                duration_ms: 1_000,
+                xy_rate: 1.0,
+                z_rate: 1.0,
+                distance: skill.root_motion_distance.abs(),
+                move_dir: if skill.root_motion_distance < 0.0 {
+                    i16::MIN
+                } else {
+                    0
+                },
+                pace: None,
+            }]
+            .into(),
+        ]
+        .into()
     };
     let stages = match skill_info {
         Some(skill) if skill.stage_anim_seqs.is_empty() && skill.root_motion_distance != 0.0 => {
             plain(skill)
         }
         Some(skill) => skill.stage_anim_seqs.clone(),
-        None => Vec::new(),
+        None => Default::default(),
     };
     let space = visit.world_space();
     let stop_at = skill_info

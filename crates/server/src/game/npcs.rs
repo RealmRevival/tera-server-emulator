@@ -249,7 +249,7 @@ pub struct SpawnedNpc {
     pub space: WorldSpace,
     pub template: NpcTemplate,
     presentation: presentation::Presentation,
-    pub attack_skills: Vec<NpcAttackSkill>,
+    pub attack_skills: Arc<[NpcAttackSkill]>,
     pub spawn_xyz: [f32; 3],
     pub spawn_heading: i16,
     /// Where it stood when it last left its peace.

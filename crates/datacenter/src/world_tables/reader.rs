@@ -131,22 +131,27 @@ fn decode(source: Source, table: &str, text: &str) -> io::Result<Vec<Row>> {
         .collect()
 }
 
+/// Rebuilds one section of the document, or `None` where it has no table.
+fn read_section(source: Source, section: &str, profiled: bool) -> io::Result<Option<Items>> {
+    let Some(text) = source(section)? else {
+        return Ok(None);
+    };
+    let rows = decode(source, section, &text)?;
+    Ok(Some(if profiled {
+        let profiles = load(source, &format!("{section}_profiles"))?;
+        profiles::expand(section, rows, profiles)?
+    } else {
+        Items(Box::new(rows.into_iter().map(Value::Object)))
+    }))
+}
+
 /// Rebuilds the world-content document from tables that `source` returns by name.
 pub fn read(source: impl Fn(&str) -> io::Result<Option<String>>) -> io::Result<Value> {
-    let source: Source = &source;
     let mut document = Row::new();
     for &(section, profiled) in SECTIONS {
-        let Some(text) = source(section)? else {
-            continue;
-        };
-        let rows = decode(source, section, &text)?;
-        let items: Vec<Value> = if profiled {
-            let profiles = load(source, &format!("{section}_profiles"))?;
-            profiles::expand(section, rows, profiles)?
-        } else {
-            rows.into_iter().map(Value::Object).collect()
-        };
-        document.insert(section.to_owned(), Value::Array(items));
+        if let Some(items) = read_section(&source, section, profiled)? {
+            document.insert(section.to_owned(), items.0.collect());
+        }
     }
     Ok(Value::Object(document))
 }
@@ -175,12 +180,21 @@ fn read_checked<'a>(
     Ok(document)
 }
 
+fn embedded_table(name: &str) -> io::Result<Option<String>> {
+    let table = EMBEDDED.iter().find(|(table, _)| *table == name);
+    Ok(table.map(|(_, text)| (*text).to_owned()))
+}
+
 /// The tables tracked in `assets/world`, compiled into the binary.
 pub fn embedded() -> io::Result<Value> {
-    read_checked(EMBEDDED.iter().map(|(name, _)| *name), |name| {
-        Ok(EMBEDDED
-            .iter()
-            .find(|(table, _)| *table == name)
-            .map(|(_, text)| (*text).to_owned()))
+    read_checked(EMBEDDED.iter().map(|(name, _)| *name), embedded_table)
+}
+
+/// The sections of [`embedded`], each read when it is asked for: the whole document takes
+/// several hundred megabytes.
+pub(crate) fn embedded_sections() -> impl Iterator<Item = io::Result<(&'static str, Items)>> {
+    SECTIONS.iter().filter_map(|&(section, profiled)| {
+        let items = read_section(&embedded_table, section, profiled).transpose()?;
+        Some(items.map(|items| (section, items)))
     })
 }

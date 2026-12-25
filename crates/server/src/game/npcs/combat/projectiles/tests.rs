@@ -46,7 +46,7 @@ impl Lair {
             .push(Arc::new(serde_json::from_str(&projectile).unwrap()));
         let npc = registry.npcs.get_mut(&drake).unwrap();
         npc.template.is_villager = false;
-        npc.attack_skills = vec![skill];
+        npc.attack_skills = vec![skill].into();
         Self {
             registry,
             players: Players::default(),

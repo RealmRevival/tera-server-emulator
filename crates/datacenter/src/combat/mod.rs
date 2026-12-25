@@ -18,10 +18,12 @@ pub(crate) use loading::*;
 pub(crate) use npc::NpcSkillGroup;
 pub use npc::*;
 pub use skills::*;
+pub(crate) use world_content::WorldContentFile;
 
 use crate::{
-    QuestNpc,
+    QuestNpc, SharedList,
     cache::{null_to_default, read_json},
+    shared::sharing,
 };
 
 pub(crate) const NPC_TABLE_HEADER: &str = "hunting_zone_id\ttemplate_id\tshape_id\tlevel\tmax_hp\tscale\tvillager\tname\tappear_quest_id\tappear_quest_task_id\thide_quest_id\thide_quest_task_id\texp\thide_at_task_start\tattack\tdefence\tsize\twide_broadcaster\twalk_speed\trun_speed\thit_cylinders\tanger_gauge\tspawn_script_id\tdespawn_script_id\tobstacle\tbody\telite\tspecies\tshows_target\tshows_pick";
@@ -69,17 +71,18 @@ fn zero_u32(value: &u32) -> bool {
 #[derive(Default)]
 pub struct CombatCatalog {
     player_skills: HashMap<(u32, u32), PlayerSkill>,
-    cooldown_redirects: HashMap<(u32, u32), PlayerSkill>,
+    /// The one skill with a cooldown that turns into this one.
+    cooldown_redirects: HashMap<(u32, u32), u32>,
     change_skill_buttons: HashMap<(u32, u32), u32>,
     /// Skills that fire at the targets of a lock-on skill.
     lock_on_shots: HashSet<(u32, u32)>,
-    npc_attack_skills: HashMap<QuestNpc, Vec<NpcAttackSkill>>,
+    npc_attack_skills: HashMap<QuestNpc, Arc<[NpcAttackSkill]>>,
     reactions: HashMap<(bool, u32, u8), BodyReaction>,
     npcs: HashMap<QuestNpc, NpcTemplate>,
     spawns_by_zone: HashMap<i32, Vec<NpcSpawn>>,
     hunting_zones: HashMap<i32, Vec<u16>>,
     /// AIs that events switch an NPC to, by its number.
-    switched_ai: HashMap<(QuestNpc, u32), crate::NpcCombatAi>,
+    switched_ai: HashMap<(QuestNpc, u32), Arc<crate::NpcCombatAi>>,
     dungeon_events: crate::DungeonEvents,
     dynamic_geo: crate::DynamicGeo,
 }
@@ -92,7 +95,7 @@ impl CombatCatalog {
 
     /// The AI number `ai` of `npc`: 0 is the one it begins with, which may be none. `None` when
     /// it is not known.
-    pub fn npc_ai(&self, npc: QuestNpc, ai: u32) -> Option<Option<&crate::NpcCombatAi>> {
+    pub fn npc_ai(&self, npc: QuestNpc, ai: u32) -> Option<Option<&Arc<crate::NpcCombatAi>>> {
         if ai == 0 {
             Some(self.npc(npc)?.behavior.combat_ai.as_ref())
         } else {
@@ -118,23 +121,27 @@ impl CombatCatalog {
     }
 
     pub fn from_cache(directory: &Path) -> io::Result<Self> {
+        sharing(|| Self::read(directory))
+    }
+
+    fn read(directory: &Path) -> io::Result<Self> {
         let player_skills: HashMap<(u32, u32), PlayerSkill> =
             read_json::<Vec<PlayerSkill>>(&directory.join("player_skills.json"))?
                 .into_iter()
                 .map(|skill| ((skill.template_id, skill.skill_id), skill))
                 .collect();
-        let mut redirect_groups: HashMap<(u32, u32), Vec<PlayerSkill>> = HashMap::new();
+        let mut redirect_groups: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
         for skill in player_skills.values() {
             if skill.cooldown_ms > 0 && skill.redirect_skill_id != 0 {
                 redirect_groups
                     .entry((skill.template_id, skill.redirect_skill_id))
                     .or_default()
-                    .push(skill.clone());
+                    .push(skill.skill_id);
             }
         }
         let cooldown_redirects = redirect_groups
             .into_iter()
-            .filter_map(|(key, mut group)| (group.len() == 1).then(|| (key, group.remove(0))))
+            .filter_map(|(key, group)| (group.len() == 1).then(|| (key, group[0])))
             .collect();
         let mut change_skills = HashMap::new();
         for skill in player_skills
@@ -163,7 +170,7 @@ impl CombatCatalog {
             .filter(|skill| skill.locks_on && skill.next_skill_id != 0)
             .map(|skill| (skill.template_id, skill.next_skill_id))
             .collect();
-        let npc_attack_skills: HashMap<QuestNpc, Vec<NpcAttackSkill>> =
+        let npc_attack_skills: HashMap<QuestNpc, Arc<[NpcAttackSkill]>> =
             read_json::<Vec<NpcSkillGroup>>(&directory.join("npc_skills.json"))?
                 .into_iter()
                 .filter(|g| !g.skills.is_empty())
@@ -173,7 +180,7 @@ impl CombatCatalog {
                             hunting_zone_id: g.hunting_zone_id,
                             template_id: g.template_id,
                         },
-                        g.linked(),
+                        g.linked().into(),
                     )
                 })
                 .collect();
@@ -294,6 +301,7 @@ impl CombatCatalog {
     pub fn skill_cooldown(&self, template_id: u32, skill_id: u32) -> Option<&PlayerSkill> {
         self.cooldown_redirects
             .get(&(template_id, skill_id))
+            .and_then(|&id| self.player_skill(template_id, id))
             .or_else(|| self.player_skill(template_id, skill_id))
     }
 
@@ -352,7 +360,13 @@ impl CombatCatalog {
     pub fn npc_attack_skills(&self, key: QuestNpc) -> &[NpcAttackSkill] {
         self.npc_attack_skills
             .get(&key.skill_lender())
-            .map_or(&[], Vec::as_slice)
+            .map_or(&[], |skills| skills)
+    }
+
+    /// The same, to keep.
+    pub fn shared_npc_attack_skills(&self, key: QuestNpc) -> Arc<[NpcAttackSkill]> {
+        let skills = self.npc_attack_skills.get(&key.skill_lender());
+        skills.cloned().unwrap_or_default()
     }
 
     pub fn npc_template_count(&self) -> usize {
@@ -482,7 +496,7 @@ mod tests {
                 !skill.deals_damage() && same.any(NpcAttackSkill::deals_damage)
             };
             let skills = catalog.npc_attack_skills.get(&own);
-            let skills = skills.map_or(&[][..], Vec::as_slice);
+            let skills = skills.map_or(&[][..], |skills| skills);
             if skills.iter().any(NpcAttackSkill::deals_damage) && !skills.iter().any(idle) {
                 wrong.push(format!("{name}: has skills of its own"));
             }

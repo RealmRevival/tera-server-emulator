@@ -230,7 +230,7 @@ pub(super) fn read_impacts(
             SkillImpact {
                 delay_ms,
                 power: power(&areas),
-                areas,
+                areas: areas.into(),
                 damage_multiplier: 1.0,
                 targeting_id,
                 super_armor_reflect,
@@ -246,7 +246,7 @@ pub(super) fn read_impacts(
             delay_ms,
             damage_multiplier: 1.0,
             power: power(&areas),
-            areas,
+            areas: areas.into(),
             targeting_id,
             super_armor_reflect: false,
             targeting_index: Some(index),

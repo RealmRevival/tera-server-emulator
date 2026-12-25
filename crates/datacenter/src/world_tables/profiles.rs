@@ -29,7 +29,9 @@ pub(super) fn split(rows: Vec<Row>) -> io::Result<(Vec<Row>, Vec<Row>)> {
         .collect();
     Ok((mapping, profiles))
 }
-pub(super) fn expand(section: &str, rows: Vec<Row>, profiles: Vec<Row>) -> io::Result<Vec<Value>> {
+/// Joins each row with its profile when it is asked for: thousands of rows share a few hundred
+/// profiles, some of them large.
+pub(super) fn expand(section: &str, rows: Vec<Row>, profiles: Vec<Row>) -> io::Result<Items> {
     let mut bodies = HashMap::new();
     let file = layout::path(&format!("{section}_profiles"))?;
     for (index, mut body) in profiles.into_iter().enumerate() {
@@ -46,18 +48,19 @@ pub(super) fn expand(section: &str, rows: Vec<Row>, profiles: Vec<Row>) -> io::R
         }
     }
     let file = layout::path(section)?;
-    rows.into_iter()
-        .enumerate()
-        .map(|(index, mut row)| {
-            let body = row
-                .remove(PROFILE)
-                .and_then(|id| id.as_u64())
-                .and_then(|id| bodies.get(&id))
-                .ok_or_else(|| {
-                    invalid(format!("{file}:{}:{PROFILE}: unknown profile", index + 2))
-                })?;
-            row.extend(body.clone());
-            Ok(Value::Object(row))
-        })
-        .collect::<io::Result<_>>()
+    let profile = |row: &Row| row.get(PROFILE).and_then(Value::as_u64);
+    for (index, row) in rows.iter().enumerate() {
+        if !profile(row).is_some_and(|id| bodies.contains_key(&id)) {
+            return Err(invalid(format!(
+                "{file}:{}:{PROFILE}: unknown profile",
+                index + 2
+            )));
+        }
+    }
+    Ok(Items(Box::new(rows.into_iter().map(move |mut row| {
+        let body = profile(&row).and_then(|id| bodies.get(&id));
+        row.remove(PROFILE);
+        row.extend(body.cloned().into_iter().flatten());
+        Value::Object(row)
+    }))))
 }

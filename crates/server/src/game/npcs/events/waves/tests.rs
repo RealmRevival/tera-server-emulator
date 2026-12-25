@@ -736,7 +736,7 @@ fn a_healed_boss_begins_with_its_first_pattern_and_its_own_ai() {
     assert!(hit(&mut scene, id));
     let npc = scene.registry.npcs.get_mut(&id).unwrap();
     let other = tera_datacenter::NpcCombatAi::default();
-    npc.take_ai(Some(&other));
+    npc.take_ai(Some(&Arc::new(other)));
     npc.ai_switched = true;
     npc.leave_combat(&scene.players.lock());
     assert!(npc.ai_off);

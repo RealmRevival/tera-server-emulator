@@ -12,6 +12,7 @@ mod items;
 mod looks;
 pub mod patcher;
 mod runtime_extraction;
+mod shared;
 mod storefront;
 pub mod terrain;
 mod territory;
@@ -48,6 +49,7 @@ pub use cache::{BoxContents, BoxDraw, BoxKind, GoodRange, ItemBox, Opener, Recip
 pub use cache::{Conversion, Cube, Cubes, Refiner};
 pub use cache::{FlightMove, FlightNeed, FlightPosition, NpcFlight, NpcInteraction};
 pub use cache::{Material, Recipe};
+pub use shared::SharedList;
 
 pub use cache::{EpEffect, EpLevel, EpOwner, EpPage, EpPerk, EpPerkLevel, EpSystem};
 pub use combat::{

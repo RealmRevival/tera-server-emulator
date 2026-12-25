@@ -750,7 +750,13 @@ mod tests {
         npc.threat = [(7, 300.0), (8, 100.0)].into();
         npc.aggro_target = Some(7);
         npc.state = NpcStatus::Combat;
-        let ai = npc.template.behavior.combat_ai.as_mut().unwrap();
+        let ai = npc
+            .template
+            .behavior
+            .combat_ai
+            .as_mut()
+            .map(Arc::make_mut)
+            .unwrap();
         ai.spawns[0].members.iter_mut().for_each(change);
         registry.queue_summons(&online, chieftain, 1, now);
         registry.update_summons(&mut online, now + Duration::from_millis(60));

@@ -392,5 +392,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 
 - [ ] `ItemData@requiredClass` is stored twice in the catalog (`wearers` for gear, `class_masks` for looting); keep one.
 - [ ] Port the encrypted combat-deadline benchmark client to Rust.
+- [ ] Measure memory and tick times with many players online; without players the server takes half of what it did ([numbers](docs/STATUS.md#memory-of-the-server-2026-12-25)).
 - [ ] Replace the remaining per-ID special cases following the [generalization plan](docs/GENERALIZATION.md).
 - [ ] Measure GF desktop presentation and denser production workloads, compare simulation ownership and entity storage, and record the architecture decision. [Architecture gate](docs/SIMULATION_RESEARCH.md#timing-fixtures-for-the-architecture-decision)

@@ -18,6 +18,7 @@ mod profiles;
 mod reader;
 mod writer;
 
+pub(crate) use reader::embedded_sections;
 pub use reader::{embedded, read, read_dir};
 pub use writer::write;
 
@@ -30,6 +31,7 @@ use std::{
     path::Path,
 };
 
+use serde::de::{DeserializeSeed, Deserializer, IntoDeserializer, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
 pub mod layout;
@@ -72,6 +74,42 @@ const EMBEDDED: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/world_tabl
 
 type Row = Map<String, Value>;
 type Source<'a> = &'a dyn Fn(&str) -> io::Result<Option<String>>;
+
+/// The objects of a section, each made when it is asked for.
+pub(crate) struct Items(Box<dyn Iterator<Item = Value>>);
+
+impl<'de> SeqAccess<'de> for Items {
+    type Error = serde_json::Error;
+
+    fn next_element_seed<T: DeserializeSeed<'de>>(
+        &mut self,
+        seed: T,
+    ) -> Result<Option<T::Value>, Self::Error> {
+        self.0.next().map(|item| seed.deserialize(item)).transpose()
+    }
+}
+
+impl<'de> Deserializer<'de> for Items {
+    type Error = serde_json::Error;
+
+    fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+        visitor.visit_seq(self)
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf
+        option unit unit_struct newtype_struct seq tuple tuple_struct map struct enum identifier
+        ignored_any
+    }
+}
+
+impl<'de> IntoDeserializer<'de, serde_json::Error> for Items {
+    type Deserializer = Self;
+
+    fn into_deserializer(self) -> Self {
+        self
+    }
+}
 
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())

@@ -269,12 +269,7 @@ fn a_monster_without_attack_skills_takes_hits_but_never_attacks() {
     registry.attach_catalog(catalog.clone());
     registry.ensure_space(space, &catalog);
     let raider = find(&registry, RAIDER);
-    registry
-        .npcs
-        .get_mut(&raider)
-        .unwrap()
-        .attack_skills
-        .clear();
+    registry.npcs.get_mut(&raider).unwrap().attack_skills = Default::default();
     let (players, mut inbox) = watcher(&registry);
     let usage = crate::fallbacks::Usage::default();
     let start = Instant::now();

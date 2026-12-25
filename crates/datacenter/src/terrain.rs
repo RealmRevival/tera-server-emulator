@@ -45,7 +45,8 @@ pub struct TerrainTile {
     /// World units per height unit.
     pub z_scale: f32,
     pub heights: Vec<u16>,
-    /// Quads cut out of the terrain (cave entrances), by their lower corner vertex.
+    /// Quads cut out of the terrain (cave entrances), by their lower corner vertex. Empty
+    /// where there are none, as in most tiles.
     pub holes: Vec<bool>,
 }
 
@@ -142,7 +143,8 @@ impl ContinentTerrain {
             for height in &tile.heights {
                 out.extend_from_slice(&height.to_le_bytes());
             }
-            out.extend(tile.holes.iter().map(|&hole| u8::from(hole)));
+            let hole = |cell| tile.holes.get(cell).copied().unwrap_or(false);
+            out.extend((0..tile.heights.len()).map(|cell| u8::from(hole(cell))));
         }
         out
     }
@@ -169,9 +171,12 @@ impl ContinentTerrain {
             for _ in 0..cells {
                 heights.push(r.u16()?);
             }
-            let mut holes = Vec::with_capacity(cells);
-            for _ in 0..cells {
-                holes.push(r.u8()? != 0);
+            let mut holes = Vec::new();
+            for cell in 0..cells {
+                if r.u8()? != 0 {
+                    holes.resize(cells, false);
+                    holes[cell] = true;
+                }
             }
             if size < 2 || spacing <= 0.0 {
                 return Err(bad());
@@ -628,7 +633,7 @@ mod tests {
             spacing: 64.0,
             z_scale: 0.5,
             heights: vec![raw; 9],
-            holes: vec![false; 9],
+            holes: Vec::new(),
         }
     }
 
@@ -654,11 +659,14 @@ mod tests {
         assert_eq!(terrain.ground_z(1_032.0, 2_064.0), Some(150.0));
         assert_eq!(terrain.ground_z(900.0, 2_000.0), None);
         let mut holed = terrain.clone();
+        holed.tiles[0].holes = vec![false; 9];
         holed.tiles[0].holes[4] = true; // the quad from the centre vertex up and right
         assert_eq!(holed.ground_z(1_100.0, 2_100.0), None);
         assert_eq!(holed.ground_z(1_000.0, 2_000.0), Some(100.0));
         let path = tempfile::tempdir().unwrap().keep().join("5.bin");
         terrain.write(&path).unwrap();
         assert_eq!(ContinentTerrain::read(&path).unwrap(), terrain);
+        holed.write(&path).unwrap();
+        assert_eq!(ContinentTerrain::read(&path).unwrap(), holed);
     }
 }

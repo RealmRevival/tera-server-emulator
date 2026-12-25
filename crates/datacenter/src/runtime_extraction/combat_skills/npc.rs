@@ -222,10 +222,10 @@ fn attack(
         damage_multiplier: 1.0,
         total_atk,
         type_factors: type_factors(attrs),
-        impacts,
+        impacts: impacts.into(),
         root_motion_distance: stages.root_motion(),
-        stage_durations_ms: stages.durations_ms.clone(),
-        stage_anim_seqs: stages.animations,
+        stage_durations_ms: stages.durations_ms.clone().into(),
+        stage_anim_seqs: stages.animations.into_iter().map(Into::into).collect(),
         ignore_defence: attrs.authored_flag("ignoreDefence"),
         breaks_immunity: attrs.authored_flag("breakInvincible"),
         fallbacks: NpcAttackFallbacks {

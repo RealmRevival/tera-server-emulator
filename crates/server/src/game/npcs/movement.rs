@@ -721,10 +721,11 @@ mod tests {
             let npc = registry.npcs.get_mut(&id).unwrap();
             npc.template.run_speed = run_speed;
             npc.template.behavior.combat_ai = Some(
-                serde_json::from_str(
+                serde_json::from_str::<tera_datacenter::NpcCombatAi>(
                     r#"{"attacks": [],
                         "flee": {"healthRatio": 0.2, "probability": 1.0, "distance": 1000.0}}"#,
                 )
+                .map(std::sync::Arc::new)
                 .unwrap(),
             );
             npc.hp = npc.max_hp / 10;

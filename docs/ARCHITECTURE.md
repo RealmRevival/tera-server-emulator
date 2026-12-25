@@ -91,6 +91,9 @@ cargo run -p tera-datacenter --release --locked -- diff --old data/extracted-100
 
 # Benchmark: extraction, catalog generation and loading, three runs (about 10 GB scratch)
 cargo run -p tera-datacenter --release --locked --example benchmark -- --input "<client-DataCenter-path>" --scratch data --runs 3
+
+# Memory that the loaded catalog takes, part by part
+cargo run -p tera-datacenter --release --locked --example memory -- data/game_data
 ```
 
 Point the server at another catalog with `TERA_GAME_DATA_PATH` (for example `data/catalog-115-binary`). `catalog --format binary` produces the packed format directly; `pack --reuse PREVIOUS_BINARY_DIRECTORY` reuses unchanged binary tables.

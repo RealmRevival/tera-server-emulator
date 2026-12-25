@@ -5,7 +5,7 @@ use super::*;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct WorldContentFile {
+pub(crate) struct WorldContentFile {
     #[serde(default)]
     npc_phases: Vec<WorldNpcPhase>,
     #[serde(default)]
@@ -224,9 +224,7 @@ struct WorldNpcPlacement {
 }
 
 impl CombatCatalog {
-    pub fn apply_world_content(&mut self, text: &str) -> io::Result<()> {
-        let content: WorldContentFile = serde_json::from_str(text)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    pub(crate) fn apply_world_content(&mut self, content: WorldContentFile) -> io::Result<()> {
         self.dungeon_events
             .extend(content.dungeon_events, content.event_territories);
         self.dungeon_events.add_missions(content.field_missions);
@@ -238,9 +236,9 @@ impl CombatCatalog {
                 template_id: entry.npc.template_id,
             };
             if let Some(ai) = entry.npc.ai {
-                self.switched_ai.insert((key, ai), entry.profile);
+                self.switched_ai.insert((key, ai), Arc::new(entry.profile));
             } else if let Some(npc) = self.npcs.get_mut(&key) {
-                npc.behavior.combat_ai = Some(entry.profile);
+                npc.behavior.combat_ai = Some(Arc::new(entry.profile));
             }
         }
         for entry in content.npc_ai_relatives {
@@ -260,7 +258,7 @@ impl CombatCatalog {
             if let Some(npc) = self.npcs.get_mut(&own)
                 && npc.behavior.combat_ai.is_none()
             {
-                npc.behavior.combat_ai = Some(ai);
+                npc.behavior.combat_ai = Some(Arc::new(ai));
             }
         }
         for entry in content.npc_parties {

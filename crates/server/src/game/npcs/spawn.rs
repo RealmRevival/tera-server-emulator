@@ -7,7 +7,7 @@ use super::{
 };
 use std::{
     collections::{HashMap, HashSet},
-    sync::atomic::Ordering,
+    sync::{Arc, atomic::Ordering},
     time::Duration,
 };
 use tera_database::SavedQuest;
@@ -145,9 +145,11 @@ impl NpcRegistry {
         let key = template.key;
         let recovers_at = tera_assets::npc_hp_recovery(key.hunting_zone_id, key.template_id)
             .map(|(_, seconds)| Instant::now() + Duration::from_secs(seconds.max(1)));
-        let mut attack_skills = catalog.combat.npc_attack_skills(spawn.npc).to_vec();
-        for skill in &mut attack_skills {
-            skill.reach_as_far_as(template.scale);
+        let mut attack_skills = catalog.combat.shared_npc_attack_skills(spawn.npc);
+        if template.scale != 1.0 {
+            for skill in Arc::make_mut(&mut attack_skills) {
+                skill.reach_as_far_as(template.scale);
+            }
         }
         let suicides = super::gifts::suicides(&attack_skills, max_hp, catalog);
         // Above or below the ground a monster could never take a step. Villagers may sit on

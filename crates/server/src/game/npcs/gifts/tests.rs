@@ -494,7 +494,7 @@ fn an_npc_without_ai_keeps_the_enraged_versions_of_its_attacks_for_its_rage() {
     let npc = pack.npc(1);
     let mut picked = |skills: &[u32], harmless: u32, enraged: bool| {
         npc.attack_skills = skills.iter().map(|&id| blow(id)).collect();
-        for skill in &mut npc.attack_skills {
+        for skill in Arc::make_mut(&mut npc.attack_skills) {
             skill.motion_only = skill.skill_id == harmless;
         }
         npc.enraged_until = enraged.then(|| Instant::now() + Duration::from_secs(60));
@@ -527,7 +527,7 @@ fn an_npc_without_ai_blows_itself_up_only_if_it_has_nothing_else() {
     };
     let explosion = vec![gift(99_002_180, OwnSide::Caster)];
     let npc = pack.npc(1);
-    npc.attack_skills = vec![skill(1, Vec::new()), skill(2, explosion)];
+    npc.attack_skills = vec![skill(1, Vec::new()), skill(2, explosion)].into();
     npc.suicides = suicides(&npc.attack_skills, npc.max_hp, &catalog);
     assert_eq!(npc.suicides, [2]);
     // 10,000 HP are not all somebody stronger has.
@@ -538,7 +538,7 @@ fn an_npc_without_ai_blows_itself_up_only_if_it_has_nothing_else() {
         picked.push(npc.select_attack(20.0, 150.0, None).unwrap().skill_id);
     }
     assert_eq!(picked, [1, 1, 1]);
-    npc.attack_skills.remove(0);
+    npc.attack_skills = npc.attack_skills[1..].into();
     assert_eq!(npc.select_attack(20.0, 150.0, None).unwrap().skill_id, 2);
 }
 

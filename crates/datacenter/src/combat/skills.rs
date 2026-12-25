@@ -3,7 +3,7 @@
 
 use super::*;
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct SkillImpact {
     #[serde(default, deserialize_with = "null_to_default")]
@@ -11,7 +11,7 @@ pub struct SkillImpact {
     #[serde(default = "default_one_f32")]
     pub damage_multiplier: f32,
     #[serde(default, deserialize_with = "null_to_default")]
-    pub areas: Vec<SkillArea>,
+    pub areas: SharedList<SkillArea>,
     /// Hit power of the strongest area at this time: `totalAtk × Effect@atk` when the share
     /// is in `[0, 1]` and the skill has a positive `totalAtk`, otherwise the raw `Effect@atk`.
     #[serde(default)]
@@ -562,7 +562,7 @@ pub struct ProjectileSpec {
     pub visual_skill_id: u32,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct SkillAnimSeq {
     #[serde(default, deserialize_with = "null_to_default")]
@@ -747,14 +747,14 @@ pub struct PlayerSkill {
     #[serde(default)]
     pub damage_type: DamageType,
     #[serde(default, deserialize_with = "null_to_default")]
-    pub impacts: Vec<SkillImpact>,
+    pub impacts: SharedList<SkillImpact>,
     /// The skill has areas, but none for enemies: it strikes nobody.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spares_enemies: bool,
     #[serde(default, deserialize_with = "null_to_default")]
-    pub stage_durations_ms: Vec<i32>,
+    pub stage_durations_ms: SharedList<i32>,
     #[serde(default, deserialize_with = "null_to_default")]
-    pub stage_anim_seqs: Vec<Vec<SkillAnimSeq>>,
+    pub stage_anim_seqs: SharedList<SharedList<SkillAnimSeq>>,
     #[serde(default)]
     pub next_skill_id: u32,
     #[serde(default, skip_serializing_if = "zero_u32")]

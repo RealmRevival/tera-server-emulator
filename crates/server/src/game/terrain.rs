@@ -18,7 +18,7 @@ use tokio::time::Instant;
 
 use parking_lot::Mutex;
 use tera_datacenter::terrain::{
-    WorldTerrain, collision::ContinentCollision, ground::Ground, paths::PathGraph,
+    ContinentTerrain, collision::ContinentCollision, ground::Ground, paths::PathGraph,
 };
 pub use tera_datacenter::terrain::{
     ground::Reach,
@@ -74,7 +74,7 @@ impl<T> Files<T> {
 }
 
 struct WorldGeo {
-    terrain: WorldTerrain,
+    terrain: Files<ContinentTerrain>,
     collision: Files<ContinentCollision>,
     graphs: Files<PathGraph>,
     /// Search results by continent and whole-unit start and goal.
@@ -91,17 +91,17 @@ thread_local! {
     pub static WALL: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
 }
 
-/// Loads the terrain and indexes the collision and path files under `catalog` once at startup;
+/// Indexes the terrain, collision and path files under `catalog` once at startup;
 /// returns how many continents have terrain, collision and paths.
 pub fn install(catalog: &Path) -> io::Result<(usize, usize, usize)> {
     let geo = WorldGeo {
-        terrain: WorldTerrain::load(catalog)?,
+        terrain: Files::index(&catalog.join("terrain"), ContinentTerrain::read)?,
         collision: Files::index(&catalog.join("collision"), ContinentCollision::read)?,
         graphs: Files::index(&catalog.join("paths"), PathGraph::read)?,
         found: Mutex::default(),
     };
     let found = (
-        geo.terrain.continents(),
+        geo.terrain.files.len(),
         geo.collision.files.len(),
         geo.graphs.files.len(),
     );
@@ -111,10 +111,11 @@ pub fn install(catalog: &Path) -> io::Result<(usize, usize, usize)> {
     Ok(found)
 }
 
-/// Reads the collision of `continent` now. Call it before taking a lock under which monsters
+/// Reads the terrain and collision of `continent` now. Call it before taking a lock under which monsters
 /// are placed: large maps take a quarter of a second.
 pub fn load(continent: i32) {
     if let Some(geo) = GEO.get() {
+        geo.terrain.get(continent);
         geo.collision.get(continent);
     }
 }
@@ -124,6 +125,7 @@ pub fn load(continent: i32) {
 pub fn preload(continent: i32) {
     if let Some(geo) = GEO.get() {
         std::thread::spawn(move || {
+            geo.terrain.get(continent);
             geo.collision.get(continent);
             geo.graphs.get(continent);
         });
@@ -310,8 +312,9 @@ impl WorldGeo {
         if collision.is_none() && self.collision.files.contains_key(&continent) {
             return query(&Ground::default());
         }
+        let terrain = self.terrain.get(continent);
         query(&Ground {
-            terrain: self.terrain.continent(continent),
+            terrain: terrain.as_deref(),
             collision: collision.as_deref(),
         })
     }
@@ -434,7 +437,8 @@ mod tests {
         // A terrain file that cannot be read does not keep the server from starting.
         std::fs::write(directory.path().join("terrain/7.bin"), "broken").unwrap();
         let geo = WorldGeo {
-            terrain: WorldTerrain::load(directory.path()).unwrap(),
+            terrain: Files::index(&directory.path().join("terrain"), ContinentTerrain::read)
+                .unwrap(),
             collision: Files::index(
                 &directory.path().join("collision"),
                 ContinentCollision::read,
@@ -443,7 +447,6 @@ mod tests {
             graphs: Files::index(&directory.path().join("paths"), PathGraph::read).unwrap(),
             found: Mutex::default(),
         };
-        assert_eq!(geo.terrain.continents(), 2);
         let floor = |continent| geo.with(continent, |ground| ground.snap_z([10.0, 10.0, 5.0]));
         assert_eq!((floor(5), floor(6), floor(7)), (Some(0.0), None, None));
     }
