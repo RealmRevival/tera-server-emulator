@@ -186,12 +186,55 @@ impl NpcRegistry {
     pub(super) fn end_called_off_events(&mut self) {
         let mut running = std::mem::take(&mut self.events.running);
         running.retain(|run| {
+            if self.is_fought_off(run) {
+                return false;
+            }
             self.events.enter(run.layer);
             let mut waits = run.waits_for.iter();
             waits.all(|&(id, removals)| self.removals(run.layer.space, id) == removals)
         });
         self.events.leave();
         self.events.running = running;
+    }
+
+    /// Ends what the wounds of an NPC of the kind `key` set off, or were about to, where that is
+    /// over with its death.
+    pub(in crate::game::npcs) fn end_with_npc(&mut self, space: WorldSpace, key: QuestNpc) {
+        let Some(catalog) = self.catalog.clone() else {
+            return;
+        };
+        let ends = |index: usize| {
+            let event = catalog.combat.dungeon_events().get(index);
+            event.is_some_and(|event| {
+                event.ends_on_death
+                    && matches!(event.trigger, DungeonEventTrigger::NpcHp(hp) if hp.npc.key() == key)
+            })
+        };
+        let layer = self.events.layer(space);
+        let running = &mut self.events.running;
+        running.retain(|run| run.layer != layer || !ends(run.event));
+        let pending = &mut self.events.pending;
+        pending.retain(|&(at, index)| at != layer || !ends(index));
+    }
+
+    /// Whether the event of `run` is over because the NPC whose reset began it fights again.
+    fn is_fought_off(&self, run: &RunningEvent) -> bool {
+        let catalog = self.catalog.as_ref();
+        let event = catalog.and_then(|it| it.combat.dungeon_events().get(run.event));
+        let Some(DungeonEventTrigger::NpcReset(npc)) = event
+            .filter(|event| event.ends_in_combat)
+            .map(|event| &event.trigger)
+        else {
+            return false;
+        };
+        let mut there = self.npcs.within(run.layer.space);
+        there.any(|one| {
+            one.template.key == npc.key()
+                && one.layer() == run.layer
+                && one.alive
+                && one.in_fight
+                && !one.returning
+        })
     }
 
     /// Notes when an NPC that just died comes back. Members of a party that spawns together

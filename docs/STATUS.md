@@ -71,6 +71,7 @@ What quests give, by item level; twelve classes get the same, apart from a few l
 
 ## Breakable parts of bosses (2026-12-24)
 
+- What the wounds of a monster set off ends with its reset, and in 49 event groups with its death: no reinforcements, messages or timers for a boss that is dead. Two groups that begin with a reset end with the next fight. **Inferred from a neighbouring version**, as GF leaves these marks out. Two unit tests cover it.
 - Five bosses have parts: Vergos in three of his phases (950:1000, 3000 and 4000) and both RK-9 of the last fight (3034:3000, 935:3000). 109 event steps open, close or break them, and 39 event groups that wait for a broken part are new; they set the flags that lead to the next phase.
 - **Confirmed** by the server rules: an open part has HP of its own, takes a strike in place of the boss, and breaks at zero; the boss loses nothing by that strike. Opening a stage makes it whole again. **Confirmed** in the client: the look of a part comes from the last stage that broke, also for who comes later (`S_SPAWN_NPC` had this list with a wrong layout, which nothing had used).
 - Which part a strike meets: the body that is nearest to whoever strikes. That is an emulator choice for shots, whose way the server does not compare with single bodies. The RK-9 show another body with one cylinder while the part is open, so every strike meets it.

@@ -30,6 +30,11 @@ pub use missions::{
 pub struct DungeonEvent {
     pub zone_id: i32,
     pub trigger: DungeonEventTrigger,
+    /// It ends when the NPC of its trigger fights (`stopWhenCombat`) or dies (`stopWhenDeath`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ends_in_combat: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ends_on_death: bool,
     /// Whether the group may run again once it has run in a world space.
     #[serde(default, skip_serializing_if = "is_false")]
     pub repeat: bool,

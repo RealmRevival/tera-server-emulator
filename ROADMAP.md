@@ -280,7 +280,6 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] `canHold` buffs that wait behind a stronger one of their kind, critical periodic damage, auras whose radius is unknown (226) and what changes a radius (314).
 - [ ] The buffs that unlock the remaining locked skill categories (Spinning Counter, Counterpunch, the Valkyrie combos and others); those skills stay usable without them.
 - [ ] AI works that start event groups: 1,009 groups wait for works the AI tables lack, and 2,784 kinds of event NPCs have no AI profile. Skills that start events (`skill_events.tsv`) lack 54 groups.
-- [ ] Event groups that end when their NPC resets, dies or fights (`stopWhenReset`, `stopWhenDeath`, `stopWhenCombat`).
 - [x] Works of the AI that bring a territory.
 - [x] Objects that cast a skill when they die.
 - [x] Monster skills that bring a territory (`DynamicSpawn`).

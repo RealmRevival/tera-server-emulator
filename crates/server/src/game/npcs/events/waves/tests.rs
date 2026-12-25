@@ -627,6 +627,56 @@ fn a_monster_is_whole_again_and_untouchable_on_its_way_home() {
     assert!(scene.flag("half") && !scene.flag("once") && !scene.flag("late"));
 }
 
+#[test]
+fn what_its_wounds_set_off_may_end_with_the_monster() {
+    let hp = r#"{"npcHp": {"npc": {"huntingZoneId": 88, "templateId": 5000}, "percent": 60.0}}"#;
+    let slow = |name| {
+        let wait = r#"{"action": "wait", "waitMs": 5000}"#;
+        event(hp, &format!("{}, {wait}, {}", flag("begun"), flag(name)))
+    };
+    let with_it = slow("with it").replace(
+        r#""repeat": true"#,
+        r#""repeat": true, "endsOnDeath": true"#,
+    );
+    let events = [with_it, slow("after it")];
+    let mut scene = Scene::new(&events, &[territory(1, "", &[npc(5000, 0, "")])]);
+    scene.spawn(1);
+    let id = scene.living(1)[0];
+    assert!(hit(&mut scene, id) && scene.flag("begun"));
+    hit(&mut scene, id);
+    assert!(scene.living(1).is_empty());
+    scene.pass(6_000);
+    assert!(scene.flag("after it") && !scene.flag("with it"));
+}
+
+#[test]
+fn what_a_reset_set_off_may_end_with_the_next_fight() {
+    let reset = r#"{"npcReset": {"huntingZoneId": 88, "templateId": 5000}}"#;
+    let slow = |name| {
+        let wait = r#"{"action": "wait", "waitMs": 5000}"#;
+        event(reset, &format!("{wait}, {}", flag(name)))
+    };
+    let peaceful = slow("peaceful").replace(
+        r#""repeat": true"#,
+        r#""repeat": true, "endsInCombat": true"#,
+    );
+    let events = [peaceful, slow("anyway")];
+    let mut scene = Scene::new(&events, &[territory(1, "", &[npc(5000, 0, "")])]);
+    scene.spawn(1);
+    let id = scene.living(1)[0];
+    scene.registry.queue_npc_reset(SPACE, WOLF);
+    scene.pass(1);
+    scene.pass(6_000);
+    assert!(scene.flag("peaceful") && scene.flag("anyway"));
+    scene.clear_flag("peaceful");
+    scene.clear_flag("anyway");
+    scene.registry.queue_npc_reset(SPACE, WOLF);
+    scene.pass(1);
+    assert!(hit(&mut scene, id));
+    scene.pass(6_000);
+    assert!(scene.flag("anyway") && !scene.flag("peaceful"));
+}
+
 /// Lets the wounded monster forget its enemy, who dies.
 fn win(scene: &mut Scene, id: u64) {
     let players = scene.players.clone();
