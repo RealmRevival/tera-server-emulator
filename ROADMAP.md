@@ -33,6 +33,7 @@ A test walks all 147 story quests through the server's own handlers (`the_main_s
 
 - [ ] Play one character from creation through Stepstone to Velika and mark the register. Nothing else tells whether the headless layouts are right: mail passed its tests while the client showed an empty mailbox.
 - [ ] Then one session with two clients: party, looting, ready check, friends, trade, guild, duel and mail.
+  - Send a letter and a parcel together. After Receive all, check that only the letter remains in the inbox and both messages remain in Sent.
 - [ ] Confirm on the current build that the ten reported issues are gone (#20, #24 to #27, #29, #30, #32, #33, #47) and close them. All were traced over the encrypted transport with the GF catalog on 2026-12-23; #26 is the authored effect and no fault.
 
 ### 3. Make group fights fair

@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Parcel Post (2026-12-25)
+
+Receive all used to leave collected messages in the inbox. The server now removes each delivered parcel while keeping a sender's copy and plain letters. Database and two-player protocol tests cover a full bag, retry, money, attachments and both mailboxes. The updated flow still needs a desktop check.
+
 ## The ways of the main story (2026-12-23)
 
 The walk below goes from place to place at once. With `TERA_STORY_GEOMETRY` it also asks whether a player gets there, over the terrain, walls and path graphs the launcher builds. Headless only.

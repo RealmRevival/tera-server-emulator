@@ -527,6 +527,16 @@ impl Store {
     /// be. All of it is one commit, because everybody waits while the disk confirms one. Letters
     /// among several mails are passed over.
     pub fn claim_parcels(&mut self, owner: i32, ids: &[u32]) -> Result<TakenParcels> {
+        self.collect_parcels(owner, ids, false)
+    }
+
+    /// Receive all also removes each collected mail from the inbox. Letters stay.
+    pub fn receive_all_parcels(&mut self, owner: i32, most: u32) -> Result<TakenParcels> {
+        let ids = self.full_parcels(owner, most)?;
+        self.collect_parcels(owner, &ids, true)
+    }
+
+    fn collect_parcels(&mut self, owner: i32, ids: &[u32], remove: bool) -> Result<TakenParcels> {
         let mut tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -536,6 +546,9 @@ impl Store {
             let step = tx.savepoint()?;
             match empty_parcel(&step, owner, id)? {
                 TakeParcel::Taken { money, items } => {
+                    if remove {
+                        hide_mail(&step, owner, Mailbox::Received, id)?;
+                    }
                     step.commit()?;
                     result.taken.push(TakenParcel { id, money, items });
                 }
@@ -556,31 +569,35 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let hide = match mailbox {
-            Mailbox::Received => {
-                "UPDATE character_parcels SET status=4 WHERE id=?2 AND character_id=?1
-                 AND (status=2 OR (status=0 AND money=0
-                      AND NOT EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id)))"
-            }
-            Mailbox::Sent => {
-                "UPDATE character_parcels SET sender_lists=0
-                 WHERE id=?2 AND sender_id=?1 AND sender_lists=1"
-            }
-        };
         let mut all = true;
         for &id in ids {
-            let hidden = tx.execute(hide, params![owner, id])? == 1;
-            if hidden {
-                tx.execute(
-                    "DELETE FROM character_parcels WHERE id=?1 AND status=4 AND sender_lists=0",
-                    [id],
-                )?;
-            }
-            all &= hidden;
+            all &= hide_mail(&tx, owner, mailbox, id)?;
         }
         tx.commit()?;
         Ok(all)
     }
+}
+
+fn hide_mail(tx: &Connection, owner: i32, mailbox: Mailbox, id: u32) -> Result<bool> {
+    let hide = match mailbox {
+        Mailbox::Received => {
+            "UPDATE character_parcels SET status=4 WHERE id=?2 AND character_id=?1
+                 AND (status=2 OR (status=0 AND money=0
+                      AND NOT EXISTS (SELECT 1 FROM parcel_items WHERE parcel=id)))"
+        }
+        Mailbox::Sent => {
+            "UPDATE character_parcels SET sender_lists=0
+                 WHERE id=?2 AND sender_id=?1 AND sender_lists=1"
+        }
+    };
+    let hidden = tx.execute(hide, params![owner, id])? == 1;
+    if hidden {
+        tx.execute(
+            "DELETE FROM character_parcels WHERE id=?1 AND status=4 AND sender_lists=0",
+            [id],
+        )?;
+    }
+    Ok(hidden)
 }
 
 const EXPIRE: &str = "DELETE FROM character_parcels WHERE id IN (

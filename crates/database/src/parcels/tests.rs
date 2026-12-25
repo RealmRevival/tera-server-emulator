@@ -460,6 +460,36 @@ fn several_mails_are_one_commit_and_a_failed_one_leaves_no_trace() {
 }
 
 #[test]
+fn receive_all_removes_only_delivered_parcels_even_when_the_bag_fills() {
+    let mut db = store();
+    let slots = db.container_slots(ALICE, Container::Inventory).unwrap();
+    let stock: Vec<_> = (1..slots).map(|slot| (100 + slot, 1)).collect();
+    db.exchange(ALICE, &stock, 0).unwrap().unwrap();
+    let money = db.money(ALICE).unwrap();
+    let mut send = |item, amount, copper| {
+        db.create_parcel(ALICE, &system(item, amount, copper))
+            .unwrap()
+            .unwrap()
+    };
+    let letter = send(0, 0, 0);
+    let waiting = send(SWORD, 2, 7);
+    let paid = send(0, 0, 40);
+    let result = db.receive_all_parcels(ALICE, 100).unwrap();
+    assert_eq!(result.stopped, Some(TakeParcel::BagFull));
+    assert_eq!(result.taken.len(), 1);
+    assert_eq!(result.taken[0].id, paid);
+    assert!(db.receive_all_parcels(ALICE, 100).unwrap().taken.is_empty());
+    assert_eq!(db.money(ALICE).unwrap(), money + 40);
+    let inbox = db.list_parcels(ALICE).unwrap();
+    assert_eq!(
+        inbox.iter().map(|p| p.id).collect::<Vec<_>>(),
+        [waiting, letter]
+    );
+    assert_eq!(inbox[0].money, 7);
+    assert_eq!(db.items(ALICE, Container::Mail).unwrap().len(), 2);
+}
+
+#[test]
 fn mail_statements_use_an_index() {
     let db = store();
     let plan = |sql: &str, count: usize| -> Vec<String> {

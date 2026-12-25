@@ -1,7 +1,7 @@
 # Session Handoff
 
 ## Latest changes
-
+- **2026-12-25 Parcel Post**. Receive all removes delivered parcels from the inbox in the same transaction. The GF confirmation promises deletion but the previous server left grey rows. Check a player parcel and a plain letter together on desktop, then check Sent.
 - **2026-12-25 rested characters gain more (`rest.rs` in the database crate, `gain_exp` in `combat/loot.rs`, `progression/rest.tsv`, `area/rest_places.tsv`; no catalog rebuild; databases keep working and get one table)**: `begin_after_rest` counts the time away once, at login, and `use_rest` takes from it with each kill. New characters stand in Highwatch by default, so a last logout has to be later than the creation.
 - **2026-12-25 news of high enchants, and a second look at the hours of traded items (`progression/enchant_news.tsv`, `ends_too_soon` in `handlers/trade.rs`; no catalog rebuild)**: others hear of +11 and more on gear from rank 19 on. Scenarios that reconnect a player must not change its row in the database in between: the save at logout comes later and wins.
 - **2026-12-25 NPCs heal for money (`handlers/dialog/healers.rs`, `services/healers.tsv`, `services/healer_fees.tsv`, `Store::take_money`; no catalog rebuild)**: 33 NPCs offer HP, MP or both, and a second page names the price. The client's own price window stays unused, since the meaning of its fields is unknown.
