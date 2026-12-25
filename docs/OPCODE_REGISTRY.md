@@ -288,7 +288,7 @@ Status is **Implemented** for a registered request route or a constructed reply.
 | `59419` | `C_CHANGE_MY_PROFILE` | C2S | Routed | 1/1 |
 | `33265` | `C_CHANGE_MY_STATE` | C2S | Routed | 1/1 |
 | `38964` | `C_CHANGE_USER_NAME` | C2S | Missing | — |
-| `37378` | `C_CLASS_ENHANCE_SKILL_LIST` | C2S | Empty reply | — |
+| `37378` | `C_CLASS_ENHANCE_SKILL_LIST` | C2S | Empty reply | 0/0 |
 | `59506` | `C_COMMIT_CHANGE_USER_APPEARANCE` | C2S | Routed | 7/7 |
 | `21632` | `C_COMMIT_FACE_BONE_DATA` | C2S | Routed | 2/2 |
 | `30365` | `C_COMMIT_INGAME_CHANGE_USER_APPEARANCE` | C2S | Missing | — |

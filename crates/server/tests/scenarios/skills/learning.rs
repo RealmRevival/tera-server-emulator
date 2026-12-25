@@ -118,10 +118,10 @@ async fn skill_window_lists_are_answered_over_encrypted_transport() {
     for request in [
         opcode::C_RQ_SKILL_POLISHING_LIST,
         opcode::C_RQ_SKILL_POLISHING_EXP_INFO,
-        opcode::C_CLASS_ENHANCE_SKILL_LIST,
     ] {
         client.write(frame(request, &[]).unwrap()).await;
     }
+    client.send(C_CLASS_ENHANCE_SKILL_LIST::default()).await;
     let polishing = client.receive::<S_RP_SKILL_POLISHING_LIST>().await;
     assert!(polishing.Options.is_empty() && polishing.Levels.is_empty());
     let exp = client.receive::<S_RP_SKILL_POLISHING_EXP_INFO>().await;
@@ -130,6 +130,54 @@ async fn skill_window_lists_are_answered_over_encrypted_transport() {
     assert!(enhance.Skills.is_empty());
     drop(client);
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn the_trainer_cannot_unlock_an_archer_enhancement() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("test.db");
+    let db = test_store(&path);
+    put(
+        &temp,
+        "class_skills.json",
+        r#"{"5":[
+        {"RequiredLevel":63,"SkillId":310100,"IsActive":true,"Race":-1,"Gender":-1,"AutoLearn":false,"Cost":575568},
+        {"RequiredLevel":65,"SkillId":370100,"IsActive":true,"Race":-1,"Gender":-1,"AutoLearn":false,"Cost":0},
+        {"RequiredLevel":65,"SkillId":380100,"IsActive":true,"Race":-1,"Gender":-1,"AutoLearn":false,"Cost":0}
+    ]}"#,
+    );
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE characters SET class=5, level=65 WHERE id=1", [])
+        .unwrap();
+    db.lock().learn_skill(1, 380100).unwrap();
+    let catalog = Arc::new(RuntimeCatalog::from_cache(temp.path()).unwrap());
+    let (address, server) = host_test_world(db.clone(), catalog, None, 1).await;
+    let mut client = TestClient::connect(address, "first", 1).await;
+
+    client
+        .write(frame(opcode::C_SKILL_LEARN_LIST, &[]).unwrap())
+        .await;
+    let list = client.receive::<S_SKILL_LEARN_LIST>().await;
+    assert_eq!(list.Skills.len(), 1);
+    assert_eq!(list.Skills[0].Id, 310100);
+    assert_eq!(list.Skills[0].Cost, 575_568);
+    let money = db.lock().money(1).unwrap();
+    client
+        .send(C_SKILL_LEARN_REQUEST {
+            Id: 370100,
+            Active: true,
+            ..Default::default()
+        })
+        .await;
+    assert!(!client.receive::<S_SKILL_LEARN_RESULT>().await.Success);
+    drop(client);
+    server.await.unwrap();
+    let store = db.lock();
+    assert_eq!(store.money(1).unwrap(), money);
+    let learned = store.learned_skills(1).unwrap();
+    assert!(!learned.contains(&370100));
+    assert!(learned.contains(&380100));
 }
 
 #[tokio::test]

@@ -28,7 +28,7 @@ impl RuntimeCatalog {
             })
             .flat_map(|(entry_class, skills)| skills.iter().map(move |skill| (entry_class, skill)))
             .filter(|&(entry_class, skill)| {
-                !is_auto_granted(entry_class, skill)
+                is_trainer_skill(entry_class, skill)
                     && (skill.race < 0 || skill.race == race)
                     && (skill.gender < 0 || skill.gender == gender)
                     && seen.insert((skill.skill_id, skill.is_active))
@@ -60,8 +60,8 @@ impl RuntimeCatalog {
             })
             .flat_map(|(entry_class, skills)| skills.iter().map(move |skill| (entry_class, skill)))
             .find(|&(entry_class, skill)| {
-                !is_auto_granted(entry_class, skill)
-                    && skill.skill_id == skill_id
+                skill.skill_id == skill_id
+                    && is_trainer_skill(entry_class, skill)
                     && (skill.race < 0 || skill.race == race)
                     && (skill.gender < 0 || skill.gender == gender)
             })
@@ -257,6 +257,15 @@ fn starting_level(class: i32) -> i32 {
     if class == 8 { 50 } else { 1 }
 }
 
+// Catalog 168 keeps the active classEnhance grants but does not store their learnType.
+// Keep their metadata for combat and characters that already know them.
+fn is_trainer_skill(class: i32, skill: &SkillGrant) -> bool {
+    let enhancement = skill.is_active
+        && u32::try_from(skill.skill_id)
+            .is_ok_and(|id| tera_assets::class_enhancement_skill(class, id));
+    !enhancement && !is_auto_granted(class, skill)
+}
+
 fn is_auto_granted(class: i32, skill: &SkillGrant) -> bool {
     skill.auto_learn
         || (!skill.is_active
@@ -278,6 +287,37 @@ fn starting_speed_passive(class: i32) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn class_enhancement_is_not_a_free_trainer_skill() {
+        let mut catalog = RuntimeCatalog::default();
+        let grant = |skill_id| SkillGrant {
+            skill_id,
+            is_active: true,
+            race: -1,
+            gender: -1,
+            required_level: 65,
+            auto_learn: false,
+            cost: 0,
+            prev_skill_id: 0,
+        };
+        // 310100 is a normal Archer skill but a Slayer enhancement.
+        catalog
+            .class_skills
+            .insert(2, vec![grant(300100), grant(310100)]);
+        catalog
+            .class_skills
+            .insert(5, vec![grant(310100), grant(370100), grant(380100)]);
+        for (class, id) in [(2, 300100), (2, 310100), (5, 370100), (5, 380100)] {
+            assert!(catalog.skill_learn_entry(class, 0, 0, id).is_none());
+            assert!(catalog.skill_is_active(class, 0, 0, id));
+        }
+        assert!(catalog.learnable_skills(2, 0, 0).is_empty());
+        let archer = catalog.learnable_skills(5, 0, 0);
+        assert_eq!(archer.len(), 1);
+        assert_eq!(archer[0].skill_id, 310100);
+        assert!(catalog.skill_learn_entry(5, 0, 0, 310100).is_some());
+    }
 
     #[test]
     fn auto_grants_starting_passives_even_when_client_datacenter_omits_default_passive_list() {

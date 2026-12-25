@@ -348,6 +348,16 @@ CREATE TABLE IF NOT EXISTS broker_history (
 CREATE INDEX IF NOT EXISTS idx_broker_history_item ON broker_history(item_id, sold_at);
 CREATE INDEX IF NOT EXISTS idx_broker_history_age ON broker_history(sold_at);
 
+CREATE TABLE IF NOT EXISTS character_enhancement_lines (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    class INTEGER NOT NULL,
+    line INTEGER NOT NULL,
+    effect INTEGER,
+    innate INTEGER NOT NULL DEFAULT 0 CHECK (innate IN (0,1)),
+    CHECK (effect IS NULL OR innate=0),
+    PRIMARY KEY (character_id, class, line)
+);
+
 CREATE TABLE IF NOT EXISTS character_learned_skills (
     character_id INTEGER NOT NULL,
     skill_id INTEGER NOT NULL,

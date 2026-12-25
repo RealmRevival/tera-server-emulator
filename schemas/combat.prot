@@ -686,6 +686,10 @@ packet S_NOTIFY_USER_SKILL_POLISHING_LEVEL_UP {
     uint64 GameId;
 }
 
+# GF 115.02 login captures have only the four-byte header, no stamp.
+packet C_CLASS_ENHANCE_SKILL_LIST {
+}
+
 # Class enhancement (GF 115.02): the client reads one linked array of three 32-bit values per
 # entry and nothing else. Their meaning is not mapped yet.
 struct ClassEnhanceSkillEntry {
