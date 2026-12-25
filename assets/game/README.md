@@ -94,7 +94,8 @@ Compact TSV tables for server gameplay balance and rules. The `tera-assets` crat
 | `combat/skills/player_summons.tsv` | NPCs player skills summon per player template (delay, NPC, distance, HP/attack/defence ratios, aggro rate, lifetime, owner abnormality) |
 | `combat/skills/critical_rates.tsv`, `combat/skills/targeting_critical_rates.tsv` | Factor on the critical chance of a skill's hits, and of single targetings where they have their own; 1 without a row |
 | `combat/skills/edge_gain.tsv` | Warrior Edge a skill gives each time one of the listed targetings lands, whatever the number of targets |
-| `combat/skills/class_enhancement.tsv` | Active class and skill pairs reserved for Class Enhancement, excluded from ordinary training |
+| `combat/skills/class_enhancement.tsv` | Class Change choices by class, line and display order. Active replacements are excluded from ordinary training. A zero second source means there is only one source. |
+| `combat/skills/enhancement_lines.tsv` | Class Change quest, level, material, copper and Innate Power reference per line. The point of charging is provisional. |
 | `combat/skills/counter_hits.tsv` | The skill with which a counter strikes back; it counts as learned with the counter |
 | `combat/skills/edge_explosions.tsv` | What Edge adds to the hits that spend it: shares of `totalAtk` and factors on the critical chance at the least and the most Edge |
 | `combat/abnormality_rules.tsv` | What the client data leaves out about abnormalities: most and first stacks, holder levels, a needed abnormality, refresh and overwrite flags, and the conditions that cancel them (`code` or `code:value`). `held_back` marks those that do lasting harm because what ends or answers them is not modelled: they never begin. Holds only client abnormalities that differ from the defaults; an unlisted one follows the defaults |

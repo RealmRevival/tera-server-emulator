@@ -4,6 +4,10 @@
 
 GF lists eight choices in five lines per class for Archer and Slayer at level 65. The four active replacements have zero trainer cost in catalog 168, although their enhancement effects require money and an item. The trainer filter uses both class and skill because IDs overlap. It also affects GM commands that learn the trainer list. This branch does not grant enhancements or remove learned skills. The list still returns no entries.
 
+The two Class Change quests (Slayer 6310 and Archer 6312) require level 65 and quest 50531 and award the first two materials. The UI text mentions a quest, but the exact activation point is unknown. The store currently checks completion. Its provisional model charges a book and the listed price once per line, then allows free changes. The new table is additive. Selection and Innate Power are mutually exclusive on a line. Cross-line interactions remain unknown.
+
+The preview replaces only present base skills on a copy. Icon changes and Innate Power references stay separate. This does not implement secondary restrictions, combat effects or an unlock route. The protocol and activation rules still need verification. The local data check matched all 16 options and 10 lines. SQLite checks used an isolated database. Rust tests are pending.
+
 ## The ways of the main story (2026-12-23)
 
 The walk below goes from place to place at once. With `TERA_STORY_GEOMETRY` it also asks whether a player gets there, over the terrain, walls and path graphs the launcher builds. Headless only.
