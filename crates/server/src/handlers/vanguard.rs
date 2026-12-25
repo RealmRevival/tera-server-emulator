@@ -107,13 +107,16 @@ pub async fn dispatch(
             .await?;
             let cleared = clears.iter().find(|(id, _)| *id == asked.Dungeon);
             let count = cleared.map_or(0, |&(_, count)| count);
+            let rookie = crate::dungeons::bonus::is_rookie(count);
+            let bonus = tera_assets::dungeon_bonus(asked.Dungeon).filter(|_| rookie);
+            let helps = bonus.map_or(&[][..], |bonus| &bonus.rookie);
+            let revives = |&&id: &&u32| catalog.abnormality_rebirth(id).is_some();
             let page = S_EVENT_MATCHING_DUNGEON_DETAIL_INFO {
                 Request: asked.Request,
                 Dungeon: asked.Dungeon,
                 Clears: i32::try_from(count).unwrap_or(i32::MAX),
-                // There is no help for newcomers.
-                Resurrections: 0,
-                Skilled: count > 0,
+                Resurrections: helps.iter().filter(revives).count() as i32,
+                Skilled: !rookie,
             };
             Ok(vec![page.encode()?])
         }

@@ -326,7 +326,7 @@ async fn dungeon_entries_count_per_day_and_turn_away_the_extra_entry() {
     let clears = alice.receive_next::<S_DUNGEON_CLEAR_COUNT_LIST>().await;
     assert_eq!(clears.PlayerId, 1);
     let lok = clears.Dungeons.iter().find(|row| row.Id == 9781).unwrap();
-    assert_eq!((lok.Clears, lok.Rookie), (1, false));
+    assert_eq!((lok.Clears, lok.Rookie), (1, true));
     let other = clears.Dungeons.iter().find(|row| row.Id == 2105).unwrap();
     assert_eq!((other.Clears, other.Rookie), (0, true));
     // Celestial Arena allows two entries a day and counts them at the door.

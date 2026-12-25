@@ -554,6 +554,7 @@ async fn world_visit(
             replies.extend(v.label_deserter().await?);
             replies.extend(crate::dungeons::on_arrival(db.clone(), catalog.clone(), v).await?);
             replies.extend(crate::ace::on_arrival(npcs, v)?);
+            replies.extend(crate::dungeons::bonus::on_arrival(db.clone(), v).await?);
         }
         if v.entered() {
             replies.extend(v.show_fittings()?);

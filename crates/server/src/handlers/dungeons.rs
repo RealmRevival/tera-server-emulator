@@ -17,6 +17,8 @@
 //! The dungeon window lists the entries left (`S_DUNGEON_COOL_TIME_LIST`), which start over each
 //! UTC day, and the profile window the clears (`S_DUNGEON_CLEAR_COUNT_LIST`).
 
+pub(crate) mod bonus;
+
 use std::io;
 
 use tera_assets::effects::AbnormalityEffectType;
@@ -551,7 +553,7 @@ fn cleared_message() -> io::Result<Vec<u8>> {
 }
 
 /// `C_DUNGEON_CLEAR_COUNT_LIST`: the clears of the named online player for every dungeon with
-/// a clear condition; `Rookie` marks the ones never cleared.
+/// a clear condition; `Rookie` marks the ones cleared less than ten times.
 pub async fn clear_counts(db: Database, visit: &Visit, name: &str) -> io::Result<Vec<Vec<u8>>> {
     let Some(player) = crate::online::find_player(visit.online(), name.trim()) else {
         return Ok(Vec::new());
@@ -576,7 +578,7 @@ pub async fn clear_counts(db: Database, visit: &Visit, name: &str) -> io::Result
             DungeonClearCount {
                 Id: continent,
                 Clears: count.min(i32::MAX as u32) as i32,
-                Rookie: count == 0,
+                Rookie: bonus::is_rookie(count),
             }
         })
         .collect();

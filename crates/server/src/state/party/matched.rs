@@ -36,9 +36,11 @@ pub(super) struct Run {
     pub(super) seats: u32,
     pub(super) roles: Vec<(i32, MatchRole)>,
     /// Its copy of the dungeon.
-    copy: CopyId,
+    pub(super) copy: CopyId,
     /// Who has been on the run. What it costs and whether it is paid is in the store.
     been: HashSet<i32>,
+    /// Who has had what a newcomer gets once in a copy.
+    pub(super) welcomed: HashSet<i32>,
     /// Who has set out for it.
     entered: HashSet<i32>,
     pub(super) cleared: bool,
@@ -126,6 +128,7 @@ impl Directory {
                     .collect(),
                 copy,
                 been: HashSet::new(),
+                welcomed: HashSet::new(),
                 entered: HashSet::new(),
                 cleared: false,
                 made: false,

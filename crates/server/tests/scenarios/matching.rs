@@ -24,6 +24,14 @@ const FRAGMENT: i32 = 9_456;
 const OUTSIDE: (i32, [f32; 3]) = (5, [16_260.0, 1_253.0, -4_410.0]);
 /// The label of those who leave a matched party too early.
 const DROPOUT: u32 = 999_994;
+/// What rookies of a dungeon get: health, a resurrection, and luck for the whole party.
+const BLESSING: u32 = 30;
+const OVERSIGHT: u32 = 4_951;
+const LUCK: u32 = 4_651;
+/// What two players get together.
+const JOY: u32 = 999_001_040;
+/// Pieces of loot that the boss of the trio may drop.
+const LIKELY: usize = 30;
 /// Whose entrance is not known.
 const LABORATORY: i32 = 3105;
 
@@ -107,12 +115,22 @@ fn window(temp: &tempfile::TempDir) -> Arc<RuntimeCatalog> {
         temp,
         "abnormalities.json",
         format!(
-            r#"[{{"Id":{DROPOUT},"DurationMs":900000,"IsBuff":false,"Kind":22439,"Level":99,"Priority":1}}]"#
+            r#"[{{"Id":{DROPOUT},"DurationMs":900000,"IsBuff":false,"Kind":22439,"Level":99,"Priority":1}},
+                {{"Id":{BLESSING},"DurationMs":900000,"IsBuff":true,"Kind":1,"Level":1,"Priority":1}},
+                {{"Id":{OVERSIGHT},"DurationMs":3600000,"IsBuff":true,"Kind":2,"Level":1,"Priority":1,
+                  "Rebirth":{{"Share":1.0,"Mp":true}}}},
+                {{"Id":{LUCK},"DurationMs":3600000,"IsBuff":true,"Kind":3,"Level":1,"Priority":1}},
+                {{"Id":{JOY},"DurationMs":3600000,"IsBuff":true,"Kind":4,"Level":1,"Priority":1}}]"#
         ),
     );
     let mut catalog = RuntimeCatalog::from_cache(temp.path()).unwrap();
-    // Adds what bosses drop.
-    catalog.apply_world_content("{}").unwrap();
+    // Adds what bosses drop. That of the trio has much that is likely, but not certain.
+    let bags = vec![r#"{"chanceBp":8000,"bag":1}"#; LIKELY].join(",");
+    let content = format!(
+        r#"{{"lootBags":[{{"id":1,"items":[{{"itemId":{FRAGMENT},"minAmount":1,"maxAmount":1,"weightBp":10000}}]}}],
+            "npcLoot":[{{"npc":{{"huntingZoneId":488,"templateId":18}},"bags":[{bags}]}}]}}"#
+    );
+    catalog.apply_world_content(&content).unwrap();
     Arc::new(catalog)
 }
 
@@ -1098,4 +1116,95 @@ async fn who_left_by_a_scroll_is_not_sent_back_at_the_next_portal() {
     assert!(!codes.into_iter().any(|code| code == opcode::S_LOAD_TOPO));
     drop(alice);
     scene.server.await.unwrap();
+}
+
+/// Reads until the abnormality `id` begins; which others have begun by then.
+async fn begins(client: &mut TestClient, id: u32) -> Vec<u32> {
+    let mut before = Vec::new();
+    loop {
+        let begun = client.receive_next::<S_ABNORMALITY_BEGIN>().await;
+        if begun.Id == id {
+            return before;
+        }
+        before.push(begun.Id);
+    }
+}
+
+async fn ends(client: &mut TestClient, id: u32) {
+    while client.receive_next::<S_ABNORMALITY_END>().await.Id != id {}
+}
+
+#[tokio::test]
+async fn rookies_of_a_dungeon_are_helped_and_bring_their_party_luck() {
+    let scene = scene(2, true).await;
+    for run in 0..10 {
+        let mut db = scene.db.lock();
+        db.clear_dungeon(2, HIDEOUT, 1_000 + run, None).unwrap();
+    }
+    let (mut alice, mut boris) = scene.pair().await;
+    alice.send(wish(HIDEOUT, &[(1, DAMAGE), (2, DAMAGE)])).await;
+    asked(&mut alice, HIDEOUT).await;
+    asked(&mut boris, HIDEOUT).await;
+    enter(&mut alice, HIDEOUT).await;
+    assert_eq!(begins(&mut alice, LUCK).await, [OVERSIGHT, BLESSING]);
+    told(&mut alice, "SMT_GET_DUNGEON_NEWBIE_BONUS").await;
+
+    // Boris knows the dungeon well.
+    enter(&mut boris, HIDEOUT).await;
+    assert!(begins(&mut boris, LUCK).await.is_empty());
+    told(&mut boris, "SMT_GET_DUNGEON_NEWBIE_BONUS").await;
+    // The pair is counted for both.
+    begins(&mut alice, JOY).await;
+
+    // The luck goes with the rookie, who gets the resurrection once in this copy.
+    step_out(&mut alice).await;
+    ends(&mut boris, LUCK).await;
+    enter(&mut alice, HIDEOUT).await;
+    assert_eq!(begins(&mut alice, LUCK).await, [BLESSING]);
+    begins(&mut boris, LUCK).await;
+    drop((alice, boris));
+    scene.server.await.unwrap();
+}
+
+/// The pieces the boss of the trio drops for Alice, who has cleared it `clears` times.
+async fn pieces(clears: u64) -> usize {
+    let scene = scene(1, true).await;
+    for run in 0..clears {
+        let mut db = scene.db.lock();
+        db.clear_dungeon(1, TRIO, 1_000 + run, None).unwrap();
+    }
+    let mut alice = scene.alice().await;
+    alice.send(wish(TRIO, &[(1, DAMAGE)])).await;
+    asked(&mut alice, TRIO).await;
+    enter(&mut alice, TRIO).await;
+    let [x, y, z] = tera_assets::dungeon_place(TRIO).unwrap().start.unwrap().0;
+    let mut drops = 0;
+    while drops == 0 {
+        alice
+            .send(C_START_SKILL {
+                SkillId: (1u64 << 28) | 10100,
+                X: x,
+                Y: y,
+                Z: z,
+                DestX: x + 20.0,
+                DestY: y,
+                DestZ: z,
+                ..Default::default()
+            })
+            .await;
+        let frames = alice.frames_so_far().await;
+        let codes = frames.iter().map(|frame| field_u16(frame, 2).unwrap());
+        drops = codes
+            .filter(|&code| code == opcode::S_SPAWN_DROPITEM)
+            .count();
+    }
+    drop(alice);
+    scene.server.await.unwrap();
+    drops
+}
+
+#[tokio::test]
+async fn a_rookie_makes_the_loot_of_the_last_boss_likelier() {
+    assert_eq!(pieces(9).await, LIKELY, "four of five are certain now");
+    assert!(pieces(10).await < LIKELY);
 }

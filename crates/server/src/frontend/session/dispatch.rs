@@ -706,6 +706,9 @@ pub(crate) async fn serve(mut stream: TcpStream, ctx: ServerContext) -> io::Resu
                             frames.extend(crate::handlers::rewards::tick(active)?);
                             session.out.send_all(frames).await?;
                         }
+                        _ = wait_until(active.dungeon_bonus.deadline()), if active.entered() => {
+                            session.out.send_all(crate::dungeons::bonus::renew(active)?).await?;
+                        }
                         _ = wait_until(active.fall_recall_at) => {
                             session.out.send_all(active.reserved_fall_recall()?).await?;
                         }

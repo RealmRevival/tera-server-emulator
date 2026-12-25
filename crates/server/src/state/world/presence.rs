@@ -278,6 +278,25 @@ impl Visit {
         self.parties.lock().note_paid(player, copy, now);
     }
 
+    /// See [`crate::party::Directory::welcome`].
+    pub(crate) fn is_welcomed(&self, copy: u64) -> bool {
+        self.parties.lock().welcome(self.character().Id, copy)
+    }
+
+    /// How many players are where the character is, itself among them, and whether one of them
+    /// carries one of `marks`.
+    pub(crate) fn company(&self, marks: &[u32]) -> (usize, bool) {
+        let now = Instant::now();
+        let online = self.online.lock();
+        let space = WorldSpace::for_player(&online, self.state.zone, self.character().Id);
+        let there = online.players.values();
+        let there = there.filter(|one| WorldSpace::for_player(&online, one.zone, one.id) == space);
+        there.fold((0, false), |(count, marked), one| {
+            let runs = |id| one.abnormalities.get(id).is_some_and(|&until| until > now);
+            (count + 1, marked || marks.iter().any(runs))
+        })
+    }
+
     /// The character has cleared its run in the copy with this number.
     pub(crate) fn note_cleared(&self, copy: u64) {
         let player = self.character().Id;

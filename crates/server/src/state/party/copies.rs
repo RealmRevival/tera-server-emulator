@@ -98,6 +98,8 @@ struct Copy {
     paid: HashSet<i32>,
     /// Whose paid run there is cleared.
     cleared: HashSet<i32>,
+    /// Who has had what a newcomer gets once.
+    welcomed: HashSet<i32>,
     /// Whose right ends with the step out.
     lapsing: HashSet<i32>,
     /// Who has arrived in it and in no other one since.
@@ -339,6 +341,16 @@ impl Directory {
         }
     }
 
+    /// Whether `player` comes into the copy with this number for the first time.
+    pub fn welcome(&mut self, player: i32, number: u64) -> bool {
+        let mut all = self.copies.all.iter_mut();
+        if let Some(copy) = all.find(|copy| copy.id.number == number) {
+            return copy.welcomed.insert(player);
+        }
+        let run = self.runs.values_mut().find(|run| run.copy.number == number);
+        run.is_some_and(|run| run.welcomed.insert(player))
+    }
+
     /// The run of `player` in the copy with this number is cleared.
     pub fn note_cleared(&mut self, player: i32, number: u64) {
         let mut all = self.copies.all.iter_mut();
@@ -468,6 +480,7 @@ impl Directory {
             former: BTreeSet::new(),
             paid: HashSet::new(),
             cleared: HashSet::new(),
+            welcomed: HashSet::new(),
             rights: party.is_none().then_some(player).into_iter().collect(),
             lapsing: HashSet::new(),
             been: HashSet::new(),

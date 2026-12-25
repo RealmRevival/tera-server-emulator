@@ -737,6 +737,67 @@ pub fn enchant_news(rank: i32, enchant: i32) -> Option<bool> {
     known.and_then(|&(_, level, everywhere)| (enchant >= level).then_some(everywhere))
 }
 
+/// The abnormalities a dungeon puts on its players (`services/dungeon_bonuses.tsv`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DungeonBonus {
+    /// On those who have seldom cleared it.
+    pub rookie: Vec<u32>,
+    /// On everybody while such a player is there.
+    pub party: Vec<u32>,
+    /// On everybody by how many are there: the fewest, the most, and what they get.
+    pub by_players: Vec<(usize, usize, Vec<u32>)>,
+}
+
+fn dungeon_bonuses() -> &'static HashMap<i32, DungeonBonus> {
+    static TABLE: OnceLock<HashMap<i32, DungeonBonus>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let ids = |text: &str| -> Vec<u32> {
+            let named = text.split(',').filter(|id| *id != "-");
+            named
+                .map(|id| id.parse().expect("an abnormality"))
+                .collect()
+        };
+        let by_players = |text: &str| {
+            let steps = text.split(';').filter(|step| *step != "-");
+            let step = |step: &str| {
+                let (players, given) = step.split_once(':').expect("players:abnormalities");
+                let (least, most) = players.split_once('-').expect("fewest-most");
+                let count = |text: &str| text.parse().expect("a number of players");
+                (count(least), count(most), ids(given))
+            };
+            steps.map(step).collect()
+        };
+        rows(crate::tables::DUNGEON_BONUSES)
+            .map(|row| {
+                let bonus = DungeonBonus {
+                    rookie: ids(row.text(1)),
+                    party: ids(row.text(2)),
+                    by_players: by_players(row.text(3)),
+                };
+                (row.get(0), bonus)
+            })
+            .collect()
+    })
+}
+
+pub fn dungeon_bonus(continent: i32) -> Option<&'static DungeonBonus> {
+    dungeon_bonuses().get(&continent)
+}
+
+/// Whether `id` is one of the abnormalities that only dungeons give, and take back.
+pub fn is_dungeon_bonus(id: u32) -> bool {
+    static ALL: OnceLock<HashSet<u32>> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        let bonuses = dungeon_bonuses().values();
+        let each = bonuses.flat_map(|bonus| {
+            let by_players = bonus.by_players.iter().flat_map(|(_, _, ids)| ids);
+            bonus.rookie.iter().chain(&bonus.party).chain(by_players)
+        });
+        each.copied().collect()
+    });
+    all.contains(&id)
+}
+
 /// What an NPC gives back to a player for money.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Restored {

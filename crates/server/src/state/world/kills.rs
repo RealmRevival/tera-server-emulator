@@ -109,11 +109,39 @@ impl Visit {
                 Some(_) => self.drop_owners(),
                 None => DropOwners::alone(me),
             },
-            loot_chance: self.party_loot_chance(&owners),
+            loot_chance: self.party_loot_chance(&owners) * self.rookie_luck(kill),
             reward: kill.tally.reward(dealt, kill.max_hp),
             owners,
         }
         .into()
+    }
+}
+
+impl Visit {
+    /// How much more likely the loot of a dungeon's last boss is with a rookie within 100 m.
+    fn rookie_luck(&self, kill: &Kill) -> f64 {
+        const REACH: f32 = 2_500.0;
+        const LUCK: f64 = 1.25;
+        let (zone, key) = (self.state.zone, kill.template.key);
+        let last = tera_assets::dungeon_clears().iter().any(|clear| {
+            (clear.continent_id, clear.hunting_zone_id, clear.template_id)
+                == (zone, key.hunting_zone_id, key.template_id)
+        });
+        let bonus = tera_assets::dungeon_bonus(zone).filter(|bonus| !bonus.party.is_empty());
+        let Some(bonus) = bonus.filter(|_| last) else {
+            return 1.0;
+        };
+        let now = Instant::now();
+        let online = self.online.lock();
+        let near = online.players.values().any(|one| {
+            let runs = |id| one.abnormalities.get(id).is_some_and(|&until| until > now);
+            let away = [one.x, one.y, one.z];
+            let away = away.iter().zip(kill.xyz).map(|(a, b)| (a - b).powi(2));
+            bonus.rookie.iter().any(runs)
+                && away.sum::<f32>() <= REACH * REACH
+                && WorldSpace::for_player(&online, one.zone, one.id) == kill.space
+        });
+        if near { LUCK } else { 1.0 }
     }
 }
 

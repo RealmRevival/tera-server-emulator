@@ -85,7 +85,7 @@ pub struct Visit {
     state: Selected,
     /// How the costume pieces on head, face and back sit.
     fittings: [StyleTransform; 3],
-    catalog: Arc<RuntimeCatalog>,
+    pub(crate) catalog: Arc<RuntimeCatalog>,
     stat_inputs: Inputs,
     phase: VisitPhase,
     has_moved: bool,
@@ -150,6 +150,7 @@ pub struct Visit {
     /// The experience that waits for a rested character, and how much of it the last kill took.
     pub(crate) rested: tera_database::Rest,
     pub(crate) rest_used: i64,
+    pub(crate) dungeon_bonus: crate::dungeons::bonus::Bonus,
     /// The tooltips the client may still ask for: a pointer that runs over a full shop window
     /// asks for many at once.
     pub(crate) tooltips: Allowance,
@@ -849,6 +850,7 @@ impl Visit {
                 purse: crate::handlers::coins::Purse::new(coins),
                 rested,
                 rest_used: 0,
+                dungeon_bonus: Default::default(),
                 tooltips: Allowance::new(60.0, 20.0),
                 name_questions: Allowance::new(10.0, 1.0),
                 lines: Allowance::new(20.0, 2.0),

@@ -228,6 +228,7 @@ tables! {
     ENCHANT_NEWS => "progression/enchant_news.tsv",
     REST => "progression/rest.tsv",
     REST_PLACES => "area/rest_places.tsv",
+    DUNGEON_BONUSES => "services/dungeon_bonuses.tsv",
     HEALERS => "services/healers.tsv",
     HEALER_FEES => "services/healer_fees.tsv",
     MEGAPHONES => "services/megaphones.tsv",
