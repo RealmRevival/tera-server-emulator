@@ -45,6 +45,7 @@ tables! {
     CLASS_LEVEL_BALANCE => "combat/classes/level_balance.tsv",
     CLASS_HEALING => "combat/classes/healing.tsv",
     CLASS_REACTIONS => "combat/classes/reactions.tsv",
+    CLASS_ENHANCEMENT => "combat/skills/class_enhancement.tsv",
     CLASS_SKILLS_CATALOG => "combat/classes/skills.tsv",
     CLASS_STATS => "combat/classes/stats.tsv",
     CONSTANTS => "combat/constants.tsv",

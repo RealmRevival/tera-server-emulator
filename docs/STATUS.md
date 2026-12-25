@@ -1,5 +1,9 @@
 # Research & Implementation Status
 
+## Class Enhancement
+
+GF lists eight choices in five lines per class for Archer and Slayer at level 65. The four active replacements have zero trainer cost in catalog 168, although their enhancement effects require money and an item. The trainer filter uses both class and skill because IDs overlap. It also affects GM commands that learn the trainer list. This branch does not grant enhancements or remove learned skills. The list still returns no entries.
+
 ## The ways of the main story (2026-12-23)
 
 The walk below goes from place to place at once. With `TERA_STORY_GEOMETRY` it also asks whether a player gets there, over the terrain, walls and path graphs the launcher builds. Headless only.

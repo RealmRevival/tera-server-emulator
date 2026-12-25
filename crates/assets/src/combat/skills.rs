@@ -218,6 +218,14 @@ pub fn targeting_critical_rate(template_id: u32, skill_id: u32, targeting: i32) 
         .unwrap_or(1.0)
 }
 
+/// Active skills reserved for Class Enhancement. Skill IDs can belong to other classes too.
+pub fn class_enhancement_skill(class: i32, skill_id: u32) -> bool {
+    static TABLE: OnceLock<HashSet<(i32, u32)>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| class_skills(crate::tables::CLASS_ENHANCEMENT))
+        .contains(&(class, skill_id))
+}
+
 /// Whether the second hit of `skill_id` needs its target in a certain hit reaction
 /// (`combat/skills/second_hit_reactions.tsv`).
 pub fn second_hit_needs_reaction(template_id: u32, skill_id: u32) -> bool {

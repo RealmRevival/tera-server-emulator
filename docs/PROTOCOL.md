@@ -1,5 +1,9 @@
 # TERA GF 115.02 Network & Launcher Protocol
 
+## Class Enhancement
+
+The GF tables link 16 class choices to 16 effects. Ten change skill IDs and six change icons. Each effect lists 1,000,000 copper and one material. A line index, an effect ID and a sort order in the data do not establish the order or meaning of the three integers in `ClassEnhanceSkillEntry`. The server still returns an empty list. The open, update and line passive exchanges need separate evidence before any charge or skill change.
+
 ## Instance matching (2026-12-23)
 
 Read from the client's writers and handlers; no desktop run has confirmed it. Layouts are in `schemas/matching.prot`.
