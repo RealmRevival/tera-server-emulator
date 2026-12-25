@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 use crate::table::rows;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 /// Maximum HP and MP by class and level (`progression/class_levels.tsv`).
 pub fn class_vitals(class: i32, level: i32) -> Option<(i64, i32)> {
@@ -149,6 +149,39 @@ pub fn exp_to_next(level: i32) -> Option<i64> {
     let totals = xp_thresholds();
     let i = level as usize;
     Some(totals[i] - totals[i - 1])
+}
+
+/// How much experience waits at most for a rested character of some level, and the share of it that
+/// half an hour gives.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RestRule {
+    pub most: i64,
+    pub share: f64,
+}
+
+/// The rule for `level` (`progression/rest.tsv`).
+pub fn rest_rule(level: i32) -> RestRule {
+    static TABLE: OnceLock<HashMap<i32, RestRule>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rule = |row: crate::table::Row| {
+            let (most, share) = (row.get(1), row.get(2));
+            (row.get(0), RestRule { most, share })
+        };
+        rows(crate::tables::REST).map(rule).collect()
+    });
+    table.get(&level).copied().unwrap_or_default()
+}
+
+/// Whether characters that leave the game in this section of the world map (world, guard,
+/// section) rest there (`area/rest_places.tsv`).
+pub fn is_rest_place(section: (i32, i32, i32)) -> bool {
+    static TABLE: OnceLock<HashSet<(i32, i32, i32)>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let rows = rows(crate::tables::REST_PLACES);
+        rows.map(|row| (row.get(0), row.get(1), row.get(2)))
+            .collect()
+    });
+    table.contains(&section)
 }
 
 /// Cumulative experience for a character at `level` with `level_exp` progress into that level.

@@ -1035,6 +1035,13 @@ CREATE TABLE IF NOT EXISTS battleground_meetings (
     paid INTEGER NOT NULL,
     PRIMARY KEY (character_id, opponent_account)
 );
+-- Experience that waits for a character that rested in a town, and until when its time away has
+-- been counted.
+CREATE TABLE IF NOT EXISTS character_rest (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    points INTEGER NOT NULL,
+    counted_until INTEGER NOT NULL
+);
 -- `inventory_pockets` knew only one pocket, which wanted a single kind of item.
 INSERT OR IGNORE INTO bag_pockets(owner,pocket) SELECT owner,1 FROM inventory_pockets;
 DELETE FROM inventory_pockets;

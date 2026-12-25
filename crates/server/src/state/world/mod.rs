@@ -147,6 +147,9 @@ pub struct Visit {
     pub(crate) knows_guardian_rewards: bool,
     /// Adventure coins.
     pub(crate) purse: crate::handlers::coins::Purse,
+    /// The experience that waits for a rested character, and how much of it the last kill took.
+    pub(crate) rested: tera_database::Rest,
+    pub(crate) rest_used: i64,
     /// The tooltips the client may still ask for: a pointer that runs over a full shop window
     /// asks for many at once.
     pub(crate) tooltips: Allowance,
@@ -759,6 +762,10 @@ impl Visit {
                 .skill_cooldowns(id)
                 .inspect_err(|_| store.release(id))
                 .map_err(io::Error::other)?;
+            let rested = store
+                .begin_after_rest(id)
+                .inspect_err(|_| store.release(id))
+                .map_err(io::Error::other)?;
             let coins = store
                 .coins(id)
                 .inspect_err(|_| store.release(id))
@@ -840,6 +847,8 @@ impl Visit {
                 requests: Default::default(),
                 knows_guardian_rewards: false,
                 purse: crate::handlers::coins::Purse::new(coins),
+                rested,
+                rest_used: 0,
                 tooltips: Allowance::new(60.0, 20.0),
                 name_questions: Allowance::new(10.0, 1.0),
                 lines: Allowance::new(20.0, 2.0),
@@ -1226,6 +1235,8 @@ impl Visit {
             Exp: tera_assets::cumulative_exp(level, self.state.exp),
             LevelExp: self.state.exp,
             NextLevelExp: tera_assets::exp_to_next(level).unwrap_or(0),
+            RestXp: self.rested.points,
+            MaxRestXp: self.rested.most,
             ServerTime: self.clock.now() as u64,
             ..Default::default()
         };

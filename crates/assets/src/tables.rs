@@ -226,6 +226,8 @@ tables! {
     ADVENTURE_COIN_ITEMS => "services/adventure_coin_items.tsv",
     BOARDS => "services/boards.tsv",
     ENCHANT_NEWS => "progression/enchant_news.tsv",
+    REST => "progression/rest.tsv",
+    REST_PLACES => "area/rest_places.tsv",
     HEALERS => "services/healers.tsv",
     HEALER_FEES => "services/healer_fees.tsv",
     MEGAPHONES => "services/megaphones.tsv",

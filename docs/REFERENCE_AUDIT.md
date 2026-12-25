@@ -36,7 +36,7 @@ Remaining task families include timed or multi-node gathering, unsupported condi
 - `C_REQUEST_ABNORMALITY_TOOLTIP_VALUE` returns the catalogued values of active visible player effects. Dynamic values and GF desktop rendering remain open.
 - Lock-on accepts any visible player for supportive skills; it should also check the skill's target relation so an enemy lock-on refuses a player.
 - `Precondition` abnormality redirects (`AddAbnormalityConnectSkill`, such as the Brawler's `20111`) are not implemented.
-- Player skill types without dedicated handling include `catchBack`, `capture`, `shortTel`, `drain`, `stone`, `bulldozer`, `transform`, `positionswap` and `inversecapture`. They run through the generic action path.
+- Player skill types without dedicated handling include `capture`, `shortTel`, `drain`, `stone`, `bulldozer`, `transform`, `positionswap` and `inversecapture`. They run through the generic action path.
 
 ### Inventory
 

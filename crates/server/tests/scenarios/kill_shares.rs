@@ -42,6 +42,52 @@ async fn kill(client: &mut TestClient) -> Vec<Vec<u8>> {
     frames
 }
 
+/// Who has slept in a town gains twice as much, until what waited for it is used up.
+#[tokio::test]
+async fn a_rested_character_gains_twice_as_much() {
+    // Three half hours in Highwatch at level 20, where one gives 0.00982 of 71,556.
+    let world = hunt()
+        .level(20)
+        .sql(
+            "UPDATE characters SET last_logout_time=unixepoch()-5500,
+                    created_at_unix=1,world_id=1,guard_id=24,section_id=183001",
+        )
+        .host(1)
+        .await;
+    let gains = |frames: &[Vec<u8>]| {
+        let gain = all::<S_PLAYER_CHANGE_EXP>(frames).remove(0);
+        (
+            gain.GainedTotalExp,
+            gain.UsedRestBonusXp,
+            gain.RestBonusXp,
+            gain.MaxRestBonusXp,
+        )
+    };
+    let mut alice = world.alice().await;
+    let (gained, used, left, most) = gains(&kill(&mut alice).await);
+    assert_eq!((gained, used), (2_000, 1_000));
+    assert_eq!((left, most), (3 * 702 - 1_000, 71_556));
+    assert_eq!(world.db.lock().rest(1).unwrap().points, left);
+    drop(alice);
+    world.end().await;
+
+    // The last points go for a part of a kill, and nothing grows in the wild.
+    let world = hunt()
+        .level(20)
+        .sql(
+            "UPDATE characters SET last_logout_time=unixepoch()-5500,
+                    created_at_unix=1,world_id=1,guard_id=24,section_id=1;
+             INSERT INTO character_rest VALUES (1,300,0);",
+        )
+        .host(1)
+        .await;
+    let mut alice = world.alice().await;
+    let (gained, used, left, _) = gains(&kill(&mut alice).await);
+    assert_eq!((gained, used, left), (1_300, 300, 0));
+    drop(alice);
+    world.end().await;
+}
+
 /// A monster that two fresh characters need several blows for, with forty things to find.
 fn quarry() -> Setup {
     let loot = |item: i32| {

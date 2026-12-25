@@ -21,7 +21,9 @@ packet S_LOGIN {
     int64 Exp;
     int64 LevelExp;
     int64 NextLevelExp = 500;
-    pad<32> EpAndRest;
+    pad<16> Ep;
+    int64 RestXp;
+    int64 MaxRestXp;
     float ExpBonus = 1.0f;
     float DropBonus = 1.0f;
     fixedbytes<28> Equipped;

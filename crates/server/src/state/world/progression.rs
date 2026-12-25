@@ -35,6 +35,7 @@ impl Visit {
             std::sync::Arc::make_mut(&mut player.avatar).Level = progression.level;
         }
         self.look_at_waiting_again()?;
+        self.rested.most = tera_assets::rest_rule(progression.level).most;
         let level = progression.level.clamp(1, tera_assets::max_level());
         // Below the level of the perks they rest.
         let mut frames = self.end_what_perks_brought(&perks)?;
@@ -92,6 +93,10 @@ impl Visit {
                 LevelExp: progression.exp,
                 NextLevelExp: tera_assets::exp_to_next(level).unwrap_or(0),
                 MonsterGameId: monster_game_id & 0x7fff_ffff_ffff_ffff,
+                UsedRestBonusXp: std::mem::take(&mut self.rest_used),
+                RestBonusXp: self.rested.points,
+                MaxRestBonusXp: self.rested.most,
+                XpBonusPercent: if self.rested.points > 0 { 1.0 } else { 0.0 },
                 ..Default::default()
             }
             .encode()?,

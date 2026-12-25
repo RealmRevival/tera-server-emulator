@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 pub use coins::{CoinItem, CoinRules, Coins, Run, RunBar, RunStep, RunTerms};
+pub use rest::Rest;
 pub use rusqlite::{Error as StoreError, Result as StoreResult};
 mod abnormalities;
 mod achievements;
@@ -29,6 +30,7 @@ mod proficiency;
 mod quest_progress;
 mod records;
 mod requests;
+mod rest;
 mod rewards;
 mod schema;
 mod services;
@@ -635,6 +637,8 @@ impl Store {
              WHERE character_id = ?1 AND container = 14 ORDER BY db_id",
         )?;
         for entry in &mut entries {
+            let rest = self.rest(entry.Id)?;
+            (entry.RestXp, entry.MaxRestXp) = (rest.points, rest.most);
             let mut rows = items.query([entry.Id])?;
             while let Some(row) = rows.next()? {
                 let slot: i32 = row.get(0)?;

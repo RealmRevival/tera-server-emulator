@@ -498,6 +498,13 @@ Packs of monsters (2026-12-23). GF's map names a pack by one point, so 2 to 21 m
 
 Only desktop testers mark checkboxes. Source keys stay in Markdown comments. Unresolved labels are omitted from the totals. Full generation reads the GF image and runtime catalog. Summary refresh works without local client data.
 
+## Rested characters (2026-12-25)
+
+- Who logs out in a town gathers experience for later: each kill then gives twice as much, until what waits is used up (`rest.rs` in the database crate, `progression/rest.tsv`, `area/rest_places.tsv`). Quests give no more than before, and at the highest level nothing is used.
+- **Confirmed** in GF: the 50 named places (`restBonus` of the areas) and the fields for it in the character list, at login and with each gain of experience. **Inferred** from a neighbouring version, as GF leaves these numbers out: a step for each full half hour away, its size and the maximum by level, the doubling, and that boosts do not multiply it.
+- **Emulator choice:** places without a name of their own (section 0) give no rest, since the client reports them alike for towns and the wild. The character list named a made-up maximum of 100,000 before.
+- Store tests cover growth, limits, the wild, a new character and use; encrypted scenarios a doubled kill and the last points. Unseen on desktop.
+
 ## NPCs that heal (2026-12-25)
 
 - 33 NPCs give back HP, MP or both from their menu (`handlers/dialog/healers.rs`, `services/healers.tsv`, `services/healer_fees.tsv`). A second page names the price; nobody pays who lacks nothing, is in a fight or has too little gold.

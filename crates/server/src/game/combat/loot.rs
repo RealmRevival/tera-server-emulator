@@ -477,22 +477,35 @@ async fn gain_exp(
     let owner = visit.character().Id;
     let class = visit.character().Class;
     let previous_level = visit.character().Level;
-    let gained_exp = visit.boosted(gained_exp, AbnormalityEffectType::HuntingExp);
+    // Boosts do not reach what a rested character gains on top.
+    let (hunted, wanted) = (
+        visit.boosted(gained_exp, AbnormalityEffectType::HuntingExp),
+        gained_exp,
+    );
 
-    let progression = with_database(db.clone(), move |store| {
+    let (progression, rested) = with_database(db.clone(), move |store| {
         let current = store
             .progression(owner)
             .map_err(io::Error::other)?
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::NotFound, "character progression missing")
             })?;
-        let next = crate::progression::calculate_progression(current, gained_exp, 0, class);
+        let rested = if current.level < tera_assets::max_level() {
+            store.use_rest(owner, wanted).map_err(io::Error::other)?
+        } else {
+            0
+        };
+        let gained = hunted + rested;
+        let next = crate::progression::calculate_progression(current, gained, 0, class);
         store
             .save_progression(owner, next)
             .map_err(io::Error::other)?;
-        Ok(next)
+        Ok((next, rested))
     })
     .await?;
+    let gained_exp = hunted + rested;
+    visit.rested.points -= rested;
+    visit.rest_used = rested;
     crate::progression::record(
         owner,
         "kill",

@@ -111,7 +111,7 @@ Ranked by what players would notice, with who carries them ([registry](docs/COMB
 - [ ] Enchanting blessings (291) and stamina that does not fall (207).
 - [ ] Something for each hit (161): Mangle of the Warrior and two items.
 - [ ] Mechanics of bosses: 271, 295, 311 and airborne players (274), 5 to 15 debuffs each.
-- [ ] Shove immunity (287, 55 buffs) and the equipment lock (338, 51 buffs): both only take something away, and hardly anybody would miss it.
+- [ ] The equipment lock (338, 51 buffs), whose effect is **Unknown**. Shove immunity (287, 55 buffs) guards only against being shoved along by a charge (**Inferred**), which the server does not do.
 - [ ] Two options of skill polishing need 83 and 260.
 - [x] Nothing to do for the server: 190, 244, 330 and 331 only change what the client shows (**Inferred**: no rule for them is known). For the size and shape of characters (192, 193), inner armour (265, 266) and wings (297) that is not looked into yet.
 
@@ -380,6 +380,7 @@ Everything below passes headless or encrypted loopback tests but has not been co
 - [ ] On desktop: open a pocket with ticket 99207 and see 16 slots; set its filter and pick up a fish; fill the bag and pick something up; wear gear and hand over a quest item out of a pocket; finish quest 2950 and find one more pocket.
 - [ ] On desktop: a gear set in the window of the character, with a full bag too; the name of the pocket; the trade log of the menu and the enchantment of an item in it.
 - [ ] On desktop: delete a character of level 40 or more, see the time that is left, take it back, and delete one below level 40.
+- [ ] Rest on desktop: log out in Highwatch for half an hour, look at the character list and the bar of experience, and kill something.
 - [ ] NPCs that heal, on desktop: the entries and the price at the healer of Highwatch (183:2016). Then the meaning of the fields of the client's own window (`S_VILLAGER_BUFF_INFO`).
 - [ ] On desktop: the notice board of Highwatch (183:1049), reading, writing and a second message on the same day.
 - [ ] Haggling with two clients: the button in the list of offers, the lines "Negotiate" and "Refuse" in the seller's chat, the question to the buyer, a new price, both yes, and the item and the money at the broker.
