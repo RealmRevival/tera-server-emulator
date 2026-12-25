@@ -315,6 +315,8 @@ The server accepts a positive `C_DEL_ITEM.Amount` up to the current stack quanti
 
 ## Mail (2026-12-22)
 
+The GF Receive all confirmation says collected mail will be deleted. After C_RECV_PARCEL_ALL, only successfully delivered parcels disappear from the inbox. Individual and selected claims keep their finished rows. The sender's copy remains until the sender deletes it or it expires.
+
 Offsets come from the GF client's own readers and writers. The client opens the window on `S_REQUEST_CONTRACT` type 8 and asks for lists itself.
 
 - `S_LIST_PARCEL` has an empty handler. `S_LIST_PARCEL_EX` carries the mails, `int32 Box` (0 received, 1 sent), `Page`, `Pages` and `Total`. An entry has its items, the other person, the title, ID, type (0 letter, 1 with contents), status (0 unread, 1 opened with contents, 2 finished, 4 deleted), `int64` sent time, money, asked money and expiry time, and whether it was read. Times are Unix seconds: the client divides the time left by 86,400 to show days.

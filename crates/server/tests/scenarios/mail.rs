@@ -671,6 +671,17 @@ async fn a_parcel_carries_items_and_money_for_a_fee() {
     assert_eq!((counters.Unread, counters.ReadUnclaimed), (1, 0));
     assert_eq!(bag(&db, 2), [(777, 10, 0), (777, 2, 0), (888, 1, 9)]);
     assert_eq!(purse(&db, 2), 107_050);
+    // Receive all removes the collected parcel, leaving the letter and both sent copies.
+    let inbox = db.lock().list_parcels(2).unwrap();
+    assert_eq!(inbox.len(), 1);
+    assert!(!inbox[0].was_read);
+    alice
+        .send(C_LIST_PARCEL {
+            Box: 1,
+            ..Default::default()
+        })
+        .await;
+    assert_eq!(alice.receive::<S_LIST_PARCEL_EX>().await.Total, 2);
     drop((alice, boris));
     server.await.unwrap();
 }

@@ -206,7 +206,7 @@ pub async fn dispatch(
             if !is_open(visit, request.ContractId) {
                 return Ok(Some(Vec::new()));
             }
-            let taken = take(db, catalog, visit, vec![request.Id]).await?;
+            let taken = take(db, catalog, visit, Some(vec![request.Id])).await?;
             let mut frames = vec![
                 S_RECV_PARCEL {
                     Success: taken.ids == [request.Id],
@@ -224,7 +224,7 @@ pub async fn dispatch(
             }
             let mut ids: Vec<u32> = request.Ids.into_iter().map(|entry| entry.Id).collect();
             ids.truncate(MOST_NAMED);
-            let taken = take(db, catalog, visit, ids.clone()).await?;
+            let taken = take(db, catalog, visit, Some(ids.clone())).await?;
             let mut frames = vec![
                 S_RECV_PARCEL_EX {
                     Parcels: ids
@@ -244,13 +244,7 @@ pub async fn dispatch(
             if !is_open(visit, C_RECV_PARCEL_ALL::decode(packet)?.ContractId) {
                 return Ok(Some(Vec::new()));
             }
-            let ids = with_database(db.clone(), move |store| {
-                store
-                    .full_parcels(owner, MOST_NAMED as u32)
-                    .map_err(io::Error::other)
-            })
-            .await?;
-            let taken = take(db, catalog, visit, ids).await?;
+            let taken = take(db, catalog, visit, None).await?;
             let mut frames = vec![
                 S_RECV_PARCEL_ALL {
                     Success: taken.complete,
@@ -619,12 +613,16 @@ async fn take(
     db: Database,
     catalog: Arc<RuntimeCatalog>,
     visit: &Visit,
-    ids: Vec<u32>,
+    selected: Option<Vec<u32>>,
 ) -> io::Result<Taken> {
     let owner = visit.character().Id;
     let (result, slots) = with_database(db.clone(), move |store| {
         let before = inventory::bag_snapshot(store, owner)?;
-        let result = store.claim_parcels(owner, &ids).map_err(io::Error::other)?;
+        let result = match selected {
+            Some(ids) => store.claim_parcels(owner, &ids),
+            None => store.receive_all_parcels(owner, MOST_NAMED as u32),
+        }
+        .map_err(io::Error::other)?;
         let after = inventory::bag_snapshot(store, owner)?;
         Ok((result, inventory::changed_slots(&before, &after)))
     })
